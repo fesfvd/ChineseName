@@ -119,7 +119,7 @@
 - **跨任战事不分账**：战果与阵亡一律记在「战事结束时在位的君主」名下（D33）。一场跨两任的十年战争，前一位会显示「无战事」。要真分账得按年采样双方阵亡数，代价是每年一次遍历全部战争；目前判断不值得，等有人抱怨再算。
 - **大文件禁止 read-全文 + write-全文 回写**：`read` 的返回有上限，2026-11-04 因此把 `Code/UI/ClanLineageCanvas.cs` 从 1157 行处截断，丢了 `SpatialIndex` 余下方法、`AxisComparer`、`ClanLineageInputBlocker`、`ClanLineageGeometry`、`ClanLineageNode` 约 250 行（git 无历史可回滚，靠 `ilspycmd` 反编译旧 DLL 才补回，见 D34 附录）。改大文件一律 `edit` 分块，回写前核对 `totalLines`。
 - **布局组 `childControl*=false` 时子物体保留默认 100×100**：`HorizontalLayoutGroup` 不接管尺寸时只按各自 `sizeDelta` 排位，忘了写尺寸的子物体就以 100×100 占位（D35 的两个页签被拉成大板就是这么来的）。要么显式设 `sizeDelta`，要么干脆别进布局组、自己绝对定位。
-- **这个仓库没有 git 历史**：外层 wrapper 的 `.git` 只有 `HEAD → ref: refs/heads/main`，`logs/HEAD`、`packed-refs`、`refs/heads/main`、`COMMIT_EDITMSG` 全都不存在，`git log --all` 为空、所有文件 untracked。**任何「改坏了想回滚」的念头都不成立**（D34 的截断事故就是靠反编译旧 DLL 救的）。要真做版本管理得先 `git add -A && git commit`，或至少定期把 `Code/` 打包留档。
+- **git 基线已在 2026-11-04 23:10 建立**：此前外层 wrapper 的 `.git` 只有 `HEAD → ref: refs/heads/main`，`logs/HEAD`、`packed-refs`、`refs/heads/main`、`COMMIT_EDITMSG` 全不存在，`git log --all` 为空（D34 的截断事故因此只能靠反编译旧 DLL 救）。现在 `904509a`（617 文件，排除 `bin/obj`）起步，`.gitignore` 挡掉约 48MB 构建产物，`core.autocrlf=false` + `* -text` 保证 git 不改写词库文本的行尾。**以后每轮改完记得提交**，否则下次改坏还是只能靠反编译。
 - **展示文案要在显示侧归一化，不要改存档**：`ReignRecord.relation` 是落盘字符串，旧档里是「第 2 子」。改写入口救不了历史行、迁移存档又要牵动版本与回滚，所以 `LineageReport.Build` 统一过 `KinTermText.Normalize`（D32）。同类问题（称号、爵位）以后照这个位置做。
 
 ## 人工验证记录

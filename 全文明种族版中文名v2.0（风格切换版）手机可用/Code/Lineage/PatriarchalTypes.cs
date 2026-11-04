@@ -1,0 +1,286 @@
+using System;
+using System.Collections.Generic;
+
+namespace Chinese_Name.lineage
+{
+    /// <summary>
+    /// 继承权的性别法。与「法理线」（DescentLaw）分开：精灵可以男女平等，
+    /// 但仍是父系/母系社会；父系社会也可以因绝嗣让女性承接，但不得开国。
+    /// </summary>
+    public enum GenderLaw
+    {
+        MaleOnly = 0,
+        FemaleOnly = 1,
+        Equal = 2
+    }
+
+    /// <summary>
+    /// 血统与继承的证明方向。只影响「谁算前王/前宗子的后代」，
+    /// 不直接影响族属；族属由 ClanLineLaw 决定。
+    /// </summary>
+    public enum DescentLaw
+    {
+        Patrilineal = 0,
+        Matrilineal = 1,
+        Bilateral = 2
+    }
+
+    /// <summary>
+    /// 族属归属法。父系随父、母系随母；精灵等平权种族按法理层级选边，
+    /// 因此不能把族属硬塞进 DescentLaw。
+    /// </summary>
+    public enum ClanLineLaw
+    {
+        Patrilineal = 0,
+        Matriarchal = 1,
+        Ranked = 2
+    }
+
+    public enum RelationKind
+    {
+        Unknown = 0,
+        Direct = 1,
+        Collateral = 2,
+        Unrelated = 3
+    }
+
+    /// <summary>
+    /// 出生时固化的法理上下文：三轴法（性别法、血统法、族属法）加实际沿用的父/母，
+    /// 以及证据版本。出生、一岁、成年立族、继承、收族、分宗共用这一份，禁止各处重新读文化猜。
+    /// </summary>
+    public readonly struct LineageContext
+    {
+        public readonly long ActorId;
+        public readonly GenderLaw Gender;
+        public readonly DescentLaw Descent;
+        public readonly ClanLineLaw ClanLine;
+        public readonly long LineParentId;
+        public readonly int EvidenceVersion;
+        public readonly bool Valid;
+
+        public LineageContext(long pActorId, GenderLaw pGender, DescentLaw pDescent,
+            ClanLineLaw pClanLine, long pLineParentId, int pEvidenceVersion)
+        {
+            ActorId = pActorId;
+            Gender = pGender;
+            Descent = pDescent;
+            ClanLine = pClanLine;
+            LineParentId = pLineParentId;
+            EvidenceVersion = pEvidenceVersion;
+            Valid = pEvidenceVersion > 0 && pLineParentId >= 0L;
+        }
+
+        public static LineageContext Unknown(long pActorId)
+        {
+            return new LineageContext(pActorId, GenderLaw.MaleOnly, DescentLaw.Patrilineal,
+                ClanLineLaw.Patrilineal, -1L, 0);
+        }
+    }
+
+    public enum PolityAuthority
+    {
+        None = 0,
+        Provisional = 1,
+        Dynastic = 2
+    }
+
+    public enum FoundingDecisionKind
+    {
+        Rejected = 0,
+        Provisional = 1,
+        Dynastic = 2
+    }
+
+    public enum SuccessionScope
+    {
+        Kingship = 0,
+        ClanHeadship = 1
+    }
+
+    public enum SuccessionDecisionKind
+    {
+        None = 0,
+        Selected = 1,
+        ActingChief = 2
+    }
+
+    public enum ClanFoundingDecisionKind
+    {
+        Reject = 0,
+        JoinOrigin = 1,
+        JoinBranch = 2,
+        FoundNew = 3,
+        FoundSubline = 4
+    }
+
+    public enum ClanSplitDecisionKind
+    {
+        Keep = 0,
+        Split = 1
+    }
+
+    /// <summary>
+    /// 谱系证明。Path 是从 RootId 到候选人的节点路径（至少包含根与候选人）；
+    /// Unknown 绝不按直系处理。UpDepth 是 RootId 到共同祖先的步数，
+    /// DownDepth 是共同祖先到候选人的步数。
+    /// </summary>
+    public readonly struct GenealogyProof
+    {
+        public readonly RelationKind Kind;
+        public readonly long RootId;
+        public readonly long CommonAncestorId;
+        public readonly int UpDepth;
+        public readonly int DownDepth;
+        public readonly long[] Path;
+        public readonly long LivingIntermediaryId;
+
+        public GenealogyProof(RelationKind pKind, long pRootId, long pCommonAncestorId,
+            int pUpDepth, int pDownDepth, long[] pPath, long pLivingIntermediaryId = -1L)
+        {
+            Kind = pKind;
+            RootId = pRootId;
+            CommonAncestorId = pCommonAncestorId;
+            UpDepth = pUpDepth;
+            DownDepth = pDownDepth;
+            Path = pPath ?? Array.Empty<long>();
+            LivingIntermediaryId = pLivingIntermediaryId;
+        }
+
+        public static GenealogyProof Unknown(long pRootId)
+        {
+            return new GenealogyProof(RelationKind.Unknown, pRootId, -1L, 0, 0, null);
+        }
+    }
+
+    /// <summary>
+    /// 候选人只携带身份、父母、代数与出生序；礼制档位由宪法计算，
+    /// 不允许调用方预先塞入「成人优先」等结果。
+    /// </summary>
+    public readonly struct SuccessionCandidate
+    {
+        public readonly long Id;
+        public readonly long FatherId;
+        public readonly long MotherId;
+        public readonly int Generation;
+        public readonly int BirthOrder;
+        public readonly bool Female;
+        public readonly bool Adult;
+        public readonly bool Alive;
+        public readonly bool Eligible;
+        public readonly bool IsPrimaryConsortChild;
+
+        public SuccessionCandidate(long pId, long pFatherId, long pMotherId,
+            int pGeneration, int pBirthOrder, bool pFemale, bool pAdult, bool pAlive,
+            bool pEligible, bool pIsPrimaryConsortChild)
+        {
+            Id = pId;
+            FatherId = pFatherId;
+            MotherId = pMotherId;
+            Generation = pGeneration;
+            BirthOrder = pBirthOrder;
+            Female = pFemale;
+            Adult = pAdult;
+            Alive = pAlive;
+            Eligible = pEligible;
+            IsPrimaryConsortChild = pIsPrimaryConsortChild;
+        }
+    }
+
+    public sealed class SuccessionRequest
+    {
+        public long PreviousId;
+        public long PreviousFatherId;
+        public long PreviousMotherId;
+        public long PreviousPartnerId;
+        public long RootId = -1L;
+        public long BoundaryAncestorId = -1L;
+        public int PreviousGeneration;
+        public GenderLaw Gender;
+        public DescentLaw Descent;
+        public SuccessionScope Scope;
+        public bool AllowOppositeSex;
+        public IReadOnlyList<SuccessionCandidate> Candidates = Array.Empty<SuccessionCandidate>();
+        public IReadOnlyList<SuccessionCandidate> ActingCandidates = Array.Empty<SuccessionCandidate>();
+    }
+
+    public readonly struct RankedCandidate
+    {
+        public readonly SuccessionCandidate Candidate;
+        public readonly int Tier;
+        public readonly string TierName;
+        public readonly GenealogyProof Proof;
+
+        public RankedCandidate(SuccessionCandidate pCandidate, int pTier,
+            string pTierName, GenealogyProof pProof)
+        {
+            Candidate = pCandidate;
+            Tier = pTier;
+            TierName = pTierName ?? string.Empty;
+            Proof = pProof;
+        }
+    }
+
+    public sealed class SuccessionDecision
+    {
+        public SuccessionDecisionKind Kind;
+        public long CandidateId = -1L;
+        public long ActingChiefId = -1L;
+        public int Tier;
+        public string TierName = string.Empty;
+        public GenealogyProof Proof;
+    }
+
+    public sealed class FoundingRequest
+    {
+        public long ActorId;
+        public bool Female;
+        public bool Alive;
+        public bool CivilizationMember;
+        public bool MaleFoundingAllowed;
+    }
+
+    public sealed class FoundingDecision
+    {
+        public FoundingDecisionKind Kind;
+        public long FounderId = -1L;
+        public long ProvisionalHolderId = -1L;
+        public string Reason = string.Empty;
+    }
+
+    public sealed class ClanFoundingRequest
+    {
+        public long ActorId;
+        public bool Female;
+        public bool HasOriginClan;
+        public bool OriginFull;
+        public bool HasBranchClan;
+        public bool BranchFull;
+        public bool EligibleAsFounder;
+    }
+
+    public sealed class ClanFoundingDecision
+    {
+        public ClanFoundingDecisionKind Kind;
+        public string Reason = string.Empty;
+    }
+
+    public sealed class ClanSplitRequest
+    {
+        public long ChiefId;
+        public long FounderId;
+        public long CandidateRootId;
+        public int GenerationFromFounder;
+        public int Threshold;
+        public int SplitsUsed;
+        public int MaxSplits;
+        public bool CandidateOnChiefLine;
+        public RelationKind CandidateRelation;
+        public bool CandidateFemale;
+    }
+
+    public sealed class ClanSplitDecision
+    {
+        public ClanSplitDecisionKind Kind;
+        public string Reason = string.Empty;
+    }
+}

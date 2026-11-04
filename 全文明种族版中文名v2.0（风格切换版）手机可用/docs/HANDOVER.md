@@ -1,0 +1,575 @@
+# 交接文档
+
+接手入口。先看完本文，再按第三节决定读哪份细节文档。
+`AGENTS.md` 管「改代码要守什么规矩」，本文管「现在是什么状态、东西在哪、哪里还没做完」。
+
+---
+
+## 一、当前状态
+
+| 项 | 值 |
+|---|---|
+| 游戏版本 | WorldBox 0.51.2 |
+| 加载器 | NeoModLoader 1.2.0.1（BepInEx + Harmony） |
+| 模组形态 | 无预编译 DLL，NML 运行时编译模组目录全部 `.cs`，含 `Tools/`；本地测试源码须用条件编译隔离 |
+| 已完成 | 姓氏、氏族、继承、规模、绝嗣立后、五服别族、氏族世系页、王朝传承核查 |
+| 静态校验 | 全部通过（2026-11-04） |
+| 实机验证 | 早期世系页曾显示；焦点分代、世系图大窗与本次新画布尚未实机验收，传承核查未完成实机验收 |
+| 最大未知 | 世系页的滚动、点击、悬停、缩放尚未复验；五服别族完全没在游戏里观察过；传承核查的统计行入口与浮层未跑过 |
+
+当前状态：新始祖后代图与独立画布已接入，编译和账本回归通过；本次画布尚未实机验收。现行设计见 DECISIONS.md D23。
+
+2026-11-04 世系图可读性重构（D24）：实机里两千余人的氏族一开世系图就是一条扁色带——整图宽高比约 10:1，`Fit()` 算出的缩放约 0.004，64 像素节点只剩 0.25 像素，放大窗口也无用。现改为「焦点分代」：`ClanLineageScope` 从完整 DAG 抽焦点上下两代的诱导子图，画布只画这一块并居中；`上代+`/`下代+` 逐层展开到 6 代上限，`返回` 弹焦点历史，`全图` 留作宏观导航。单击换焦点、双击才打开人物面板（单击延迟 0.28 秒执行，否则重排会把节点从手指下移走，双击永远打不中同一个人）。另加独立大窗 `ClanLineageWindow`：自绘浮层，背景取 `ScrollWindow._bg_rect` 的九宫格 sprite 保留云纹与工字纹，不克隆 `TabbedWindow`。两侧本地化各补 12 键（共 65 键），`Tools/sim/ClanLineageScopeSim.cs` 12 条用例接入 `run-checks`。
+
+2026-11-04 修复启动崩溃（编译失败）：`Tools/ledger-sim/` 下的 `GameStubs.cs` 等在全局命名空间声明了 `Actor`/`Clan`/`World`/`ModClass` 等与游戏同名的类型，NML 编译整个模组目录时会把这些工具源码一起编进去，源码内类型压过 `Assembly-CSharp-Publicized.dll`，于是 `Code/` 全线报「不存在该成员」。现三个工具源文件已整体包进 `#if LEDGER_SIM … #endif`（`LedgerSim.csproj` 定义该宏），`Tools/build/ModBuildCheck.csproj` 也从只编 `Code/` 扩成整树编译，堵住「本地校验全绿、进游戏编译失败」的盲区。
+
+---
+
+## 二、路径
+
+| 用途 | 路径 |
+|---|---|
+| 模组根目录 | `E:/Game/WorldBox.God.Simulator/Mods/全文明种族版中文名v2.0（风格切换版）手机可用/全文明种族版中文名v2.0（风格切换版）手机可用/` |
+| 游戏根目录 | `E:/Game/WorldBox.God.Simulator/` |
+| 游戏源码（反编译） | `E:/Game/源码/Assembly-CSharp/` |
+| 源码工程 / 说明 | `E:/Game/源码/Assembly-CSharp.sln`、`E:/Game/源码/CLAUDE.md` |
+| 编译引用程序集 | `E:/Game/WorldBox.God.Simulator/worldbox_Data/StreamingAssets/mods/NML/Assembly-CSharp-Publicized.dll` |
+| 加载器程序集 | 同目录 `NeoModLoader.dll` |
+
+源码是反编译产物，命名与真实签名一致，可按行号定位。
+改补丁前先确认参数名：对不上时 Harmony 静默注入失败，表现只是「行为没变化」，不会报错到屏幕。
+
+---
+
+## 三、读什么
+
+| 顺序 | 文件 | 用途 |
+|---|---|---|
+| 1 | 本文 | 状态、路径、新增内容、缺陷、优化空间 |
+| 2 | `AGENTS.md` | 已合并长期记忆：工程不变量、实际路径、整树编译、效率流程与谱系约定 |
+| 3 | `docs/PATRIARCHAL_CONSTITUTION.md` | **宗法唯一规范源**：继承、宗祧、开国、立族、收族、分宗、证据与偏差 |
+| 4 | `docs/DECISIONS.md` | D1–D23，每个取舍的理由与被放弃的方案 |
+| 5 | `docs/SUCCESSION_SPEC.md` | 旧继承规格（已被宪法取代，仅作历史对照） |
+| 6 | `docs/CLAN_SPEC.md` | 旧氏族规格（已被宪法取代，仅作历史对照） |
+| 7 | `docs/LINEAGE_CHANGES.md` | 宗法改造全部增改：数据键、挂接点、行为对照 |
+| 8 | `docs/BACKLOG.md` | 进度板、技术债 |
+| 9 | `docs/KINGDOM_LINEAGE_PLAN.md` | 王朝传承视图规划：线性链的数据列、世代口径、年号谥号的占位与后续 |
+
+继承与宗法的条文以 `docs/PATRIARCHAL_CONSTITUTION.md` 为准；`SUCCESSION_SPEC.md`、`CLAN_SPEC.md` 与宪法冲突时，宪法优先。
+
+---
+
+## 四、本轮新增（2026-11-04）
+
+### 4.1 五服别族
+
+| 项 | 内容 |
+|---|---|
+| 规则 | 旁支距始祖满五世、且不属于宗子直系时，在宗子更替那一刻分出，另立小宗 |
+| 入口 | `ClanBranchSplitPatch`，postfix `Clan.setChief` |
+| 计数 | `generation - founder_generation + 1`，始祖本人 = 1 |
+| 限流 | 每次宗子更替最多分出 1 支 |
+| 新族 | `parent_clan_id` 指向原族，`clan_tier = 2`，`founder_generation` 从别子这代重算 |
+| 命名 | 以别子名为氏：本族「徐氏」→ 小宗「徐子安氏」 |
+| 纯规则 | `LineageRuleCore.ShouldSplitBranch`，7 条推演用例覆盖 |
+| 验证 | 仅静态校验，未进游戏观察 |
+
+### 4.2 氏族世系页（本次重构后）
+
+- 根为本族 founder_actor_id，始祖死亡或宗子更换不改变根；小宗以自己的始祖为根。
+- 范围为始祖全部可考后代，含跨族；图内双亲均连边，一人一个节点，不引入外部配偶家系。
+- v3 档案保存四槽父母与死亡年份。死者显示灰色图标与姓名，没有头像快照。
+- 独立视口支持二维拖动、滚轮/双指缩放、全图、回始祖、当前所选定位、姓名/ID 搜索。
+- 最长路分层、父母中心排序，无固定深度/节点/子女数截断；可视区索引、头像池与分批连线。
+- 历代宗子表独立，每行新增定位按钮；缺始祖或血缘时明确提示，不猜测祖先关系。
+- 支路折叠、死者头像快照和普通原版成员行单独定位按钮尚未实现。普通成员可搜索/所选定位。
+
+### 4.3 其他
+
+- `Tools/build/ModBuildCheck.csproj` 补 `UnityEngine.TextRenderingModule`、`UIModule`、`IMGUIModule` 引用，否则 `TextAnchor` 编不过。
+- `Locales/ch.json`、`cz.json` 新增页签文案 `cn_clan_history_tab_name`、`cn_clan_history_tab_desc`。
+
+### 4.4 传承核查（同日追加）
+
+给规则做体检用的调试工具：记录每次王位交接的「谁传给谁、算哪门子亲戚、断没断代」。
+
+| 项 | 内容 |
+|---|---|
+| 采集 | `Kingdom.setKing` prefix 抓前任、postfix 记一笔；加冕时顺带把新王往上 5 代谱系拍成快照 |
+| 落盘 | 存档同目录 v3 `cn_lineage_ledger.json`；`loadData` 读取并暂停采集，`finishMakingWorld` 恢复补录，`saveWorldToDirectory` 前补录、后保存 |
+| 关系判定 | `KinshipCore`（纯逻辑）→ 共同祖先 + 两边代距 → 子/弟/侄/堂/从堂/族/伯叔/侄孙… |
+| 断代口径 | 继任者不是前任的子、女、孙、孙女即算断代（只描述，不干预继承） |
+| 入口 | 王国窗口左侧页签（王冠图标，排在现有页签最后），与氏族世系页同一套注入；另在统计页顶部加一行同款入口 |
+| 界面 | 逐行实例化原版 `ui/KeyValueFieldStats`，与统计页同一套 prefab 与奇偶底色。行内容：`第 N 年　国王` / 关系；末行「导出文本」 |
+| 分类 | 直系（子/女/孙）、同辈（兄终弟及）、旁支（侄/堂/族）、入继（同族无血缘）、改朝（换族）、开国（首任） |
+| 世代 | 王朝内第几世：同辈不变、父传子 +1、改朝重置为一世、缺快照记「?」 |
+| 复辟 | 同一人第二次在位，名字后缀「（复辟）」 |
+| 名号 | 年号 · 谥号字段，本轮留空；页签暂不显示该列，导出里保留 |
+| 导出 | utf-8 BOM 的 txt，制表符列，含旁支与改朝逐条 |
+| 用例 | `Tools/sim/KinshipSim.cs` 19 条（子/孙/弟/侄/堂/从堂/族/五服外/表亲/伯父/伯叔祖/无血缘/缺快照） |
+| 验证 | 仅静态校验与推演，未进游戏 |
+
+### 4.5 世系图焦点分代与独立大窗（同日追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 实机截图：2568 人的族谱在 980×220 的画布里压成一条色带，放大后是密密麻麻的梯子 |
+| 根因 | 整图按最长路平铺，宽度上万像素、宽高比约 10:1；`ClanLineageCanvas.Fit()` 取 min(视口/图宽, 视口/图高) 后缩放 ≈0.004 |
+| 数据层 | 新增 `Code/Utils/ClanLineageScope.cs`：从 `ClanLineageGraph` 取「焦点 ±N 代」诱导子图（只保留两端在视野内的边），并统计边界人物被折叠的直接父/子数；`MaxDepth = 6` |
+| 布局层 | `ClanLineageLayout` 新增按节点集合与边集合建布局的重载，原 `Build(graph,...)` 委托给它 |
+| 交互 | 单击换焦点（延迟 0.28 秒执行）、双击开人物面板（0.4 秒窗口）、`返回`/`回始祖`/`全图`/`−`/`+`、`上代+`/`下代+`/`定位所选` |
+| 大窗 | `Code/UI/ClanLineageWindow.cs`：自绘遮罩 + 居中浮层，背景复用原版窗口 `_bg_rect` 的九宫格 sprite（云纹四角 + 工字纹边条），窄窗按画布收缩；Esc / 切族 / 原窗口失活时收起 |
+| 小窗 | `ClanHistoryTab.LineageViewportHeight` 220 → 300，chrome 140 → 170，多一个「放大」按钮 |
+| 文案 | `Locales/ch.json`、`cz.json` 各 51 → 65 键（返回、上代+、下代+、放大、关闭、全图、焦点行、折叠数量等） |
+| 用例 | `Tools/sim/ClanLineageScopeSim.cs` 12 条：诱导子图、边界计数、深度夹取、子图布局包围盒 |
+| 验证 | 整树编译 0 error / 0 warning，`run-checks` 全绿（推演 446 通过）；**未实机验收** |
+
+### 4.6 两个长列表页自带滚动与行排版（同日追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 实机截图：传承核查页与历代宗子页都超出窗口且拖不动；传承核查页逐行图标让左缘参差；历代宗子页右侧大红「定位」按钮挤掉行宽，长文本压到姓名上 |
+| 根因 | 外层 `ScrollRect` 的滚动量取决于 content 高度：传承页内容根 `LayoutElement.ignoreLayout = true`（布局组看不见它，高度恒 0），氏族页内容根只有 CSF 也没被外层采纳，所以外层永远认为只有一屏 |
+| 滚动 | 新增 `Code/UI/ClanScrollList.cs`：页内 `ScrollRect + RectMask2D`，高度每帧跟随 `ScrollWindow.transform_viewport`，右侧 3px 细指示条；`ResetToTop()` 在重建后回顶 |
+| 行排版 | 不再用原版 `ui/KeyValueFieldStats`（右值列窄、文本溢出压左列）；改为 `ClanPanelUi.AnchoredText` 定宽两列自绘，左列截断、右列定宽；宗子行拆两行（姓名 + 右列代际 / 年份与在位） |
+| 图标 | 传承核查页逐行图标**已按 D26 改回占槽对齐**；宗子页「定位」压成 16×16 图标键，图标按 D26 换成原版城市 `ui/Icons/iconCity` |
+| 点击 | 行内文字 `raycastTarget = false`，点到底色/按钮才触发；拖动冒泡到内层 `ScrollRect`，不被外层窗口抢走 |
+| 文案 | `ch.json`、`cz.json` 各加 `cn_clan_history_generation_header`（65 → 66 键；D26 又加 3 键至 69） |
+| 决策 | 见 `docs/DECISIONS.md` D25 |
+| 验证 | 整树编译 0 error / 0 warning，`run-checks` 全绿（推演 446 通过）；**未实机验收** |
+
+### 4.7 行图标占槽、城市图标与整屏世系窗口（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户返工三条：① 传承核查页的小图标不该删，只要没有图标的行别把姓名顶偏；② 宗子页「定位」键要换成原版那个红顶城市图标；③ 世系图「根本不算独立窗口」，说明文字占掉半屏，必须是全屏级 |
+| 行图标 | `IconSlot = 17px`（2 + 13 + 2）固定留槽，无图标的行姓名也从同一 x 起排；图标规则回滚为开国 `iconKings`、断代/改朝 `iconWar`，其余行空槽 |
+| 定位图标 | `iconCity` → `iconCitySelect` → `iconArrowDestination` 三级回退，键 20×20（图标 16px 居中） |
+| 世系窗口 | `ClanLineageWindow` 改画布级浮层：宽 `画布宽-20`、高 `画布高-20`（无上限）；标题条 32px；工具区压到 `ChromeHeight = 92` 四行 + 18px 状态行；其余全给画布 |
+| 页签简化 | 氏族页签里不再建画布，只留「打开世系图」整宽按钮 + 一行提示；点「世系图」页签即弹满屏窗口；历代宗子行定位改为打开满屏窗口并把该人居中 |
+| 遮挡 | 打开原版人物面板前先 `Close()` 浮层，否则 0.72 遮罩压住面板 |
+| 文案 | 新增 `cn_lineage_open_window`、`cn_lineage_open_hint`、`cn_lineage_summary`（66 → 69 键） |
+| 决策 | 见 `docs/DECISIONS.md` D26（同时取代 D25 的「删逐行图标 / 箭头图标」与 D24 的窗口尺寸） |
+| 验证 | 整树编译 0 error / 0 warning，`run-checks` 全绿（推演 446 通过、账本 253 断言、双语 69 键）；**未实机验收** |
+
+### 4.8 从 FamilyTree 模组借来的节点信息与代际标签（同日追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户指路 `Mods/0.51.+数据流家庭树FamilyTree_0.4.0/FamilyTree_0.4.0`，让我看它有什么可借鉴 |
+| 卡片 | 节点 64×88 三行：姓名 9pt / 生–卒 7pt（在世写「今」，未知写「?」）/ 身份 8pt；数据取自 `KinNode.birth`、`deathYear`、`alive` |
+| 代际标签 | `RenderLayerLabels` 在每层最左侧标「上 2 代 / 焦点 / 下 1 代」，固定字号不随缩放变小；层带按 `ClanLineagePosition.layer` 分组取 minX 与 y 中位 |
+| 未采纳 | 它的「一代超过 12 人换列」（`MaxRowsPerGenerationColumn`）、每节点一个 GameObject + 每条边一个 Image 的渲染、中键平移/线性缩放；理由见 D27 |
+| 文案 | 新增 `cn_lineage_now`、`cn_lineage_gen_focus`、`cn_lineage_gen_up`、`cn_lineage_gen_down`（69 → 73 键） |
+| 决策 | `docs/DECISIONS.md` D27 |
+| 验证 | 整树编译 0 error / 0 warning；**未实机验收**（生卒年字号 7 在手机上是否可读、层标签会不会压住最左节点） |
+
+### 4.9 同代人数过载的「…」折叠（同日追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户：「人数多了之后，剩下的就变成三个点那种待展开的状态」——否掉 D27 的「代际换列」 |
+| 逻辑 | `Code/Utils/ClanLineageCollapse.cs`：按层裁剪，额度 = `DefaultCap`(14) × (1 + 该层已展开批次数)，保留离焦点 x 最近的，其余收进左/右两个标记 |
+| 流程 | `ApplyFocus` 里排两次版：第一次拿层号与 x → `ClanLineageCollapse.Apply` → 第二次用裁剪后的集合重排，标记落在被折叠人群的位置 |
+| 标记 | id 从 `MarkerBase = -1000000` 往下；卡片显示「…」+「+N」；点击 = `ExpandLayer(layer)` 多放一批，不换焦点 |
+| 提示 | 标题栏追加「已折叠 N 人」（`cn_lineage_collapsed`），否则用户会以为族里只有这些人 |
+| 状态清理 | `_layerExtra` 换族/回始祖时清空，同族重开保留 |
+| 文案 | 73 → 74 键 |
+| 决策 | `docs/DECISIONS.md` D28 |
+
+### 4.10 工具区错位 32px 与定位键图标（同日追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户：「（定位键里）这是个什么东西啊」「世系图右上角这两个按钮好像重叠了」 |
+| 图标根因 | 0.51.2 的 `ui/Icons/iconCity` 是**白底人物半身像**，真小镇是 `ui/Icons/iconCitySelect`（棕屋顶+红旗）；回退链改为 `iconCitySelect` → `iconCity` → `iconArrowDestination` |
+| 重叠根因 | `ClanLineageCanvas.Create` 把组件挂在**视口**上，`ClanLineageWindow.Build` 却 `Place(_canvas.transform, …)`，被挪的是视口，根（工具区+状态行）留在 frame 原点 → 工具区整体上移 32px、左移 8px，「搜索」正好压在标题条的「关闭」上 |
+| 修法 | `ClanLineageCanvas` 新增 `internal RectTransform Host`（根）；窗口改 `Place(_canvas.Host, Margin, TitleHeight, …)` |
+| 决策 | `docs/DECISIONS.md` D29 |
+| 验证 | 整树编译 0 error / 0 warning；`run-checks` 全绿（推演 458、账本 253 断言、资源 437/42/604、双语 74 键）；**未实机验收** |
+
+### 4.11 传承核查页两行行 + 世系图中键拖动（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m01567：「感觉完全是在平铺……怎么连在位的数字都没有了」「定位按钮怎么还是这个白色的城市图标」「搜索和退出重叠还是没解决」「世系图改成中键拖动」 |
+| 「在位」消失 | 姓名与年表挤在同一行（9pt / 行高 17 / Wrap+Truncate），折行后第二行被裁；改行高 30，年表独占第二行 |
+| 「没变化」真相 | `CompiledMods/一米_中文名.dll` mtime `20:08:05` 早于 `Code/UI/*.cs` 的 `20:18:57–20:19:05`：D29 的图标与归位修复没进那次编译，必须重启游戏 |
+| 视觉层级 | 列头 22px 深色带 + 金色 1px 底线；行间 9px 分隔带 + 细线；页脚 22px 窄行，可点的「导出文本」染淡金底 |
+| 中键拖动 | `IsPanButton`：中键始终可拖；左键仅 `Input.touchCount > 0` 时可拖；`OnPointerClick` 只认左键；提示文案改「中键或单指拖动 · 滚轮/双指缩放 · 单击换焦点 · 双击查看」 |
+| 结构根治 | `ClanLineageCanvas` 组件改挂 `cn_lineage_canvas` 根（`transform == Host`），不再挂视口 |
+| 图标 | 资产里确无「红色定位针」：25307 个 Sprite + 名字正则 + 350 枚偏红图标扫描均无图钉；游戏自己的「城镇」页签就是 `iconCitySelect` |
+| 决策 | `docs/DECISIONS.md` D30 |
+| 验证 | 整树编译 0 error / 0 warning；推演 463 通过 / 0 失败；账本 16 用例 253 断言；资源 437/42/604；双语 74 键；**未实机验收** |
+
+### 4.12 定位键换成真·红色图钉 iconGPS（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m01758/m01759 只发两张图：一枚红色图钉特写 + 全屏截图红框标出它在城市窗口左下角。D30 里「资产里没有图钉」的结论是错的。 |
+| 找到它 | 截屏取图钉主色 (200,48,48)，在 `resources.assets` 全量 Sprite（8–80px）里筛「近色 ±26 ≥40 像素 + 浅灰 ≥10 + 红重心在浅灰之上」→ 11 个候选，命中 **`iconGPS`**（28×28，红圆头 + 中间镂空 + 收尖 + 白灰底座）。 |
+| 为什么之前扫不到 | 名字正则 `pin\|locat\|center\|focus\|zoom\|goto` 零命中——它叫 GPS；且 `CityWindow.cs` 里没有这个按钮，反编译源码读不到。 |
+| 资源路径 | `ui/icons/icongps`（Unity 路径大小写不敏感），游戏内 `SpriteTextureLoader.getSprite("ui/Icons/iconGPS")`。路径表在 `worldbox_Data/globalgamemanagers` 的 ResourceManager（`m_Container`，11319 条），不在 `resources.assets`（那里的 `env.container` 全是空）。 |
+| 读 UI 图标的坑 | Unity UI 的 `Image` 是 MonoBehaviour，assets 里没有 `type=="Image"` 对象，硬读报 `Expected to read 136 bytes, but only read 32 bytes`；要按 4 字节对齐扫 PPtr（fileID==0 + pathID 命中对象表）。 |
+| 改法 | `Code/UI/ClanHistoryTab.cs`：`MakeLocateButton` 不再 Instantiate `SimpleButton.Prefab`，改 `new GameObject(..., RectTransform, Image, Button)`；22×22（`LocateSize`）、深色方钮 `LocateButtonColor=(0.16,0.17,0.14,0.92)`、`ColorTint` 三态；图钉 24px（`LocateIconSize`，外溢 1px，图钉自带留白看不见）；回退链 `iconGPS` → `iconCitySelect` → `iconArrowDestination`。 |
+| 为什么底色改深 | 红图钉压在红 `SimpleButton` 上糊成一片，认不出是图钉。 |
+| 决策 | `docs/DECISIONS.md` D31 |
+| 验证 | 整树编译 0 error / 0 warning；推演 463 通过 / 0 失败；账本 16 用例 253 断言；资源 437/42/604；双语 74 键（未新增键）；**未实机验收，须重启游戏重编 DLL** |
+| 预览 | `.workbuddy/shots/locate-icon-preview.png`（旧红钮+小镇 / 新深钮+图钉 / 1x 2x 实际尺寸）、`.workbuddy/shots/icon-gps-28.png` |
+
+### 4.13 定位键融进面板、关系改汉字排行、名号列留位（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m01976：定位键「旁边的颜色」要融进面板、只留图标；关系改成有代入感的「长子 / 次子」；UI 给未来的君王、诸侯王名号（周宣王、周武王）留位。 |
+| 定位键 | `Code/UI/ClanHistoryTab.cs`：`background.color = (1,1,1,0)`（全透明但仍接点击，命中按矩形不看 alpha）；`button.targetGraphic = icon`，悬停/按下只染图钉；尺寸仍 22×22 钮位、24px 图钉。 |
+| 关系词 | 新增 `Code/Utils/KinTermText.cs`：`ForBirthOrder(2,false)` → 「次子」，1/3/10/21 → 长子/三子/十子/二十一子，>99 退回「第 N 子」；`Normalize` 把旧档的「第 2 子」翻回来。 |
+| 旧档怎么办 | `LineageReport.Build` 显示/导出一律过 `Normalize`。**不改写存档**：账本 JSON 是玩家资产，改写要牵动版本与回滚；纯函数翻译零风险。 |
+| 名号列 | 新增 `Code/Utils/KingTitles.cs`：`Compose(era, posthumous)` 把单字谥补成「宣王」「武王」，年号在前用「 · 」连；`ReignRecord.Title` 改为调用它。`KingdomLineageTab` 按 `summary.hasTitles` 决定列头是否出现第三列，列宽 `TitleWidthMax = 64f`（或 28%），右对齐贴关系列左 6px。 |
+| 为什么列现在是空的 | 谥法判据未定（BACKLOG N20 / K5 仍是 idea，用户说不急）。只做通道：日后账本填入 `posthumous`，列自动出现。 |
+| 决策 | `docs/DECISIONS.md` D32 |
+| 验证 | 整树编译 0 error / 0 warning；推演 533 通过 / 0 失败（新增 `Tools/sim/LineageTextSim.cs` 22 条）；账本 16 用例 253 断言；资源 437/42/604；双语 74 键；**未实机验收，须重启游戏重编 DLL** |
+| 预览 | `.workbuddy/shots/lineage-relation-title-mock.png`（名号列 + 长子/次子 + 定位键改前改后） |
+
+### 4.14 每任一行「在位纪略」折叠（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m02174：谥号要结合国名、在位国土、战争胜负，还得配词库；预计在面板上给每一任一个默认可折叠的按钮，展开显示在位期间的国家数据、战争胜负与战损比。 |
+| 本轮范围 | 只做「数」与「折」，不做谥号本体（词库 + 判据仍在 BACKLOG N20/K5）。 |
+| 疆域与人口 | 即位时记 `reignCities`/`reignPopulation`（原有）；卸任快照在新王即位那一刻补写进上一条记录（`previous.endCities/endPopulation`）。现任行缺 end，`LineageReport.Build` 实时读 `countCities()`/`getPopulationPeople()` 补上。 |
+| 战事采集 | 新增 `Code/Patches/KingdomWarPatch.cs`：`Kingdom.wonWar/lostWar/madePeace` 三个 postfix → `LineageLedger.RecordWarOutcome(kingdom, war, outcome)`。只写「最后一条记录且 `record.toId == kingdom.data.kingID`」那条；阵亡按 `war.isAttacker(kingdom)` 取我方/敌方。 |
+| 统计口径 | 战事记在**战事结束时在位的君主**名下（跨任不分账——游戏没有逐兵记录，插值等于编数据）；未收场的战争只在现任行显示「进行中 N」，不进胜负和。 |
+| 旧档 | 新字段 `statsKnown` 默认 false，展开显示「本模组记账之后才有统计（旧档无数据）」，不显示一排 0。 |
+| 文案 | 新增 `Code/Utils/ReignStatsText.cs`：`Cities`/`Population`/`Territory`/`Wars`/`Ratio`/`Losses`/`Unknown`/`Note`，战损比一位小数手拼（避开逗号小数点 locale）。 |
+| UI | `Code/UI/KingdomLineageTab.cs`：行尾固定 `ChevronWidth = 14f`（▲ 收起 / ▼ 展开，展开时金色；不用 ▸/▾——中文字体缺这两个字形，实测出豆腐块），名号列与关系列整体左移；整行可点切换；展开行下方插 `AddReignStats` 四行明细（疆域 / 人口 / 战事 / 战损），高 `StatsLineHeight*4 + StatsPadding`、底色 `StatsBandColor`。`Refresh(false)` 保证展开不跳回顶部；展开键 `toId:year:index`，换王国清空。 |
+| 导出 | `LineageReport.Export` 主表后新增「在位纪略（供定谥参考）」段，含两行体例说明（战事归属、比例读法）。 |
+| 决策 | `docs/DECISIONS.md` D33 |
+| 验证 | 整树编译 0 error / 0 warning；推演 585 通过 / 0 失败（新增 `Tools/sim/ReignStatsSim.cs` 18 条；另有同日并行的谱系重构新增用例）；账本 17 用例 273 断言（新增 WarChronicle）；资源 437/42/604；双语 74 键；**未实机验收，须重启游戏重编 DLL** |
+| 预览 | `.workbuddy/shots/reign-chronicle-mock.png`（折叠态 / 展开态对照，非实机截图） |
+
+---
+
+### 4.15 谱系连线按房分组、三级台阶与分色（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m02585/m02586：连线混乱、有横穿与并拢（明明不是同一父母却是堂亲）、层间距太近、不同线颜色划分不明显。 |
+| 病根 | ①逐边画线，横线 y 一律取「父底到孩子顶」的正中，同层所有家庭共用一条横线，视觉上成了贯穿全图的总线；②`LayerGap` 只有 108，卡片高 88，只剩 20px 容横线与台阶；③`BranchColor` 沿 parentOf 溯到根再取色位，而全族共一个始祖，于是全图一个颜色。 |
+| 归组 | `Code/UI/ClanLineageCanvas.cs` `BuildIndexes`：先用 `parentOf`+`bestRank` 给每个孩子只选一条边（`KindRank` 父系 0 / 母系 1 / 其它 2，单遍 O(n)），再按父级分组；只有同父级的孩子共享一条横线，横线只跨本组 x 区间（含父级 x），不再横贯整层。 |
+| 台阶 | 横线高度取 `top - 14 - (i%3)*10`（按父级 x 序轮换），并 `Mathf.Clamp` 在 `parentBottom+6` 与 `top-4` 之间；相邻两家的横线不会重合到一条。 |
+| 分色 | `GroupColor(pParentId)`：色位按父级分配（`_branchSlots` 0..7 循环），同一父母同色、堂亲各色；调色板 `BranchPalette` 八色（琥珀/天青/竹绿/藕荷/紫藤/秋香/松石/缃色）。 |
+| 间距 | `LayerGap` 108 → 158（卡片 88，空档 70）。 |
+| 层标签 | `MakeLayerLabel` 给 Text 加 `Outline`（0.05/0.04/0.03, 0.95；偏移 1,-1）当衬底，浮在卡片上也读得清；仍 `SetAsLastSibling`。 |
+| 事故 | 用 read-全文 + write-全文 回写时 read 返回被截断（回到 1157 行），该文件丢掉 `SpatialIndex` 其余方法、`AxisComparer`、`ClanLineageInputBlocker`、`ClanLineageGeometry`、`ClanLineageNode` 约 250 行。git 无历史可回滚，改用 `ilspycmd` 反编译 `CompiledMods/一米_中文名.dll`（20:55 版）取回结构，重写为 idiomatic C#（节点 64×88、头像 28px、姓名 9pt 生卒 7pt 身份 8pt 坐标、`iconClanList` 占位、`cn_lineage_hit` 命中层等原值）。 |
+| 附带修复 | `Code/UI/ClanPanelUi.cs` 补 `using UnityEngine.Events;`（`Plate` 用 `UnityAction`）；`Locales/ch.json`、`cz.json` 末尾多一个逗号导致 JSON 非法，已删。 |
+| 决策 | `docs/DECISIONS.md` D34 |
+| 验证 | 整树编译 0 error / 0 warning；推演 631 通过 / 0 失败；账本 20 用例 326 断言 0 失败；资源 437/42/604；双语 ch、cz 各 74 键；**未实机验收，须重启游戏重编 DLL** |
+
+---
+
+### 4.16 页签被拉成大板、字与金线全不见（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m02830（实机截图，历代宗子页）+ m02831「git 有历史，然后关于UI你好像整砸了」：顶部两块巨大空白板，没有任何字。 |
+| 取证 | 反编译 `CompiledMods/一米_中文名.dll`（22:38 那版，类型全名 `Chinese_Name.ui.ClanHistoryTab`，注意是小写 `ui`）：`BuildContent`/`MakeSwitchButton`/`ApplySwitchLook` 与源码逐行一致 ⇒ 字与金线的子物体**确实建出来了**。运行日志在 `C:/Users/lz/AppData/LocalLow/mkarpenko/WorldBox/Player.log`，无任何运行时异常。像素量算（约 2.27 px/单位）：两块板各约 103×44 单位、左板底色 (57,49,38) 正是 `LacquerRaisedColor` 压面板底、右板 (83,88,77) 正是白 0.06 压面板底 ⇒ 板子就是页签本身；子物体所在区域颜色只有底色 8 种、无金色像素。 |
+| 病根 | `cn_switch_row` 挂了 `HorizontalLayoutGroup` 且 `childControlWidth/Height = false`，布局组不接管子物体尺寸，页签保留默认 `sizeDelta(100,100)` 被拉成大板；板内 label 与 `cn_switch_rule` 定位在板内左上 60×16 的一小块，被 100×100 的板子与后续行盖住/挤出可见区（面板建得早时 `LocalizedTextManager.current_font` 可能还没挂上，字也会空白）。 |
+| 修法 | 页签不进布局组：`cn_switch_row` 只留 RectTransform + LayoutElement（`TabRowHeight = 26`），两个 `SwitchWidth = 66`/`SwitchHeight = 22`/`SwitchGap = 6` 的板子用新增的 `PlaceSwitch(button, x)` 绝对定位在 x=0 与 x=72。`MakeSwitchButton` 显式设 `sizeDelta`，字改用 `ClanPanelUi.AnchoredText` 铺满整块再居中（`cn_switch_label`，Overflow/Truncate，关掉 bestfit），金线固定在 `SwitchHeight - 1`。`ApplySwitchLook` 与 `Refresh` 每次都对一遍字体（`if (label.font == null) label.font = LocalizedTextManager.current_font;`）与配色。 |
+| 决策 | `docs/DECISIONS.md` D35 |
+| 验证 | 整树编译 0 error / 0 warning；推演 631 通过 / 0 失败；账本 20 用例 326 断言 0 失败；资源 437/42/604；双语 ch、cz 各 74 键；**未实机验收，须重启游戏重编 DLL** |
+
+---
+
+## 五、代码地图
+
+| 文件 | 职责 | 挂接点 |
+|---|---|---|
+| `Constants/DataS.cs` | 全部自定义数据键 | — |
+| `Constants/LineageRules.cs` | 开关、规模、五服阈值 | — |
+| `Utils/LineageRuleCore.cs` | 继承排序、性别方向、族属、立族、绝嗣排序、五服判定（纯逻辑） | — |
+| `Utils/LineageRanker.cs` | `Actor` ↔ `HeirCandidate` 适配 | — |
+| `Utils/ExtinctionFinder.cs` | 绝嗣候选：女系后代 → 孙辈 → 城主 | — |
+| `Utils/KinUtils.cs` | 亲属、姓氏、族姓、法理层级、宗支命名 | — |
+| `Patches/PatriarchyPatch.cs` | 记父母、出生定族、记本宗、家族改父系 | `setParent1/2`、`applyParentsMeta` |
+| `Patches/ActorNamePatch.cs` | 定姓次序 | `getName` |
+| `Patches/ActorAgeNamePatch.cs` | 一岁定族与族姓对齐 | `updateAge` |
+| `Patches/ClanLineagePatch.cs` | 建族写族姓、校正已入族者、收三代、入族即同姓 | `ClanManager.newClan`、`setClan` |
+| `Patches/ClanFoundingPatch.cs` | 成年无族：归宗 → 入别支 → 别子立族 | `updateAge`、`setClan` |
+| `Patches/ClanSuccessionPatch.cs` | 宗子按宗法顺序继承、记录历代代际、大宗即君统 | `getNextChief`、`setChief`、`Kingdom.setKing` |
+| `Patches/KingdomSuccessionPatch.cs` | 王位继承、绝嗣立后、修 `royal_clan_id` | `getKingFromRoyalClan`、`getKingFromLeaders`、`setKing`、`KingdomBehCheckKing.execute` |
+| `Patches/ClanSizePatch.cs` | 规模 24/48/96 与特质文案 | `ClanTraitLibrary.init`、`getMaxMembers` |
+| `Patches/MarriagePatch.cs` | 发妻、女性夫族 | `setLover` |
+| `Patches/ClanBranchSplitPatch.cs` | 五服别族 | `setChief` |
+| `Patches/ClanWindowTabPatch.cs` | 注入世系页签 | `ClanWindow.showStatsRows` |
+| `UI/ClanPanelUi.cs` | 字体、配色、左上角锚定文本、原版统计行 prefab 封装 | — |
+| `UI/ClanScrollList.cs` | 页内 ScrollRect + RectMask2D + 细指示条，高度跟随窗口视口 | — |
+| `UI/ClanHistoryTab.cs` | 页签、独立历代表（自绘两列 + 图标定位）与画布入口 | — |
+| `UI/KingdomLineageTab.cs` | 传承核查表：页内滚动、自绘两列、导出 | — |
+| `UI/ClanLineageCanvas.cs` | 独立画布、手势、搜索、聚焦导航、可视头像池与连线 | — |
+| `UI/ClanLineageWindow.cs` | 世系图独立大窗：遮罩、九宫格原版边框、内嵌画布 | — |
+| `Utils/ClanLineageGraph.cs` / `ClanLineageLayout.cs` | 始祖完整后代 DAG 与稳定分层布局 | — |
+| `Utils/ClanLineageScope.cs` | 焦点 ±N 代诱导子图与折叠边界计数（纯逻辑） | — |
+| `Utils/KinshipCore.cs` | 亲等判定纯逻辑：谱系图、共同祖先、称谓表 | — |
+| `Debug/LineageLedger.cs` | 谱系节点表 + 每国继位流水 + JSON 落盘 | — |
+| `Debug/LineageReport.cs` | 账本转表格行 + 导出 txt | — |
+| `Patches/LineageLedgerPatch.cs` | 交接、最终快照、存档与世界隔离 | `setKing`、`destroyObject`、`loadData`、`saveWorldToDirectory`、`generateNewMap`、`finishMakingWorld` |
+| `Patches/KingdomWindowLedgerPatch.cs` | 王国面板「传承核查」入口 | `KingdomWindow.showStatsRows` |
+| `Patches/KingdomFoundingPatch.cs` | 开国性别门槛（男性代立）、建国即立族 | `City.makeOwnKingdom`、`KingdomManager.makeNewCivKingdom` |
+| `UI/SuccessionLogWindow.cs` | 传承核查浮层：列表、导出、关闭 | — |
+
+工具：
+
+| 路径 | 用途 |
+|---|---|
+| `Tools/build/ModBuildCheck.csproj` | 引用 Publicized 程序集编译模组整树 `.cs`，排除 `bin/obj`；不要恢复为只编 `Code/` |
+| `Tools/sim/SuccessionSim.csproj` + `Program.cs` | 规则推演，链接 `LineageRuleCore.cs` 本体 |
+| `Tools/ledger-sim/LedgerSim.csproj` | 链接真实账本代码；`LEDGER_SIM` 隔离游戏类型替身 |
+| `scripts/verify-ledger.ps1` | 独立账本回归入口 |
+| `Tools/scripts/run-checks.ps1` | 整树编译 + 规则/图谱 + 账本 + 资源，退出码可接 CI |
+| `Tools/scripts/verify-build.ps1` | 只编译 |
+| `Tools/scripts/validate-assets.ps1` | 只校验资源与本地化 |
+
+---
+
+## 六、规则摘要
+
+**继承顺序**（父系/母系每档先取本性别，平权不分性别）
+
+- 君统（王位）：嫡出 → 庶出 → 承重孙 → 同父弟 → 侄 → 同代 → 族内其余 → 异性兜底。
+- 宗祧（非皇家族长）：嫡出 → 庶出 → 承重孙 → 侄 → 下代其余；不承同辈、长辈或女性，无人可立时回退原版作尊长摄理。
+- 两者共用 `LineageRuleCore`，通过 `SuccessionKind` 区分，详见 D22；皇家氏族同步国君的既有例外见 D21。
+
+成人优先只在当前继承档内生效：有合格子女时子女档优先于成年旁支；无可继承子女时，后续亲属档仍优先成人。
+
+**性别方向**：`elf` 平权；文化带 `matriarchy` 为女系；其余（人类、矮人、兽人）父系。
+
+**族属**：父系随父、母系随母，不看爵位；只有精灵按法理层级（国王 3 > 城主 2 > 宗子 1 > 平民 0）。
+
+**立族**：统治者立族；成年无族者按「本宗有位 → 归宗；否则入别支；都满 → 别子立族」。
+
+**五服别族**：宗子更替时，距始祖满五世、非宗子直系的旁支分出，另立小宗，每次最多一支。
+
+**绝嗣**：女系后代 → 女系孙辈 → 本国城主；不裂国，不做过继改姓。
+
+**规模**：24 / 48 / 96，无特质兜底 48。宗子子女不占名额。
+
+---
+
+## 七、数据契约
+
+22 个键，全部在 `DataS`，禁止别处硬编码。
+
+| 组 | 键 |
+|---|---|
+| 血缘 | `father_id`、`mother_id`、`primary_partner_id`、`spouse_clan_id` |
+| 族 | `clan_surname`、`origin_clan`、`ever_clan`、`branch_clan` |
+| 宗支 | `parent_clan_id`、`founder_generation`、`clan_tier`、`chief_generations` |
+| 宗子快照 | `last_chief_{id,father,mother,partner,generation}` |
+| 国王快照 | `last_king_{id,father,mother,partner,generation}` |
+
+快照存在的原因：国王或宗子死亡后 `Actor` 会被销毁，届时无法再从 `getParents()` 反推亲子关系。
+
+---
+
+## 八、校验
+
+```powershell
+Tools/scripts/run-checks.ps1            # 整树编译 + 规则/图谱 + 账本回归 + 资源
+Tools/scripts/run-checks.ps1 -Verbose   # 打印每条用例
+```
+
+通过标准：编译 0 error 0 warning；推演 0 失败；资源 OK。
+
+最近一次（2026-11-04，修复 `LEDGER_SIM` 类型冲突后、整树编译口径下复跑）：
+
+| 步骤 | 结果 |
+|---|---|
+| build | 0 error，0 warning |
+| succession-sim | 规则、亲等、宗祧、图和布局，含 300 例模糊；432 通过 / 0 失败 |
+| ledger-sim | 真实账本源码与对象替身；16 用例、253 断言、0 失败 |
+| assets | 437 词库、42 命名文件、604 生成器、双语键对齐 |
+
+这些只能证明「编译过、规则自洽、资源完整」，不证明游戏里行为正确。
+
+---
+
+## 九、实机验证清单
+
+### 宗法规则
+
+- [ ] 新建世界第一座城立族：族名是否等于始祖姓
+- [ ] 国王生 3 个孩子：是否都在族内
+- [ ] 国王死亡：继位者是否为子而非最年长的弟弟
+- [ ] 国王留下未成年子女与成年远房同宗成员时，王国面板继承人是否仍显示亲生子女
+- [ ] 王国面板「继承人」与实际继位是否为同一人
+- [ ] 连续传三代：族内是否仍同姓
+- [ ] 建族瞬间随母姓的子女是否被改回族姓
+- [ ] 杀光 3 城王国的王室：国家是否仍完整，新王是否优先来自皇族女性子嗣
+- [ ] 读旧档：第一次继承是否按族内长幼而非 `created_time`
+- [ ] 氏族特质提示是否显示「小宗 / 大宗 / 强宗」
+- [ ] 满员氏族的新生旁支成年后是否归宗或另立别支
+- [ ] 加速到五代以上：旁支是否在宗子更替时分出小宗，新族名是否形如「徐子安氏」
+
+### 世系页（新画布待实机验收）
+
+- [ ] 新世界始祖向下多代多支完整；宗子更换与始祖死亡不改根
+- [ ] 跨族后代保留、通婚双亲边完整、同人不重复、未知性别原生槽不丢边
+- [ ] 父母销毁后仍连接，存档重载一致，切世界不混入旧人物
+- [ ] 旧档缺始祖/关系明确提示；任职序不生成血缘边
+- [ ] 历代表姓名/右列打开活人，独立定位按钮切图居中
+- [ ] 姓名/ID 搜索、重名下一个、当前所选、回始祖与全图可用
+- [ ] 横纵拖动和滚轮缩放正常，拖动不误开人物，外层滚动不抢画布输入
+- [ ] 手机单指/双指、双指改单指不跳动；按钮与搜索优先，不穿透世界
+- [ ] 深宽图无截断、缩略点击恢复可读；窄窗和卡片边缘不裁切
+- [ ] 原版 tooltip 与活人窗口正常；死者显示姓名/卒年与无头像提示
+- [ ] 切页、关窗重开、切氏族时数据、根与焦点正确
+- [ ] 默认打开是否只画焦点上下两代，焦点居中且节点可读；「另有多少祖先/后代未显示」数字是否合理
+- [ ] 单击换焦点是否跟手（约 0.28 秒延迟），双击是否打开人物面板而不是只换焦点
+- [ ] 上代+/下代+ 逐层展开到 6 代是否仍可读，返回是否回到上一个焦点，全图能否切回整树
+- [ ] 「放大」大窗是否与画布同族同焦点，背景云纹/工字纹是否被拉伸成糊边，遮罩是否挡住底下的世界输入
+- [ ] 大窗里 Esc / 关闭 / 切族 / 打开人物面板后是否收起，重开是否保留展开层数
+
+### 传承核查
+
+- [ ] 王国面板统计区是否多出「传承核查」一行，文案是否为中文而不是 `cn_succession_log`
+- [ ] 点右列是否弹出浮层，点左列无反应（原版行为，只有值可点）
+- [ ] 浮层遮罩是否挡住底下的游戏输入，点空白是否关闭
+- [ ] 摘要是否显示「继位 N 次（有族谱记录 N 次）· 共 N 世」与现任国王
+- [ ] 表头八列是否对齐，行内文字是否被截断
+- [ ] 「世」列：父传子是否 +1，兄终弟及是否不变，改朝是否回到第 1 世
+- [ ] 同一人二次在位是否标出「（复辟）」
+- [ ] 「名号」列在全空时是否整列隐藏（本轮应当隐藏）
+- [ ] 杀一个国王：新记录是否出现，关系是否为子/弟，标「直系」还是「断代」
+- [ ] 连杀两代让王位落到侄子：关系是否为「侄」，是否标「断代」并变色
+- [ ] 让堂亲继位：关系是否给出「堂兄/堂弟」，应带共祖名
+- [ ] 皇族灭、城主继位：关系是否为「无共同祖先」
+- [ ] 列表超出可视区能否拖动/滚轮滚动
+- [ ] 点导出：文件是否落在存档目录，名字是否为「传承核查_<王国>_第N年.txt」，记事本打开是否不乱码
+- [ ] 存档、读档后账本是否还在（存档目录里是否有 `cn_lineage_ledger.json`）
+- [ ] 新建世界后账本是否清空
+- [ ] 长局（几十任国王、上百行）能否在页内上下拖动，松手是否停在手指位置，右侧细指示条是否随位置移动
+- [ ] 每行左缘是否对齐（开国/战争图标已删，关系只靠配色）
+- [ ] 窄窗（宽约 180）时关系列是否仍不压到左列文字
+- [ ] 点「导出文本」整行（含文字）是否都能触发导出
+
+### 历代宗子页（本轮改造）
+
+- [ ] 行是否分两行：第一行姓名 + 右列「第 N 世」，第二行年份与在位；姓名与代际是否不再重叠
+- [ ] 右侧定位键是否是小箭头图标（不再是红色大按钮），手机上 16px 是否点得中
+- [ ] 列表能否上下拖动；切页、关窗重开、换族是否回到顶部
+- [ ] 点姓名是否打开人物面板；拖动行是否不误触；点定位是否切到画布并居中
+
+---
+
+## 十、已知缺陷
+
+### 本次新画布的验收与边界
+
+1. 新画布尚未运行真实游戏，鼠标/触控、窗口输入隔离、原版头像与 tooltip、最终排版均需按第九节实机验收。
+2. 旧档未记录且已销毁的人物关系无法恢复；缺始祖快照仅 UI 占位，不猜测关系。
+3. 死者头像快照、支路折叠、原版普通成员行独立定位按钮尚未实现。普通成员可通过姓名/ID 搜索或游戏当前所选定位，历代宗子行已有独立按钮。
+4. 历代表表头与右列、窄窗定位按钮布局仍需实机确认；行奇偶色已按数据序号明确调用原版 API。
+5. 页签注入依赖内部结构，版本兼容层与启动自检未做；只复用无内容隐藏页签。
+6. 人员谱系随世界历史增长，尚无压缩/归档。新增档案未接入承重孙排序适配器，不能声称该规则缺口已解决。
+
+旧宗子主干、临时在世根、按任职序串祖先、固定深度/节点/子女数截断与横向压扁已移除。死亡前采集、原生父母槽和切世界隔离已接入；无可靠始祖代数时不按当前成员最小代数猜测。
+
+### 传承核查专项
+
+独立编号，避免打乱上面按严重度排的序号。
+
+| 级别 | 问题 |
+|---|---|
+| P0 | **完全没进过游戏。** 统计行反射签名、浮层 Canvas、导出落盘、存档生命周期钩子，任一处对不上都是静默失效：屏幕上只是「没出现这一行」或「点了没反应」。实机第一件事就是按第九节清单逐条走 |
+| P0 | **`showStatRow` 靠反射。** 真实程序集里是 `internal`，直接调用会 `MethodAccessException`。签名一变（加参数、换类型）就取不到方法，日志里只会有一行 warning |
+| P1 | **旧档第一次交接判不深。** 前任的祖辈只有他自己加冕时被拍过才有；读旧档后的第一笔最多判到子/弟/侄，堂亲以上显示「共祖未知」 |
+| P1 | **账本只增不删。** 每国流水上限 400 条，但谱系节点表没有上限，长局会持续增长 |
+| P1 | **截断后序号重排。** 超过 400 条时丢最早的记录并重排 seq，前后两次导出对不上号 |
+| P1 | **浮层尺寸写死。** 面板 980×700、行宽 928，按 1920×1080 参考分辨率匹配；超宽屏或极窄窗口下可能出血 |
+| P2 | **称谓只取一条血缘路径。** 两边有多个共同祖先时只认「代数和最小 + 父系优先」那一条，不枚举全路径 |
+| P2 | **`LineageReport` 与 `SuccessionLogWindow` 有重复的氏族名查询逻辑**（`RoyalClanName` / `RoyalClan`），应合并 |
+
+### 本次已通过的静态与回归检查
+
+- build：0 error / 0 warning。
+- succession-sim：规则、亲等、宗祧、图与布局、焦点视野共 446 断言通过，含 300 例模糊、700 层深链与宽支。
+- ledger-sim：链接真实账本/谱系代码与最小游戏对象替身，16 用例、253 断言、0 失败，覆盖存读档、死亡/复活、世界切换隔离与重复替换写盘。
+- assets：437 词库、42 命名文件、604 生成器，简繁体键对齐，并检查 UI 实际引用键。
+- 入口：Tools/scripts/run-checks.ps1；独立账本入口 scripts/verify-ledger.ps1。
+
+本次未运行游戏或手机触控验收，未提交、发布。
+
+### 规则层
+
+| 项 | 说明 |
+|---|---|
+| 五服触发时机 | 只在 `setChief` 检查，宗子长寿或永生则永不分宗。可加「每 20 年一次」的兜底检查 |
+| 分宗积压 | 每次只分一支，深代旁支可能积压。可在无旁支可立时放宽到多支 |
+| 分宗深度 | `MoveDescendants` 只带 4 代，更深的留在原族。要么加深，要么明确写规则 |
+| 王室候选池 | 小宗成员不能继承大宗王位（`fitToRule` 只看本族），王朝候选会变窄。需要确认是否符合预期 |
+| 双分宗叠加 | 五服（`setChief`）与满员别支（`updateAge`）可能短时间内各产生一族 |
+| 旧档宗支 | `parent_clan_id` / `clan_tier` 在旧族上不存在，旧档小宗会被当成大宗显示 |
+
+### 世系页下一步
+
+- 首先按第九节验收新世界与旧档，重点检查跨族后代、通婚双亲边、死亡后重载、手势与外层滚动；再验焦点分代与独立大窗（默认两代、单击换焦点、双击开人、九宫格边框、大窗收起时机）。
+- 再补死者头像快照、支路折叠、普通原版成员行的独立定位按钮。
+- 主要文件：Code/UI/ClanLineageCanvas.cs（输入/可视池/几何/焦点导航），ClanLineageWindow.cs（大窗），ClanHistoryTab.cs（原版窗口接入）；Code/Utils/ClanLineageGraph.cs、ClanLineageLayout.cs、ClanLineageScope.cs（纯逻辑）。
+
+### 两个列表页（本轮改造）
+
+| 项 | 说明 |
+|---|---|
+| P1 | 列表高度靠 `LateUpdate` 跟随窗口视口，窗口缩放的那一帧列表高度可能短暂不匹配 |
+| P1 | 行高固定（传承 17 / 宗子 28），字体放大或超长姓名只截断不换行；窄窗下右列按 35% 夹取，可能只剩几个字 |
+| P2 | 右侧指示条只有 3px，不可拖；滚动只能拖内容区 |
+| P2 | 传承核查页的行点击用「整行按钮 + 文字不接收射线」，若以后给行加 tooltip 要重新确认点击归属 |
+
+### 工程
+
+| 项 | 说明 |
+|---|---|
+| 拆分文件 | `ClanTabInjector`（注入）、`ClanTreeModel`（数据）、`ClanTreeView`（绘制）、`ClanHistoryView`（表格） |
+| 常量集中 | 布局尺寸、上限、缩放下限进一个 `ClanUiConst` |
+| 纯逻辑单测 | 根选择、代际、主干、折叠计数抽出来，接进 `Tools/sim` |
+| 版本兼容层 | 把 prefab 路径、反射字段、挂接方法名集中到一处，升级时只改那里 |
+| 启动自检 | 模组加载后打日志：页签是否注入、prefab 是否加载、补丁是否生效 |
+
+---
+
+## 十一、本次交接与建议接手顺序
+
+### 文档归并
+
+- 外层 `.workbuddy/memory/MEMORY.md` 的有效内容已合并到内层模组 `AGENTS.md`，包括双层目录、阅读顺序、路径预检、成批编辑、阶段校验、PowerShell 调用、并行边界、失败处理和谱系约定。
+- 原 MEMORY.md 保留为入口指引，不再保存重复的工程规则；日期日志不删除，作为历史记录。
+- 合并时修正旧记忆：编译范围是模组整树，不只 Code；君统/宗祧共用核心但档位有别；已完成的功能不再从旧记忆重新列为待开发。
+
+### 当前代码与验证边界
+
+- 新始祖后代图、跨族/死亡节点、双亲边、二维画布、搜索与定位已编码；简繁体与回归入口已接入。
+- 最新已记录的源码修复为本页首部的 `LEDGER_SIM` 类型隔离与整树编译覆盖。接手时首先确认这两项仍在，不能只凭此前 Code-only 校验判断启动可用。
+- 第八节记录此前全量结果；本次归并只修改文档，核对内容、路径与入口，不重跑编译或游戏，不把历史通过结果当成本次实机验收。
+- 没有提交或发布。旧档无法恢复的祖先、死者头像快照、支路折叠和普通成员行直达按钮的边界见第十节。
+
+### 下一步按顺序执行
+
+1. 确认整树编译与 `LEDGER_SIM` 宏隔离，运行 `Tools/scripts/run-checks.ps1`，留下本次结果。
+2. 实际启动游戏并查看 NML/模组日志，先验证编译、加载、补丁与世系入口。
+3. 用新世界与旧档执行第九节：未成年亲子继承、多代/跨族/双亲、死亡重载及切世界隔离。
+4. 复验鼠标、手机触控、外层滚动、窄窗、tooltip、关窗重开与切族，再按实际缺陷修复布局。
+5. 核心体验通过后，继续死亡头像、支路折叠与普通成员行定位，不先扩展年号或谥号。
+
+## 十二、交接检查表
+
+改完代码、离开之前：
+
+1. 规则变了 → 更新 `docs/SUCCESSION_SPEC.md` 或 `docs/CLAN_SPEC.md`，并在 `Tools/sim/Program.cs` 加用例。
+2. 新取舍 → 记进 `docs/DECISIONS.md`，附理由与放弃的方案。
+3. 新数据键、新挂接点 → 补进 `docs/LINEAGE_CHANGES.md` 与本文第五节。
+4. 修了本文第十节的缺陷 → 从清单删掉，并在 `docs/BACKLOG.md` 记一笔。
+5. 跑 `Tools/scripts/run-checks.ps1`，把结果写进 `.workbuddy/memory/YYYY-MM-DD.md`。
+6. 更新 `docs/BACKLOG.md` 的状态位。
+
+打包分发前删掉 `Tools/build/bin`、`Tools/build/obj`、`Tools/sim/bin`、`Tools/sim/obj`、`Tools/ledger-sim/bin`、`Tools/ledger-sim/obj`。

@@ -1,0 +1,152 @@
+[
+    {
+        "id": "armor_name",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<$material$防具前缀><$type$后缀>",
+                "weight": 60
+            },
+            {
+                "format": "<$material$><$type$后缀>"
+            },
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$king$#御#<$type$后缀>",
+                "weight": 2
+            },
+            {
+                "format": "$city$#守护#<$type$后缀>",
+                "weight": 1
+            },
+            {
+                "format": "$culture$#传承#<$type$后缀>",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "boots_name",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<$material$防具前缀><$type$后缀>",
+                "weight": 60
+            },
+            {
+                "format": "<$material$><$type$后缀>"
+            },
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$king$#御#<$type$后缀>",
+                "weight": 2
+            },
+            {
+                "format": "$city$#守护#<$type$后缀>",
+                "weight": 1
+            },
+            {
+                "format": "$culture$#传承#<$type$后缀>",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "helmet_name",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<$material$防具前缀><$type$后缀>",
+                "weight": 60
+            },
+            {
+                "format": "<$material$><$type$后缀>"
+            },
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$king$#御#<$type$后缀>",
+                "weight": 2
+            },
+            {
+                "format": "$city$#守护#<$type$后缀>",
+                "weight": 1
+            },
+            {
+                "format": "$culture$#传承#<$type$后缀>",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "ring_name",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<$material$饰品前缀><$type$后缀>",
+                "weight": 60
+            },
+            {
+                "format": "<$material$><$type$后缀>"
+            },
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$king$#御#<$type$后缀>",
+                "weight": 2
+            },
+            {
+                "format": "$city$#守护#<$type$后缀>",
+                "weight": 1
+            },
+            {
+                "format": "$culture$#传承#<$type$后缀>",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "amulet_name",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<$material$饰品前缀><$type$后缀>",
+                "weight": 60
+            },
+            {
+                "format": "<$material$><$type$后缀>"
+            },
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$king$#御#<$type$后缀>",
+                "weight": 2
+            },
+            {
+                "format": "$city$#守护#<$type$后缀>",
+                "weight": 1
+            },
+            {
+                "format": "$culture$#传承#<$type$后缀>",
+                "weight": 1
+            }
+        ]
+    }
+]

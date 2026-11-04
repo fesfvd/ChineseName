@@ -1,0 +1,16 @@
+# 构建产物：Tools 下的检查工程与推演工程会把 bin/obj 落在模组目录里，
+# 打包分发给玩家前必须删掉，所以不进版本库（约 48MB / 全仓 51MB）。
+**/bin/
+**/obj/
+*.user
+
+# 编辑器临时物
+.vs/
+.idea/
+*.swp
+*.bak
+
+# 系统垃圾
+nul
+Thumbs.db
+.DS_Store

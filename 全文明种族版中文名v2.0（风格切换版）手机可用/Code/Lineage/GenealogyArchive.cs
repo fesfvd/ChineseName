@@ -1,0 +1,125 @@
+using System.Collections.Generic;
+using Chinese_Name.debug;
+using Chinese_Name.utils;
+
+namespace Chinese_Name.lineage
+{
+    /// <summary>
+    /// 运行时谱系档案的唯一入口。补丁不得直接摸 LineageLedger 的图或上下文：
+    ///   - 生命周期（读档/换图/存读）只从这里走；
+    ///   - 出生、销毁、立族时采集只从这里走；
+    ///   - 证明一律经由 Repository，上下文一律经由 TryGetContext / StoreContext。
+    ///
+    /// 账本仍是落盘与亲等展示的底座；这一层只负责把「礼制可用的证据」收口，
+    /// 避免各处补丁各拿一份图、各猜一次文化。
+    /// </summary>
+    internal static class GenealogyArchive
+    {
+        public static KinGraph Graph { get { return LineageLedger.Graph; } }
+
+        /// <summary>证明层只持有图引用，不缓存派生结果；换图后重新取即可。</summary>
+        public static GenealogyRepository Repository { get { return new GenealogyRepository(LineageLedger.Graph); } }
+
+        public static void Reset()
+        {
+            LineageLedger.Reset();
+        }
+
+        public static void BeginWorldChange()
+        {
+            LineageLedger.BeginWorldChange();
+        }
+
+        public static void FinishWorldChange()
+        {
+            LineageLedger.FinishWorldChange();
+        }
+
+        public static void Load(string pFolder)
+        {
+            LineageLedger.Load(pFolder);
+        }
+
+        public static void Save(string pFolder)
+        {
+            LineageLedger.Save(pFolder);
+        }
+
+        public static void Flush()
+        {
+            LineageLedger.Flush();
+        }
+
+        public static void CaptureActor(Actor pActor)
+        {
+            LineageLedger.Touch(pActor);
+        }
+
+        public static void CaptureAncestry(Actor pActor)
+        {
+            LineageLedger.CaptureAncestry(pActor);
+        }
+
+        public static void CaptureBeforeDestroy(Actor pActor)
+        {
+            LineageLedger.CaptureBeforeDestroy(pActor);
+        }
+
+        public static void CaptureFounderLine(Actor pFounder)
+        {
+            LineageLedger.CaptureFounderLine(pFounder);
+        }
+
+        public static void CaptureLivingActors()
+        {
+            LineageLedger.CaptureLivingActors();
+        }
+
+        public static GenealogyProof Prove(long pRootId, long pCandidateId, DescentLaw pDescent)
+        {
+            return Repository.Prove(pRootId, pCandidateId, pDescent);
+        }
+
+        public static bool IsLegalDescendant(long pAncestorId, long pDescendantId, DescentLaw pDescent)
+        {
+            return Repository.IsLegalDescendant(pAncestorId, pDescendantId, pDescent);
+        }
+
+        public static IReadOnlyList<long> LegalChildren(long pParentId, DescentLaw pDescent)
+        {
+            return Repository.LegalChildren(pParentId, pDescent);
+        }
+
+        public static IReadOnlyList<long> LegalDescendants(long pRootId, DescentLaw pDescent, int pMaxDepth)
+        {
+            return Repository.LegalDescendants(pRootId, pDescent, pMaxDepth);
+        }
+
+        public static bool TryGetContext(long pActorId, out LineageContext pContext)
+        {
+            return LineageLedger.TryGetContext(pActorId, out pContext);
+        }
+
+        public static void StoreContext(LineageContext pContext)
+        {
+            LineageLedger.StoreContext(pContext);
+        }
+
+        public static bool TryGetNode(long pActorId, out KinNode pNode)
+        {
+            return LineageLedger.Graph.TryGet(pActorId, out pNode);
+        }
+
+        public static bool ContainsNode(long pActorId)
+        {
+            return LineageLedger.Graph.Contains(pActorId);
+        }
+
+        /// <summary>只给旧档补种死者占位节点用；活人快照仍走 CaptureActor。</summary>
+        public static void SeedNode(KinNode pNode)
+        {
+            if (pNode.id < 0L) return;
+            LineageLedger.Graph.Set(pNode);
+        }
+    }
+}

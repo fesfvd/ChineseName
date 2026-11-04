@@ -1,0 +1,62 @@
+[
+    {
+        "id": "human_clan",
+        "templates": [
+            {
+                "format": "$founder_home$$founder_family_name$#氏#",
+                "weight": 5
+            },
+            {
+                "format": "$founder_home$$founder_family_name$#家#",
+                "weight": 3
+            },
+            {
+                "format": "$founder_family_name$#氏#",
+                "weight": 2
+            }
+        ]
+    },
+    {
+        "id": "elf_clan",
+        "templates": [
+            {
+                "format": "$founder_family_name$#家族#",
+                "weight": 5
+            },
+            {
+                "format": "$founder_family_name$#血脉#",
+                "weight": 3
+            }
+        ]
+    },
+    {
+        "id": "orc_clan",
+        "templates": [
+            {
+                "format": "$founder_family_name$#氏族#",
+                "weight": 4
+            },
+            {
+                "format": "$founder_family_name$#部族#",
+                "weight": 3
+            },
+            {
+                "format": "$founder_family_name$#部落#",
+                "weight": 3
+            }
+        ]
+    },
+    {
+        "id": "dwarf_clan",
+        "templates": [
+            {
+                "format": "$founder_family_name$#氏族#",
+                "weight": 5
+            },
+            {
+                "format": "$founder_family_name$#部族#",
+                "weight": 3
+            }
+        ]
+    }
+]

@@ -1,0 +1,520 @@
+[
+    {
+        "id": "weapon_name_enemy_king",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "$locale$"
+            }
+        ]
+    },
+    {
+        "id": "weapon_name_enemy_kingdom",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "$locale$"
+            }
+        ]
+    },
+    {
+        "id": "sword_name_king",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<天子$type$名>"
+            },
+            {
+                "format": "$king$#之剑#"
+            },
+            {
+                "format": "#天子剑#"
+            },
+            {
+                "format": "#帝王剑#"
+            },
+            {
+                "format": "$locale$"
+            }
+        ]
+    },
+    {
+        "id": "axe_name_king",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<天子$type$名>"
+            },
+            {
+                "format": "$king$#之斧#"
+            },
+            {
+                "format": "#天子斧#"
+            },
+            {
+                "format": "#帝王斧#"
+            },
+            {
+                "format": "$locale$"
+            }
+        ]
+    },
+    {
+        "id": "hammer_name_king",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<天子$type$名>"
+            },
+            {
+                "format": "$king$#之锤#"
+            },
+            {
+                "format": "#天子锤#"
+            },
+            {
+                "format": "#帝王锤#"
+            },
+            {
+                "format": "$locale$"
+            }
+        ]
+    },
+    {
+        "id": "spear_name_king",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<天子$type$名>"
+            },
+            {
+                "format": "$king$#之矛#"
+            },
+            {
+                "format": "#天子矛#"
+            },
+            {
+                "format": "#帝王矛#"
+            },
+            {
+                "format": "$locale$"
+            }
+        ]
+    },
+    {
+        "id": "bow_name_king",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<天子$type$名>"
+            },
+            {
+                "format": "$king$#之弓#"
+            },
+            {
+                "format": "#天子弓#"
+            },
+            {
+                "format": "#帝王弓#"
+            },
+            {
+                "format": "$locale$"
+            }
+        ]
+    },
+    {
+        "id": "stick_name",
+        "templates": [
+            {
+                "format": "#木棍#"
+            },
+            {
+                "format": "#树枝#"
+            },
+            {
+                "format": "#木杖#"
+            },
+            {
+                "format": "#树杖#"
+            },
+            {
+                "format": "#柴棍#"
+            }
+        ]
+    },
+    {
+        "id": "flame_sword_name",
+        "templates": [
+            {
+                "format": "{烈焰之剑}"
+            },
+            {
+                "format": "#火龙剑#"
+            },
+            {
+                "format": "#炎龙剑#"
+            },
+            {
+                "format": "#火灵之剑#"
+            }
+        ]
+    },
+    {
+        "id": "plague_doctor_staff_name",
+        "templates": [
+            {
+                "format": "{疫医杖}"
+            },
+            {
+                "format": "#瘟疫法杖#"
+            },
+            {
+                "format": "#医者之杖#"
+            }
+        ]
+    },
+    {
+        "id": "necromancer_staff_name",
+        "templates": [
+            {
+                "format": "{死灵法杖}"
+            },
+            {
+                "format": "#亡灵杖#"
+            },
+            {
+                "format": "#幽冥法杖#"
+            },
+            {
+                "format": "#鬼灵杖#"
+            }
+        ]
+    },
+    {
+        "id": "evil_staff_name",
+        "templates": [
+            {
+                "format": "{邪恶法杖}"
+            },
+            {
+                "format": "#恶魔杖#"
+            },
+            {
+                "format": "#暗黑法杖#"
+            },
+            {
+                "format": "#邪灵杖#"
+            }
+        ]
+    },
+    {
+        "id": "white_staff_name",
+        "templates": [
+            {
+                "format": "{白色法杖}"
+            },
+            {
+                "format": "#光明杖#"
+            },
+            {
+                "format": "#圣杖#"
+            },
+            {
+                "format": "#圣灵法杖#"
+            }
+        ]
+    },
+    {
+        "id": "druid_staff_name",
+        "templates": [
+            {
+                "format": "{德鲁伊法杖}"
+            },
+            {
+                "format": "#自然杖#"
+            },
+            {
+                "format": "#森林法杖#"
+            },
+            {
+                "format": "#木灵杖#"
+            }
+        ]
+    },
+    {
+        "id": "shotgun_name",
+        "templates": [
+            {
+                "format": "{霰弹枪}{数字}{数字}{数字}"
+            },
+            {
+                "format": "#轰天枪#{数字}{数字}{数字}"
+            },
+            {
+                "format": "#雷火铳#{数字}{数字}{数字}"
+            }
+        ]
+    },
+    {
+        "id": "blaster_name",
+        "templates": [
+            {
+                "format": "{异形冲击波}{数字}{数字}{数字}"
+            },
+            {
+                "format": "#plasma blaster#"
+            },
+            {
+                "format": "#能量炮#{数字}{数字}{数字}"
+            },
+            {
+                "format": "#光波枪#{数字}{数字}{数字}"
+            }
+        ]
+    },
+    {
+        "id": "bow_name",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<$material$武器前缀><$type$后缀>",
+                "weight": 50
+            },
+            {
+                "format": "<$type$名>"
+            },
+            {
+                "format": "<$material$><$type$后缀>"
+            },
+            {
+                "format": "#长弓#"
+            },
+            {
+                "format": "#短弓#"
+            },
+            {
+                "format": "#复合弓#"
+            },
+            {
+                "format": "#强弓#"
+            },
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$king$#之#<$type$后缀>",
+                "weight": 3
+            },
+            {
+                "format": "$city$#镇守#<$type$后缀>",
+                "weight": 2
+            },
+            {
+                "format": "$culture$#传承#<$type$后缀>",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "sword_name",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<$material$武器前缀><$type$后缀>",
+                "weight": 50
+            },
+            {
+                "format": "<$type$名>"
+            },
+            {
+                "format": "<$material$><$type$后缀>"
+            },
+            {
+                "format": "#长剑#"
+            },
+            {
+                "format": "#短剑#"
+            },
+            {
+                "format": "#重剑#"
+            },
+            {
+                "format": "#细剑#"
+            },
+            {
+                "format": "#古剑#"
+            },
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$king$#之#<$type$后缀>",
+                "weight": 3
+            },
+            {
+                "format": "$city$#镇守#<$type$后缀>",
+                "weight": 2
+            },
+            {
+                "format": "$culture$#传承#<$type$后缀>",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "hammer_name",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<$material$武器前缀><$type$后缀>",
+                "weight": 50
+            },
+            {
+                "format": "<$type$名>"
+            },
+            {
+                "format": "<$material$><$type$后缀>"
+            },
+            {
+                "format": "#重锤#"
+            },
+            {
+                "format": "#战锤#"
+            },
+            {
+                "format": "#钉锤#"
+            },
+            {
+                "format": "#大锤#"
+            },
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$king$#之#<$type$后缀>",
+                "weight": 3
+            },
+            {
+                "format": "$city$#镇守#<$type$后缀>",
+                "weight": 2
+            },
+            {
+                "format": "$culture$#传承#<$type$后缀>",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "axe_name",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<$material$武器前缀><$type$后缀>",
+                "weight": 50
+            },
+            {
+                "format": "<$type$名>"
+            },
+            {
+                "format": "<$material$><$type$后缀>"
+            },
+            {
+                "format": "#战斧#"
+            },
+            {
+                "format": "#手斧#"
+            },
+            {
+                "format": "#双刃斧#"
+            },
+            {
+                "format": "#巨斧#"
+            },
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$king$#之#<$type$后缀>",
+                "weight": 3
+            },
+            {
+                "format": "$city$#镇守#<$type$后缀>",
+                "weight": 2
+            },
+            {
+                "format": "$culture$#传承#<$type$后缀>",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "spear_name",
+        "default_template": {
+            "format": "$locale$"
+        },
+        "templates": [
+            {
+                "format": "<$material$武器前缀><$type$后缀>",
+                "weight": 50
+            },
+            {
+                "format": "<$type$名>"
+            },
+            {
+                "format": "<$material$><$type$后缀>"
+            },
+            {
+                "format": "#长矛#"
+            },
+            {
+                "format": "#短矛#"
+            },
+            {
+                "format": "#投矛#"
+            },
+            {
+                "format": "#长枪#"
+            },
+            {
+                "format": "#蛇矛#"
+            },
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$king$#之#<$type$后缀>",
+                "weight": 3
+            },
+            {
+                "format": "$city$#镇守#<$type$后缀>",
+                "weight": 2
+            },
+            {
+                "format": "$culture$#传承#<$type$后缀>",
+                "weight": 1
+            }
+        ]
+    }
+]

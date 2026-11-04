@@ -1,0 +1,55 @@
+param(
+    [string]$Configuration = "Release",
+    [switch]$Verbose
+)
+
+# One entry point for all checks. Exit code 0 means: compiles, rules pass, assets consistent.
+
+$ErrorActionPreference = "Continue"
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
+$failed = New-Object System.Collections.Generic.List[string]
+
+function Run-Step([string]$pName, [scriptblock]$pAction) {
+    Write-Host ""
+    Write-Host ("---- " + $pName + " ----")
+    $global:LASTEXITCODE = 0
+    try {
+        & $pAction
+    } catch {
+        Write-Host $_ -ForegroundColor Red
+        $global:LASTEXITCODE = 1
+    }
+    Write-Host ""
+    if ($LASTEXITCODE -ne 0) {
+        $script:failed.Add($pName)
+        Write-Host ("STEP FAILED: " + $pName) -ForegroundColor Red
+    }
+}
+
+Run-Step "build" {
+    & (Join-Path $PSScriptRoot "verify-build.ps1") -Configuration "Debug"
+}
+
+Run-Step "succession-sim" {
+    $simArgs = @("run", "--project", (Join-Path $root "Tools\sim\SuccessionSim.csproj"), "-c", $Configuration, "--nologo", "-v", "q", "--")
+    if ($Verbose) { $simArgs += "--verbose" }
+    & dotnet @simArgs
+}
+
+Run-Step "ledger-sim" {
+    & (Join-Path $root "scripts\verify-ledger.ps1")
+}
+
+Run-Step "assets" {
+    & (Join-Path $PSScriptRoot "validate-assets.ps1")
+}
+
+Write-Host ""
+Write-Host "== summary =="
+if ($failed.Count -eq 0) {
+    Write-Host "all checks passed" -ForegroundColor Green
+    exit 0
+}
+
+foreach ($name in $failed) { Write-Host ("  failed: " + $name) -ForegroundColor Red }
+exit 1

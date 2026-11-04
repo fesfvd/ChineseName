@@ -1,0 +1,22 @@
+{
+  "Modset": [
+    {
+      "Id": "name_mode.human_western",
+      "Type": "SWITCH",
+      "IconPath": "ui/icons/iconCulture",
+      "BoolVal": false,
+      "TextVal": "name_mode.human_western",
+      "Tooltip": "name_mode.human_western Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetHumanWestern"
+    },
+    {
+      "Id": "name_mode.other_species_assimilation",
+      "Type": "SWITCH",
+      "IconPath": "ui/icons/iconCulture",
+      "BoolVal": false,
+      "TextVal": "name_mode.other_species_assimilation",
+      "Tooltip": "name_mode.other_species_assimilation Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetOtherSpeciesAssimilation"
+    }
+  ]
+}

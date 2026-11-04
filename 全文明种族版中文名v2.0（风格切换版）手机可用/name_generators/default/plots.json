@@ -1,0 +1,13 @@
+[
+  {
+    "id": "plot_name",
+    "default_template": { "format": "$plot$" },
+    "templates": [
+      { "format": "$author$#的#<剧情后缀>", "weight": 2 },
+      { "format": "$city$#之#<剧情后缀>", "weight": 2 },
+      { "format": "$kingdom$#之#<剧情后缀>", "weight": 1 },
+      { "format": "<剧情根词><剧情后缀>", "weight": 1 },
+      { "format": "$plot$", "weight": 1 }
+    ]
+  }
+]

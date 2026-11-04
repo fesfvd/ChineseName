@@ -1,0 +1,12 @@
+[
+  {
+    "id": "evolution_subspecies",
+    "default_template": { "format": "$locale$#飞升#" },
+    "templates": [
+      { "format": "$locale$#飞升#", "weight": 3 },
+      { "format": "<玄幻>#道统#", "weight": 2 },
+      { "format": "<玄幻>#血脉#", "weight": 2 },
+      { "format": "<玄幻>#天赋#", "weight": 1 }
+    ]
+  }
+]

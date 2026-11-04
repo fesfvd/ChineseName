@@ -1,0 +1,70 @@
+namespace Chinese_Name.constants;
+
+public static class DataS
+{
+    public const string family_name = "chinese_family_name";
+    internal const string family_name_in_template = "family_name";
+
+    // 宗法：父系亲属谱，用于继承与收族
+    public const string father_id = "chinese_father_id";
+    public const string mother_id = "chinese_mother_id";
+
+    // 宗法：嫡庶判定。首次确立的伴侣即为发妻/发夫，其后所生为庶出
+    public const string primary_partner_id = "chinese_primary_partner_id";
+
+    // 宗法：出生排行。男系记「父之第几子」，母系记「母之第几女」。
+    // 按出生当时在世且已登记父系的兄姊数 +1，夭兄不计，序数可能偏小；旧档没有此键。
+    public const string son_index = "chinese_son_index";
+    public const string daughter_index = "chinese_daughter_index";
+
+    // 宗法：女性终身不改姓，仅记录所嫁之夫族
+    public const string spouse_clan_id = "chinese_spouse_clan_id";
+
+    // 宗法：族姓由始祖定，氏族内同姓
+    public const string clan_surname = "chinese_clan_surname";
+
+    // 宗法：宗支。parent=上一级宗（大宗或小宗）；founder_generation=始祖代数；
+    // tier=1 大宗 / 2 小宗，用于「五服别族」与世系图
+    public const string parent_clan_id = "chinese_parent_clan_id";
+    public const string founder_generation = "chinese_founder_generation";
+    public const string clan_tier = "chinese_clan_tier";
+
+    // 宗法：上一任宗子，用于继承
+    public const string last_chief_id = "chinese_last_chief_id";
+    public const string last_chief_father = "chinese_last_chief_father";
+    public const string last_chief_mother = "chinese_last_chief_mother";
+    public const string last_chief_partner = "chinese_last_chief_partner";
+    public const string last_chief_generation = "chinese_last_chief_generation";
+
+    // 宗法：历任宗子的代际，格式 "id:generation;id:generation"。
+    // 原版 past_chiefs 只存 id/name/时间，人一死就查不到代际，这里另存一份。
+    public const string chief_generations = "chinese_chief_generations";
+
+    // 宗法：立族。origin=出生时本宗；ever=是否曾入过族（被逐出者不再自动立族）；
+    // branch=本宗最近开出的别支，用于「归宗优先、避免一次开一堆族」
+    public const string origin_clan = "chinese_origin_clan";
+    public const string ever_clan = "chinese_ever_clan";
+    public const string branch_clan = "chinese_branch_clan";
+
+    // 宗法：出生时固化的法理线及证据版本。line_mode 存 GenderLaw，
+    // line_parent_id 存族属/继承实际沿用的父或母，evidence_version 用于旧档降级。
+    public const string line_mode = "chinese_line_mode";
+    public const string line_descent_law = "chinese_line_descent_law";
+    public const string line_clan_law = "chinese_line_clan_law";
+    public const string line_parent_id = "chinese_line_parent_id";
+    public const string line_evidence_version = "chinese_line_evidence_version";
+
+    // 宗法：法统状态。Dynastic 才可立族、称太祖；Provisional 只是持有人，
+    // acting_chief_id 只是尊长摄理，不得伪装为合法宗子。
+    public const string polity_authority = "chinese_polity_authority";
+    public const string provisional_holder_id = "chinese_provisional_holder_id";
+    public const string acting_chief_id = "chinese_acting_chief_id";
+    public const string dynasty_founder_id = "chinese_dynasty_founder_id";
+
+    // 宗法：上一任国王，用于继承（国王对象被销毁后仍能算出血缘）
+    public const string last_king_id = "chinese_last_king_id";
+    public const string last_king_father = "chinese_last_king_father";
+    public const string last_king_mother = "chinese_last_king_mother";
+    public const string last_king_partner = "chinese_last_king_partner";
+    public const string last_king_generation = "chinese_last_king_generation";
+}

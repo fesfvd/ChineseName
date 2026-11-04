@@ -1,0 +1,10 @@
+[
+  {
+    "id": "wild_kingdom_name",
+    "default_template": { "format": "$id$" },
+    "templates": [
+      { "format": "<野性根词><野性后缀>", "weight": 3 },
+      { "format": "$id$", "weight": 1 }
+    ]
+  }
+]

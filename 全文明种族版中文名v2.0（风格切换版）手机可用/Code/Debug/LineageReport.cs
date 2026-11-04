@@ -1,0 +1,457 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Chinese_Name.utils;
+
+namespace Chinese_Name.debug;
+
+/// <summary>一行可显示、可导出的传承记录。UI 与导出共用同一份数据，避免两处判定不一致。</summary>
+internal sealed class LedgerRow
+{
+    public int index;
+    public int year;
+    public string fromName = string.Empty;
+    public string toName = string.Empty;
+    public string relation = string.Empty;
+    public string tier = string.Empty;
+    public bool recorded;       // false = 从原版 past_rulers 补录，没有族谱快照
+    public bool isFirst;        // 王朝首任，没有前任
+    public KinDegree degree = KinDegree.Unknown;
+    public bool sameClan;
+    public string clanName = string.Empty;
+    public string detail = string.Empty;
+    public string brief = string.Empty;
+
+    // 王朝内第几世；generationKnown = false 时显示「?」
+    public int generation = 1;
+    public bool generationKnown = true;
+
+    public bool restored;       // 同一人第二次在位
+    public string title = string.Empty;   // 年号 · 谥号，本轮为空
+
+    // 在位区间：退位年 = 下一任继位年；现任算到当前年
+    public int reignUntil;
+    public bool reigning;
+    public long toId;
+
+    // ── 在位纪略：账本里记下的国力与战事。补录行没有，旧档行也没有
+    public bool hasReignStats;
+    public int startCities;
+    public int startPopulation;
+    public int endCities;
+    public int endPopulation;
+    public int warsWon;
+    public int warsLost;
+    public int warsPeace;
+    public int warsOngoing;
+    public int deadOurs;
+    public int deadTheirs;
+
+    public string ReignText
+    {
+        get
+        {
+            if (reigning) return "第 " + year + " 年起在位";
+
+            int years = reignUntil - year;
+            if (years <= 0) return "第 " + year + " 年 · 同年更替";
+
+            return "第 " + year + "–" + reignUntil + " 年 · 在位 " + years + " 年";
+        }
+    }
+
+    /// <summary>旁支继位才算断代。兄终弟及是宗法内的正常继承，不能算断代。</summary>
+    public bool IsGap { get { return recorded && degree == KinDegree.Collateral; } }
+
+    public string Marker
+    {
+        get
+        {
+            if (!recorded) return "补录";
+            if (isFirst) return "开国";
+            if (degree == KinDegree.Direct) return "直系";
+            if (degree == KinDegree.Sibling) return "同辈";
+            if (degree == KinDegree.Collateral) return "旁支";
+            if (degree == KinDegree.Ancestor) return "长辈";
+            // 无共同祖先时分两种：同族 → 族内入继；换族 → 改朝
+            if (degree == KinDegree.Unrelated) return sameClan ? "入继" : "改朝";
+            return "?";
+        }
+    }
+
+    public string GenerationText
+    {
+        get { return generationKnown ? "第 " + generation + " 世" : "?"; }
+    }
+
+    public string KingText
+    {
+        get { return restored ? toName + "（复辟）" : toName; }
+    }
+}
+
+internal sealed class LedgerSummary
+{
+    public int total;
+    public int recorded;
+    public int direct;
+    public int sibling;
+    public int collateral;
+    public int unrelated;
+    public int firstGapYear = -1;
+    public int spans = 1;          // 王朝内最高世
+    public bool hasTitles;         // 是否已经有年号/谥号可显示
+    public string currentKing = string.Empty;
+
+    /// <summary>一行装得下的概括，给原版统计行用。</summary>
+    public string ShortText()
+    {
+        if (total == 0) return "尚无记录";
+
+        string text = total + " 任 · " + spans + " 世";
+        if (collateral > 0) text += " · 旁支 " + collateral;
+        if (unrelated > 0) text += " · 改朝 " + unrelated;
+        return text;
+    }
+
+    public string Text()
+    {
+        if (total == 0) return "尚无继位记录";
+
+        string text = "继位 " + total + " 次";
+        if (recorded > 0) text += " · 共 " + spans + " 世";
+        if (direct > 0) text += " · 直系 " + direct;
+        if (sibling > 0) text += " · 同辈 " + sibling;
+        if (collateral > 0) text += " · 旁支 " + collateral;
+        if (unrelated > 0) text += " · 改朝 " + unrelated;
+        if (firstGapYear >= 0) text += " · 首次旁支 第 " + firstGapYear + " 年";
+        return text;
+    }
+}
+
+/// <summary>
+/// 把账本整理成「可读的传承表」，并写成 txt。
+///
+/// 导出格式刻意保持纯文本 + 制表符：记事本、Excel 都能直接看，
+/// 不依赖任何游戏内 UI，方便拿出去逐行核对规则。
+/// </summary>
+internal static class LineageReport
+{
+    public static List<LedgerRow> Build(Kingdom pKingdom, out LedgerSummary pSummary)
+    {
+        pSummary = new LedgerSummary();
+
+        List<LedgerRow> rows = new List<LedgerRow>();
+        if (pKingdom == null || pKingdom.data == null) return rows;
+
+        KingdomLedger ledger;
+        bool has_ledger = LineageLedger.TryGet(pKingdom.getID(), out ledger);
+
+        HashSet<long> known = new HashSet<long>();
+        if (has_ledger)
+        {
+            foreach (ReignRecord record in ledger.records) known.Add(record.toId);
+        }
+
+        // 原版 past_rulers 只留最近 30 任，够补出「本模组装上之前的王朝」
+        List<LeaderEntry> past = pKingdom.data.past_rulers;
+        if (past != null)
+        {
+            for (int i = 0; i < past.Count; i++)
+            {
+                LeaderEntry entry = past[i];
+                if (entry == null || known.Contains(entry.id)) continue;
+
+                rows.Add(new LedgerRow
+                {
+                    index = rows.Count + 1,
+                    year = Math.Max(0, Date.getCurrentYear() - Date.getYearsSince(entry.timestamp_ago)),
+                    fromName = "（未记录）",
+                    toName = string.IsNullOrEmpty(entry.name) ? "（无名）" : entry.name,
+                    relation = "未记录",
+                    tier = "原版补录",
+                    recorded = false,
+                    generation = 0,
+                    generationKnown = false,
+                    detail = "来自原版历任统治者列表，早于本模组的族谱快照"
+                });
+            }
+        }
+
+        if (has_ledger)
+        {
+            foreach (ReignRecord record in ledger.records)
+            {
+                rows.Add(new LedgerRow
+                {
+                    index = rows.Count + 1,
+                    year = record.year,
+                    fromName = record.fromName,
+                    toName = record.toName,
+                    // 旧存档里落盘的是「第 2 子」，显示与导出统一翻成「次子」
+                    relation = KinTermText.Normalize(record.relation),
+                    tier = record.tier,
+                    recorded = true,
+                    isFirst = record.fromId < 0L,
+                    degree = (KinDegree)record.degree,
+                    sameClan = record.sameClan,
+                    clanName = record.clanName,
+                    detail = BuildDetail(record),
+                    brief = record.note ?? string.Empty,
+                    generation = record.dynastyGeneration,
+                    generationKnown = record.generationKnown,
+                    restored = record.restored,
+                    title = record.Title,
+                    toId = record.toId,
+                    hasReignStats = record.statsKnown,
+                    startCities = record.reignCities,
+                    startPopulation = record.reignPopulation,
+                    endCities = record.endCities,
+                    endPopulation = record.endPopulation,
+                    warsWon = record.warWon,
+                    warsLost = record.warLost,
+                    warsPeace = record.warPeace,
+                    deadOurs = record.deadOurs,
+                    deadTheirs = record.deadTheirs
+                });
+            }
+        }
+
+        // 在位区间：退位年 = 下一任继位年；现任（且账本最后一条就是他）算到当前年
+        long king_id = pKingdom.hasKing() && pKingdom.king != null && pKingdom.king.data != null
+            ? pKingdom.king.data.id
+            : -1L;
+
+        for (int i = 0; i < rows.Count; i++)
+        {
+            bool last = i + 1 >= rows.Count;
+            rows[i].reignUntil = last ? Date.getCurrentYear() : rows[i + 1].year;
+            rows[i].reigning = last && king_id >= 0L && rows[i].toId == king_id;
+        }
+
+        // 现任的「在位末」就是此刻：城池、人口、进行中的战事都读活体数据。
+        // 卸任的那一任不改——它的末快照是交接那一刻拍的，不能再被后来的战事改写。
+        for (int i = 0; i < rows.Count; i++)
+        {
+            LedgerRow row = rows[i];
+            if (!row.reigning || !row.hasReignStats) continue;
+
+            try
+            {
+                row.endCities = pKingdom.countCities();
+                row.endPopulation = pKingdom.getPopulationPeople();
+            }
+            catch
+            {
+                // 世界正在销毁时读不到，保留账本里的卸任快照
+            }
+
+            row.warsOngoing = CountOngoingWars(pKingdom);
+        }
+
+        pSummary.total = rows.Count;
+        pSummary.recorded = 0;
+        pSummary.currentKing = pKingdom.hasKing() ? pKingdom.king.getName() : "（无）";
+
+        foreach (LedgerRow row in rows)
+        {
+            // 原版补录的没有族谱快照，不计入分类统计，只算进总次数
+            if (!row.recorded) continue;
+
+            pSummary.recorded++;
+            if (row.generationKnown && row.generation > pSummary.spans) pSummary.spans = row.generation;
+            if (!string.IsNullOrEmpty(row.title)) pSummary.hasTitles = true;
+            if (row.isFirst) continue;      // 首任不参与亲等统计
+
+            switch (row.degree)
+            {
+                case KinDegree.Direct: pSummary.direct++; break;
+                case KinDegree.Sibling: pSummary.sibling++; break;
+                case KinDegree.Unrelated: pSummary.unrelated++; break;
+                case KinDegree.Collateral:
+                    pSummary.collateral++;
+                    if (pSummary.firstGapYear < 0) pSummary.firstGapYear = row.year;
+                    break;
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>进行中的战事数：给「在位纪略」的战事行用，收场之后再算进胜/败/和。</summary>
+    private static int CountOngoingWars(Kingdom pKingdom)
+    {
+        try
+        {
+            // 游戏签名是 IEnumerable<War>（World.wars.getWars），不是 List，别在这里按列表写。
+            IEnumerable<War> wars = pKingdom.getWars();
+            if (wars == null) return 0;
+
+            int alive = 0;
+            foreach (War war in wars)
+            {
+                if (war != null && war.isAlive()) alive++;
+            }
+
+            return alive;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static string BuildDetail(ReignRecord pRecord)
+    {
+        if (pRecord.fromId < 0L) return "王朝首任，无前任可比";
+
+        StringBuilder builder = new StringBuilder();
+        builder.Append(pRecord.note);
+
+        if (!string.IsNullOrEmpty(pRecord.fromPath))
+        {
+            builder.Append("\n      前任一线：").Append(pRecord.fromPath);
+        }
+
+        if (!string.IsNullOrEmpty(pRecord.toPath))
+        {
+            builder.Append("\n      继任一线：").Append(pRecord.toPath);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>写一份完整的传承核查报告，返回文件路径；失败返回 null。</summary>
+    public static string Export(Kingdom pKingdom)
+    {
+        if (pKingdom == null || pKingdom.data == null) return null;
+
+        LedgerSummary summary;
+        List<LedgerRow> rows = Build(pKingdom, out summary);
+
+        string folder = LineageLedger.ExportFolder();
+        int year = Date.getCurrentYear();
+        string name = SafeName(pKingdom.name);
+        string path = Path.Combine(folder, "传承核查_" + name + "_第" + year + "年.txt");
+
+        try
+        {
+            StringBuilder text = new StringBuilder();
+            text.AppendLine("王朝传承核查");
+            text.AppendLine("====================");
+            text.AppendLine("王国：\t" + pKingdom.name);
+            text.AppendLine("生成于：\t第 " + year + " 年");
+            text.AppendLine("现任国王：\t" + summary.currentKing);
+            text.AppendLine("皇家氏族：\t" + RoyalClanName(pKingdom));
+            text.AppendLine("统计：\t" + summary.Text());
+            text.AppendLine("体例：\t「关系」是继任者相对前任的称谓。");
+            text.AppendLine("\t直系＝子/女/孙；同辈＝兄终弟及；旁支＝侄/堂/族；入继＝同族但无血缘；改朝＝换族。");
+            text.AppendLine();
+
+            text.AppendLine("序号\t在位\t前任\t继任\t关系\t世\t状态\t名号\t判定");
+            text.AppendLine("----\t----\t----\t----\t----\t--\t----\t----\t----");
+
+            foreach (LedgerRow row in rows)
+            {
+                string detail = row.detail.Replace("\n", " ");
+                string state = row.recorded ? row.Marker : "—";
+
+                text.Append(row.index).Append('\t')
+                    .Append(row.ReignText).Append('\t')
+                    .Append(row.fromName).Append('\t')
+                    .Append(row.KingText).Append('\t')
+                    .Append(row.relation).Append('\t')
+                    .Append(row.GenerationText).Append('\t')
+                    .Append(state).Append('\t')
+                    .Append(string.IsNullOrEmpty(row.title) ? "—" : row.title).Append('\t')
+                    .Append(detail).AppendLine();
+            }
+
+            // 在位纪略：定谥要用「国土增减、战争胜负、战损比」，导出也照同一份数据给一遍
+            List<LedgerRow> stats_rows = new List<LedgerRow>();
+            foreach (LedgerRow row in rows)
+            {
+                if (row.recorded && row.hasReignStats) stats_rows.Add(row);
+            }
+
+            if (stats_rows.Count > 0)
+            {
+                text.AppendLine();
+                text.AppendLine("在位纪略（供定谥参考）");
+                text.AppendLine("====================");
+                text.AppendLine("体例：\t战事与战损记在「战事结束时在位的君主」名下，跨任的战争不拆分。");
+                text.AppendLine("\t战损比「1 : 2.8」= 我方每阵亡 1 人，敌方阵亡 2.8 人。");
+                text.AppendLine();
+
+                foreach (LedgerRow row in stats_rows)
+                {
+                    text.AppendLine("[" + row.index + "] 第 " + row.year + " 年　" + row.KingText);
+                    text.AppendLine("      " + ReignStatsText.Cities(row.startCities, row.endCities)
+                        + "　" + ReignStatsText.Population(row.startPopulation, row.endPopulation));
+                    text.AppendLine("      " + ReignStatsText.Wars(row.warsWon, row.warsLost, row.warsPeace, row.warsOngoing));
+                    text.AppendLine("      " + ReignStatsText.Losses(row.deadOurs, row.deadTheirs));
+                    text.AppendLine();
+                }
+            }
+
+            List<LedgerRow> gaps = new List<LedgerRow>();
+            foreach (LedgerRow row in rows)
+            {
+                if (!row.recorded || row.isFirst) continue;
+                if (row.degree == KinDegree.Direct || row.degree == KinDegree.Sibling) continue;
+
+                gaps.Add(row);
+            }
+
+            if (gaps.Count > 0)
+            {
+                text.AppendLine();
+                text.AppendLine("旁支与改朝逐条（供核对规则）");
+                text.AppendLine("====================");
+
+                foreach (LedgerRow row in gaps)
+                {
+                    text.AppendLine("[" + row.index + "] 第 " + row.year + " 年　" + row.fromName + " → " + row.toName);
+                    text.AppendLine("      关系：" + row.relation + "（" + row.tier + "）");
+                    if (!string.IsNullOrEmpty(row.clanName)) text.AppendLine("      继任者氏族：" + row.clanName);
+                    text.AppendLine("      " + row.detail);
+                    text.AppendLine();
+                }
+            }
+
+            File.WriteAllText(path, text.ToString(), new UTF8Encoding(true));
+            return path;
+        }
+        catch (Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 导出失败：" + e);
+            return null;
+        }
+    }
+
+    internal static string RoyalClanName(Kingdom pKingdom)
+    {
+        if (pKingdom.data.royal_clan_id < 0L) return "（无）";
+
+        Clan clan = World.world.clans.get(pKingdom.data.royal_clan_id);
+        if (clan == null || clan.isRekt()) return "（已灭）";
+
+        return clan.name;
+    }
+
+    private static string SafeName(string pName)
+    {
+        if (string.IsNullOrEmpty(pName)) return "无名王国";
+
+        char[] invalid = Path.GetInvalidFileNameChars();
+        StringBuilder builder = new StringBuilder(pName.Length);
+        foreach (char c in pName)
+        {
+            builder.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
+        }
+
+        string result = builder.ToString().Trim();
+        return result.Length == 0 ? "无名王国" : result;
+    }
+}

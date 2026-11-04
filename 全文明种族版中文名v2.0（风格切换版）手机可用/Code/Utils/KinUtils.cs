@@ -1,0 +1,363 @@
+using System.Collections.Generic;
+using Chinese_Name.constants;
+
+namespace Chinese_Name.utils;
+
+/// <summary>
+/// 宗法所需的亲属谱工具。
+/// 游戏的亲属信息只有 parent_id_1 / parent_id_2 两个槽位，且神力、分裂生殖等路径可能只有一方，
+/// 所以这里统一按「性别」判定父亲，并把结果缓存到自己的数据键里，避免反复推断。
+/// </summary>
+internal static class KinUtils
+{
+    public static long GetFatherId(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return -1L;
+        pActor.data.get(DataS.father_id, out long id, -1L);
+        if (id >= 0L) return id;
+
+        foreach (Actor parent in pActor.getParents())
+        {
+            if (!IsAvailable(parent)) continue;
+            if (parent.data.sex != ActorSex.Male) continue;
+            pActor.data.set(DataS.father_id, parent.data.id);
+            return parent.data.id;
+        }
+
+        return -1L;
+    }
+
+    public static Actor GetFather(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return null;
+        long id = GetFatherId(pActor);
+        if (id < 0L) return null;
+        Actor father = World.world.units.get(id);
+        return IsAvailable(father) ? father : null;
+    }
+
+    public static Actor GetMother(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return null;
+
+        long id = GetMotherId(pActor);
+        if (id >= 0L)
+        {
+            Actor mother = World.world.units.get(id);
+            if (IsAvailable(mother)) return mother;
+        }
+
+        foreach (Actor parent in pActor.getParents())
+        {
+            if (!IsAvailable(parent)) continue;
+            if (parent.data.sex == ActorSex.Female) return parent;
+        }
+
+        // 单亲路径（神力、分裂、孤雌）下另一方可能不存在，回退到唯一父母
+        foreach (Actor parent in pActor.getParents())
+        {
+            if (IsAvailable(parent)) return parent;
+        }
+
+        return null;
+    }
+
+    public static long GetMotherId(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return -1L;
+        pActor.data.get(DataS.mother_id, out long id, -1L);
+        if (id >= 0L) return id;
+
+        foreach (Actor parent in pActor.getParents())
+        {
+            if (!IsAvailable(parent)) continue;
+            if (parent.data.sex != ActorSex.Female) continue;
+            pActor.data.set(DataS.mother_id, parent.data.id);
+            return parent.data.id;
+        }
+
+        return -1L;
+    }
+
+    public static long GetPrimaryPartnerId(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return -1L;
+        pActor.data.get(DataS.primary_partner_id, out long id, -1L);
+        return id;
+    }
+
+    public static int GetGeneration(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return 1;
+        return pActor.data.generation;
+    }
+
+    /// <summary>
+    /// 是否母系文化。母系文化下宗法顺序整套镜像，子女也随母族。
+    /// </summary>
+    public static bool IsMatriarchy(Culture pCulture)
+    {
+        return pCulture != null && pCulture.hasTrait("matriarchy");
+    }
+
+    /// <summary>
+    /// 本族是不是某个王国的皇家氏族。是则返回那个王国，用于「大宗即君统」。
+    /// 一个族理论上可能同时是两个王国的皇族（分封后再分裂），取第一个即可。
+    /// </summary>
+    public static Kingdom FindRoyalKingdom(Clan pClan)
+    {
+        if (pClan == null || pClan.data == null) return null;
+
+        long id = pClan.getID();
+        foreach (Kingdom kingdom in World.world.kingdoms)
+        {
+            if (kingdom == null || kingdom.data == null) continue;
+            if (kingdom.data.royal_clan_id != id) continue;
+            return kingdom;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 决定孩子入谁的族。父系随父、母系随母；只有平权种族（精灵）按法理层级判定。
+    /// </summary>
+    public static Actor ResolveLineParent(Actor pFather, Actor pMother, HeirGenderMode pMode)
+    {
+        bool father_alive = IsAvailable(pFather);
+        bool mother_alive = IsAvailable(pMother);
+
+        if (!father_alive) return mother_alive ? pMother : null;
+        if (!mother_alive) return pFather;
+        if (pMode == HeirGenderMode.Female) return pMother;
+        if (pMode == HeirGenderMode.Male) return pFather;
+
+        bool to_mother = LineageRuleCore.PickLineParent(
+            pFather.hasClan(),
+            pMother.hasClan(),
+            TitleRank(pFather),
+            TitleRank(pMother),
+            pMode);
+
+        return to_mother ? pMother : pFather;
+    }
+
+    /// <summary>
+    /// 法理层级：国王 &gt; 城主 &gt; 宗子 &gt; 平民。
+    /// 只在平权种族（精灵）判定族属时使用；父系/母系是硬单系，不看爵位。
+    /// </summary>
+    public static int TitleRank(Actor pActor)
+    {
+        if (!IsAvailable(pActor)) return -1;
+        if (pActor.isKing()) return 3;
+        if (pActor.isCityLeader()) return 2;
+        if (pActor.hasClan() && pActor.clan != null && pActor.clan.getChief() == pActor) return 1;
+        return 0;
+    }
+
+    public static void RecordParent(Actor pChild, Actor pParent)
+    {
+        if (pChild == null || pChild.data == null || pParent == null || pParent.data == null) return;
+
+        if (pParent.data.sex == ActorSex.Male)
+        {
+            pChild.data.set(DataS.father_id, pParent.data.id);
+        }
+        else if (pParent.data.sex == ActorSex.Female)
+        {
+            pChild.data.set(DataS.mother_id, pParent.data.id);
+        }
+    }
+
+    public static string GetSurname(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return string.Empty;
+        pActor.data.get(DataS.family_name, out string surname, string.Empty);
+        return surname ?? string.Empty;
+    }
+
+    public static bool IsAvailable(Actor pActor)
+    {
+        return pActor != null && pActor.data != null && !pActor.isRekt();
+    }
+
+    /// <summary>
+    /// 族姓只认始祖定下的那一个。旧存档没有族姓时按「始祖 → 现任宗子 → 任一成员」补写一次。
+    /// 这里绝不能再用「列表第一个成员」，否则宗子一换，全族改姓。
+    /// </summary>
+    public static string GetClanSurname(Clan pClan)
+    {
+        if (pClan == null || pClan.data == null) return string.Empty;
+
+        pClan.data.get(DataS.clan_surname, out string surname, string.Empty);
+        if (!string.IsNullOrEmpty(surname)) return surname;
+
+        if (pClan.data.founder_actor_id >= 0L)
+        {
+            Actor founder = World.world.units.get(pClan.data.founder_actor_id);
+            if (IsAvailable(founder)) surname = GetSurname(founder);
+        }
+
+        if (string.IsNullOrEmpty(surname))
+        {
+            Actor chief = pClan.getChief();
+            if (IsAvailable(chief)) surname = GetSurname(chief);
+        }
+
+        if (string.IsNullOrEmpty(surname))
+        {
+            foreach (Actor unit in pClan.units)
+            {
+                surname = GetSurname(unit);
+                if (!string.IsNullOrEmpty(surname)) break;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(surname)) pClan.data.set(DataS.clan_surname, surname);
+        return surname ?? string.Empty;
+    }
+
+    /// <summary>
+    /// 改姓并重建名字。姓氏一旦落到数据上就是终身的，后续只允许被族姓校正覆盖。
+    /// </summary>
+    public static void SetSurnameAndRename(Actor pActor, string pSurname)
+    {
+        if (pActor == null || pActor.data == null) return;
+        if (string.IsNullOrEmpty(pSurname)) return;
+        if (GetSurname(pActor) == pSurname && !string.IsNullOrEmpty(pActor.data.name)) return;
+
+        pActor.data.set(DataS.family_name, pSurname);
+        pActor.data.name = string.Empty;
+        pActor.getName();
+    }
+
+    /// <summary>
+    /// 小宗以别子之名为氏：本宗「徐氏」→ 小宗「徐子安氏」。
+    /// 西幻名字含「·」或空格时不处理，保留生成器给的名字。
+    /// </summary>
+    public static void RenameAsBranch(Clan pClan, Actor pFounder)
+    {
+        if (pClan == null || pClan.data == null || pFounder == null) return;
+
+        string surname = GetSurname(pFounder);
+        if (string.IsNullOrEmpty(surname)) return;
+
+        string full = pFounder.getName();
+        if (string.IsNullOrEmpty(full)) return;
+        if (!full.StartsWith(surname, System.StringComparison.Ordinal)) return;
+
+        string given = full.Substring(surname.Length);
+        if (string.IsNullOrEmpty(given)) return;
+        if (given.Contains("·") || given.Contains(" ")) return;
+
+        pClan.data.name = surname + given + "氏";
+    }
+
+    /// <summary>
+    /// 距始祖世数。始祖本人 = 1，其子 = 2。
+    /// 族上没有记录（旧档）时返回 0，调用方应视为「不满足分宗条件」。
+    /// </summary>
+    public static int GetGenerationFromFounder(Actor pActor, Clan pClan)
+    {
+        if (pActor == null || pActor.data == null || pClan == null || pClan.data == null) return 0;
+
+        pClan.data.get(DataS.founder_generation, out int founder_generation, 0);
+        if (founder_generation <= 0) return 0;
+
+        return pActor.data.generation - founder_generation + 1;
+    }
+
+    /// <summary>
+    /// pActor 是否为 pAncestor 的后代（父系或母系任一条链）。
+    /// 母系文化下只能沿母系追溯，所以两条链都要走；用 BFS 而不是双递归，避免指数爆炸。
+    /// </summary>
+    public static bool IsDescendantOf(Actor pActor, Actor pAncestor)
+    {
+        if (pActor == null || pAncestor == null || pActor.data == null || pAncestor.data == null) return false;
+
+        long ancestor_id = pAncestor.data.id;
+        Queue<long> queue = new Queue<long>();
+        HashSet<long> seen = new HashSet<long>();
+
+        queue.Enqueue(pActor.data.id);
+
+        while (queue.Count > 0)
+        {
+            long id = queue.Dequeue();
+            if (id == ancestor_id) return true;
+            if (!seen.Add(id)) continue;
+
+            Actor unit = World.world.units.get(id);
+            if (unit == null || unit.isRekt() || unit.data == null) continue;
+
+            long father = GetFatherId(unit);
+            if (father >= 0L && !seen.Contains(father)) queue.Enqueue(father);
+
+            long mother = GetMotherId(unit);
+            if (mother >= 0L && !seen.Contains(mother)) queue.Enqueue(mother);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 出生排行：pCountSons=true 算「父之第几子」，否则算「母之第几女」。
+    /// 只数出生当时在世且已登记父系的兄姊，夭兄不计，序数可能偏小；
+    /// 返回 1 表示长（子/女）或无从考证。
+    /// </summary>
+    public static int GetBirthOrder(Actor pBaby, Actor pParent, bool pCountSons)
+    {
+        if (pBaby == null || pBaby.data == null || !KinUtils.IsAvailable(pParent)) return 1;
+        if (!pBaby.hasSubspecies()) return 1;
+
+        long parent_id = pParent.data.id;
+        int order = 1;
+
+        foreach (Actor unit in pBaby.subspecies.units)
+        {
+            if (unit == null || unit == pBaby) continue;
+            if (unit.isRekt() || !unit.isAlive()) continue;
+
+            long id = pCountSons ? GetFatherId(unit) : GetMotherId(unit);
+            if (id != parent_id) continue;
+
+            if (pCountSons && unit.data.sex != ActorSex.Male) continue;
+            if (!pCountSons && unit.data.sex != ActorSex.Female) continue;
+
+            order++;
+        }
+
+        return order;
+    }
+
+    /// <summary>出生时记下的排行键。男系取 son_index，女系取 daughter_index；旧档没有时返回 0。</summary>
+    public static int GetStoredBirthOrder(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return 0;
+
+        bool female = pActor.data.sex == ActorSex.Female;
+        string key = female ? DataS.daughter_index : DataS.son_index;
+        pActor.data.get(key, out int index, 0);
+        return index;
+    }
+
+    /// <summary>
+    /// 取某人的男性子嗣（父系亲子）。用于宗子继承。
+    /// </summary>
+    public static List<Actor> GetSons(Actor pFather, Actor pExclude = null)
+    {
+        List<Actor> result = new List<Actor>();
+        if (pFather == null || pFather.data == null || !pFather.hasSubspecies()) return result;
+
+        long fatherId = pFather.data.id;
+        foreach (Actor unit in pFather.subspecies.units)
+        {
+            if (unit == null || unit == pFather || unit == pExclude) continue;
+            if (unit.isRekt() || !unit.isAlive()) continue;
+            if (GetFatherId(unit) != fatherId) continue;
+            result.Add(unit);
+        }
+
+        return result;
+    }
+}

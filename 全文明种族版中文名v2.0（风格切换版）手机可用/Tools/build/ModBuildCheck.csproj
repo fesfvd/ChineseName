@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 编译校验工程：按 NML 的口径编译整个模组目录，不产出可发布 DLL。
+       NeoModLoader 在运行时编译模组目录下所有 .cs（含 Tools/），这里的引用与它保持一致。 -->
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ChineseName.BuildCheck</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS0169;CS0649;CS0414</NoWarn>
+    <ModRoot>$(MSBuildThisFileDirectory)..\..\</ModRoot>
+    <!-- build → Tools → 模组根 → 外层目录 → Mods → 游戏根 -->
+    <GameRoot>$(MSBuildThisFileDirectory)..\..\..\..\..\</GameRoot>
+    <GameData>$(GameRoot)worldbox_Data\</GameData>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- NML 编译的是整个模组目录（含 Tools/），所以校验也必须整树编译；
+         否则只验证 Code/ 会让 Tools 下的类型冲突漏网。 -->
+    <Compile Include="$(ModRoot)**\*.cs" Exclude="$(ModRoot)**\bin\**\*.cs;$(ModRoot)**\obj\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="0Harmony">
+      <HintPath>$(GameData)StreamingAssets\mods\NML\Assemblies\0Harmony.dll</HintPath>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(GameData)StreamingAssets\mods\NML\Assembly-CSharp-Publicized.dll</HintPath>
+    </Reference>
+    <Reference Include="NeoModLoader">
+      <HintPath>$(GameData)StreamingAssets\mods\NeoModLoader.dll</HintPath>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(GameData)Managed\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(GameData)Managed\UnityEngine.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(GameData)Managed\UnityEngine.CoreModule.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(GameData)Managed\UnityEngine.UI.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>$(GameData)Managed\UnityEngine.UIModule.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>$(GameData)Managed\UnityEngine.TextRenderingModule.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>$(GameData)Managed\UnityEngine.IMGUIModule.dll</HintPath>
+    </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(GameData)Managed\UnityEngine.InputLegacyModule.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,61 @@
+[
+    {
+        "id": "human_subspecies",
+        "default_template": {
+            "format": "{真实城名}#人族#"
+        },
+        "templates": [
+            {
+                "format": "{真实城名}#人族#"
+            }
+        ]
+    },
+    {
+        "id": "elf_subspecies",
+        "default_template": {
+            "format": "{精灵亚种}#精灵#"
+        },
+        "templates": [
+            {
+                "format": "{精灵亚种}#精灵#"
+            }
+        ]
+    },
+    {
+        "id": "dwarf_subspecies",
+        "default_template": {
+            "format": "{矮人亚种}#矮人#"
+        },
+        "templates": [
+            {
+                "format": "{矮人亚种}#矮人#"
+            }
+        ]
+    },
+    {
+        "id": "orc_subspecies",
+        "default_template": {
+            "format": "{兽人亚种}#兽人#"
+        },
+        "templates": [
+            {
+                "format": "{兽人亚种}#兽人#"
+            }
+        ]
+    },
+    {
+        "id": "nonhuman_subspecies",
+        "default_template": {
+            "format": "{真实城名}$locale$"
+        },
+        "templates": [
+            {
+                "format": "{真实城名}$locale$"
+            },
+            {
+                "format": "{玄幻}#族#",
+                "weight": 1
+            }
+        ]
+    }
+]

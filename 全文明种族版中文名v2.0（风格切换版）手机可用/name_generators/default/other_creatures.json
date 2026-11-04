@@ -1,0 +1,775 @@
+[
+    {
+        "id": "sheep_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#羊#"
+            },
+            {
+                "format": "$天干地支纪年$#绵羊#"
+            },
+            {
+                "format": "{天干地支}#羊#"
+            },
+            {
+                "format": "{天干地支}#绵羊#"
+            }
+        ]
+    },
+    {
+        "id": "penguin_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#企鹅#"
+            }
+        ]
+    },
+    {
+        "id": "turtle_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#龟#"
+            },
+            {
+                "format": "$天干地支纪年$#海龟#"
+            },
+            {
+                "format": "{天干地支}#龟#"
+            },
+            {
+                "format": "{天干地支}#海龟#"
+            }
+        ]
+    },
+    {
+        "id": "wolf_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#狼#"
+            },
+            {
+                "format": "{天干地支}#狼#"
+            }
+        ]
+    },
+    {
+        "id": "greg_name",
+        "templates": [
+            {
+                "format": "{Greg荒诞}{Greg后缀}",
+                "weight": 5
+            },
+            {
+                "format": "{Greg词根}{Greg后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "chicken_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#鸡#",
+                "weight": 20
+            },
+            {
+                "format": "$天干地支纪年$#只因#"
+            },
+            {
+                "format": "$天干地支纪年$#坤#"
+            },
+            {
+                "format": "{天干地支}#鸡#",
+                "weight": 20
+            },
+            {
+                "format": "{天干地支}#只因#"
+            },
+            {
+                "format": "{天干地支}#坤#"
+            }
+        ]
+    },
+    {
+        "id": "alien_name",
+        "templates": [
+            {
+                "format": "{星域}#来客#",
+                "weight": 2
+            },
+            {
+                "format": "{星域}#访客#",
+                "weight": 2
+            },
+            {
+                "format": "<异星词根><异星后缀>",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "ufo_name",
+        "templates": [
+            {
+                "format": "{飞碟型号}{数字}{数字}#号#",
+                "weight": 5
+            },
+            {
+                "format": "{飞碟型号}#飞碟#",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "cold_one_name",
+        "templates": [
+            {
+                "format": "<冰魔词根><冰魔后缀>#·#{通用名字}",
+                "weight": 5
+            },
+            {
+                "format": "{冰魔}#·#{通用名字}",
+                "weight": 3
+            }
+        ]
+    },
+    {
+        "id": "bug_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#虫#"
+            },
+            {
+                "format": "$天干地支纪年$#蟲#"
+            },
+            {
+                "format": "$天干地支纪年$#漏洞#",
+                "weight": 0.1
+            },
+            {
+                "format": "{天干地支}#虫#"
+            },
+            {
+                "format": "{天干地支}#蟲#"
+            }
+        ]
+    },
+    {
+        "id": "ant_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#蚂蚁#"
+            },
+            {
+                "format": "$天干地支纪年$#蚁#"
+            },
+            {
+                "format": "{天干地支}#蚂蚁#"
+            },
+            {
+                "format": "{天干地支}#蚁#"
+            }
+        ]
+    },
+    {
+        "id": "demon_name",
+        "templates": [
+            {
+                "format": "<炎魔词根><炎魔后缀>#·#{通用名字}",
+                "weight": 5
+            },
+            {
+                "format": "{炎魔}#·#{通用名字}",
+                "weight": 3
+            }
+        ]
+    },
+    {
+        "id": "fairy_name",
+        "templates": [
+            {
+                "format": "<天使词根><天使后缀>#·#{天使通用名}",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "crab_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#蟹#"
+            },
+            {
+                "format": "$天干地支纪年$#螃蟹#"
+            },
+            {
+                "format": "{天干地支}#蟹#"
+            },
+            {
+                "format": "{天干地支}#螃蟹#"
+            }
+        ]
+    },
+    {
+        "id": "cow_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#牛#"
+            },
+            {
+                "format": "{天干地支}#牛#"
+            }
+        ]
+    },
+    {
+        "id": "evil_mage_name",
+        "templates": [
+            {
+                "format": "<邪恶法师词根><邪恶法师后缀>#·#{法师通用名}",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "rhino_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#犀#"
+            },
+            {
+                "format": "$天干地支纪年$#犀牛#"
+            },
+            {
+                "format": "{天干地支}#犀#"
+            },
+            {
+                "format": "{天干地支}#犀牛#"
+            }
+        ]
+    },
+    {
+        "id": "monkey_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#猴#"
+            },
+            {
+                "format": "{天干地支}#猴#"
+            },
+            {
+                "format": "{天干地支}#灵猴#"
+            }
+        ]
+    },
+    {
+        "id": "buffalo_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#水牛#"
+            },
+            {
+                "format": "{天干地支}#水牛#"
+            }
+        ]
+    },
+    {
+        "id": "fox_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#狐#"
+            },
+            {
+                "format": "$天干地支纪年$#狐狸#"
+            },
+            {
+                "format": "{天干地支}#狐#"
+            },
+            {
+                "format": "{天干地支}#狐狸#"
+            }
+        ]
+    },
+    {
+        "id": "hyena_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#鬣狗#"
+            },
+            {
+                "format": "{天干地支}#鬣狗#"
+            }
+        ]
+    },
+    {
+        "id": "crocodile_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#鳄#"
+            },
+            {
+                "format": "{天干地支}#鳄#"
+            }
+        ]
+    },
+    {
+        "id": "snake_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#蛇#"
+            },
+            {
+                "format": "{天干地支}#蛇#"
+            }
+        ]
+    },
+    {
+        "id": "frog_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#蛙#"
+            },
+            {
+                "format": "{天干地支}#蛙#"
+            }
+        ]
+    },
+    {
+        "id": "bioblob_name",
+        "templates": [
+            {
+                "format": "<软泥词根><软泥后缀>",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "assimilator_name",
+        "templates": [
+            {
+                "format": "{同化者型号}#-#{同化者编号}#型#",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "lemon_name",
+        "templates": [
+            {
+                "format": "<柠檬怪词根><柠檬怪后缀>",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "candy_name",
+        "templates": [
+            {
+                "format": "{糖果族名}{糖果后缀}",
+                "weight": 5
+            },
+            {
+                "format": "{糖果族名}#部众#",
+                "weight": 2
+            }
+        ]
+    },
+    {
+        "id": "crystal_name",
+        "templates": [
+            {
+                "format": "{晶石}{晶石特性}",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "crystal_sword_name",
+        "templates": [
+            {
+                "format": "{晶石}{剑灵通用名}",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "fire_skull_name",
+        "templates": [
+            {
+                "format": "<火骷髅词根><火骷髅后缀>",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "fire_elemental_name",
+        "templates": [
+            {
+                "format": "<炎魔词根><炎魔后缀>#·#{通用名字}",
+                "weight": 5
+            },
+            {
+                "format": "{炎魔}#·#{通用名字}",
+                "weight": 3
+            }
+        ]
+    },
+    {
+        "id": "acid_blob_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#史莱姆#"
+            },
+            {
+                "format": "$天干地支纪年$#酸液#"
+            },
+            {
+                "format": "{天干地支}#史莱姆#"
+            },
+            {
+                "format": "{天干地支}#酸液#"
+            }
+        ]
+    },
+    {
+        "id": "jumpy_skull_name",
+        "templates": [
+            {
+                "format": "{跳跳拟声}{跳跳拟声2}#骷髅#",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "lil_pumpkin_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#南瓜#"
+            },
+            {
+                "format": "$天干地支纪年$#南瓜怪#"
+            },
+            {
+                "format": "{天干地支}#南瓜#"
+            },
+            {
+                "format": "{天干地支}#南瓜怪#"
+            }
+        ]
+    },
+    {
+        "id": "rat_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#鼠#"
+            },
+            {
+                "format": "{天干地支}#鼠#"
+            }
+        ]
+    },
+    {
+        "id": "cat_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#猫#"
+            },
+            {
+                "format": "$天干地支纪年$#喵#"
+            },
+            {
+                "format": "$天干地支纪年$#猫咪#"
+            },
+            {
+                "format": "{天干地支}#猫#"
+            },
+            {
+                "format": "{天干地支}#喵#"
+            },
+            {
+                "format": "{天干地支}#猫咪#"
+            }
+        ]
+    },
+    {
+        "id": "rabbit_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#兔#"
+            },
+            {
+                "format": "$天干地支纪年$#兔叽#"
+            },
+            {
+                "format": "{天干地支}#兔#"
+            },
+            {
+                "format": "{天干地支}#兔叽#"
+            }
+        ]
+    },
+    {
+        "id": "piranha_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#饕餮鱼#"
+            },
+            {
+                "format": "$天干地支纪年$#食人鱼#"
+            },
+            {
+                "format": "$天干地支纪年$#恶鱼#"
+            },
+            {
+                "format": "{天干地支}#饕餮鱼#"
+            },
+            {
+                "format": "{天干地支}#食人鱼#"
+            },
+            {
+                "format": "{天干地支}#恶鱼#"
+            }
+        ]
+    },
+    {
+        "id": "snowman_name",
+        "templates": [
+            {
+                "format": "<雪人词根><雪人后缀>",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "bear_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#熊#"
+            },
+            {
+                "format": "$天干地支纪年$#狗熊#"
+            },
+            {
+                "format": "$天干地支纪年$#大熊#"
+            },
+            {
+                "format": "{天干地支}#熊#"
+            },
+            {
+                "format": "{天干地支}#狗熊#"
+            },
+            {
+                "format": "{天干地支}#大熊#"
+            }
+        ]
+    },
+    {
+        "id": "homie_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#房屋#"
+            },
+            {
+                "format": "$天干地支纪年$#建筑#"
+            },
+            {
+                "format": "{天干地支}#房屋#"
+            },
+            {
+                "format": "{天干地支}#建筑#"
+            }
+        ]
+    },
+    {
+        "id": "skeleton_name",
+        "templates": [
+            {
+                "format": "<骷髅词根><骷髅后缀>",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "living_plant_name",
+        "templates": [
+            {
+                "format": "<植物词根><植物后缀>",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "ghost_name",
+        "templates": [
+            {
+                "format": "<幽灵词根><幽灵后缀>",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "default_name",
+        "default_template": {
+            "format": "$天干地支纪年$$locale$"
+        },
+        "templates": [
+            {
+                "format": "$locale$"
+            },
+            {
+                "format": "$天干地支纪年$$locale$"
+            },
+            {
+                "format": "{天干地支}$locale$",
+                "weight": 10
+            }
+        ]
+    },
+    {
+        "id": "raccoon_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#浣熊#",
+                "weight": 1
+            },
+            {
+                "format": "{天干地支}#浣熊#",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "seal_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#海豹#",
+                "weight": 1
+            },
+            {
+                "format": "{天干地支}#海豹#",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "ostrich_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#鸵鸟#",
+                "weight": 1
+            },
+            {
+                "format": "{天干地支}#鸵鸟#",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "pumpkin_name",
+        "templates": [
+            {
+                "format": "<南瓜词根><南瓜后缀>",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "insect_name",
+        "templates": [
+            {
+                "format": "$天干地支纪年$#虫#",
+                "weight": 1
+            },
+            {
+                "format": "$天干地支纪年$#昆虫#",
+                "weight": 1
+            },
+            {
+                "format": "{天干地支}#虫#",
+                "weight": 1
+            },
+            {
+                "format": "{天干地支}#昆虫#",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "living_house_name",
+        "templates": [
+            {
+                "format": "{活屋特征}{活屋后缀}",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "plague_doctor_name",
+        "templates": [
+            {
+                "format": "<疫医词根><疫医后缀>#·#{通用名字}",
+                "weight": 5
+            },
+            {
+                "format": "{疫医名}#·#{通用名字}",
+                "weight": 3
+            }
+        ]
+    },
+    {
+        "id": "unicorn_name",
+        "templates": [
+            {
+                "format": "<独角兽词根><独角兽后缀>",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "white_mage_name",
+        "templates": [
+            {
+                "format": "<白法师词根><白法师后缀>#·#{法师通用名}",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "necromancer_name",
+        "templates": [
+            {
+                "format": "<死灵法师词根><死灵法师后缀>#·#{法师通用名}",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "druid_name",
+        "templates": [
+            {
+                "format": "<德鲁伊词根><德鲁伊后缀>#·#{法师通用名}",
+                "weight": 5
+            }
+        ]
+    },
+    {
+        "id": "bandit_name",
+        "templates": [
+            {
+                "format": "{强盗罪名}#·#{百家姓}{虚字}{实字}",
+                "weight": 4
+            },
+            {
+                "format": "{强盗罪名}#·#{百家姓}{实字}{实字}",
+                "weight": 3
+            },
+            {
+                "format": "{强盗罪名}#·#{百家姓}{名字}",
+                "weight": 3
+            },
+            {
+                "format": "{强盗罪名}#·#{西方名字}#·#{西方姓氏}",
+                "weight": 4
+            }
+        ]
+    }
+]

@@ -1,0 +1,901 @@
+[
+    {
+        "id": "human_city",
+        "templates": [
+            {
+                "format": "{人类城名}"
+            }
+        ]
+    },
+    {
+        "id": "elf_city",
+        "templates": [
+            {
+                "format": "{精灵城名}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            }
+        ]
+    },
+    {
+        "id": "orc_city",
+        "templates": [
+            {
+                "format": "{兽人城名}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            }
+        ]
+    },
+    {
+        "id": "dwarf_city",
+        "templates": [
+            {
+                "format": "{矮人城名}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            }
+        ]
+    },
+    {
+        "id": "civ_cat_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_dog_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_wolf_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_bear_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_fox_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_sheep_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_cow_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_rabbit_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_monkey_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_rat_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_alpaca_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_buffalo_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_rhino_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_hyena_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_goat_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_armadillo_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_capybara_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_crocodile_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_snake_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_turtle_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_frog_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_scorpion_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_crab_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_penguin_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_piranha_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_bee_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_beetle_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_garlic_man_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_lemon_man_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_acid_gentleman_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_candy_man_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_necromancer_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_alien_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_druid_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_evil_mage_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_white_mage_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_demon_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_crystal_golem_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_bandit_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_cold_one_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_angle_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_snowman_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_liliar_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_greg_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_chicken_city",
+        "templates": [
+            {
+                "format": "{夏人城名}"
+            },
+            {
+                "format": "{夏人城名2}{夏人城名后缀}"
+            },
+            {
+                "format": "<城市根词><城市后缀>",
+                "weight": 2
+            },
+            {
+                "format": "{古代东方城名}",
+                "weight": 1
+            }
+        ]
+    }
+]

@@ -1,0 +1,114 @@
+namespace Chinese_Name.constants;
+
+using System.Collections.Generic;
+using Chinese_Name.utils;
+
+/// <summary>
+/// 宗法规则的取舍开关。改这里比改补丁逻辑安全。
+/// 注意：本文件会被 Tools/sim 链接编译，只能写不依赖游戏类型的纯逻辑。
+/// </summary>
+public static class LineageRules
+{
+    /// <summary>
+    /// 男女平权继承的种族。精灵按西幻设定，男女继承权等同，只看长幼。
+    /// 想扩展直接往集合里加种族 id（如 "fairy"）。
+    /// </summary>
+    public static readonly HashSet<string> EQUAL_SUCCESSION_SPECIES = new HashSet<string>
+    {
+        "elf"
+    };
+
+    /// <summary>
+    /// 继承权的性别方向。种族平权优先级最高（文化随机到 patriarchy/matriarchy 也不改），
+    /// 其次是文化的母系特质，其余一律父系。
+    /// </summary>
+    public static HeirGenderMode ResolveGenderMode(bool pCultureMatriarchy, string pSpeciesId)
+    {
+        if (!string.IsNullOrEmpty(pSpeciesId) && EQUAL_SUCCESSION_SPECIES.Contains(pSpeciesId))
+        {
+            return HeirGenderMode.Equal;
+        }
+
+        if (pCultureMatriarchy) return HeirGenderMode.Female;
+
+        return HeirGenderMode.Male;
+    }
+
+    /// <summary>
+    /// 出生时固化的法理上下文证据版本。旧档没有此键时按 0 处理，
+    /// 运行时只能保守地回退到 Unknown，不能猜成直系。
+    /// </summary>
+    public const int LINE_EVIDENCE_VERSION = 1;
+
+    /// <summary>
+    /// 成人优先用于同一继承档内部；有合格子女时子女档优先于成年旁支。
+    /// 无可继承子女时，后续亲属档仍优先成人，避免无摄政系统直接立幼主。
+    /// </summary>
+    public static readonly bool ADULT_FIRST = true;
+
+    /// <summary>
+    /// 是否废除兽人的「破碎王冠」（继位时按氏族分封裂国）。
+    /// 宗法追求的是王朝延续，继位即裂国与之直接冲突，默认废除。
+    /// </summary>
+    public static readonly bool DISABLE_SHATTERED_CROWN = true;
+
+    /// <summary>
+    /// 单次收族的成员上限，防止一个巨型氏族在建国瞬间吃掉半座城。
+    /// </summary>
+    public static readonly int MAX_RECRUIT = 40;
+
+    /// <summary>
+    /// 绝嗣立后。皇家氏族无人可继时，先找女系后代及其子女，再退到本国城主，
+    /// 不让「没有继承人」直接变成「国家裂开」。
+    /// 关闭则完全交回原版：多城王国会在国王死后诸城自立。
+    /// </summary>
+    public static readonly bool EXTINCTION_FALLBACK = true;
+
+    /// <summary>
+    /// 是否把「入族即同姓」应用到所有入族路径（含读档、神族事件）。
+    /// 关闭后只有出生与收族会校正姓氏。
+    /// </summary>
+    public static readonly bool NORMALIZE_SURNAME_ON_CLAN_JOIN = true;
+
+    // ── 氏族规模 ────────────────────────────────────────────────
+    // 原版三档是 5 / 12 / 1000，中间断层太大，且默认无上限。
+    // 这里压成 24 / 48 / 96 三档，并给没有规模特质的氏族一个 48 的兜底。
+
+    public static readonly int CLAN_SIZE_SMALL = 24;    // 原 best_five
+    public static readonly int CLAN_SIZE_MEDIUM = 48;   // 原 divine_dozen
+    public static readonly int CLAN_SIZE_LARGE = 96;    // 原 we_are_legion
+    public static readonly int CLAN_SIZE_DEFAULT = 48;  // 无规模特质时的上限
+
+    // ── 开国与宗主 ──────────────────────────────────────────────
+
+    /// <summary>
+    /// 开国之君须为男性。原版五条建国路径都没有性别门槛（裂国、破碎王冠、叛乱、神启、开局第一文明），
+    /// 女性开国等于女子为太祖，其后代也从母族，王朝第一代就错。
+    /// 关闭则回到原版：谁当城主谁就能建国。
+    /// </summary>
+    public static readonly bool MALE_ONLY_FOUNDING = true;
+
+    /// <summary>
+    /// 新国建立时立即给开国之君立族。原版要等 AI 下一帧才补族，
+    /// 中间那一帧 royal_clan_id 是 -1，皇家氏族空缺，传承关系判不出来。
+    /// </summary>
+    public static readonly bool FOUND_CLAN_ON_NEW_KINGDOM = true;
+
+    /// <summary>
+    /// 大宗即君统：皇家氏族的宗子就是国君，不从族内另选。
+    /// 原版两者完全独立（族内最年长者当宗子），会出现「国王不是宗主」。
+    /// </summary>
+    public static readonly bool ROYAL_CHIEF_IS_KING = true;
+
+    // ── 五服别族 ────────────────────────────────────────────────
+    // 距始祖满五世的旁支分出，另立小宗。满员别支是被动分家，这是礼制分家。
+
+    /// <summary>距始祖满几世分出小宗。1 = 始祖本身，5 = 五世。</summary>
+    public static readonly int BRANCH_SPLIT_GENERATION = 5;
+
+    /// <summary>五服别族总开关。</summary>
+    public static readonly bool ENABLE_BRANCH_SPLIT = true;
+
+    /// <summary>每次宗子更替最多分出几支，防止一次炸出十几个小族。</summary>
+    public static readonly int MAX_BRANCH_SPLIT_PER_CHIEF = 1;
+}

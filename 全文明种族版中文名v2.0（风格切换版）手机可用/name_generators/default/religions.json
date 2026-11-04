@@ -1,0 +1,82 @@
+[
+    {
+        "id": "human_religion",
+        "templates": [
+            {
+                "format": "{东方宗教名}",
+                "weight": 4
+            },
+            {
+                "format": "<宗教根词><宗教中缀><宗教后缀>",
+                "weight": 6
+            },
+            {
+                "format": "<宗教根词><宗教后缀>",
+                "weight": 2
+            }
+        ]
+    },
+    {
+        "id": "elf_religion",
+        "templates": [
+            {
+                "format": "{精灵宗教}",
+                "weight": 3
+            },
+            {
+                "format": "{西幻宗教名}",
+                "weight": 4
+            },
+            {
+                "format": "<西幻宗教根词><西幻宗教中缀><西幻宗教后缀>",
+                "weight": 6
+            },
+            {
+                "format": "<西幻宗教根词><西幻宗教后缀>",
+                "weight": 2
+            }
+        ]
+    },
+    {
+        "id": "orc_religion",
+        "templates": [
+            {
+                "format": "{兽人宗教}",
+                "weight": 3
+            },
+            {
+                "format": "{西幻宗教名}",
+                "weight": 4
+            },
+            {
+                "format": "<西幻宗教根词><西幻宗教中缀><西幻宗教后缀>",
+                "weight": 6
+            },
+            {
+                "format": "<西幻宗教根词><西幻宗教后缀>",
+                "weight": 2
+            }
+        ]
+    },
+    {
+        "id": "dwarf_religion",
+        "templates": [
+            {
+                "format": "{矮人宗教}",
+                "weight": 3
+            },
+            {
+                "format": "{西幻宗教名}",
+                "weight": 4
+            },
+            {
+                "format": "<西幻宗教根词><西幻宗教中缀><西幻宗教后缀>",
+                "weight": 6
+            },
+            {
+                "format": "<西幻宗教根词><西幻宗教后缀>",
+                "weight": 2
+            }
+        ]
+    }
+]

@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>10.0</LangVersion>
+    <!-- LEDGER_SIM guards *.cs in this folder so NML's whole-folder compile ignores them. -->
+    <DefineConstants>$(DefineConstants);LEDGER_SIM</DefineConstants>
+    <AssemblyName>LedgerSim</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\..\worldbox_Data\Managed</GameManagedDir>
+    <DefineConstants Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Utils\ClanLineageGraph.cs')">$(DefineConstants);HAS_LINEAGE_GRAPH</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="..\..\Code\Debug\LineageLedger.cs" Link="Linked\LineageLedger.cs" />
+    <Compile Include="..\..\Code\Lineage\PatriarchalTypes.cs" Link="Linked\PatriarchalTypes.cs" />
+    <Compile Include="..\..\Code\Lineage\LineageCulturePolicy.cs" Link="Linked\LineageCulturePolicy.cs" />
+    <Compile Include="..\..\Code\Utils\KinshipCore.cs" Link="Linked\KinshipCore.cs" />
+    <Compile Include="..\..\Code\Utils\KinTermText.cs" Link="Linked\KinTermText.cs" />
+    <Compile Include="..\..\Code\Utils\KingTitles.cs" Link="Linked\KingTitles.cs" />
+    <Compile Include="..\..\Code\Utils\ClanLineageGraph.cs" Link="Linked\ClanLineageGraph.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Utils\ClanLineageGraph.cs')" />
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(GameManagedDir)\Newtonsoft.Json.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckGameJsonReference" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(GameManagedDir)\Newtonsoft.Json.dll')"
+           Text="Game Managed/Newtonsoft.Json.dll not found. Set -p:GameManagedDir to the game's Managed directory." />
+  </Target>
+</Project>

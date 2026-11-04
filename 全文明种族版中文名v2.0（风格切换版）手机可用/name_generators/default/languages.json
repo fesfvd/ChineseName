@@ -1,0 +1,39 @@
+[
+    {
+        "id": "human_lang",
+        "templates": [
+            {
+                "format": "{语言根词}",
+                "weight": 4
+            },
+            {
+                "format": "{语言根词}{语言后缀}",
+                "weight": 2
+            }
+        ]
+    },
+    {
+        "id": "elf_lang",
+        "templates": [
+            {
+                "format": "{精灵语言}"
+            }
+        ]
+    },
+    {
+        "id": "orc_lang",
+        "templates": [
+            {
+                "format": "{兽人语言}"
+            }
+        ]
+    },
+    {
+        "id": "dwarf_lang",
+        "templates": [
+            {
+                "format": "{矮人语言}"
+            }
+        ]
+    }
+]

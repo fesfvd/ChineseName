@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 继承规则推演工程：链接模组里的同一份规则源码，不引用任何游戏程序集。
+       目的不是测游戏，而是测规则本身：嫡庶、兄终弟及、母系镜像、成人优先、空池等。 -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SuccessionSim</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RootNamespace>SuccessionSim</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="..\..\Code\Lineage\PatriarchalTypes.cs" Link="Linked\PatriarchalTypes.cs" />
+    <Compile Include="..\..\Code\Lineage\PatriarchalConfig.cs" Link="Linked\PatriarchalConfig.cs" />
+    <Compile Include="..\..\Code\Lineage\PatriarchalConstitution.cs" Link="Linked\PatriarchalConstitution.cs" />
+    <Compile Include="..\..\Code\Lineage\GenealogyRepository.cs" Link="Linked\GenealogyRepository.cs" />
+    <Compile Include="..\..\Code\Lineage\LineageCulturePolicy.cs" Link="Linked\LineageCulturePolicy.cs" />
+    <Compile Include="..\..\Code\Lineage\PolityStateMachine.cs" Link="Linked\PolityStateMachine.cs" />
+    <Compile Include="..\..\Code\Utils\LineageRuleCore.cs" Link="Linked\LineageRuleCore.cs" />
+    <Compile Include="..\..\Code\Utils\KinshipCore.cs" Link="Linked\KinshipCore.cs" />
+    <Compile Include="..\..\Code\Utils\ClanLineageGraph.cs" Link="Linked\ClanLineageGraph.cs" />
+    <Compile Include="..\..\Code\Utils\ClanLineageLayout.cs" Link="Linked\ClanLineageLayout.cs" />
+    <Compile Include="..\..\Code\Utils\ClanLineageScope.cs" Link="Linked\ClanLineageScope.cs" />
+    <Compile Include="..\..\Code\Utils\ClanLineageCollapse.cs" Link="Linked\ClanLineageCollapse.cs" />
+    <Compile Include="..\..\Code\Utils\LineageTerms.cs" Link="Linked\LineageTerms.cs" />
+    <Compile Include="..\..\Code\Utils\KinTermText.cs" Link="Linked\KinTermText.cs" />
+    <Compile Include="..\..\Code\Utils\KingTitles.cs" Link="Linked\KingTitles.cs" />
+    <Compile Include="..\..\Code\Utils\ReignStatsText.cs" Link="Linked\ReignStatsText.cs" />
+    <Compile Include="..\..\Code\Constants\LineageRules.cs" Link="Linked\LineageRules.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,459 @@
+[
+    {
+        "id": "human_name",
+        "templates": [
+            {
+                "format": "{西方名字}#·#{人类名字中缀}#·#{人类姓氏:family_name}",
+                "weight": 25
+            },
+            {
+                "format": "{西方名字}#·#{人类姓氏:family_name}",
+                "weight": 60
+            }
+        ]
+    },
+    {
+        "id": "elf_name",
+        "templates": [
+            {
+                "format": "{精灵名字}#·#{精灵名字中缀}#·#{精灵姓氏:family_name}",
+                "weight": 35
+            },
+            {
+                "format": "{精灵名字}#·#{精灵姓氏:family_name}",
+                "weight": 65
+            }
+        ]
+    },
+    {
+        "id": "orc_name",
+        "templates": [
+            {
+                "format": "{兽人名字}#·#{兽人名字中缀}#·#{兽人姓氏:family_name}",
+                "weight": 35
+            },
+            {
+                "format": "{兽人名字}#·#{兽人姓氏:family_name}",
+                "weight": 65
+            }
+        ]
+    },
+    {
+        "id": "dwarf_name",
+        "templates": [
+            {
+                "format": "{矮人名字}#·#{矮人名字中缀}#·#{矮人姓氏:family_name}",
+                "weight": 35
+            },
+            {
+                "format": "{矮人名字}#·#{矮人姓氏:family_name}",
+                "weight": 65
+            }
+        ]
+    },
+    {
+        "id": "civ_cat_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{猫人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_dog_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{狗人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_chicken_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{鸡人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_rabbit_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{兔人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_monkey_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{猴人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_fox_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{狐人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_sheep_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{羊人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_cow_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{牛人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_garlic_man_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{大蒜人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_lemon_man_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{柠檬人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_acid_gentleman_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{酸液绅士姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_candy_man_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{糖果人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_wolf_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{狼人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_bear_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{熊人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_crocodile_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{鳄人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_snake_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{蛇人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_necromancer_name",
+        "templates": [
+            {
+                "format": "{西方名字}#·#{人类名字中缀}#·#{人类姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_alien_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{外星人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_druid_name",
+        "templates": [
+            {
+                "format": "{西方名字}#·#{人类名字中缀}#·#{人类姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_evil_mage_name",
+        "templates": [
+            {
+                "format": "{西方名字}#·#{人类名字中缀}#·#{人类姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_white_mage_name",
+        "templates": [
+            {
+                "format": "{西方名字}#·#{人类名字中缀}#·#{人类姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_demon_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{炎魔姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_crystal_golem_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{水晶魔像姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_bandit_name",
+        "templates": [
+            {
+                "format": "{强盗罪名}#·#{通用名字}#·#{人类姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_cold_one_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{寒冰恶魔姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_angle_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{天使姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_snowman_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{雪人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_liliar_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{莉莉安姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_greg_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{格雷格姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_bee_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{蜜蜂人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_beetle_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{甲虫人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_armadillo_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{犰狳人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_rhino_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{犀牛人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_buffalo_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{牛人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_hyena_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{狼人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_rat_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{鼠人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_alpaca_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{羊人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_capybara_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{水豚人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_goat_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{山羊人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_scorpion_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{蝎人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_crab_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{蟹人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_penguin_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{企鹅人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_turtle_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{龟人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_frog_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{蛙人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    },
+    {
+        "id": "civ_piranha_name",
+        "templates": [
+            {
+                "format": "{通用名字}#·#{食人鱼人姓氏:family_name}",
+                "weight": 100
+            }
+        ]
+    }
+]

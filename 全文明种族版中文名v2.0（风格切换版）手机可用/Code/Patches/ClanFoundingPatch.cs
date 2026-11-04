@@ -1,0 +1,142 @@
+using Chinese_Name.constants;
+using Chinese_Name.lineage;
+using Chinese_Name.utils;
+using HarmonyLib;
+using NeoModLoader.api.attributes;
+
+namespace Chinese_Name;
+
+/// <summary>
+/// 立族。原版只有两种人能有氏族：开国者，和没有氏族的国王/城主。
+/// 于是一个氏族满员之后，旁支永远无宗——「别子为祖」这条规则缺失。
+///
+/// 这里补上第三种：成年后仍然无族、且本宗确实已满的旁支，以自己为始祖立族。
+/// 顺序是「归宗 → 入别支 → 别子立族」，避免同一代一次开出一堆小族。
+/// 具体判定在 LineageRuleCore.DecideClanFounding，可被推演工程覆盖。
+/// </summary>
+public class ClanFoundingPatch : IPatch
+{
+    public void Initialize()
+    {
+        Harmony harmony = new Harmony(nameof(ClanFoundingPatch));
+
+        harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.updateAge)),
+            postfix: new HarmonyMethod(GetType(), nameof(on_update_age)));
+        harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.setClan)),
+            postfix: new HarmonyMethod(GetType(), nameof(on_set_clan)));
+    }
+
+    // 曾入过族的人（被逐出、族灭）不再自动归宗或立族
+    private static void on_set_clan(Actor __instance, Clan pObject)
+    {
+        if (__instance == null || __instance.data == null || pObject == null) return;
+        __instance.data.set(DataS.ever_clan, 1);
+    }
+
+    [Hotfixable]
+    private static void on_update_age(Actor __instance)
+    {
+        if (__instance == null || __instance.data == null) return;
+        if (!__instance.isSapient()) return;
+        if (__instance.hasClan()) return;
+
+        __instance.data.get(DataS.ever_clan, out int ever, 0);
+        if (ever != 0) return;
+
+        if (!__instance.isAdult()) return;
+        if (!__instance.hasKingdom() || !__instance.kingdom.isCiv()) return; // 氏族是文明建制
+
+        Actor father = KinUtils.GetFather(__instance);
+
+        // 廉价短路：父已亡且没有本宗记录，就没有可依附的宗
+        __instance.data.get(DataS.origin_clan, out long stored_origin, -1L);
+        if (stored_origin < 0L && !KinUtils.IsAvailable(father)) return;
+
+        Actor mother = KinUtils.GetMother(__instance);
+
+        // 只读出生时固化的证据；旧档无证据时按父在随父、否则随母的保守分支，
+        // 且女性不得据此立新族（性别法未知时按男性门禁处理）。
+        LineageContext context;
+        Actor line_parent;
+        GenderLaw gender;
+        if (PatriarchalContextResolver.TryResolveExisting(__instance, out context))
+        {
+            line_parent = father != null && father.data.id == context.LineParentId ? father
+                        : mother != null && mother.data.id == context.LineParentId ? mother
+                        : null;
+            gender = context.Gender;
+        }
+        else
+        {
+            line_parent = KinUtils.IsAvailable(father) ? father : mother;
+            gender = GenderLaw.MaleOnly;
+        }
+
+        Clan origin = null;
+        if (KinUtils.IsAvailable(line_parent) && line_parent.hasClan()) origin = line_parent.clan;
+        if (origin == null) origin = LoadClan(__instance.data, DataS.origin_clan);
+
+        Clan branch = origin == null ? null : LoadClan(origin.data, DataS.branch_clan);
+
+        bool sex_matches = gender == GenderLaw.Equal
+                           || (gender == GenderLaw.MaleOnly && __instance.data.sex == ActorSex.Male)
+                           || (gender == GenderLaw.FemaleOnly && __instance.data.sex == ActorSex.Female);
+
+        LineageRuleCore.ClanFoundAction action = LineageRuleCore.DecideClanFounding(
+            true, false, false, sex_matches,
+            origin != null,
+            origin != null && origin.isFull(),
+            branch != null,
+            branch != null && branch.isFull());
+
+        switch (action)
+        {
+            case LineageRuleCore.ClanFoundAction.JoinOrigin:
+                __instance.setClan(origin);
+                break;
+
+            case LineageRuleCore.ClanFoundAction.JoinBranch:
+                __instance.setClan(branch);
+                break;
+
+            case LineageRuleCore.ClanFoundAction.FoundNew:
+                FoundClan(__instance, origin);
+                break;
+        }
+    }
+
+    private static void FoundClan(Actor pFounder, Clan pOrigin)
+    {
+        if (!pFounder.hasKingdom()) return;
+
+        Clan founded = World.world.clans.newClan(pFounder, true);
+        if (founded == null) return;
+
+        if (pOrigin != null && pOrigin.data != null)
+        {
+            pOrigin.data.set(DataS.branch_clan, founded.getID());
+
+            // 宗支关系：别子所立为小宗，始祖从别子这一代重新起算
+            founded.data.set(DataS.parent_clan_id, pOrigin.getID());
+            founded.data.set(DataS.clan_tier, 2);
+            founded.data.set(DataS.founder_generation, pFounder.data.generation);
+        }
+
+        KinUtils.RenameAsBranch(founded, pFounder);
+    }
+
+    private static Clan LoadClan(object pData, string pKey)
+    {
+        long id = -1L;
+
+        if (pData is BaseSystemData data)
+        {
+            data.get(pKey, out id, -1L);
+        }
+
+        if (id < 0L) return null;
+
+        Clan clan = World.world.clans.get(id);
+        return clan.isRekt() ? null : clan;
+    }
+}

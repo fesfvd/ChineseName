@@ -1,0 +1,802 @@
+[
+    {
+        "id": "human_kingdom",
+        "templates": [
+            {
+                "format": "{人类国名}"
+            },
+            {
+                "format": "{人类二国名}{人类国名后缀}"
+            }
+        ]
+    },
+    {
+        "id": "elf_kingdom",
+        "templates": [
+            {
+                "format": "{精灵国名}{精灵国名后缀}"
+            }
+        ]
+    },
+    {
+        "id": "orc_kingdom",
+        "templates": [
+            {
+                "format": "{兽人国名}{兽人国名后缀}"
+            }
+        ]
+    },
+    {
+        "id": "dwarf_kingdom",
+        "templates": [
+            {
+                "format": "{矮人国名}{矮人国名后缀}"
+            }
+        ]
+    },
+    {
+        "id": "civ_cat_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_dog_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_chicken_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_rabbit_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_monkey_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_fox_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_sheep_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_cow_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_garlic_man_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_lemon_man_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_acid_gentleman_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_candy_man_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_wolf_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_bear_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_crocodile_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_snake_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_necromancer_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_alien_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_druid_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_evil_mage_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_white_mage_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_demon_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_crystal_golem_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_bandit_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_cold_one_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_angle_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_snowman_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_liliar_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_greg_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_bee_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_beetle_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_armadillo_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_rhino_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_buffalo_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_hyena_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_rat_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_alpaca_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_capybara_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_goat_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_scorpion_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_crab_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_penguin_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_turtle_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_frog_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "civ_piranha_kingdom",
+        "templates": [
+            {
+                "format": "{夏人国名}",
+                "weight": 1
+            },
+            {
+                "format": "{东方国家}",
+                "weight": 9
+            },
+            {
+                "format": "{古代东方国名}{古代东方国后缀}",
+                "weight": 1
+            }
+        ]
+    }
+]

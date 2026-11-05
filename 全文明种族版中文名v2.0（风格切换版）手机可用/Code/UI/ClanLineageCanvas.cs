@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using Chinese_Name.debug;
+using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using NeoModLoader.General.UI.Prefabs;
 using UnityEngine;
@@ -29,6 +30,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private Transform _geometryHost;
     private Text _rootLabel;
     private Text _resultLabel;
+    private Text _countLabel;
     private Text _details;
     private InputField _search;
     private Action<long> _openActor;
@@ -208,6 +210,48 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     }
 
     /// <summary>
+    /// 视口左下角的图例：宗法四档 + 折叠标记。样稿里它是压在画面下沿的一条，
+    /// 不占布局高度，也不需要滚动；窗窄（手机竖屏）时不画，免得盖住卡片。
+    /// </summary>
+    private void BuildLegend(RectTransform pViewport, float pWidth, float pHeight)
+    {
+        if (pWidth < 420f) return;
+
+        GameObject strip = Box("cn_lineage_legend", pViewport, pWidth, 16f);
+        Place(strip.transform as RectTransform, 0f, pHeight - 16f, pWidth, 16f);
+        Image background = strip.AddComponent<Image>();
+        background.color = new Color(0.05f, 0.05f, 0.04f, 0.55f);
+        background.raycastTarget = false;
+
+        Color[] colors =
+        {
+            ClanTierColor.Home, ClanTierColor.Royal, ClanTierColor.Major, ClanTierColor.Minor,
+            new Color(0.55f, 0.45f, 0.2f, 0.9f)
+        };
+        string[] labels =
+        {
+            L("cn_lineage_legend_home", "本宗"), L("cn_lineage_legend_royal", "君统"),
+            L("cn_lineage_legend_major", "大宗"), L("cn_lineage_legend_minor", "小宗"),
+            L("cn_lineage_legend_fold", "折叠")
+        };
+
+        float x = 6f;
+        for (int i = 0; i < colors.Length; i++)
+        {
+            GameObject swatch = Box("cn_lineage_legend_dot", strip.transform, 6f, 6f);
+            Place(swatch.transform as RectTransform, x, 5f, 6f, 6f);
+            Image dot = swatch.AddComponent<Image>();
+            dot.color = colors[i];
+            dot.raycastTarget = false;
+
+            Text label = Label(strip.transform, labels[i], 8, x + 9f, 1f, 40f, 14f);
+            label.color = ClanPanelUi.MutedColor;
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            x += 9f + labels[i].Length * 9f + 12f;
+        }
+    }
+
+    /// <summary>
     /// 自绘工具栏。四行压在一起（原来五行加两行换行说明，光工具区就占掉小窗的一半高度）：
     /// 搜索 / 视图与缩放 / 展开与定位 / 焦点说明，视口从 92px 处开始。
     /// </summary>
@@ -228,6 +272,14 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         _search.placeholder = placeholder;
         _search.targetGraphic = bg;
         _search.onEndEdit.AddListener(delegate { Search(false); });
+
+        // 输入框四边收一道极淡的金线：样稿里它是「框」，不是一块黑底。
+        float inputWidth = pWidth - 48f;
+        Hairline(input.transform, 0f, 0f, inputWidth, ClanPanelUi.RuleDimColor);
+        Hairline(input.transform, 0f, 19f, inputWidth, ClanPanelUi.RuleDimColor);
+        VLine(input.transform, 0f, 1f, 18f, ClanPanelUi.RuleDimColor);
+        VLine(input.transform, inputWidth - 1f, 1f, 18f, ClanPanelUi.RuleDimColor);
+
         MakeButton(pHost, L("cn_lineage_search", "搜索"), pWidth - 44f, 0f, 44f, delegate { Search(false); });
 
         float w = (pWidth - 16f) / 5f;
@@ -264,8 +316,16 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
         // 状态行放在视口下面、大窗的底部：手势提示与「关系资料不完整」这类短消息都走这里。
         _details = Label(pHost, L("cn_lineage_gestures", "中键或单指拖动 · 滚轮/双指缩放 · 单击换焦点 · 双击查看"),
-            8, 0f, ChromeHeight + pHeight, pWidth, StatusHeight - 2f);
+            8, 0f, ChromeHeight + pHeight, Mathf.Max(80f, pWidth - 150f), StatusHeight - 2f);
         _details.verticalOverflow = VerticalWrapMode.Truncate;
+
+        // 状态行右端的「第 N 世 · 共 N 人」：样稿用来告诉你现在站在哪一代。
+        _countLabel = Label(pHost, string.Empty, 8, Mathf.Max(0f, pWidth - 148f), ChromeHeight + pHeight, 146f, StatusHeight - 2f);
+        _countLabel.alignment = TextAnchor.MiddleRight;
+        _countLabel.color = ClanPanelUi.MutedColor;
+
+        if (pWindowButton) return;
+        BuildLegend(_viewport, pWidth, pHeight);
     }
 
     internal void Show(Clan pClan)
@@ -716,11 +776,28 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         BuildIndexes();
         ReleaseAll();
         UpdateFocusLabel();
+        UpdateCountLabel();
         StyleToggles();
         _dirty = true;
         if (!pFit) return;
         if (_viewport != null && _viewport.rect.width > 1f && _viewport.rect.height > 1f) Fit();
         else _fitPending = true;
+    }
+
+    /// <summary>状态行右端：焦点所在世代 + 本视野总人数。</summary>
+    private void UpdateCountLabel()
+    {
+        if (_countLabel == null) return;
+        if (_layout == null || _layout.positions.Count == 0) { _countLabel.text = string.Empty; return; }
+
+        int generation = 0;
+        KinNode node;
+        if (_focusId >= 0L && _graph != null && _graph.nodes.TryGetValue(_focusId, out node))
+            generation = GenerationOf(_focusId, node);
+        if (generation <= 0) generation = 1;
+
+        _countLabel.text = string.Format(L("cn_lineage_count", "第 {0} 世 · 共 {1} 人"), generation,
+            _layout.positions.Count);
     }
 
     /// <summary>
@@ -1332,10 +1409,11 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             int delta = pair.Key - focusLayer;
             // 《尔雅·释亲》九族称谓：父/祖父/曾祖……子/孙/曾孙……
             // 超出九族才退回「上 N 代」。简繁同形，写死不进 Locales。
-            label.text = Chinese_Name.utils.LineageTerms.LayerSpan(delta);
+            // 竖排：样稿左栏是一列竖字，横排会横穿最左一列卡片。
+            label.text = Stack(LineageTerms.LayerSpan(delta));
             label.color = delta == 0 ? ClanPanelUi.GoldColor : ClanPanelUi.MutedColor;
             label.rectTransform.anchoredPosition = new Vector2(
-                _pan.x + (pair.Value.x - 8f) * _zoom,
+                _pan.x + (pair.Value.x - 26f) * _zoom,
                 -(_pan.y + (pair.Value.y + pair.Value.z) * 0.5f * _zoom));
             // 层标签最后画：早先它被节点盖住过，「下 3 代」只剩半截。
             label.transform.SetAsLastSibling();
@@ -1344,10 +1422,28 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         for (int i = used; i < _layerLabels.Count; i++) _layerLabels[i].gameObject.SetActive(false);
     }
 
+    /// <summary>把「上 2 代」拆成一列竖字。中文竖排不能靠旋转——转 90 度字是躺着的。</summary>
+    private static string Stack(string pText)
+    {
+        if (string.IsNullOrEmpty(pText)) return pText;
+        System.Text.StringBuilder builder = new System.Text.StringBuilder(pText.Length * 2);
+        for (int i = 0; i < pText.Length; i++)
+        {
+            char c = pText[i];
+            if (c == ' ') continue;
+            if (builder.Length > 0) builder.Append('\n');
+            builder.Append(c);
+        }
+        return builder.ToString();
+    }
+
     private Text MakeLayerLabel()
     {
-        Text label = Label(_nodeHost, string.Empty, 8, 0f, 0f, 70f, 14f);
-        label.alignment = TextAnchor.MiddleRight;
+        Text label = Label(_nodeHost, string.Empty, 9, 0f, 0f, 16f, 78f);
+        label.alignment = TextAnchor.MiddleCenter;
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        label.lineSpacing = 1.0f;
         label.rectTransform.pivot = new Vector2(1f, 0.5f);
         // 层标签是浮在卡片上的，纯文字压到卡片上就糊了；给一层描边当衬底，不铺底块，免得挡住节点。
         Outline halo = label.gameObject.AddComponent<Outline>();
@@ -1395,6 +1491,28 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             _avatarPrefab = Resources.Load<UiUnitAvatarElement>("ui/UnitAvatarElement");
         }
         return _avatarPrefab;
+    }
+
+    /// <summary>1 单位高的横线（输入框边框、图例分隔）。</summary>
+    private static Image Hairline(Transform pParent, float pX, float pY, float pWidth, Color pColor)
+    {
+        GameObject go = Box("cn_lineage_rule", pParent, pWidth, 1f);
+        Place(go.transform as RectTransform, pX, pY, pWidth, 1f);
+        Image image = go.AddComponent<Image>();
+        image.color = pColor;
+        image.raycastTarget = false;
+        return image;
+    }
+
+    /// <summary>1 单位宽的竖线。</summary>
+    private static Image VLine(Transform pParent, float pX, float pY, float pHeight, Color pColor)
+    {
+        GameObject go = Box("cn_lineage_rule_v", pParent, 1f, pHeight);
+        Place(go.transform as RectTransform, pX, pY, 1f, pHeight);
+        Image image = go.AddComponent<Image>();
+        image.color = pColor;
+        image.raycastTarget = false;
+        return image;
     }
 
     internal static GameObject Box(string pName, Transform pParent, float pWidth, float pHeight)
@@ -1684,13 +1802,13 @@ internal sealed class ClanLineageNode : MonoBehaviour
 
         // 三行行距 27 / 44 / 57，各留 1 单位缝：早先 29 / 45 / 57，姓名的第二行会压进生卒行。
         // 姓名开 bestfit：族名动辄五六个字，64 宽的卡片放不下就缩到 5pt，不换行、不折成两截。
-        node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 9, 2f, 26f, 60f, 16f);
+        node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 10, 2f, 25f, 60f, 16f);
         node._name.alignment = TextAnchor.MiddleCenter;
         node._name.horizontalOverflow = HorizontalWrapMode.Overflow;
         node._name.verticalOverflow = VerticalWrapMode.Truncate;
         node._name.resizeTextForBestFit = true;
         node._name.resizeTextMinSize = 5;
-        node._name.resizeTextMaxSize = 9;
+        node._name.resizeTextMaxSize = 10;
 
         node._years = ClanLineageCanvas.Label(go.transform, string.Empty, 7, 2f, 43f, 60f, 12f);
         node._years.alignment = TextAnchor.MiddleCenter;
@@ -1744,7 +1862,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _sex.sprite = SpriteTextureLoader.getSprite(pFemale ? "ui/Icons/iconFemale" : "ui/Icons/iconMale");
         _sex.color = pFemale ? new Color(0.87f, 0.62f, 0.70f, 0.95f) : new Color(0.55f, 0.73f, 0.86f, 0.95f);
         // 折叠标记把字号撑到 16，复用回普通卡片时要还原，否则姓名会溢出版心。
-        _name.fontSize = 9;
+        _name.fontSize = 10;
         _name.text = pName;
         _years.text = pYears;
         _state.text = pState;

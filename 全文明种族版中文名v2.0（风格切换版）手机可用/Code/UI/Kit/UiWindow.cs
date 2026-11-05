@@ -138,23 +138,35 @@ namespace Chinese_Name.ui.kit
             _frame.sizeDelta = new Vector2(frameWidth, frameHeight);
 
             Image frameImage = frame.AddComponent<Image>();
-            Sprite skin = FrameSprite();
-            if (skin != null)
+            bool chrome = false;
+            Sprite custom = UiChrome.Frame();
+            if (custom != null)
             {
-                // 九宫格拉伸保留四角云纹与工字纹边条——这是「原版风味」的来源，别自己画方框。
-                frameImage.sprite = skin;
+                // 自绘框面：纸芯、双层金线、圆角、四角刻线都画在贴图里，9 宫格拉伸四边。
+                // 原版九宫格是给原版小窗做的，铺到整屏后四角云纹被拉直、中段成一片平色。
+                frameImage.sprite = custom;
                 frameImage.type = Image.Type.Sliced;
                 frameImage.color = Color.white;
+                chrome = true;
             }
             else
             {
-                frameImage.color = new Color(0.16f, 0.17f, 0.14f, 0.98f);
+                Sprite skin = FrameSprite();
+                if (skin != null)
+                {
+                    frameImage.sprite = skin;
+                    frameImage.type = Image.Type.Sliced;
+                    frameImage.color = Color.white;
+                }
+                else
+                {
+                    frameImage.color = new Color(0.16f, 0.17f, 0.14f, 0.98f);
+                }
             }
 
-            // 纸面与双层金线：原版九宫格放大后中段只剩一片平色，看着像贴纸。
-            // 压一层极淡的噪点当纸纹，再收两道金线，才有「卷面」而不是「面板」。
+            // 纸面噪点：压在最上面，自绘框面也有，只是没有金线可叠。
             AddPaper(_frame, frameWidth, frameHeight);
-            AddFrameRules(_frame, frameWidth, frameHeight);
+            if (!chrome) AddFrameRules(_frame, frameWidth, frameHeight);
 
             float contentWidth = frameWidth - Margin * 2f;
             float contentHeight = frameHeight - TitleHeight - Margin;
@@ -162,7 +174,7 @@ namespace Chinese_Name.ui.kit
             ContentHeight = contentHeight;
 
             // 标题牌：黑漆小匾 + 金发丝线，压在框顶正中。不用朱印（用户明确不要印）。
-            float plateWidth = Mathf.Min(360f, frameWidth - 140f);
+            float plateWidth = Mathf.Min(380f, frameWidth - 150f);
             float plateX = (frameWidth - plateWidth) * 0.5f;
             GameObject plate = new GameObject("cn_window_plate", typeof(RectTransform), typeof(Image));
             plate.transform.SetParent(frame.transform, false);
@@ -174,7 +186,7 @@ namespace Chinese_Name.ui.kit
             UiKit.Hairline(plate.transform, 0f, 0f, plateWidth, UiPalette.Rule);
             UiKit.Hairline(plate.transform, 0f, 21f, plateWidth, UiPalette.Rule);
 
-            _title = UiKit.AnchoredText(plate.transform, pTitle, UiPalette.TitleSize, TextAnchor.MiddleCenter,
+            _title = UiKit.AnchoredText(plate.transform, pTitle, UiPalette.TitleSize + 2, TextAnchor.MiddleCenter,
                 UiPalette.Gold, 4f, 0f, plateWidth - 8f, 22f);
             _title.raycastTarget = false;
 

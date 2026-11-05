@@ -128,5 +128,11 @@
   "cn_kin_more_siblings": "另有 {0} 位同胞",
   "cn_kin_father": "父",
   "cn_kin_mother": "母",
-  "cn_kin_spouse": "配偶"
+  "cn_kin_spouse": "配偶",
+  "cn_lineage_count": "第 {0} 世 · 共 {1} 人",
+  "cn_lineage_legend_home": "本宗",
+  "cn_lineage_legend_royal": "君統",
+  "cn_lineage_legend_major": "大宗",
+  "cn_lineage_legend_minor": "小宗",
+  "cn_lineage_legend_fold": "折疊"
 }

@@ -12,7 +12,7 @@ namespace Chinese_Name;
 ///
 /// 这里补上第三种：成年后仍然无族、且本宗确实已满的旁支，以自己为始祖立族。
 /// 顺序是「归宗 → 入别支 → 别子立族」，避免同一代一次开出一堆小族。
-/// 具体判定在 LineageRuleCore.DecideClanFounding，可被推演工程覆盖。
+/// 具体判定在 PatriarchalSystem.EvaluateClanFounding（宪法 DecideClanFounding），可被推演工程覆盖。
 /// </summary>
 public class ClanFoundingPatch : IPatch
 {
@@ -24,6 +24,19 @@ public class ClanFoundingPatch : IPatch
             postfix: new HarmonyMethod(GetType(), nameof(on_update_age)));
         harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.setClan)),
             postfix: new HarmonyMethod(GetType(), nameof(on_set_clan)));
+
+        // 女性不得新建氏族。归宗、入别支不受影响，只拦 newClan 这个建族入口。
+        harmony.Patch(AccessTools.Method(typeof(ClanManager), nameof(ClanManager.newClan)),
+            prefix: new HarmonyMethod(GetType(), nameof(before_new_clan)));
+    }
+
+    private static bool before_new_clan(Actor pFounder, ref Clan __result)
+    {
+        if (pFounder == null || pFounder.data == null) return true;
+        if (PatriarchalSystem.CanFoundClan(pFounder)) return true;
+
+        __result = null;
+        return false;
     }
 
     // 曾入过族的人（被逐出、族灭）不再自动归宗或立族
@@ -58,18 +71,15 @@ public class ClanFoundingPatch : IPatch
         // 且女性不得据此立新族（性别法未知时按男性门禁处理）。
         LineageContext context;
         Actor line_parent;
-        GenderLaw gender;
         if (PatriarchalContextResolver.TryResolveExisting(__instance, out context))
         {
             line_parent = father != null && father.data.id == context.LineParentId ? father
                         : mother != null && mother.data.id == context.LineParentId ? mother
                         : null;
-            gender = context.Gender;
         }
         else
         {
             line_parent = KinUtils.IsAvailable(father) ? father : mother;
-            gender = GenderLaw.MaleOnly;
         }
 
         Clan origin = null;
@@ -78,29 +88,28 @@ public class ClanFoundingPatch : IPatch
 
         Clan branch = origin == null ? null : LoadClan(origin.data, DataS.branch_clan);
 
-        bool sex_matches = gender == GenderLaw.Equal
-                           || (gender == GenderLaw.MaleOnly && __instance.data.sex == ActorSex.Male)
-                           || (gender == GenderLaw.FemaleOnly && __instance.data.sex == ActorSex.Female);
+        // 「归宗 → 入别支 → 别子立族」的顺序与性别门禁都在宪法里，
+        // 这里只把「本宗」「别支」两份证据递进去，再照判下来的结果办。
+        ClanFoundingDecision decision = PatriarchalSystem.EvaluateClanFounding(__instance,
+            origin, branch);
 
-        LineageRuleCore.ClanFoundAction action = LineageRuleCore.DecideClanFounding(
-            true, false, false, sex_matches,
-            origin != null,
-            origin != null && origin.isFull(),
-            branch != null,
-            branch != null && branch.isFull());
-
-        switch (action)
+        switch (decision.Kind)
         {
-            case LineageRuleCore.ClanFoundAction.JoinOrigin:
+            case ClanFoundingDecisionKind.JoinOrigin:
                 __instance.setClan(origin);
                 break;
 
-            case LineageRuleCore.ClanFoundAction.JoinBranch:
+            case ClanFoundingDecisionKind.JoinBranch:
                 __instance.setClan(branch);
                 break;
 
-            case LineageRuleCore.ClanFoundAction.FoundNew:
+            case ClanFoundingDecisionKind.FoundSubline:
+                // 别子为祖：本宗已满，分出去自立小宗，仍挂在原宗之下。
                 FoundClan(__instance, origin);
+                break;
+
+            case ClanFoundingDecisionKind.FoundNew:
+                FoundClan(__instance, null);
                 break;
         }
     }
@@ -122,7 +131,7 @@ public class ClanFoundingPatch : IPatch
             founded.data.set(DataS.founder_generation, pFounder.data.generation);
         }
 
-        KinUtils.RenameAsBranch(founded, pFounder);
+        KinUtils.RenameAsBranch(founded, pFounder, pOrigin);
     }
 
     private static Clan LoadClan(object pData, string pKey)

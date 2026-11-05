@@ -18,12 +18,29 @@ namespace Chinese_Name.lineage
         public readonly int MaxRecruit;
         public readonly int MaxBranchSplitPerChief;
         public readonly int EvidenceVersion;
+        public readonly bool NormalizeSurnameOnClanJoin;
+
+        // 下面几项严格说不是礼制，而是难度/平衡参数。放在同一个快照里，
+        // 是为了让补丁层一个 LineageRules 常量都不用直接读（守门脚本只认这条）。
+        public readonly bool DisableShatteredCrown;
+        public readonly int ClanSizeSmall;
+        public readonly int ClanSizeMedium;
+        public readonly int ClanSizeLarge;
+        public readonly int ClanSizeDefault;
 
         public PatriarchalConfig(bool pAdultFirstWithinTier, bool pMaleOnlyFounding,
             bool pFindClanOnNewKingdom, bool pExtinctionFallback, bool pRoyalChiefIsKing,
             bool pEnableBranchSplit, int pBranchSplitGeneration, int pMaxRecruit,
-            int pMaxBranchSplitPerChief, int pEvidenceVersion)
+            int pMaxBranchSplitPerChief, int pEvidenceVersion, bool pNormalizeSurnameOnClanJoin,
+            bool pDisableShatteredCrown, int pClanSizeSmall, int pClanSizeMedium,
+            int pClanSizeLarge, int pClanSizeDefault)
         {
+            NormalizeSurnameOnClanJoin = pNormalizeSurnameOnClanJoin;
+            DisableShatteredCrown = pDisableShatteredCrown;
+            ClanSizeSmall = pClanSizeSmall;
+            ClanSizeMedium = pClanSizeMedium;
+            ClanSizeLarge = pClanSizeLarge;
+            ClanSizeDefault = pClanSizeDefault;
             AdultFirstWithinTier = pAdultFirstWithinTier;
             MaleOnlyFounding = pMaleOnlyFounding;
             FindClanOnNewKingdom = pFindClanOnNewKingdom;
@@ -48,7 +65,13 @@ namespace Chinese_Name.lineage
                 LineageRules.BRANCH_SPLIT_GENERATION,
                 LineageRules.MAX_RECRUIT,
                 LineageRules.MAX_BRANCH_SPLIT_PER_CHIEF,
-                LineageRules.LINE_EVIDENCE_VERSION);
+                LineageRules.LINE_EVIDENCE_VERSION,
+                LineageRules.NORMALIZE_SURNAME_ON_CLAN_JOIN,
+                LineageRules.DISABLE_SHATTERED_CROWN,
+                LineageRules.CLAN_SIZE_SMALL,
+                LineageRules.CLAN_SIZE_MEDIUM,
+                LineageRules.CLAN_SIZE_LARGE,
+                LineageRules.CLAN_SIZE_DEFAULT);
         }
 
         public static PatriarchalConfig Default

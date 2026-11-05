@@ -583,7 +583,7 @@ internal static class LineageLedger
     /// 关系词细化：光写「子」分不清嫡长和幼子，补出生排行，写成「长子」「次子」。
     /// 排行是出生时记下的；旧档没有这个键，退回单字「子」/「女」，不编数字。
     /// </summary>
-    private static string BuildRelation(string pTerm, Actor pNewKing)
+    internal static string BuildRelation(string pTerm, Actor pNewKing)
     {
         if (string.IsNullOrEmpty(pTerm)) return pTerm;
         if (pTerm != "子" && pTerm != "女") return pTerm;
@@ -592,6 +592,20 @@ internal static class LineageLedger
         if (index < 1) return pTerm;
 
         return KinTermText.ForBirthOrder(index, pTerm == "女");
+    }
+
+    /// <summary>
+    /// 宗子与前代宗子的关系词。宗祧只看上一位宗子，不像君统那样还要重排王朝世代；
+    /// 首任没有前任，直接给「首任」，其余复用君统那套亲等口径与出生排行细化。
+    /// 前任 Actor 可能已经销毁，所以只从谱系快照里算，不碰实时对象。
+    /// </summary>
+    internal static string DescribeChiefRelation(long pPreviousId, Actor pChief)
+    {
+        if (pChief == null || pChief.data == null) return string.Empty;
+        if (pPreviousId < 0L) return "首任";
+
+        KinshipResult kinship = KinshipRules.Describe(_graph, pPreviousId, pChief.data.id);
+        return BuildRelation(kinship.term, pChief);
     }
 
     public const int WAR_WON = 0;

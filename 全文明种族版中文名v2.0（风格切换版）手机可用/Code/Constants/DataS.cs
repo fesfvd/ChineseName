@@ -40,6 +40,10 @@ public static class DataS
     // 原版 past_chiefs 只存 id/name/时间，人一死就查不到代际，这里另存一份。
     public const string chief_generations = "chinese_chief_generations";
 
+    // 宗法：历任宗子与前任的关系，格式 "id:term;id:term"（term 如「长子」「弟」「首任」）。
+    // 关系在交接那一刻算好并存下：前任 Actor 销毁后补算不出来，只能靠这里的流水。
+    public const string chief_relations = "chinese_chief_relations";
+
     // 宗法：立族。origin=出生时本宗；ever=是否曾入过族（被逐出者不再自动立族）；
     // branch=本宗最近开出的别支，用于「归宗优先、避免一次开一堆族」
     public const string origin_clan = "chinese_origin_clan";

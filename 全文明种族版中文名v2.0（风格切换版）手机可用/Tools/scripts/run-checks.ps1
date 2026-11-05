@@ -44,6 +44,12 @@ Run-Step "assets" {
     & (Join-Path $PSScriptRoot "validate-assets.ps1")
 }
 
+# Architecture guard goes last: earlier steps prove it compiles, this proves it is still the same patriarchal engine.
+# Keep this file ASCII-only: PowerShell 5.1 reads no-BOM scripts as ANSI, and an odd Chinese byte can swallow the newline.
+Run-Step "architecture" {
+    & (Join-Path $PSScriptRoot "check-lineage-architecture.ps1") -ModRoot $root
+}
+
 Write-Host ""
 Write-Host "== summary =="
 if ($failed.Count -eq 0) {

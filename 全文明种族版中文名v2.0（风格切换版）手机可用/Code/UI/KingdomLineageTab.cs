@@ -201,15 +201,33 @@ internal static class KingdomLineageTab
 
     private static WindowMetaTab CloneTab(WindowMetaTab pTemplate, WindowMetaTabButtonsContainer pContainer)
     {
-        GameObject go = UnityEngine.Object.Instantiate(pTemplate.gameObject, pTemplate.transform.parent);
-        go.name = TabName;
-        go.SetActive(true);
+        GameObject go = null;
+        try
+        {
+            go = UnityEngine.Object.Instantiate(pTemplate.gameObject, pTemplate.transform.parent);
+            go.name = TabName;
 
-        WindowMetaTab tab = go.GetComponent<WindowMetaTab>();
-        if (tab == null) return null;
+            // 克隆体会继承模板的 DragOrderElement 与 LocalizedText：前者激活时重复挂 Canvas，
+            // 后者 key 为空时激活即 getText(null) 抛异常、整局卡死。先关掉拆干净再激活。
+            ClanLineageCanvas.SanitizeTabObject(go);
+            go.SetActive(true);
 
-        RegisterTab(pContainer, tab);
-        return tab;
+            WindowMetaTab tab = go.GetComponent<WindowMetaTab>();
+            if (tab == null)
+            {
+                UnityEngine.Object.Destroy(go);
+                return null;
+            }
+
+            RegisterTab(pContainer, tab);
+            return tab;
+        }
+        catch (Exception exception)
+        {
+            ModClass.LogWarning("克隆传承核查页签失败: " + exception);
+            if (go != null) UnityEngine.Object.Destroy(go);
+            return null;
+        }
     }
 
     private static void ConfigureTab(WindowMetaTab pTab, WindowMetaTabButtonsContainer pContainer)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Chinese_Name.debug;
 using Chinese_Name.utils;
 using NeoModLoader.General.UI.Prefabs;
@@ -101,8 +102,54 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
     internal static string L(string pKey, string pFallback)
     {
+        // key 为 null 时 LocalizedTextManager.getText 会拿 null 去查 Dictionary，
+        // 直接抛 ArgumentNullException；调用方给的是字面量，但复制粘贴漏 key 不该崩游戏。
+        if (string.IsNullOrEmpty(pKey)) return pFallback;
+
         string value = LocalizedTextManager.getText(pKey);
         return string.IsNullOrEmpty(value) || value == pKey ? pFallback : value;
+    }
+
+    /// <summary>
+    /// 清理克隆来的原版页签。WindowMetaTab 模板是从原版页签整棵复制出来的，
+    /// 里面带着两样会在激活时「自己动手」的组件：
+    /// 1) DragOrderElement 在 Start 里给宿主再加一个 Canvas + GraphicRaycaster——页签本来就在
+    ///    Canvas 下，重复挂会刷警告并打乱排序，页签也不需要拖动排序；
+    /// 2) LocalizedText 的 key 若为空，激活时 Start → LocalizedTextManager.getText(null)
+    ///    抛 ArgumentNullException，异常穿过 MapBox.Update，整局卡死。
+    /// 所以一律先关掉整棵对象，拆干净再交回给调用方激活，最后才 Configure。
+    /// </summary>
+    internal static void SanitizeTabObject(GameObject pTabObject)
+    {
+        if (pTabObject == null) return;
+
+        // 先关：关掉之后 Start 不会再跑，OnDisable 也能把 DragOrderElement 的拖拽状态收尾
+        pTabObject.SetActive(false);
+
+        DragOrderElement[] drags = pTabObject.GetComponentsInChildren<DragOrderElement>(true);
+        for (int i = 0; i < drags.Length; i++)
+        {
+            if (drags[i] == null) continue;
+            drags[i].enabled = false;
+            UnityEngine.Object.Destroy(drags[i]);
+        }
+
+        LocalizedText[] texts = pTabObject.GetComponentsInChildren<LocalizedText>(true);
+        for (int i = 0; i < texts.Length; i++)
+        {
+            LocalizedText text = texts[i];
+            if (text == null) continue;
+
+            // key 是 public 字段（反编译 LocalizedText.cs：public string key = "??????"），
+            // 不必反射；默认占位值 "??????" 同样会刷一次缺文本，一起清掉。
+            string key = text.key;
+            if (!string.IsNullOrEmpty(key) && key != "??????") continue;
+
+            // 双保险：先让 autoField 失效（Start 里就是它触发 getText），再禁用并销毁组件
+            text.autoField = false;
+            text.enabled = false;
+            UnityEngine.Object.Destroy(text);
+        }
     }
 
     /// <summary>工具栏总高：搜索行 / 五个按钮 / 三个按钮 / 焦点行，四行各 20 + 4 间距。</summary>

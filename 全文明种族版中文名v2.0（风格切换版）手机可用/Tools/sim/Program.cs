@@ -1,7 +1,11 @@
+// 旧排序 API 已标 [Obsolete]（宗法宪法 D26 接管）。这里保留它们只为守住历史用例，
+// 不在生产路径上；关掉 0618 以免整树编译把提示当 warning 卡住 verify-build。
+#pragma warning disable 0618
 using System;
 using System.Collections.Generic;
 using System.Text;
 using Chinese_Name.constants;
+using Chinese_Name.ui;
 using Chinese_Name.utils;
 
 namespace SuccessionSim
@@ -64,6 +68,9 @@ namespace SuccessionSim
             RunGenealogyRepository();
             RunLineageCulturePolicy();
             RunPolityStateMachine();
+            RunLineageExtinctionSearch();
+            RunBranchNaming();
+            RunClanTreeModel();
 
             RunKinshipScenarios();
             RunClanLineageGraphScenarios();
@@ -72,6 +79,7 @@ namespace SuccessionSim
             RunLineageTextScenarios();
         RunLineageTermsScenarios();
             RunReignStatsScenarios();
+            RunClanLineageScenarios();
 
             RunFuzz(300, 40);
 

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Chinese_Name.constants;
+using Chinese_Name.lineage;
 
 namespace Chinese_Name.utils;
 
@@ -232,25 +233,80 @@ internal static class KinUtils
     }
 
     /// <summary>
-    /// 小宗以别子之名为氏：本宗「徐氏」→ 小宗「徐子安氏」。
-    /// 西幻名字含「·」或空格时不处理，保留生成器给的名字。
+    /// 小宗命名：以本宗（沿 parent_clan_id 上溯到根宗）的族名为基，
+    /// 根干 + 别子名 + 支后缀。例：玄月台武氏 → 玄月台武翰野氏；
+    /// 绿谷家族 → 绿谷·阿斯塔妮娅家族。
+    /// 西幻、精灵、兽人、矮人的名字不再跳过，统一用「·」分隔。
     /// </summary>
-    public static void RenameAsBranch(Clan pClan, Actor pFounder)
+    public static void RenameAsBranch(Clan pClan, Actor pFounder, Clan pOrigin = null)
     {
         if (pClan == null || pClan.data == null || pFounder == null) return;
 
         string surname = GetSurname(pFounder);
-        if (string.IsNullOrEmpty(surname)) return;
-
         string full = pFounder.getName();
         if (string.IsNullOrEmpty(full)) return;
-        if (!full.StartsWith(surname, System.StringComparison.Ordinal)) return;
 
-        string given = full.Substring(surname.Length);
-        if (string.IsNullOrEmpty(given)) return;
-        if (given.Contains("·") || given.Contains(" ")) return;
+        Clan origin = pOrigin;
+        if (origin == null || origin.data == null)
+        {
+            long parent_id = -1L;
+            pClan.data.get(DataS.parent_clan_id, out parent_id, -1L);
+            origin = parent_id >= 0L ? LoadClan(parent_id) : null;
+        }
 
-        pClan.data.name = surname + given + "氏";
+        Clan root = FindRootClan(origin);
+        string root_name = root != null && root.data != null ? root.data.name : null;
+        string parent_name = origin != null && origin.data != null ? origin.data.name : root_name;
+
+        string branch_name = BranchNaming.Build(root_name, parent_name, full, surname,
+            candidate => IsClanNameTaken(pClan, candidate));
+        if (string.IsNullOrEmpty(branch_name)) return;
+
+        pClan.data.name = branch_name;
+    }
+
+    private static Clan FindRootClan(Clan pClan)
+    {
+        if (pClan == null || pClan.data == null) return null;
+
+        Clan root = pClan;
+        HashSet<long> seen = new HashSet<long>();
+        for (int i = 0; i < 64; i++)
+        {
+            if (root == null || root.data == null) break;
+            if (!seen.Add(root.getID())) break;
+
+            long parent_id = -1L;
+            root.data.get(DataS.parent_clan_id, out parent_id, -1L);
+            if (parent_id < 0L) break;
+
+            Clan parent = LoadClan(parent_id);
+            if (parent == null) break;
+            root = parent;
+        }
+
+        return root;
+    }
+
+    private static Clan LoadClan(long pId)
+    {
+        if (pId < 0L) return null;
+        Clan clan = World.world.clans.get(pId);
+        return clan != null && !clan.isRekt() ? clan : null;
+    }
+
+    private static bool IsClanNameTaken(Clan pSelf, string pName)
+    {
+        if (string.IsNullOrEmpty(pName)) return true;
+        if (World.world.clans == null || World.world.clans.list == null) return false;
+
+        foreach (Clan clan in World.world.clans.list)
+        {
+            if (clan == null || clan == pSelf || clan.data == null) continue;
+            if (string.Equals(clan.data.name, pName, System.StringComparison.Ordinal)) return true;
+        }
+
+        return false;
     }
 
     /// <summary>

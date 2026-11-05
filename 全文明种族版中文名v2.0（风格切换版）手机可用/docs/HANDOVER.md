@@ -12,10 +12,10 @@
 | 游戏版本 | WorldBox 0.51.2 |
 | 加载器 | NeoModLoader 1.2.0.1（BepInEx + Harmony） |
 | 模组形态 | 无预编译 DLL，NML 运行时编译模组目录全部 `.cs`，含 `Tools/`；本地测试源码须用条件编译隔离 |
-| 已完成 | 姓氏、氏族、继承、规模、绝嗣立后、五服别族、氏族世系页、王朝传承核查 |
-| 静态校验 | 全部通过（2026-11-04） |
-| 实机验证 | 早期世系页曾显示；焦点分代、世系图大窗与本次新画布尚未实机验收，传承核查未完成实机验收 |
-| 最大未知 | 世系页的滚动、点击、悬停、缩放尚未复验；五服别族完全没在游戏里观察过；传承核查的统计行入口与浮层未跑过 |
+| 已完成 | 姓氏、氏族、继承、规模、绝嗣立后、五服别族、氏族世系页、王朝传承核查、大宗小宗页、宗法宪法整合（D36） |
+| 静态校验 | 全部通过（2026-11-05：推演 702、账本 20/326、资源 437/42/604、双语 93 键、架构守门 0 违例） |
+| 实机验证 | 早期世系页曾显示；焦点分代、世系图大窗、大宗小宗页与本次新画布尚未实机验收，传承核查未完成实机验收；宪法整合后的立族/收族/宗祧/分宗全未在游戏里观察过 |
+| 最大未知 | 世系页的滚动、点击、悬停、缩放尚未复验；五服别族完全没在游戏里观察过；传承核查的统计行入口与浮层未跑过；世系页三页签排布与统计行入口未跑过 |
 
 当前状态：新始祖后代图与独立画布已接入，编译和账本回归通过；本次画布尚未实机验收。现行设计见 DECISIONS.md D23。
 
@@ -281,6 +281,40 @@
 
 ---
 
+### 4.17 大宗小宗页（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m04928：「可以，这样的话，我觉得也有必要做一个新的按钮，新的页面用来展示氏族之间的关系了，大宗小宗。」 |
+| 入口 | ① 氏族统计页顶部新增一行「大宗小宗 / 查看」，不用先点「世系」；② 世系页第三个页签「大宗小宗」。两处都打开同一个整屏浮层。 |
+| 数据层 | 新增 `Code/UI/ClanTreeModel.cs`：只按 `parent_clan_id` 建树，`ClanTreeEntry` → `ClanTreeNode`（Depth/IsRoot/IsOrphan/IsSelected/IsRoyal）；根按 Tier→Generation→Id，子按同级排序；选中节点所在树整组置顶；父宗缺失作失宗根，父子成环不死循环。 |
+| 页面 | 新增 `Code/UI/ClanTreeWindow.cs`：遮罩 + 原版 `ScrollWindow._bg_rect` 九宫格边框 + 标题条 + 关闭/「回到本宗」+ 摘要行 + 自建 `ClanScrollList`。每行 48px：缩进/竖线/横线、左缘金色选中条、「大宗/小宗」badge、族名（本宗/君统后缀）、第二行「始祖 X · 宗子 Y · N 人」、右侧 GPS 图钉打开现任宗子人物面板。 |
+| 汇总 | 摘要 `大宗 {0} · 小宗 {1} · 共 {2} 族`；失宗根计入小宗；空数据只显示「尚无氏族记录」。 |
+| 交互 | Esc / 切族 / 原窗口失活自动关闭；「回到本宗」按行位置滚回当前氏族；点图钉先关浮层再打开人物面板，避免遮罩压住面板。 |
+| 统计行 | `Code/Patches/ClanWindowTabPatch.cs` 复用 `StatsWindow.showStatRow` 反射签名，行名 `cn_clan_tree_entry`，图标 `iconClanList`；重复调用先查重，不叠行。 |
+| 文案 | `Locales/ch.json`、`cz.json` 各加 16 键：tab/title/close/locate/summary/empty/hint/unknown/root/branch/selected/royal/missing/detail/no_chief/orphan。 |
+| 用例 | `Tools/sim/ClanTreeModelSim.cs` 21 条：大宗置顶、长支/长孙支顺序、深度、本宗标记、父宗缺失失宗根、成环不死循环、选中树优先、同辈代次排序、大宗先于小宗、空表。 |
+| 验证 | 整树编译 0 error / 0 warning；推演 682 通过 / 0 失败（原 661，+21）；账本 20 用例 326 断言 0 失败；资源 437/42/604；**未实机验收，须重启游戏重编 DLL** |
+
+### 4.18 宗法宪法整合：判定收归一层（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m04259 附来《宗法宪法顶层整合实施计划》。问题不是某条规则写错，而是同一条规则在五六个补丁里各写一遍，口径互相打架。 |
+| 结构 | 纯宪法 `PatriarchalTypes`/`PatriarchalConstitution`/`GenealogyRepository`（不引用 Unity）→ 证据 `GenealogyArchive` → 适配 `PatriarchalContextResolver` → 门面 `PatriarchalSystem` → Harmony 边界 `Code/Patches/*`（只转发、填 `__result`、写回）。 |
+| 氏族立族 | `ClanFoundingPatch` 删 `LineageRuleCore.DecideClanFounding` 与 `sex_matches`，改调 `PatriarchalSystem.EvaluateClanFounding(actor, origin, branch)`；`JoinOrigin`/`JoinBranch` 允许女性，`FoundNew`/`FoundSubline` 必须合资格男性，`Reject` 不找替身。 |
+| 收族 | `ClanLineagePatch.CollectFounderLine` / `RecruitKin` 改走 `GenealogyArchive.LegalDescendants(founder, descent, 3)`：父系下女儿入族、不沿女儿下收；母系镜像；查不到的节点记日志、不强行入族、不阻塞建族。`MAX_RECRUIT` 改读 `PatriarchalSystem.MaxRecruit`。 |
+| 宗祧 | `ClanSuccessionPatch.pick_next_chief` 只剩三行：空判 → `TrySelectClanChief(clan, exclude, out chief)` → 填 `__result`。皇家宗主=国王由门面判；普通族出示始祖证明；无合格者返回 true 交原版 `getNextChief`。 |
+| 分宗 | `ClanBranchSplitPatch.on_chief_set` 只剩「只处理就任 + `PatriarchalSystem.TrySplitBranches(clan)`」。世数用 `GenealogyProof.DownDepth`，迁全部合法后代（`ClanBranchPlanner` 算名额），`newClan` 失败不动人。 |
+| 配置单源 | `PatriarchalConfig` 新增 `NormalizeSurnameOnClanJoin`、`DisableShatteredCrown`、族规模 24/48/96/48；`PatriarchalSystem` 暴露门面属性，`Code/Patches` 里 `LineageRules.` 代码引用清零。 |
+| 旧实现退场 | `LineageRanker` 从 199 行删到 42 行，只留 `ToSuccessionCandidate`；`LineageRuleCore` 的 `PickId`/`DecideClanFounding`/`PickFallbackId`/`ShouldSplitBranch` 标 `[Obsolete]`（历史推演用例加 `#pragma warning disable 0618`）；`ExtinctionFinder` 已是薄包装。 |
+| 守门 | 新增 `Tools/scripts/check-lineage-architecture.ps1`（六项：补丁禁旧引擎符号、禁代立/旧开关、分宗禁 `IsDescendantOf`/`depth < 4`/`created_time`、纯逻辑层禁 Unity 类型、补丁必须调门面、`DataS` 键必须已声明），挂进 `run-checks.ps1`。已用探针文件验证能失败（2 条、退出 1），探针已删。 |
+| 规范文档 | `docs/SUCCESSION_SPEC.md`、`docs/CLAN_SPEC.md` 整篇按宪法重写；`DECISIONS.md` 新增 D36 并给 D20–D22 加「已被 D36 取代（部分）」标注；`BACKLOG.md` 改写 N12/N13/N16、新增 U28。 |
+| 用例 | 新增 `Tools/sim/ClanLineageSim.cs` 17 条：女性可归宗/不得新立/不得为小宗始祖/可入别支、父系收女不收女之子女、母系镜像、只收三代、证明深度不受全局 generation 影响、五服分宗与名额、`ClanBranchPlanner` 名额三例。 |
+| 验证 | 整树编译 0 error / 0 warning；推演 **702 通过 / 0 失败**；账本 20 用例 / 326 断言 0 失败；资源 437/42/604；双语 93 键；架构守门 0 违例。**未实机验收，须重启游戏重编 DLL** |
+
+---
+
 ## 五、代码地图
 
 | 文件 | 职责 | 挂接点 |
@@ -301,13 +335,15 @@
 | `Patches/ClanSizePatch.cs` | 规模 24/48/96 与特质文案 | `ClanTraitLibrary.init`、`getMaxMembers` |
 | `Patches/MarriagePatch.cs` | 发妻、女性夫族 | `setLover` |
 | `Patches/ClanBranchSplitPatch.cs` | 五服别族 | `setChief` |
-| `Patches/ClanWindowTabPatch.cs` | 注入世系页签 | `ClanWindow.showStatsRows` |
+| `Patches/ClanWindowTabPatch.cs` | 注入世系页签 + 统计行「大宗小宗」入口 | `ClanWindow.showStatsRows` |
 | `UI/ClanPanelUi.cs` | 字体、配色、左上角锚定文本、原版统计行 prefab 封装 | — |
 | `UI/ClanScrollList.cs` | 页内 ScrollRect + RectMask2D + 细指示条，高度跟随窗口视口 | — |
 | `UI/ClanHistoryTab.cs` | 页签、独立历代表（自绘两列 + 图标定位）与画布入口 | — |
 | `UI/KingdomLineageTab.cs` | 传承核查表：页内滚动、自绘两列、导出 | — |
 | `UI/ClanLineageCanvas.cs` | 独立画布、手势、搜索、聚焦导航、可视头像池与连线 | — |
 | `UI/ClanLineageWindow.cs` | 世系图独立大窗：遮罩、九宫格原版边框、内嵌画布 | — |
+| `UI/ClanTreeModel.cs` | 大宗小宗树纯逻辑：父宗建树、排序、失宗根、成环保护 | — |
+| `UI/ClanTreeWindow.cs` | 大宗小宗整屏浮层：行缩进/连线、badge、摘要、定位 | — |
 | `Utils/ClanLineageGraph.cs` / `ClanLineageLayout.cs` | 始祖完整后代 DAG 与稳定分层布局 | — |
 | `Utils/ClanLineageScope.cs` | 焦点 ±N 代诱导子图与折叠边界计数（纯逻辑） | — |
 | `Utils/KinshipCore.cs` | 亲等判定纯逻辑：谱系图、共同祖先、称谓表 | — |
@@ -315,7 +351,7 @@
 | `Debug/LineageReport.cs` | 账本转表格行 + 导出 txt | — |
 | `Patches/LineageLedgerPatch.cs` | 交接、最终快照、存档与世界隔离 | `setKing`、`destroyObject`、`loadData`、`saveWorldToDirectory`、`generateNewMap`、`finishMakingWorld` |
 | `Patches/KingdomWindowLedgerPatch.cs` | 王国面板「传承核查」入口 | `KingdomWindow.showStatsRows` |
-| `Patches/KingdomFoundingPatch.cs` | 开国性别门槛（男性代立）、建国即立族 | `City.makeOwnKingdom`、`KingdomManager.makeNewCivKingdom` |
+| `Patches/KingdomFoundingPatch.cs` | 开国前置门禁（女性不得开国）、建国即立族 | 六处建国入口 + `KingdomManager.makeNewCivKingdom` |
 | `UI/SuccessionLogWindow.cs` | 传承核查浮层：列表、导出、关闭 | — |
 
 工具：
@@ -327,6 +363,7 @@
 | `Tools/ledger-sim/LedgerSim.csproj` | 链接真实账本代码；`LEDGER_SIM` 隔离游戏类型替身 |
 | `scripts/verify-ledger.ps1` | 独立账本回归入口 |
 | `Tools/scripts/run-checks.ps1` | 整树编译 + 规则/图谱 + 账本 + 资源，退出码可接 CI |
+| `Tools/scripts/audit-save.py` | 只读审计存档继承：死因匹配、谱系重算、违宪/待核/疑点分类 |
 | `Tools/scripts/verify-build.ps1` | 只编译 |
 | `Tools/scripts/validate-assets.ps1` | 只校验资源与本地化 |
 
@@ -386,11 +423,20 @@ Tools/scripts/run-checks.ps1 -Verbose   # 打印每条用例
 | 步骤 | 结果 |
 |---|---|
 | build | 0 error，0 warning |
-| succession-sim | 规则、亲等、宗祧、图和布局，含 300 例模糊；432 通过 / 0 失败 |
-| ledger-sim | 真实账本源码与对象替身；16 用例、253 断言、0 失败 |
-| assets | 437 词库、42 命名文件、604 生成器、双语键对齐 |
+| succession-sim | 规则、宪法、谱系、宗祧、绝嗣、分宗命名、图与布局、大宗小宗树、氏族立族/收族/分宗，含 300 例模糊；**702 通过 / 0 失败** |
+| ledger-sim | 真实账本源码与对象替身；20 用例、326 断言、0 失败 |
+| assets | 437 词库、42 命名文件、604 生成器、双语 93 键对齐 |
+| architecture | 0 违例（补丁无旧引擎符号、纯逻辑层无 Unity 类型、`DataS` 键全声明） |
 
 这些只能证明「编译过、规则自洽、资源完整」，不证明游戏里行为正确。
+
+存档继承审计（只读，不进 `run-checks`）：
+
+```powershell
+python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
+```
+
+口径、分类与限制见 `docs/SAVE_AUDIT.md`；当前基线报告在 `docs/audit/save10_audit.md`。它查的是账本与事件史，不是实时游戏状态。
 
 ---
 
@@ -493,8 +539,8 @@ Tools/scripts/run-checks.ps1 -Verbose   # 打印每条用例
 ### 本次已通过的静态与回归检查
 
 - build：0 error / 0 warning。
-- succession-sim：规则、亲等、宗祧、图与布局、焦点视野共 446 断言通过，含 300 例模糊、700 层深链与宽支。
-- ledger-sim：链接真实账本/谱系代码与最小游戏对象替身，16 用例、253 断言、0 失败，覆盖存读档、死亡/复活、世界切换隔离与重复替换写盘。
+- succession-sim：规则、宪法、谱系、宗祧、绝嗣、分宗命名、图与布局、焦点视野、大宗小宗树共 682 断言通过，含 300 例模糊、700 层深链与宽支。
+- ledger-sim：链接真实账本/谱系代码与最小游戏对象替身，20 用例、326 断言、0 失败，覆盖存读档、死亡/复活、世界切换隔离与重复替换写盘、v3/v4 上下文往返。
 - assets：437 词库、42 命名文件、604 生成器，简繁体键对齐，并检查 UI 实际引用键。
 - 入口：Tools/scripts/run-checks.ps1；独立账本入口 scripts/verify-ledger.ps1。
 

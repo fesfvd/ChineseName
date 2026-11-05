@@ -22,6 +22,10 @@
     <Compile Include="..\..\Code\Lineage\GenealogyRepository.cs" Link="Linked\GenealogyRepository.cs" />
     <Compile Include="..\..\Code\Lineage\LineageCulturePolicy.cs" Link="Linked\LineageCulturePolicy.cs" />
     <Compile Include="..\..\Code\Lineage\PolityStateMachine.cs" Link="Linked\PolityStateMachine.cs" />
+    <Compile Include="..\..\Code\Lineage\LineageExtinctionSearch.cs" Link="Linked\LineageExtinctionSearch.cs" />
+    <Compile Include="..\..\Code\Lineage\BranchNaming.cs" Link="Linked\BranchNaming.cs" />
+    <Compile Include="..\..\Code\Lineage\ClanBranchPlanner.cs" Link="Linked\ClanBranchPlanner.cs" />
+    <Compile Include="..\..\Code\UI\ClanTreeModel.cs" Link="Linked\ClanTreeModel.cs" />
     <Compile Include="..\..\Code\Utils\LineageRuleCore.cs" Link="Linked\LineageRuleCore.cs" />
     <Compile Include="..\..\Code\Utils\KinshipCore.cs" Link="Linked\KinshipCore.cs" />
     <Compile Include="..\..\Code\Utils\ClanLineageGraph.cs" Link="Linked\ClanLineageGraph.cs" />

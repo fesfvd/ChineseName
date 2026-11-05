@@ -783,6 +783,8 @@ git commit -m "feat(lineage): add patriarchal facade and polity state"
 
 **目标：** 王位只经宪法排序；绝嗣遍历从故王子女出发，中间人不合格仍下探，血亲始终高于城主。
 
+**状态：已完成（2026-11-04）**。`PatriarchalSystem.TrySelectKing` / `TrySelectFromLeaders` / `FindExtinctionHeir` 已接通宪法与 `LineageExtinctionSearch`；候选池改为“皇家氏族成员 + 本国全部存活血亲”，一律经 `GenealogyArchive.Prove` 判定，Unknown/Unrelated 不进池；`KingdomSuccessionPatch` 已收缩为安全壳，不再直接调用 `LineageRanker`/`LineageRuleCore`/`ExtinctionFinder`，也不再自行读 `last_king_*` 重排。新增 `Tools/sim/LineageExtinctionSearchSim.cs` 10 组用例。最终 `run-checks.ps1` 全绿：build 0 error/0 warning、succession-sim 649/0、ledger-sim 20/326/0、assets OK。
+
 **Files:**
 - Modify: **Code/Utils/LineageRanker.cs**
 - Rewrite: **Code/Utils/ExtinctionFinder.cs**
@@ -834,12 +836,12 @@ public sealed class ExtinctionPlan
 
 **KingdomSuccessionPatch 新流程：**
 
-- [ ] 入口只保留安全壳：取 previous、记录 __state、缓存必要 id，然后调用 **PatriarchalSystem.TrySelectKing**。
-- [ ] 删除补丁内对 **LineageRanker**、**LineageRuleCore**、**LineageRules** 的直接调用，删除自行读 last king 后重排的逻辑；last king 只作为参数传给门面。
-- [ ] 门面返回 null 时，prefix 返回 true 让原版兜底；返回非 null 时才写 __result 并修 **royal_clan_id**。
-- [ ] 无皇家氏族时，种族必须从 kingdom 的原始种族或 getSpecies 取，禁止以 null 调 ResolveGenderMode 导致精灵丢平权。
-- [ ] 绝嗣分支只调用 **PatriarchalSystem.FindExtinctionHeir**，不再在补丁里 new ExtinctionFinder 或拼候选。
-- [ ] 王位交接后调用 **PatriarchalSystem.EnsureDynasticInstitutions**；Provisional 时跳过。
+- [x] 入口只保留安全壳：取 previous、记录 __state、缓存必要 id，然后调用 **PatriarchalSystem.TrySelectKing**。
+- [x] 删除补丁内对 **LineageRanker**、**LineageRuleCore**、**LineageRules** 的直接调用，删除自行读 last king 后重排的逻辑；last king 只作为参数传给门面。
+- [x] 门面返回 null 时，prefix 返回 true 让原版兜底；返回非 null 时才写 __result 并修 **royal_clan_id**。
+- [x] 无皇家氏族时，种族必须从 kingdom 的原始种族或 getSpecies 取，禁止以 null 调 ResolveGenderMode 导致精灵丢平权。
+- [x] 绝嗣分支只调用 **PatriarchalSystem.FindExtinctionHeir**，不再在补丁里 new ExtinctionFinder 或拼候选。
+- [x] 王位交接后调用 **PatriarchalSystem.EnsureDynasticInstitutions**；Provisional 时跳过。
 
 **测试，至少 10 条：**
 
@@ -856,8 +858,8 @@ public sealed class ExtinctionPlan
 | UnrelatedCityMarksProvisional | 城主继位不写王朝始祖 |
 | DeepExtinctionBeyondEight | 十二代仍可找到 |
 
-- [ ] 迁移 **Tools/sim/Program.cs:308-314** 的旧断言：成年城主压过幼年女系后代属于旧口径，改为幼年血亲优先；其他旧用例保留。
-- [ ] 运行 succession-sim，预期新旧用例全绿；若有失败，逐条标注对应 C 条文，不得直接删用例。
+- [x] 迁移 **Tools/sim/Program.cs:308-314** 的旧断言：成年城主压过幼年女系后代属于旧口径，改为幼年血亲优先；其他旧用例保留。
+- [x] 运行 succession-sim，预期新旧用例全绿；若有失败，逐条标注对应 C 条文，不得直接删用例。
 
 **提交：**
 
@@ -870,53 +872,58 @@ git commit -m "feat(lineage): route kingship and extinction through constitution
 
 ### Task 7: 建国统一收口
 
-**目标：** 世界首文明、普通建国、叛乱、神启、破碎王冠全部经 **KingdomManager.makeNewCivKingdom** 同一门面；女性或无立统资格者只建 Provisional，不找替身、不造伪朝。
+**状态：代码已完成（2026-11-04）。** 静态校验全绿；实机与新档审计待补。
+
+**目标：** 世界首文明、普通建国、叛乱、神启、破碎王冠全部在建国调用之前过同一道门禁；女性、死者、非文明成员一律 Rejected，不进入建国调用，不建城、不立族、不建 Provisional 朝、不找同城男性替身。全女世界没有文明，这是正确结果，不是故障。
 
 **Files:**
 - Rewrite: **Code/Patches/KingdomFoundingPatch.cs**
 - Modify: **Code/Patches/ClanFoundingPatch.cs**
 - Modify: **Code/Lineage/PatriarchalSystem.cs**
-- Modify: **docs/HANDOVER.md**（仅记录行为变化，详细文档留 Task 10）
 
-**统一入口：**
+**门禁入口：**
 
-~~~csharp
-[HarmonyPatch(typeof(KingdomManager), "makeNewCivKingdom")]
-internal static class KingdomFoundingPatch
-{
-    private static void Prefix(Actor pFounder, out FoundingDecision __state);
-    private static void Postfix(Kingdom __result, FoundingDecision __state);
-}
-~~~
+| 入口 | 补丁函数 | 女性处理 |
+|---|---|---|
+| KingdomManager.makeNewCivKingdom（总闸） | before_make_new_civ_kingdom | __result=null，return false |
+| Actor.buildCityAndStartCivilization（世界开局） | before_build_city | __result=false，保持游民 |
+| BehJoinCity.execute（中立城入城） | before_join_city | __result=BehResult.Stop |
+| KingdomBehCheckKing.checkKingdomChaos（无王多城） | before_check_kingdom_chaos | 无男性城主可立则跳过 |
+| KingdomBehCheckKing.checkShatteredCrownEvent（破碎王冠） | before_shattered_crown | 宗室有女性候选则跳过 |
+| City.useInspire（神启） | before_use_inspire | return false |
+| DiplomacyHelpersRebellion.startRebellion（叛乱） | before_start_rebellion | return false |
+| City.makeOwnKingdom（残余兜底） | before_make_own_kingdom | __result=null，return false |
 
-- Prefix 只构造 **FoundingRequest**，调用 **PatriarchalSystem.EvaluateFounding**，把结果放入 __state；不改参数、不换 founder、不调 newClan。
-- Postfix 对 __result 调 **PatriarchalSystem.ApplyFounding**。任何异常记录后返回，不阻断原版建国。
-- **City.makeOwnKingdom** 只保留一个安全壳：记录“本次建国来自城市自立”的标志，传给 makeNewCivKingdom 的同一门面；删除 FindStandIn、反射重入、儿子/同族/同城男性替换。
+- 门禁统一调用 **PatriarchalSystem.CanFoundKingdom**，其实现是 **EvaluateFounding(...).Kind == Dynastic**，不另写性别判断。
+- 不在 makeNewCivKingdom 的 postfix 里“事后不写键”；那只会让女性仍然当开国国王。必须在调用前拒绝。
+- 不返回 null 给会解引用的调用链：checkShatteredCrownEvent、startRebellion、useInspire 都已前置拦截；makeOwnKingdom 的 null 只作为最后兜底。
+- 删除 FindStandIn、反射重入、成年儿子/同族男性/同城男性替换。儿子只能走正常王位继承，不能冒充开国太祖。
+- **ClanManager.newClan** 前置门禁 **before_new_clan**：CanFoundClan 失败返回 null；女性仍可归宗、入别支，但不得成为新氏族或小宗始祖。
 
-**ApplyFounding 规则：**
+**法统写回：**
 
-| 决策 | 动作 |
-|---|---|
-| Rejected | 不写任何法统键；让原版结果自然存在，日志记录原因 |
-| Provisional | 写 polity_authority=Provisional、provisional_holder_id=founder.id；清 royal_clan_id；不建族；不写 dynasty_founder_id |
-| Dynastic | 写 polity_authority=Dynastic、dynasty_founder_id=founder.id；若已有首都和氏族管理上下文，调用 EnsureDynasticInstitutions；否则留待下一 tick |
-
-- 女性即使拥有成年儿子，也不得用儿子替换 founder；儿子的继承只能走正常王位继承，不能冒充开国太祖。
-- 世界首文明没有城市时，只写临时法统和 founder id，不调用完整 newClan 事务；等首个城市与氏族上下文可用后，EnsureDynasticInstitutions 补皇家氏族。
-- **EnsureDynasticInstitutions** 的触发点：Kingdom.setKing postfix、City.makeOwnKingdom postfix、KingdomSuccessionPatch 成功继位后；三处都幂等。
-- 建国时不因 Provisional 阻断原版，避免 checkKingdomChaos 拿到 null 后误记裂国。
+- **makeNewCivKingdom** postfix 调 **PatriarchalSystem.ApplyFounding(__result, EvaluateFounding(king))**，男性开国即写 polity_authority=Dynastic 与 dynasty_founder_id。
+- 建国瞬间还没有城市/氏族，EnsureDynasticInstitutions 会早退；在以下 postfix 补一次：
+  - **Actor.buildCityAndStartCivilization** 成功后；
+  - **City.makeOwnKingdom** 成功后；
+  - **BehJoinCity.execute** 建新国成功后。
+- 三处都必须幂等：已有可用 royal_clan_id、无首都、太祖已死、太祖不是国王、太祖无氏族时直接返回。
+- 立族仍受 **LineageRules.FOUND_CLAN_ON_NEW_KINGDOM** 控制；关闭时只写法统，不 newClan。
+- ApplyFounding 的 Provisional 分支只可能出现在“男性 + 配置禁止立统”的未来路径；当前门禁只放行 Dynastic，女性永远到不了 Provisional。
 
 **测试：**
 
-- [ ] 纯宪法 DecideFounding 已有 4 条：男性 Dynastic、女性 Provisional、死亡 Rejected、非文明 Rejected；补 2 条：女性有成年儿子仍 Provisional、世界首文明无城仍 Dynastic 但不立即建族。
-- [ ] 静态检查：**Code/Patches/KingdomFoundingPatch.cs** 中不得出现 **FindStandIn**、**getKingFromLeaders**、按性别挑儿子的循环、对 **LineageRules.MALE_ONLY_FOUNDING** 的直接读取。
-- [ ] **verify-build** 0/0；不要求实机。
+- [x] **verify-build** 0 error、0 warning。
+- [x] **run-checks** 全绿：succession-sim 649/0、ledger-sim 20 cases/326 assertions/0、assets 437/42/604。
+- [x] 静态检查：**KingdomFoundingPatch.cs** 无 FindStandIn、无 getKingFromLeaders、无按性别挑儿子的循环、无直接读 MALE_ONLY_FOUNDING。
+- [x] 六个建国入口 + makeNewCivKingdom 总闸 + ClanManager.newClan 门禁均已挂接；日志前缀 [CN_Founding]。
+- [ ] 新存档跑 **Tools/scripts/audit-save.py**，验收“女性开国 = 0”；需要用户进游戏产生新档后执行。
 
 **提交：**
 
 ~~~powershell
-git add Code/Patches/KingdomFoundingPatch.cs Code/Patches/ClanFoundingPatch.cs Code/Lineage/PatriarchalSystem.cs docs/HANDOVER.md
-git commit -m "feat(lineage): unify kingdom founding and provisional rule"
+git add Code/Patches/KingdomFoundingPatch.cs Code/Patches/ClanFoundingPatch.cs Code/Lineage/PatriarchalSystem.cs
+git commit -m "feat(lineage): gate kingdom and clan founding before creation"
 ~~~
 
 ---
@@ -925,15 +932,48 @@ git commit -m "feat(lineage): unify kingdom founding and provisional rule"
 
 **目标：** 归宗/入别支允许女性；新立族、小宗始祖只允许合格男性；收族和分宗只沿合法单线证明，不再用全局 generation 或双线 IsDescendantOf。
 
+**进度（2026-11-04）：** 分宗命名与大宗小宗页两个子项已完成并全绿；立族门禁、收族、宗祧、分宗迁移尚未开始，Task 8 整体未完成。
+
 **Files:**
 - Modify: **Code/Patches/ClanFoundingPatch.cs**
 - Modify: **Code/Patches/ClanLineagePatch.cs**
 - Modify: **Code/Patches/ClanBranchSplitPatch.cs**
 - Modify: **Code/Patches/ClanSuccessionPatch.cs**
 - Modify: **Code/Lineage/PatriarchalSystem.cs**
+- Create: **Code/Lineage/BranchNaming.cs**
+- Modify: **Code/Utils/KinUtils.cs**
 - Create: **Tools/sim/ClanLineageSim.cs**
+- Create: **Tools/sim/BranchNamingSim.cs**
+- Create: **Code/UI/ClanTreeModel.cs**
+- Create: **Code/UI/ClanTreeWindow.cs**
+- Create: **Tools/sim/ClanTreeModelSim.cs**
+- Modify: **Code/UI/ClanHistoryTab.cs**
+- Modify: **Code/Patches/ClanWindowTabPatch.cs**
+- Modify: **Locales/ch.json**
+- Modify: **Locales/cz.json**
 - Modify: **Tools/sim/SuccessionSim.csproj**
 - Modify: **Tools/sim/Program.cs**
+
+**已完成：分宗命名（宪法 8.5.9）**
+
+- 新增 **Code/Lineage/BranchNaming.cs** 纯字符串规则，不引用游戏类型；`Build(rootName, parentName, founderName, surname, isTaken)`。
+- 基准是**根宗名**：沿 `parent_clan_id` 上溯到无父根宗，嵌套分宗不在父宗名上无限叠加。
+- 根干 + 别子名 + 支后缀；根后缀「氏/家」改「氏」，家族/血脉/氏族/部族/部落原样保留。
+- 中文直拼（玄月台武氏 → 玄月台武翰野氏）；含「·」/空格/连字符用「·」分隔（绿谷家族 → 绿谷·阿斯塔妮娅家族，狂战部落 → 狂战·卡扎克部落）。
+- 重名先插入直接父宗别子名（玄月台武翰野朔风氏），仍重名用「二房/三房」或「·2/·3」。
+- `KinUtils.RenameAsBranch(Clan, Actor, Clan pOrigin = null)` 只做游戏对象适配；旧档父宗名不带根干时从族姓回退。
+- 新增 **Tools/sim/BranchNamingSim.cs** 12 条断言，覆盖中文、无地名、家改氏、精灵、兽人复名、血脉、嵌套、同名、旧档父宗、房号、空名、复名提取。
+- 验证：verify-build 0 error / 0 warning；succession-sim 661/0；ledger-sim 20 cases/326 assertions/0；assets 437/42/604 OK。
+
+**已完成：大宗小宗页（UI）**
+
+- 入口两层：氏族统计页顶部「大宗小宗 / 查看」统计行；世系页第三个切换页签「大宗小宗」。两处打开同一整屏浮层。
+- **Code/UI/ClanTreeModel.cs** 纯数据层：只按 `parent_clan_id` 建树；根按 Tier→Generation→Id，子按同级排序；选中树整组置顶；父宗缺失作失宗根；父子成环不死循环。
+- **Code/UI/ClanTreeWindow.cs** 整屏浮层：遮罩 + 原版九宫格边框 + 标题条 + 关闭/回到本宗 + 摘要 + 自建 `ClanScrollList`；行内缩进/连线、左缘金色选中条、「大宗/小宗」badge、族名、始祖/宗子/人数、GPS 图钉定位现任宗子。
+- **Code/UI/ClanHistoryTab.cs** 加第三页签；**Code/Patches/ClanWindowTabPatch.cs** 复用 `StatsWindow.showStatRow` 反射签名加统计行，行名 `cn_clan_tree_entry`，重复调用先查重。
+- 本地化各加 16 键；`Tools/sim/ClanTreeModelSim.cs` 21 条断言。
+- 验证：build 0 error / 0 warning；succession-sim 682/0（原 661，+21）；ledger-sim 20/326/0；assets 437/42/604 OK。
+- 未实机验收：统计行反射、第三页签排布、整屏滚动、行线缩进、图钉跳人物均需重启游戏复验。
 
 **立族门禁：**
 
@@ -965,8 +1005,9 @@ git commit -m "feat(lineage): unify kingdom founding and provisional rule"
 4. “不在宗子直系” 用证明判断：candidate 不是 chief 的祖先，且 chief 不是 candidate 的后代；candidate == chief 直接排除。
 5. 迁移范围：candidate 及其全部合法后代，**不设 depth < 4 硬截断**；只迁当前同族成员。
 6. 新族规模受 **MAX_CLAN_SIZE** 约束：按距 candidate 近→远、出生序迁移；达到上限就停止迁移，未迁者留在原族，日志记录数量。
-7. 新族 parent_clan_id、clan_tier=2、founder_generation 重算沿用现有命名与创建流程；创建失败则不迁移任何成员。
+7. 新族 parent_clan_id、clan_tier=2、founder_generation 重算沿用现有创建流程；族名必须按 8.5.9 重新生成，创建失败则不迁移任何成员。
 8. 分宗候选选择顺序：世数更远 → 年龄更长 → 出生序 → id，保证确定性。
+9. 命名必须与**根宗**可见关联，不能只保留族姓；不得与本宗、直接父宗或同世界其他氏族同名。中文、西幻、精灵、兽人、矮人同一套规则，不得因姓名含「·」跳过。
 
 **测试，至少 8 条：**
 
@@ -981,14 +1022,32 @@ git commit -m "feat(lineage): unify kingdom founding and provisional rule"
 | SplitMigratesDeepDescendants | 第 6 代后代仍迁走 |
 | SplitRespectsSizeCap | 超上限停止迁移，原族留人 |
 
+**命名测试（已完成）：**
+
+| 用例 | 期望 |
+|---|---|
+| ChineseKeepsRootPlace | 玄月台武氏 + 武翰野 → 玄月台武翰野氏 |
+| RootlessClan | 鲍氏 + 鲍乐问 → 鲍乐问氏 |
+| ClanSuffix家To氏 | 灵霄阁路家 + 路子龙 → 灵霄阁路子龙氏 |
+| ElfFamilySuffix | 绿谷家族 + 阿斯塔妮娅·绿谷 → 绿谷·阿斯塔妮娅家族 |
+| OrcTribeCompoundName | 狂战部落 + 卡扎克·哈格尔·暴熊 → 狂战·卡扎克部落 |
+| BloodlineSuffixKept | 风语血脉 + 阿斯塔妮娅·风语 → 风语·阿斯塔妮娅血脉 |
+| NestedUsesRoot | 嵌套分宗仍回根宗取干 |
+| CollisionInsertsParent | 与兄弟支同名时插入父宗别子名 |
+| LegacyParentName | 旧档父宗名不以根干开头仍能命名 |
+| RootClashOrdinal | 根宗同名时用「二房」兜底 |
+| EmptyFounder | 返回 null，不写空名 |
+| WesternCompoundGiven | 复名只取第一段 |
+
+- [x] 分宗命名纯逻辑测试已接入 succession-sim，不引用游戏对象。
 - [ ] 纯逻辑测试用 KinGraph 构造，不引用游戏对象。
 - [ ] 运行 succession-sim 与 verify-build；确认 ClanBranchSplitPatch 不再出现 **KinUtils.IsDescendantOf** 和 **depth < 4**。
 
 **提交：**
 
 ~~~powershell
-git add Code/Patches/ClanFoundingPatch.cs Code/Patches/ClanLineagePatch.cs Code/Patches/ClanBranchSplitPatch.cs Code/Patches/ClanSuccessionPatch.cs Code/Lineage/PatriarchalSystem.cs Tools/sim/ClanLineageSim.cs Tools/sim/Program.cs Tools/sim/SuccessionSim.csproj
-git commit -m "feat(lineage): enforce legal-line clan founding and splitting"
+git add Code/Patches/ClanFoundingPatch.cs Code/Patches/ClanLineagePatch.cs Code/Patches/ClanBranchSplitPatch.cs Code/Patches/ClanSuccessionPatch.cs Code/Lineage/PatriarchalSystem.cs Code/Lineage/BranchNaming.cs Code/Utils/KinUtils.cs Tools/sim/ClanLineageSim.cs Tools/sim/BranchNamingSim.cs Tools/sim/Program.cs Tools/sim/SuccessionSim.csproj
+git commit -m "feat(lineage): enforce legal-line clan founding and root-linked branch names"
 ~~~
 
 ---

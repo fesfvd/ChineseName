@@ -58,6 +58,7 @@
 | 文件 | 内容 |
 |---|---|
 | `Code/Utils/LineageRuleCore.cs` | 继承排序、性别方向、族属归属、立族决策。只依赖 `HeirCandidate` 结构体 |
+| `Code/Lineage/BranchNaming.cs` | 分宗命名纯逻辑：根宗根干 + 别子名 + 支后缀；中文直拼、西幻用「·」分隔，重名插父宗名/房号 |
 | `Code/Constants/LineageRules.cs` | 全部取舍开关与规模档位 |
 | `Code/Utils/LineageRanker.cs` | 适配层：`Actor` ↔ `HeirCandidate`，本身不含规则 |
 
@@ -79,7 +80,7 @@
 | `ClanLineagePatch` | `ClanManager.newClan`、`Actor.setClan` | 建族写死族姓并校正已在族内者的姓；收始祖直系三代；入族即同姓 |
 | `ClanFoundingPatch` | `Actor.updateAge`、`Actor.setClan` | 成年无族时：归宗 → 入别支 → 别子立族；记 `ever_clan` |
 | `ClanBranchSplitPatch` | `Clan.setChief` | 五服别族：距始祖满五世的旁支分出，立小宗 |
-| `ClanWindowTabPatch` | `ClanWindow.showStatsRows` | 注入氏族世系页签 |
+| `ClanWindowTabPatch` | `ClanWindow.showStatsRows` | 注入氏族世系页签；并在统计页顶部加「大宗小宗」入口 |
 | `ClanSuccessionPatch`（重写） | `Clan.getNextChief`、`Clan.setChief` | 宗子按宗法顺序继承；缓存上一任血缘 |
 | `KingdomSuccessionPatch` | `getKingFromRoyalClan`、`getKingFromLeaders`、`Kingdom.setKing`、`KingdomBehCheckKing.execute` | 王位按宗法顺序；无王朝时也从城主中按长幼选人；缓存血缘；修 `royal_clan_id` 被清零 |
 | `ClanSizePatch` | `ClanTraitLibrary.init`、`Clan.getMaxMembers` | 规模改档 24/48/96，并换掉写死人数的特质文案 |
@@ -92,8 +93,9 @@
 |---|---|
 | 特质名称 | `best_five` → 小宗（24）、`divine_dozen` → 大宗（48）、`we_are_legion` → 强宗（96） |
 | 特质描述 | 三档共 9 条文案改写到模组自己的键 `cn_lineage_*`，`ch.json` / `cz.json` 各一份 |
-| 氏族名 | 别支以名为氏：本宗「赵氏」，别支「赵子安氏」，避免重名 |
+| 氏族名 | 别支以根宗族名为基 + 别子名 + 支后缀：本宗「玄月台武氏」→ 别支「玄月台武翰野氏」，精灵「绿谷家族」→「绿谷·阿斯塔妮娅家族」；规则见宪法 8.5.9 |
 | 族名一致性 | 建族时先 `getName()` 再取名，族名与族姓同源 |
+| 大宗小宗页 | `ClanTreeWindow` 整屏浮层按 `parent_clan_id` 展示宗族树：大宗置顶、小宗缩进、始祖/宗子/人数、GPS 定位宗子；两个入口见下节 |
 
 ### 工程层
 
@@ -363,3 +365,60 @@ Tools/scripts/run-checks.ps1
 实跑：build 0 error / 0 warning；规则与图谱 432 断言通过；账本 16 用例、253 断言、0 失败；资源 437/42/604 与双语键校验通过。
 
 未运行游戏；真实 Harmony、手机手势、鼠标输入和最终布局待验收。旧档未记录且已销毁祖先无法恢复；死者头像、支路折叠、普通原版成员行定位按钮未做（普通成员当前可搜索/所选定位）。详见 D23 与 HANDOVER 第九节；本节取代上文早期树形限制与采集说明。
+
+---
+
+## 大宗小宗页（2026-11-05 追加）
+
+同一氏族体系的两层入口，打开同一个整屏浮层：
+
+- 氏族统计页顶部统计行「大宗小宗 / 查看」；
+- 氏族「世系」页第三个切换页签「大宗小宗」。
+
+实现：
+
+- `Code/UI/ClanTreeModel.cs`：纯数据层，只按 `parent_clan_id` 建树。根按 Tier→Generation→Id 排，子按同级排序；选中节点所在树整组置顶；无父宗/父宗缺失作失宗根；父子成环时取首个未访问节点为根，不死循环。
+- `Code/UI/ClanTreeWindow.cs`：遮罩 + 原版九宫格边框 + 标题条 + 关闭/回到本宗 + 摘要 + 自建 `ClanScrollList`。每行含缩进/连线、左缘金色选中条、「大宗/小宗」badge、族名（本宗/君统后缀）、始祖/宗子/人数、GPS 图钉定位现任宗子。
+- `Code/UI/ClanHistoryTab.cs`：世系页第三页签与 `OpenClanTreeWindow` 入口。
+- `Code/Patches/ClanWindowTabPatch.cs`：复用 `StatsWindow.showStatRow` 的 10 参数签名反射加统计行，行名 `cn_clan_tree_entry`，重复调用先查重。
+- `Locales/ch.json`、`Locales/cz.json` 各加 16 个键。
+- `Tools/sim/ClanTreeModelSim.cs`：21 条断言，覆盖大宗置顶、长支/长孙支顺序、深度、本宗标记、父宗缺失、成环、选中树优先、同辈代次、大宗先于小宗、空表。
+
+验证：build 0 error / 0 warning；succession-sim 682 通过 / 0 失败；ledger-sim 20 用例 / 326 断言 / 0 失败；assets 437 词库 / 42 命名文件 / 604 生成器与双语键 OK。未实机验证统计行反射、页签排布、整屏滚动与图钉跳转。
+
+---
+
+## 宗法宪法整合（2026-11-05 追加，D36）
+
+这一轮不改「规则该是什么」，只把规则的**实现位置**收成一处：原先继承、立族、宗祧、分宗、绝嗣各在补丁里写一遍，口径互相打架；现在全部经 `PatriarchalSystem` 门面，补丁只做转发。
+
+### 行为变化（玩家能感知的）
+
+| 旧行为 | 新行为 |
+|---|---|
+| 女性城主自立时，由她的成年儿子或同族/同城男性**代立** | 女性不新立统，不再造替身；建国五路统一走 `KingdomManager.makeNewCivKingdom` |
+| 继承先按「是否有成人」分池，成年远亲可压过未成年亲子 | 成只是同档次序项；合法幼子与已故子的直系优先 |
+| 宗子＝族内最年长者（`getNextChief` 的排序） | 宗祧按始祖证明选；无合格者交回原版摄理 |
+| 五服世数用 `Actor.generation` / 创建时间 | 用 `GenealogyProof.DownDepth`；全局代数写乱不影响 |
+| 分宗只迁「向下四代」 | 迁候选人全部合法后代，受族上限约束，满则留原族并记日志 |
+| 收族按 `getChildren` 三层自行 BFS | 只收合法单线三代：父系下女儿入族、不沿女儿下收；母系镜像 |
+| 补丁自行读 `LineageRules` 常量 | 统一读 `PatriarchalConfig`（启动时从 `LineageRules` 映射一次） |
+
+### 旧档迁移
+
+- 账本 DTO 升 v4，新增每人 `line_evidence_version`、`line_mode`、`line_descent_law`、`line_clan_law`（出生固化）。
+- 旧档没有这些字段时按 `line_evidence_version = 0` 处理：所有需要证明的判定保守为 `Unknown`——不猜直系、不把断链当承重孙、不在宗祧里用全局代数补人。宁可交回原版，也不写一个可能错的祖先。
+- 已存在的族仍可用 `founder_actor_id` 建证明；证明不出的族，宗祧交回原版 `getNextChief`，不阻塞游戏。
+- 不提供「实时猜测式重建」；若要补证据，走一次性重建工具（尚未落地，见 BACKLOG U28 备注）。
+
+### 工程约束（守门脚本会拦）
+
+- `Code/Patches/*` 不得出现 `LineageRuleCore`、`LineageRules.`、`ExtinctionFinder`、`LineageRanker`；不得出现 `FindStandIn`、`getKingFromLeaders(`（调用）、`MALE_ONLY_FOUNDING`、`ADULT_FIRST`。
+- `ClanBranchSplitPatch.cs` 不得出现 `IsDescendantOf`、`depth < 4`、`created_time`。
+- 纯逻辑文件（`PatriarchalTypes`/`PatriarchalConfig`/`PatriarchalConstitution`/`GenealogyRepository`/`LineageCulturePolicy`/`LineageExtinctionSearch`/`ClanBranchPlanner`）不得出现 `UnityEngine`、`Actor`、`Kingdom`、`Clan`、`DataS.`。
+- 新增 `DataS` 键必须先在 `Code/Constants/DataS.cs` 声明。
+- 检查脚本 `Tools/scripts/check-lineage-architecture.ps1`，由 `run-checks.ps1` 最后一步调用；失败即整体失败。
+
+### 验证
+
+build 0 error / 0 warning（整树口径）；succession-sim **702 通过 / 0 失败**（+`ClanLineageSim` 17 条）；ledger-sim 20 用例 / 326 断言 / 0 失败；assets 437/42/604；双语 93 键；architecture 0 违例。**未实机**——须重启游戏重编 DLL。

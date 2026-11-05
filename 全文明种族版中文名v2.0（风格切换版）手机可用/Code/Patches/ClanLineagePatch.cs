@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
@@ -15,7 +16,7 @@ namespace Chinese_Name;
 /// </summary>
 public class ClanLineagePatch : IPatch
 {
-    private static readonly int MAX_RECRUIT = LineageRules.MAX_RECRUIT;
+    private static readonly int MAX_RECRUIT = PatriarchalSystem.MaxRecruit;
 
     // 收族向下收三代：子、孙、曾孙
     private const int MAX_DESCENDANT_DEPTH = 3;
@@ -73,20 +74,42 @@ public class ClanLineagePatch : IPatch
     /// <summary>
     /// 建族瞬间已在族内的人：始祖本人，以及原版 convertFamilyToClan 拉进来的子女。
     /// 只认「已指向本族」的人，避免误伤别的族。
+    /// 谱系证据取自 GenealogyArchive（只沿合法单线向下收，父系不沿女儿下收）；
+    /// 图里查不到的人不强拉入族，只计数——旧档缺证据时建族照旧完成。
     /// </summary>
     private static List<Actor> CollectFounderLine(Clan pClan, Actor pFounder)
     {
         List<Actor> members = new List<Actor>();
         if (pFounder == null || pFounder.data == null) return members;
 
+        GenderLaw gender;
+        DescentLaw descent;
+        PatriarchalSystem.ResolveLineLaws(pFounder, out gender, out descent);
+
+        IReadOnlyList<long> line = GenealogyArchive.LegalDescendants(pFounder.data.id, descent,
+            MAX_DESCENDANT_DEPTH);
+
         members.Add(pFounder);
 
-        foreach (Actor child in pFounder.getChildren(false))
+        int unknown = 0;
+        for (int i = 0; i < line.Count; i++)
         {
-            if (child == null || child.data == null || child.isRekt()) continue;
+            Actor child = World.world.units.get(line[i]);
+            if (child == null || child.data == null || child.isRekt())
+            {
+                unknown++;
+                continue;
+            }
+
             if (!child.hasClan() || child.clan != pClan) continue;
 
             members.Add(child);
+        }
+
+        if (unknown > 0)
+        {
+            UnityEngine.Debug.Log("[CN_Lineage] 建族收人时 " + unknown +
+                " 名后代已不在世上，未强行入族：" + pFounder.getName());
         }
 
         return members;
@@ -108,38 +131,27 @@ public class ClanLineagePatch : IPatch
     /// </summary>
     private static void RecruitKin(Clan pClan, Actor pFounder, List<Actor> pExisting)
     {
-        List<Actor> candidates = new List<Actor>();
-        HashSet<long> seen = new HashSet<long>();
-        AddCandidate(candidates, seen, pFounder);
+        if (pFounder == null || pFounder.data == null) return;
 
-        List<Actor> frontier = new List<Actor> { pFounder };
-        for (int depth = 0; depth < MAX_DESCENDANT_DEPTH && frontier.Count > 0; depth++)
-        {
-            List<Actor> next = new List<Actor>();
-            foreach (Actor parent in frontier)
-            {
-                if (parent == null || parent.isRekt()) continue;
+        GenderLaw gender;
+        DescentLaw descent;
+        PatriarchalSystem.ResolveLineLaws(pFounder, out gender, out descent);
 
-                foreach (Actor child in parent.getChildren(false))
-                {
-                    if (child == null || child.isRekt() || !child.isAlive()) continue;
-                    AddCandidate(candidates, seen, child);
-                    next.Add(child);
-                }
-            }
-
-            frontier = next;
-        }
+        IReadOnlyList<long> kin = GenealogyArchive.LegalDescendants(pFounder.data.id, descent,
+            MAX_DESCENDANT_DEPTH);
 
         int max = pClan.getMaxMembers();
         int total = pExisting.Count; // 始祖 + 原版 convertFamilyToClan 拉进来的子女，不读脏缓存
         int added = 0;
 
-        foreach (Actor actor in candidates)
+        for (int i = 0; i < kin.Count; i++)
         {
             if (added >= MAX_RECRUIT) break;
             if (max > 0 && total >= max) break;
-            if (actor == null || actor.isRekt() || !actor.isAlive()) continue;
+
+            Actor actor = World.world.units.get(kin[i]);
+            if (actor == null || actor.data == null) continue;
+            if (actor.isRekt() || !actor.isAlive()) continue;
             if (actor.hasClan()) continue; // 已属他族者不夺，已在本族者不重复计数
 
             actor.setClan(pClan);
@@ -149,23 +161,13 @@ public class ClanLineagePatch : IPatch
     }
 
     /// <summary>
-    /// 把已在族内的成员姓氏统一成族姓。只改姓，不动族属。
-    /// </summary>
-    private static void AddCandidate(List<Actor> pList, HashSet<long> pSeen, Actor pActor)
-    {
-        if (pActor == null || pActor.data == null) return;
-        if (!pSeen.Add(pActor.data.id)) return;
-        pList.Add(pActor);
-    }
-
-    /// <summary>
     /// 入族即同姓：任何人进入有族姓的氏族，姓氏被族姓覆盖并重建名字。
     /// 这是「同族多姓」的收口点。
     /// </summary>
     [Hotfixable]
     private static void on_set_clan(Actor __instance, Clan pObject)
     {
-        if (!LineageRules.NORMALIZE_SURNAME_ON_CLAN_JOIN) return;
+        if (!PatriarchalSystem.NormalizeSurnameOnClanJoin) return;
         if (__instance == null || __instance.data == null || pObject == null) return;
 
         string clanSurname = KinUtils.GetClanSurname(pObject);

@@ -64,6 +64,7 @@ public enum SuccessionKind
 /// </summary>
 public static class LineageRuleCore
 {
+    [System.Obsolete("宗法宪法（D26）已接管继承判定；此方法只为旧推演用例保留，生产路径禁止调用。")]
     public static long PickId(IReadOnlyList<HeirCandidate> pEligible,
                               IReadOnlyList<HeirCandidate> pClan,
                               long pPrevId,
@@ -344,6 +345,7 @@ public static class LineageRuleCore
     /// - 性别与继承方向不符（父系下的女性、母系下的男性）→ 不立族，女不承宗
     /// - 曾被逐出过族（ever=true）→ 不再自动归宗或立族
     /// </summary>
+    [System.Obsolete("宗法宪法（D26）已接管继承判定；此方法只为旧推演用例保留，生产路径禁止调用。")]
     public static ClanFoundAction DecideClanFounding(bool pAdult, bool pHasClan, bool pEverClan,
                                                      bool pSexMatchesLine, bool pHasOrigin,
                                                      bool pOriginFull, bool pHasBranch, bool pBranchFull)
@@ -379,6 +381,7 @@ public static class LineageRuleCore
     /// 成人只在同一 tier 内作次级比较，绝不把整池裁成成人；幼年血亲始终压过成年城主。
     /// 返回 -1 表示无人在此列，调用方可以继续走「择贤」或放弃。
     /// </summary>
+    [System.Obsolete("宗法宪法（D26）已接管继承判定；此方法只为旧推演用例保留，生产路径禁止调用。")]
     public static long PickFallbackId(IReadOnlyList<FallbackCandidate> pCandidates,
                                       HeirGenderMode pMode, bool pAdultFirst)
     {
@@ -423,6 +426,7 @@ public static class LineageRuleCore
     /// pGenerationsFromFounder 从始祖算起：始祖本人 = 1，其子 = 2。
     /// pIsChiefLine：该人是宗子本人或宗子的直系后代——大宗不迁。
     /// </summary>
+    [System.Obsolete("宗法宪法（D26）已接管继承判定；此方法只为旧推演用例保留，生产路径禁止调用。")]
     public static bool ShouldSplitBranch(bool pEnabled, bool pAdult, bool pHasClan,
                                          bool pIsChiefLine, int pGenerationsFromFounder, int pThreshold)
     {

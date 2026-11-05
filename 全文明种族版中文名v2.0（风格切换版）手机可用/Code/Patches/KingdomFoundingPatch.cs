@@ -1,6 +1,8 @@
 using System;
 using System.Reflection;
+using ai.behaviours;
 using Chinese_Name.constants;
+using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
 using UnityEngine;
@@ -8,159 +10,255 @@ using UnityEngine;
 namespace Chinese_Name;
 
 /// <summary>
-/// 开国之君须为男性，且新国建立时立即有皇家氏族。
+/// 开国门禁：女性不得成为新王国的太祖。
 ///
-/// 原版建国路径全部收敛到 City.makeOwnKingdom：
-///   1 ai.behaviours.KingdomBehCheckKing.checkKingdomChaos      —— 无王多城王国，非首都城主自立
-///   2 ai.behaviours.KingdomBehCheckKing.checkShatteredCrownEvent —— 破碎王冠：宗室分封
-///   3 DiplomacyHelpersRebellion.startRebellion                 —— 叛乱
-///   4 City.useInspire                                          —— 神之启示
-///   5 Actor.createDefaultCivilization → KingdomManager.makeNewCivKingdom —— 世界开局第一文明（不走 1–4）
-/// 前四条都没有性别门槛：谁当城主，谁就能建国。
+/// 原版所有建国路径最终都落到 KingdomManager.makeNewCivKingdom：
+///   1 Actor.buildCityAndStartCivilization          —— 世界开局第一文明
+///   2 ai.behaviours.BehJoinCity.execute            —— 中立城入城
+///   3 KingdomBehCheckKing.checkKingdomChaos        —— 无王多城，非首都城主自立
+///   4 KingdomBehCheckKing.checkShatteredCrownEvent —— 破碎王冠，宗室分封
+///   5 City.useInspire                              —— 神之启示
+///   6 DiplomacyHelpersRebellion.startRebellion     —— 叛乱
 ///
-/// 女性开国在宗法上不成立：开国之君即太祖，女子不能为始祖。
-/// 而且本模组的新生儿已按父系归父族，她的王朝到下一代就改姓，
-/// 记录上会变成「一个女人开国，然后换了个姓」——那不是传承，是断代。
+/// 旧实现只在 City.makeOwnKingdom 用成年男性替身代立。替身本身违反宗法：
+/// 无血缘的同城男性不能继承法统，而且世界开局路径根本不经过 makeOwnKingdom。
+/// 现在改为在建国调用之前拦截：女性不建国，不建城，不立族，保持游民；
+/// 全女世界就是没有文明，而不是让一个陌生男人替她开国。
 ///
-/// 所以这里拦在 City.makeOwnKingdom：女性城主要自立时，改由她的成年儿子代立；
-/// 无子则退到同族成年男性、同城成年男性。城中确实没有成年男性才退回原版，
-/// 不制造空引用、也不阻断原版的世界初始化。
+/// 这里同时保留 makeNewCivKingdom 的前置总闸：任何遗漏的调用点也过不去。
 /// </summary>
 public class KingdomFoundingPatch : IPatch
 {
+    private static long _last_blocked_actor = -1L;
+
     public void Initialize()
     {
         Harmony harmony = new Harmony(nameof(KingdomFoundingPatch));
 
-        if (LineageRules.MALE_ONLY_FOUNDING)
-        {
-            MethodInfo make_own = AccessTools.Method(typeof(City), "makeOwnKingdom");
-            if (make_own == null)
-            {
-                Debug.LogWarning("[CN_Founding] 找不到 City.makeOwnKingdom，开国性别门槛未生效");
-            }
-            else
-            {
-                harmony.Patch(make_own, prefix: new HarmonyMethod(GetType(), nameof(before_make_own_kingdom)));
-                Debug.Log("[CN_Founding] 已挂接开国性别门槛");
-            }
-        }
+        // 总闸：所有建国最终入口。
+        Patch(harmony, typeof(KingdomManager), "makeNewCivKingdom",
+            nameof(before_make_new_civ_kingdom), false);
 
-        if (LineageRules.FOUND_CLAN_ON_NEW_KINGDOM)
-        {
-            MethodInfo new_civ = AccessTools.Method(typeof(KingdomManager), "makeNewCivKingdom");
-            if (new_civ == null)
-            {
-                Debug.LogWarning("[CN_Founding] 找不到 KingdomManager.makeNewCivKingdom，建国立族未生效");
-            }
-            else
-            {
-                harmony.Patch(new_civ, postfix: new HarmonyMethod(GetType(), nameof(after_new_civ_kingdom)));
-                Debug.Log("[CN_Founding] 已挂接建国立族");
-            }
-        }
+        // 世界开局：女性保持游民，不建城、不建国、不立族。
+        Patch(harmony, typeof(Actor), "buildCityAndStartCivilization",
+            nameof(before_build_city), false);
+
+        // 中立城入城。
+        Patch(harmony, typeof(BehJoinCity), "execute",
+            nameof(before_join_city), false);
+
+        // 无王多城：没有男性城主可立时不要裂国。
+        Patch(harmony, typeof(KingdomBehCheckKing), "checkKingdomChaos",
+            nameof(before_check_kingdom_chaos), false);
+
+        // 破碎王冠：候选中有女性就跳过，避免选到女性后再落空。
+        Patch(harmony, typeof(KingdomBehCheckKing), "checkShatteredCrownEvent",
+            nameof(before_shattered_crown), false);
+
+        // 叛乱、神启、自立：女性不进入建国。
+        Patch(harmony, typeof(DiplomacyHelpersRebellion), "startRebellion",
+            nameof(before_start_rebellion), false);
+        Patch(harmony, typeof(City), "useInspire",
+            nameof(before_use_inspire), false);
+
+        // 兜底：任何残余路径调用 makeOwnKingdom，也不让女性开国。
+        Patch(harmony, typeof(City), "makeOwnKingdom",
+            nameof(before_make_own_kingdom), false);
+
+        // 建国后写法统；立族由配置决定，女性已被门禁挡住。
+        Patch(harmony, typeof(KingdomManager), "makeNewCivKingdom",
+            nameof(after_new_civ_kingdom), true);
+
+        // 建国时还没有城市/氏族，等城市和氏族就位后再补皇家氏族。
+        Patch(harmony, typeof(Actor), "buildCityAndStartCivilization",
+            nameof(after_build_city), true);
+        Patch(harmony, typeof(City), "makeOwnKingdom",
+            nameof(after_make_own_kingdom), true);
+        Patch(harmony, typeof(BehJoinCity), "execute",
+            nameof(after_join_city), true);
     }
 
-    /// <summary>
-    /// 返回 false 表示已经用代立者建过国，原方法体不再执行。
-    /// 递归调用时入参已是男性，会直接放行到原方法体。
-    /// </summary>
+    private static void Patch(Harmony pHarmony, Type pType, string pMethod,
+                              string pPrefixOrPostfix, bool pPostfix)
+    {
+        MethodInfo method = AccessTools.Method(pType, pMethod);
+        if (method == null)
+        {
+            Debug.LogWarning("[CN_Founding] 找不到 " + pType.Name + "." + pMethod +
+                             "，开国门禁未完全生效");
+            return;
+        }
+
+        HarmonyMethod patch = new HarmonyMethod(typeof(KingdomFoundingPatch), pPrefixOrPostfix);
+        if (pPostfix) pHarmony.Patch(method, postfix: patch);
+        else pHarmony.Patch(method, prefix: patch);
+    }
+
+    // ------------------------------------------------------------------
+    // 总闸
+    // ------------------------------------------------------------------
+
+    private static bool before_make_new_civ_kingdom(Actor pActor, string pID, bool pLog,
+                                                    ref Kingdom __result)
+    {
+        if (pActor == null || pActor.data == null) return true;
+        if (PatriarchalSystem.CanFoundKingdom(pActor)) return true;
+
+        __result = null;
+        if (_last_blocked_actor != pActor.data.id)
+        {
+            _last_blocked_actor = pActor.data.id;
+            Debug.Log("[CN_Founding] 女性不得开国，阻止建国：" + pActor.getName());
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------
+    // 世界开局
+    // ------------------------------------------------------------------
+
+    private static bool before_build_city(Actor __instance, ref bool __result)
+    {
+        if (__instance == null || __instance.data == null) return true;
+        if (PatriarchalSystem.CanFoundKingdom(__instance)) return true;
+
+        __result = false;
+        return false;
+    }
+
+    // ------------------------------------------------------------------
+    // 中立城入城
+    // ------------------------------------------------------------------
+
+    private static bool before_join_city(Actor pActor, ref BehResult __result)
+    {
+        if (pActor == null || pActor.data == null) return true;
+        if (PatriarchalSystem.CanFoundKingdom(pActor)) return true;
+
+        TileZone zone = pActor.current_zone;
+        City city = zone == null ? null : zone.city;
+        if (city == null || !city.isNeutral()) return true;
+        if (pActor.kingdom != null && pActor.kingdom.isCiv()) return true;
+
+        __result = BehResult.Stop;
+        return false;
+    }
+
+    // ------------------------------------------------------------------
+    // 无王多城 / 破碎王冠
+    // ------------------------------------------------------------------
+
+    private static bool before_check_kingdom_chaos(Kingdom pMainKingdom)
+    {
+        if (pMainKingdom == null) return true;
+
+        foreach (City city in pMainKingdom.getCities())
+        {
+            if (city == pMainKingdom.capital || !city.hasLeader()) continue;
+            if (PatriarchalSystem.CanFoundKingdom(city.leader)) return true;
+        }
+
+        return false;
+    }
+
+    private static bool before_shattered_crown(Kingdom pMainKingdom, Actor pMainKing,
+                                               Clan pRoyalClan)
+    {
+        if (pRoyalClan == null) return true;
+
+        foreach (Actor actor in pRoyalClan.units)
+        {
+            if (actor == null || actor.isRekt()) continue;
+            if (actor == pMainKing || actor.isKing()) continue;
+            if (actor.data != null && actor.data.sex == ActorSex.Female)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // ------------------------------------------------------------------
+    // 叛乱 / 神启 / 自立
+    // ------------------------------------------------------------------
+
+    private static bool before_start_rebellion(Actor pActor, Plot pPlot, bool pCheckForHappiness)
+    {
+        if (pActor == null || pActor.data == null) return true;
+        return PatriarchalSystem.CanFoundKingdom(pActor);
+    }
+
+    private static bool before_use_inspire(City __instance, Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return true;
+        return PatriarchalSystem.CanFoundKingdom(pActor);
+    }
+
     private static bool before_make_own_kingdom(City __instance, Actor pActor,
                                                 bool pRebellion, bool pFellApart,
                                                 ref Kingdom __result)
     {
-        if (__instance == null || pActor == null || pActor.data == null) return true;
-        if (pActor.data.sex != ActorSex.Female) return true;
+        if (pActor == null || pActor.data == null) return true;
+        if (PatriarchalSystem.CanFoundKingdom(pActor)) return true;
 
-        Actor standin = FindStandIn(__instance, pActor);
-        if (standin == null) return true;
-
-        Kingdom founded = InvokeMakeOwnKingdom(__instance, standin, pRebellion, pFellApart);
-        if (founded == null) return true;
-
-        __result = founded;
+        __result = null;
         return false;
     }
 
-    /// <summary>
-    /// 建国即立族。原版是等到 AI 下一帧 checkClanCreation 才补族，
-    /// 中间那一帧里 royal_clan_id 是 -1，皇家氏族无从谈起，传承账本也判不出关系。
-    ///
-    /// 世界开局的第一文明不走这里能覆盖的路径：那时人还没有城，族名要等城市与
-    /// 文化建好之后才有上下文可依。所以只给「已有城」的开国者补族，把开局留给原版顺序。
-    /// </summary>
+    // ------------------------------------------------------------------
+    // 建国立族（男性太祖）
+    // ------------------------------------------------------------------
+
     private static void after_new_civ_kingdom(Kingdom __result)
     {
-        if (__result == null) return;
+        if (__result == null || __result.data == null) return;
         if (!__result.hasKing()) return;
 
         Actor king = __result.king;
         if (king == null || king.data == null || king.isRekt()) return;
+
+        // 男性开国即写入 Dynastic 与 dynasty_founder_id；女性已被前置门禁挡住。
+        PatriarchalSystem.ApplyFounding(__result, PatriarchalSystem.EvaluateFounding(king));
+
+        if (!PatriarchalSystem.FindClanOnNewKingdom) return;
         if (king.hasClan()) return;
         if (!king.hasCity()) return;
 
         World.world.clans.newClan(king, true);
     }
 
-    /// <summary>
-    /// 代立者：城中的成年儿子 → 同族成年男性 → 同城成年男性。
-    /// 必须是本城居民，否则新王国只有一座城，国王却在别国城里。
-    /// </summary>
-    private static Actor FindStandIn(City pCity, Actor pFounder)
+    private static void after_build_city(Actor __instance, bool __result)
     {
-        foreach (Actor child in pFounder.getChildren(false))
-        {
-            if (IsStandIn(child, pCity)) return child;
-        }
+        if (!__result || __instance == null || __instance.data == null) return;
+        Kingdom kingdom = __instance.kingdom;
+        if (kingdom == null || kingdom.data == null) return;
+        if (kingdom.king == null || kingdom.king.data == null) return;
+        if (kingdom.king.data.id != __instance.data.id) return;
 
-        if (pFounder.hasClan() && pFounder.clan != null)
-        {
-            foreach (Actor member in pFounder.clan.units)
-            {
-                if (IsStandIn(member, pCity)) return member;
-            }
-        }
-
-        foreach (Actor unit in pCity.units)
-        {
-            if (IsStandIn(unit, pCity)) return unit;
-        }
-
-        return null;
+        PatriarchalSystem.EnsureDynasticInstitutions(kingdom, __instance);
     }
 
-    private static bool IsStandIn(Actor pActor, City pCity)
+    private static void after_make_own_kingdom(City __instance, Actor pActor,
+                                                bool pRebellion, bool pFellApart,
+                                                Kingdom __result)
     {
-        if (pActor == null || pActor.data == null) return false;
-        if (pActor.data.sex != ActorSex.Male) return false;
-        if (pActor.isRekt() || !pActor.isAlive()) return false;
-        if (!pActor.isAdult()) return false;
-        if (pActor.isKing()) return false;
-        if (!pActor.hasKingdom() || pActor.kingdom != pCity.kingdom) return false;
-        if (pActor.city != pCity) return false;
+        if (__result == null || __result.data == null) return;
+        if (pActor == null || pActor.data == null) return;
 
-        return true;
+        PatriarchalSystem.EnsureDynasticInstitutions(__result, pActor);
     }
 
-    private static MethodInfo _make_own_kingdom;
-
-    /// <summary>
-    /// 运行时是真实程序集，makeOwnKingdom 是 internal，直接调用会 MethodAccessException，
-    /// 只能反射调用。反射调用会再次经过本 prefix，入参已是男性，直接放行。
-    /// </summary>
-    private static Kingdom InvokeMakeOwnKingdom(City pCity, Actor pActor, bool pRebellion, bool pFellApart)
+    private static void after_join_city(Actor pActor, ref BehResult __result)
     {
-        try
-        {
-            if (_make_own_kingdom == null) _make_own_kingdom = AccessTools.Method(typeof(City), "makeOwnKingdom");
-            if (_make_own_kingdom == null) return null;
+        if (pActor == null || pActor.data == null) return;
+        if (!pActor.isKing()) return;
 
-            return _make_own_kingdom.Invoke(pCity, new object[] { pActor, pRebellion, pFellApart }) as Kingdom;
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning("[CN_Founding] 女性城主代立失败，交回原版：" + e.Message);
-            return null;
-        }
+        Kingdom kingdom = pActor.kingdom;
+        if (kingdom == null || kingdom.data == null) return;
+        if (kingdom.king == null || kingdom.king.data == null) return;
+        if (kingdom.king.data.id != pActor.data.id) return;
+
+        PatriarchalSystem.EnsureDynasticInstitutions(kingdom, pActor);
     }
 }

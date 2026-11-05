@@ -1,4 +1,4 @@
-using Chinese_Name.constants;
+using Chinese_Name.lineage;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
 
@@ -38,9 +38,9 @@ public class ClanSizePatch : IPatch
     {
         if (pLibrary == null) return;
 
-        SetLimit(pLibrary, "best_five", LineageRules.CLAN_SIZE_SMALL);
-        SetLimit(pLibrary, "divine_dozen", LineageRules.CLAN_SIZE_MEDIUM);
-        SetLimit(pLibrary, "we_are_legion", LineageRules.CLAN_SIZE_LARGE);
+        SetLimit(pLibrary, "best_five", PatriarchalSystem.ClanSizeSmall);
+        SetLimit(pLibrary, "divine_dozen", PatriarchalSystem.ClanSizeMedium);
+        SetLimit(pLibrary, "we_are_legion", PatriarchalSystem.ClanSizeLarge);
 
         _assets_fixed = true;
     }
@@ -72,16 +72,16 @@ public class ClanSizePatch : IPatch
         switch (__result)
         {
             case 0:
-                __result = LineageRules.CLAN_SIZE_DEFAULT;
+                __result = PatriarchalSystem.ClanSizeDefault;
                 break;
             case 5:
-                __result = LineageRules.CLAN_SIZE_SMALL;
+                __result = PatriarchalSystem.ClanSizeSmall;
                 break;
             case 12:
-                __result = LineageRules.CLAN_SIZE_MEDIUM;
+                __result = PatriarchalSystem.ClanSizeMedium;
                 break;
             case 1000:
-                __result = LineageRules.CLAN_SIZE_LARGE;
+                __result = PatriarchalSystem.ClanSizeLarge;
                 break;
         }
     }

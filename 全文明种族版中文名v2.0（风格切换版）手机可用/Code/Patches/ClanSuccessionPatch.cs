@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using Chinese_Name.constants;
+using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
@@ -33,12 +35,20 @@ public class ClanSuccessionPatch : IPatch
         if (__instance == null || __instance.data == null) return;
         if (pActor == null || pActor.isRekt() || pActor.data == null) return;
 
+        // 前任 id 必须在覆盖之前读：写入后只剩现任，关系词就再也算不出来了。
+        __instance.data.get(DataS.last_chief_id, out long previous_id, -1L);
+        // 原版 addChief 已把现任追加进 past_chiefs，只有一条记录才算真正的首任。
+        // 旧档没有 last_chief_id 时是「无记录」，不能拿它冒充首任。
+        bool first_chief = __instance.data.past_chiefs == null
+                           || __instance.data.past_chiefs.Count <= 1;
+
         __instance.data.set(DataS.last_chief_id, pActor.data.id);
         __instance.data.set(DataS.last_chief_father, KinUtils.GetFatherId(pActor));
         __instance.data.set(DataS.last_chief_mother, KinUtils.GetMotherId(pActor));
         __instance.data.set(DataS.last_chief_partner, KinUtils.GetPrimaryPartnerId(pActor));
         __instance.data.set(DataS.last_chief_generation, pActor.data.generation);
         RecordChiefGeneration(__instance, pActor);
+        RecordChiefRelation(__instance, previous_id, first_chief, pActor);
     }
 
     /// <summary>
@@ -72,60 +82,75 @@ public class ClanSuccessionPatch : IPatch
         pClan.data.set(DataS.chief_generations, string.Join(";", parts.ToArray()));
     }
 
+    /// <summary>
+    /// 另存一份「宗子 id → 与前任关系」的映射，供氏族面板的历代表显示血缘。
+    /// 与 chief_generations 同一口径：按键累积，超过 30 条从最早一端丢弃，
+    /// 与原版 past_chiefs 的 30 条上限对齐。
+    /// </summary>
+    private static void RecordChiefRelation(Clan pClan, long pPreviousId, bool pFirstChief, Actor pChief)
+    {
+        if (pClan == null || pClan.data == null) return;
+        if (pChief == null || pChief.data == null) return;
+
+        // 同一人重复 setChief（读档补设、国王复位）不是交接，别把已经算好的关系词冲掉
+        if (pPreviousId == pChief.data.id) return;
+
+        // 谱系快照只存在内存里：现任上位这一刻补拍一次，关系词才不至于总是「未知」
+        LineageLedger.CaptureAncestry(pChief);
+
+        string term;
+        if (pFirstChief)
+        {
+            term = "首任";
+        }
+        else
+        {
+            if (pPreviousId < 0L) return; // 旧档没有前任记录，不编关系
+            term = LineageLedger.DescribeChiefRelation(pPreviousId, pChief);
+        }
+
+        if (string.IsNullOrEmpty(term)) return;
+
+        pClan.data.get(DataS.chief_relations, out string raw, string.Empty);
+
+        List<string> parts = new List<string>();
+        if (!string.IsNullOrEmpty(raw)) parts.AddRange(raw.Split(';'));
+
+        string entry = pChief.data.id + ":" + term;
+        string prefix = pChief.data.id + ":";
+
+        bool replaced = false;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            if (!parts[i].StartsWith(prefix, System.StringComparison.Ordinal)) continue;
+            parts[i] = entry;
+            replaced = true;
+            break;
+        }
+
+        if (!replaced) parts.Add(entry);
+
+        // 与原版 past_chiefs 的 30 条上限保持一致
+        if (parts.Count > 30) parts.RemoveRange(0, parts.Count - 30);
+
+        pClan.data.set(DataS.chief_relations, string.Join(";", parts.ToArray()));
+    }
+
+    /// <summary>
+    /// 宗祧只在这里转一手：皇家氏族取国君、普通氏族按宗祧法度，都在 PatriarchalSystem 里。
+    /// 礼制没给出人时必须放回原版 getNextChief（族内尊长摄理），
+    /// 不能自己挑一个「族内最年长」冒充宗子。
+    /// </summary>
     [Hotfixable]
     private static bool pick_next_chief(Clan __instance, Actor pIgnore, ref Actor __result)
     {
         if (__instance == null || __instance.data == null) return true;
-        if (__instance.units == null || __instance.units.Count == 0) return true;
 
-        Kingdom royal = LineageRules.ROYAL_CHIEF_IS_KING ? KinUtils.FindRoyalKingdom(__instance) : null;
-
-        // 大宗即君统。原版把族长和国王当成两条独立的线：族长只是「族内最年长者」，
-        // 于是同一时刻可以既有国王又有另一个宗主，宗祧和君统对不上。
-        // 皇家氏族的宗子直接取国君，不再从族内另选。
-        if (royal != null)
-        {
-            Actor king = royal.king;
-            if (KinUtils.IsAvailable(king) && king.hasClan() && king.clan == __instance)
-            {
-                __result = king;
-                return false;
-            }
-        }
-
-        __instance.data.get(DataS.last_chief_id, out long prev_id, -1L);
-        if (prev_id < 0L) return true; // 首次选宗子交给原版，选完会把血缘记下来
-
-        __instance.data.get(DataS.last_chief_father, out long father, -1L);
-        __instance.data.get(DataS.last_chief_mother, out long mother, -1L);
-        __instance.data.get(DataS.last_chief_partner, out long partner, -1L);
-        __instance.data.get(DataS.last_chief_generation, out int generation, 1);
-
-        bool culture_matriarchy = KinUtils.IsMatriarchy(__instance.getClanCulture());
-        HeirGenderMode mode = LineageRules.ResolveGenderMode(culture_matriarchy, __instance.data.original_actor_asset);
-        bool female_line = mode == HeirGenderMode.Female;
-        long senior = female_line ? mother : father;
-
-        // 宗祧与君统不是一套法度：宗祧昭穆必须相当，只在大宗世系里父子相承，
-        // 兄终弟及、堂亲入继、立女都不属于它。无人可立时交回原版「族内最年长」，视作尊长摄理。
-        Actor pick = LineageRanker.Pick(__instance, prev_id, senior, partner, generation, mode,
-            actor => actor != pIgnore && EligibleForChief(__instance, royal, actor),
-            SuccessionKind.ClanHeadship);
-
-        if (pick == null) return true; // 全族无可用之人，交回原版
+        Actor pick;
+        if (!PatriarchalSystem.TrySelectClanChief(__instance, pIgnore, out pick)) return true;
 
         __result = pick;
         return false;
-    }
-
-    /// <summary>
-    /// 皇家氏族的宗子必须是能继位的人，否则「换了宗子却当不了国王」会立刻错位。
-    /// 普通氏族的宗子只管族内，不套王国资格。
-    /// </summary>
-    private static bool EligibleForChief(Clan pClan, Kingdom pRoyal, Actor pActor)
-    {
-        if (pRoyal == null) return true;
-        return pClan.fitToRule(pActor, pRoyal);
     }
 
     /// <summary>
@@ -135,7 +160,7 @@ public class ClanSuccessionPatch : IPatch
     /// </summary>
     private static void after_king_set(Kingdom __instance, Actor pActor, bool pFromLoad)
     {
-        if (!LineageRules.ROYAL_CHIEF_IS_KING) return;
+        if (!PatriarchalSystem.RoyalChiefIsKing) return;
         if (pFromLoad) return;
         if (__instance == null || pActor == null || pActor.data == null) return;
         if (!pActor.hasClan() || pActor.clan == null) return;

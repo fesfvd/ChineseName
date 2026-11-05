@@ -47,14 +47,16 @@
   重点盯三处静默失效：统计行反射、浮层 Canvas、读写档钩子。
 - [idea] **N10 核查扩展到宗子**：现在只记王位。氏族的 `setChief` 可以走同一套账本，
   顺带把 U1（死亡族谱快照）一并解决——宗子加冕时拍谱系，和国王完全同构。
-- [next] **N12 开国门槛实机验证**：找一个女性城主的势力，等她自立/叛乱，确认开国者是她的儿子或同族男性；日志应有「已挂接开国性别门槛」。若出现女性开国者，查该城是否真无成年男性。
-- [idea] **N13 无代立者的退化**：城中无成年男性时仍会由女性开国（避免阻断原版裂国流程）。若实测里这种情况常见，考虑改成「城市留在原国」并接受裂国误报。
+- [done] **N12 开国门槛改为宪法判定**：五条建国路径统一收口 `KingdomManager.makeNewCivKingdom`，开国资格由 `PatriarchalConstitution.DecideFounding` 判；女性**不再代立**（旧 `MALE_ONLY_FOUNDING` 已删）。实机验证项移到 `HANDOVER.md` 第九节。
+  - 验收：女性城主自立时不会冒出一个男性开国者；有资格者正常立国并同时立族（D36）。
+- [dropped] **N13 无代立者的退化**：已由 D36 取代——不再有「代立者」，女性本就不新立统，这条退化路径不存在了。若原版在下游自己造出女性国王，由补丁转发后的回退逻辑接管，不在氏族侧补人。
 - [done] **N14 大宗即君统**：皇家氏族的宗子＝国君，国王一换宗子跟着换（D21）。
   - 验收：氏族页与王国页的「族长/国王」为同一人；废王后宗子立即跟随新王。
 - [idea] **N15 建国即立族与开局第一文明**：`makeNewCivKingdom` postfix 只给已有城的开国者补族。
   验收：新建立的王国出生当帧 `royal_clan_id` 非 -1；开局第一文明仍由原版顺序立族。
 - [done] **N16 君统与宗祧分立**：族长按宗祧法度（嫡→庶→承重孙→侄→下代），
-  兄终弟及/堂亲入继/立女只属君统（D22）。推演 401 通过，含 12 条宗祧用例。
+  兄终弟及/堂亲入继/立女只属君统（D22）。推演用例 12 条。
+  - **口径已改（D36）**：宗祧不再由 `LineageRuleCore.PickId` 判定，改走 `PatriarchalSystem.TrySelectClanChief` → `PatriarchalConstitution.SelectSuccessor(ClanHeadship)`；旧入口已标 `[Obsolete]`，只留历史推演。
 - [idea] **N17 先同母弟**：君统的兄终弟及按《皇明祖训》应先同母弟，需要把前任之母 id 传入排序器。
 - [next] **N18 死者档案用于继承**：人员谱系档案已完成，但承重孙适配器尚未利用它区分孙与侄孙；
   与 N10（宗子加冕拍谱系）同源，做了它两处一起解决。
@@ -152,6 +154,7 @@
 - [done] **U25 每任可折叠「在位纪略」**：传承核查页行尾加 ▲/▼（`ChevronWidth=14`，整行可点；▸/▾ 在中文字体里是缺字形，见技术债），展开显示疆域（城 `start → end`）、人口、战事（胜/败/和/进行中）、战损（我方/敌方/比）。数据侧新增 `ReignRecord` 的 `statsKnown/endCities/endPopulation/warWon/warLost/warPeace/deadOurs/deadTheirs`，`KingdomWarPatch` 挂 `wonWar/lostWar/madePeace` 采集，旧档显示「无可考」而不是 0；导出主表后追加「在位纪略（供定谥参考）」（D33）。谥号本体（国名 + 词库 + 判据）仍未做。待实机。
 - [done] **U26 谱系连线按房分组 + 三级台阶 + 按父级分色**：连线不再全层共用一条横线（旧实现横线 y 一律取「父底到孩子顶」正中，堂亲看着接在同一根总线上），改为按父级归组、横线只跨本组、按父级 x 序错开三级台阶；`LayerGap` 108 → 158 拉开层距；`BranchColor`（溯远祖）换成 `GroupColor(pParentId)`，同父母同色、堂亲各色；层标签加 `Outline` 衬底防压卡片（D34）。待实机。
 - [done] **U27 页签被拉成大板、字与金线全不见**：`cn_switch_row` 挂着 `HorizontalLayoutGroup` 且不接管尺寸，两个页签保留默认 `sizeDelta(100,100)`，在屏上成了两块 234×99px 的空板，字与金线缩在板内左上被压住（D35）。改为页签不进布局组、`PlaceSwitch` 绝对定位（66×22，间隔 6），字用 `AnchoredText` 铺满整块再居中，`ApplySwitchLook`/`Refresh` 每次补挂字体。待实机。
+- [done] **U28 宗法宪法整合（Task 8/9/10）**：氏族立族门禁改调 `PatriarchalSystem.EvaluateClanFounding`，收族改走 `GenealogyArchive.LegalDescendants(founder, descent, 3)`（只收合法单线三代），宗祧改 `TrySelectClanChief`（皇家宗主=国王、普通族出示始祖证明、无合格者交回原版），分宗改 `TrySplitBranches`（世数用 `GenealogyProof.DownDepth`、迁全部合法后代、受族上限约束）。补丁层去掉全部 `LineageRules.` 直读（改门面属性）；`LineageRanker.Pick` 删除，只留 `ToSuccessionCandidate`；`LineageRuleCore` 四个旧入口标 `[Obsolete]`。新增 `check-lineage-architecture.ps1` 六项守门并挂进 `run-checks`（D36）。待实机。
 - [paused] **U20 人物面板入口**：仿 `FamilyTree/Patch/PatchUnitWindow.cs`，在 `UnitWindow` 上克隆 `iconFavorite` 那类小按钮。用户 2026-11-04 明确「暂时不做，暂且按下不表」，不排期。
 
-最新全量（页签修复后复跑）：build 0 error / 0 warning（整树口径）；规则/亲等/图谱/焦点视野/折叠/文案/在位纪略/谱系重构 631 通过 / 0 失败；账本 20 用例 / 326 断言 / 0 失败；资源 437 词库 / 42 文件 / 604 生成器，双语键对齐（74 键）。本轮没有运行游戏；实机前须重启，否则跑的还是旧 DLL（`CompiledMods/一米_中文名.dll` 的 mtime 必须晚于 `Code/` 最新改动）。
+最新全量（宗法宪法整合后复跑）：build 0 error / 0 warning（整树口径）；规则/亲等/图谱/焦点视野/折叠/文案/在位纪略/谱系重构/氏族立族收族宗祧分宗 **702 通过 / 0 失败**；账本 20 用例 / 326 断言 / 0 失败；资源 437 词库 / 42 文件 / 604 生成器；双语 **93 键**对齐；架构守门 0 违例。本轮没有运行游戏；实机前须重启，否则跑的还是旧 DLL（`CompiledMods/一米_中文名.dll` 的 mtime 必须晚于 `Code/` 最新改动）。

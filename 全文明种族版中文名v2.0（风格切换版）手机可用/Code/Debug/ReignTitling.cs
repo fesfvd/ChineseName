@@ -19,20 +19,23 @@ internal static class ReignTitling
     private static readonly string[] EraHeads =
     {
         "承", "永", "景", "嘉", "延", "建", "太", "天", "开", "至",
-        "大", "咸", "绍", "康", "淳", "乾", "宣", "靖", "安", "兴"
+        "大", "咸", "绍", "康", "淳", "乾", "宣", "靖", "安", "兴",
+        "崇", "正", "光", "昭"
     };
 
     /// <summary>年号次字（偏「光熙元祐」一路）。</summary>
     private static readonly string[] EraTails =
     {
         "光", "熙", "元", "祐", "平", "宁", "昌", "和", "武", "文",
-        "德", "义", "明", "章", "泰", "初", "始", "康", "靖", "兴"
+        "德", "义", "明", "章", "泰", "初", "始", "康", "靖", "兴",
+        "隆", "庆", "祥", "瑞"
     };
 
     /// <summary>旁支入继的庙号。用关系词判，不另存字段。</summary>
     private static readonly string[] CollateralTemples =
     {
-        "世宗", "仁宗", "孝宗", "宪宗", "宣宗", "英宗", "穆宗", "神宗"
+        "世宗", "仁宗", "孝宗", "宪宗", "宣宗", "英宗", "穆宗", "神宗",
+        "熙宗", "光宗", "宁宗", "理宗", "度宗", "端宗", "恭宗"
     };
 
     /// <summary>上一个年号用过的集合。跨王朝也算重复——同一国的年号重复会读成同一位王。</summary>
@@ -102,71 +105,27 @@ internal static class ReignTitling
     }
 
     /// <summary>
-    /// 谥号 + 判据。`pEndYear` 是卸任之年，用来判在位长短。
-    /// 顺序即优先级：先看丧师失地，再看开疆，再看文治，最后守成与失载。
+    /// 谥号 + 判据。真正的判定在 ReignScore：先算八项事功与功德分，再按档位匹配谥字库。
+    /// 这里只负责「什么时候不能给谥」——数据失载就给平，不拿缺失当恶政。
     /// </summary>
     internal static string Posthumous(ReignRecord pRecord, int pEndYear, out string pReason)
     {
         pReason = string.Empty;
         if (pRecord == null) return "平";
 
-        int years = pEndYear - pRecord.year;
-        if (years < 0) years = 0;
-
         if (!pRecord.statsKnown)
         {
-            pReason = "在位" + years + "年，疆域战事失载";
+            int unknownYears = pEndYear - pRecord.year;
+            if (unknownYears < 0) unknownYears = 0;
+            pReason = "在位" + unknownYears + "年，疆域战事失载，依例称平";
             return "平";
         }
 
-        int cityDelta = pRecord.endCities - pRecord.reignCities;
-        int popDelta = pRecord.endPopulation - pRecord.reignPopulation;
-        int battles = pRecord.warWon + pRecord.warLost + pRecord.warPeace;
-
-        if (pRecord.warLost >= 2 && cityDelta < 0)
-        {
-            pReason = "在位" + years + "年，败" + pRecord.warLost + "战，失城" + (-cityDelta);
-            return "悼";
-        }
-
-        if (cityDelta <= -2)
-        {
-            pReason = "在位" + years + "年，失城" + (-cityDelta);
-            return "哀";
-        }
-
-        if (pRecord.warWon >= 3 && pRecord.warWon > pRecord.warLost)
-        {
-            pReason = "在位" + years + "年，胜" + pRecord.warWon + "战，辟地" + Math.Max(0, cityDelta) + "城";
-            return cityDelta >= 3 ? "襄" : "武";
-        }
-
-        if (cityDelta >= 3 && pRecord.warLost == 0)
-        {
-            pReason = "在位" + years + "年，辟地" + cityDelta + "城，兵不血刃";
-            return "文";
-        }
-
-        if (pRecord.warLost == 0 && popDelta > 0 && cityDelta >= 0)
-        {
-            pReason = "在位" + years + "年，民物滋殖，境土不损";
-            return "景";
-        }
-
-        if (popDelta > 0 && cityDelta == 0)
-        {
-            pReason = "在位" + years + "年，守成无失，户口益增";
-            return "成";
-        }
-
-        if (battles == 0 && cityDelta == 0 && popDelta <= 0)
-        {
-            pReason = "在位" + years + "年，无所兴革";
-            return years < 3 ? "殇" : "平";
-        }
-
-        pReason = "在位" + years + "年，城" + cityDelta + "，战" + pRecord.warWon + "胜" + pRecord.warLost + "败";
-        return "平";
+        ReignVerdict verdict = ReignScore.Evaluate(pRecord, pEndYear);
+        string phrase;
+        string word = ReignScore.Pick(verdict, out phrase);
+        pReason = ReignScore.Explain(verdict, phrase);
+        return word;
     }
 
     /// <summary>

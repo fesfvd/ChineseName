@@ -58,44 +58,68 @@ internal static partial class Program
     {
         string reason;
 
+        // 战功最著：五战四胜、开疆两城 —— 克定祸乱曰武
         ReignRecord martial = Known(cities: 10, endCities: 12, pop: 100, endPop: 150,
             won: 4, lost: 1, peace: 0, startYear: 100);
         Equal("武", ReignTitling.Posthumous(martial, 130, out reason), "conquest is 武");
-        Check(reason.Contains("胜4战"), "reason quotes the war tally: " + reason);
+        Check(reason.Contains("克定祸乱"), "reason quotes the 谥法 entry: " + reason);
+        Check(reason.Contains("战 0.55"), "reason quotes the war metric: " + reason);
 
+        // 三城全取 —— 辟地有德曰襄
         ReignRecord annex = Known(cities: 10, endCities: 13, pop: 100, endPop: 150,
             won: 4, lost: 1, peace: 0, startYear: 100);
-        Equal("襄", ReignTitling.Posthumous(annex, 130, out reason), "conquest plus annexation is 襄");
+        Equal("襄", ReignTitling.Posthumous(annex, 130, out reason), "annexation is 襄");
 
+        // 无战而拓地四城，仍以辟地称
         ReignRecord expansion = Known(cities: 10, endCities: 14, pop: 100, endPop: 160,
             won: 0, lost: 0, peace: 0, startYear: 100);
-        Equal("文", ReignTitling.Posthumous(expansion, 140, out reason), "bloodless expansion is 文");
+        Equal("襄", ReignTitling.Posthumous(expansion, 140, out reason), "bloodless expansion is 襄");
 
+        // 败绩丧地：落到下谥，且仍是一个字
         ReignRecord defeat = Known(cities: 10, endCities: 9, pop: 100, endPop: 60,
             won: 0, lost: 2, peace: 0, startYear: 100);
-        Equal("悼", ReignTitling.Posthumous(defeat, 120, out reason), "defeat and lost cities is 悼");
-        Check(reason.Contains("失城1"), "reason quotes the lost cities: " + reason);
+        string defeatWord = ReignTitling.Posthumous(defeat, 120, out reason);
+        Check(ReignScore.Evaluate(defeat, 120).grade == ReignScore.Lower, "defeat falls to a lower grade");
+        Check(defeatWord.Length == 1, "defeat still gets one word: " + defeatWord);
 
+        // 户口腰斩、只余和议：也是下谥
         ReignRecord collapse = Known(cities: 10, endCities: 7, pop: 100, endPop: 40,
             won: 0, lost: 0, peace: 1, startYear: 100);
-        Equal("哀", ReignTitling.Posthumous(collapse, 120, out reason), "shrinkage is 哀");
+        Check(ReignScore.Evaluate(collapse, 120).grade == ReignScore.Lower, "collapse falls to a lower grade");
+        ReignTitling.Posthumous(collapse, 120, out reason);
+        Check(reason.Contains("灾"), "collapse reason keeps the disaster metric: " + reason);
 
-        ReignRecord steady = Known(cities: 10, endCities: 10, pop: 100, endPop: 140,
+        // 户口增长而无战：文治上谥
+        ReignRecord growth = Known(cities: 10, endCities: 10, pop: 100, endPop: 140,
             won: 0, lost: 0, peace: 0, startYear: 100);
-        Equal("景", ReignTitling.Posthumous(steady, 150, out reason), "growth without war is 景");
+        Equal("文", ReignTitling.Posthumous(growth, 150, out reason), "growth without war is 文");
 
-        ReignRecord quiet = Known(cities: 10, endCities: 10, pop: 100, endPop: 140,
+        // 无功无过、在位长久：守成中谥；在位一年：殇
+        ReignRecord idle = Known(cities: 10, endCities: 10, pop: 100, endPop: 100,
             won: 0, lost: 0, peace: 0, startYear: 100);
-        Equal("景", ReignTitling.Posthumous(quiet, 103, out reason), "short but peaceful still 景");
+        Equal("平", ReignTitling.Posthumous(idle, 140, out reason), "long idle reign is 平");
+        Equal("殇", ReignTitling.Posthumous(idle, 101, out reason), "short idle reign is 殇");
 
         ReignRecord unknown = new ReignRecord { year = 100, statsKnown = false };
         Equal("平", ReignTitling.Posthumous(unknown, 140, out reason), "missing data is 平");
         Check(reason.Contains("失载"), "missing data says so: " + reason);
 
-        ReignRecord idle = Known(cities: 10, endCities: 10, pop: 100, endPop: 100,
-            won: 0, lost: 0, peace: 0, startYear: 100);
-        Equal("殇", ReignTitling.Posthumous(idle, 101, out reason), "short idle reign is 殇");
-        Equal("平", ReignTitling.Posthumous(idle, 140, out reason), "long idle reign is 平");
+        // 字库本身：至少 52 字，三档都有字可用
+        Check(ReignScore.WordCount >= 52, "word bank holds at least 52 words: " + ReignScore.WordCount);
+        Check(ReignScore.UpperCount >= 20 && ReignScore.MiddleCount >= 5 && ReignScore.LowerCount >= 5,
+            "every grade has words: " + ReignScore.UpperCount + "/" + ReignScore.MiddleCount + "/" + ReignScore.LowerCount);
+
+        // 功德随疆域单调：同样的底子，多两城一定不比少两城差
+        float small = ReignScore.Evaluate(Known(cities: 10, endCities: 11, pop: 100, endPop: 120,
+            won: 2, lost: 1, peace: 0, startYear: 100), 130).merit;
+        float large = ReignScore.Evaluate(Known(cities: 10, endCities: 13, pop: 100, endPop: 120,
+            won: 2, lost: 1, peace: 0, startYear: 100), 130).merit;
+        Check(large > small, "merit grows with territory: " + small.ToString("0.0") + " -> " + large.ToString("0.0"));
+
+        // 定谥可复现
+        ReignVerdict once = ReignScore.Evaluate(martial, 130);
+        ReignVerdict twice = ReignScore.Evaluate(martial, 130);
+        Check(once.grade == twice.grade && Math.Abs(once.merit - twice.merit) < 0.001f, "verdict is deterministic");
     }
 
     private static void TitlingGrantWritesBackToPrevious(string folder)

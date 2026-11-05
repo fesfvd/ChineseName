@@ -82,7 +82,7 @@
   "cn_clan_tree_locate": "回到本宗",
   "cn_clan_tree_summary": "大宗 {0} · 小宗 {1} · 共 {2} 族",
   "cn_clan_tree_empty": "尚无氏族记录",
-  "cn_clan_tree_hint": "拖动平移 · 滚轮/双指缩放 · 点节点以其为中心 · 图钉定位宗子",
+  "cn_clan_tree_hint": "拖动平移 · 滚轮/双指缩放 · 点节点以其为中心 · 图钉打开氏族页",
   "cn_clan_tree_unknown": "未命名氏族",
   "cn_clan_tree_root": "大宗",
   "cn_clan_tree_branch": "小宗",

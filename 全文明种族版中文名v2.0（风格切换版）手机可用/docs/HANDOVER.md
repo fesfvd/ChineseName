@@ -10,14 +10,16 @@
 | 项 | 值 |
 |---|---|
 | 游戏版本 | WorldBox 0.51.2 |
-| 加载器 | NeoModLoader 1.2.0.1（BepInEx + Harmony） |
+| 加载器 | NeoModLoader 1.2.1.1（BepInEx + Harmony；Player.log 确认） |
 | 模组形态 | 无预编译 DLL，NML 运行时编译模组目录全部 `.cs`，含 `Tools/`；本地测试源码须用条件编译隔离 |
 | 已完成 | 姓氏、氏族、继承、规模、绝嗣立后、五服别族、氏族世系页、王朝传承核查、大宗小宗页、宗法宪法整合（D36） |
-| 静态校验 | 全部通过（2026-11-05：推演 702、账本 20/326、资源 437/42/604、双语 93 键、架构守门 0 违例） |
+| 静态校验 | 全部通过（2026-11-05 接手复跑：推演 704、账本 20/326、资源 437/42/604、双语 93 键、架构守门 0 违例） |
 | 实机验证 | 早期世系页曾显示；焦点分代、世系图大窗、大宗小宗页与本次新画布尚未实机验收，传承核查未完成实机验收；宪法整合后的立族/收族/宗祧/分宗全未在游戏里观察过 |
 | 最大未知 | 世系页的滚动、点击、悬停、缩放尚未复验；五服别族完全没在游戏里观察过；传承核查的统计行入口与浮层未跑过；世系页三页签排布与统计行入口未跑过 |
 
 当前状态：新始祖后代图与独立画布已接入，编译和账本回归通过；本次画布尚未实机验收。现行设计见 DECISIONS.md D23。
+
+2026-11-05 环境排障：NML 一度出现「所有模组消失」。根因不是 NML 或模组代码，而是模组目录里被 Git Bash 写入了 Windows 保留名文件 `nul`，导致 NML 枚举模组时间戳时抛 `IOException: 参数错误`，整批编译任务被取消。已删除内层与外层两处 `nul`，未改模组代码；重启游戏后需确认模组列表恢复，详见 4.23。
 
 2026-11-04 世系图可读性重构（D24）：实机里两千余人的氏族一开世系图就是一条扁色带——整图宽高比约 10:1，`Fit()` 算出的缩放约 0.004，64 像素节点只剩 0.25 像素，放大窗口也无用。现改为「焦点分代」：`ClanLineageScope` 从完整 DAG 抽焦点上下两代的诱导子图，画布只画这一块并居中；`上代+`/`下代+` 逐层展开到 6 代上限，`返回` 弹焦点历史，`全图` 留作宏观导航。单击换焦点、双击才打开人物面板（单击延迟 0.28 秒执行，否则重排会把节点从手指下移走，双击永远打不中同一个人）。另加独立大窗 `ClanLineageWindow`：自绘浮层，背景取 `ScrollWindow._bg_rect` 的九宫格 sprite 保留云纹与工字纹，不克隆 `TabbedWindow`。两侧本地化各补 12 键（共 65 键），`Tools/sim/ClanLineageScopeSim.cs` 12 条用例接入 `run-checks`。
 
@@ -48,7 +50,7 @@
 | 1 | 本文 | 状态、路径、新增内容、缺陷、优化空间 |
 | 2 | `AGENTS.md` | 已合并长期记忆：工程不变量、实际路径、整树编译、效率流程与谱系约定 |
 | 3 | `docs/PATRIARCHAL_CONSTITUTION.md` | **宗法唯一规范源**：继承、宗祧、开国、立族、收族、分宗、证据与偏差 |
-| 4 | `docs/DECISIONS.md` | D1–D23，每个取舍的理由与被放弃的方案 |
+| 4 | `docs/DECISIONS.md` | D1–D37，每个取舍的理由与被放弃的方案 |
 | 5 | `docs/SUCCESSION_SPEC.md` | 旧继承规格（已被宪法取代，仅作历史对照） |
 | 6 | `docs/CLAN_SPEC.md` | 旧氏族规格（已被宪法取代，仅作历史对照） |
 | 7 | `docs/LINEAGE_CHANGES.md` | 宗法改造全部增改：数据键、挂接点、行为对照 |
@@ -59,7 +61,7 @@
 
 ---
 
-## 四、本轮新增（2026-11-04）
+## 四、本轮新增（2026-11-04 至 2026-11-05）
 
 ### 4.1 五服别族
 
@@ -366,6 +368,18 @@
 | 新入口 | `PatriarchalSystem.ResolveKingdomGender(Kingdom, Actor)`（internal，包私有的 `ResolveLaws`），避免补丁自己读文化重算一遍法度。 |
 | 验证 | `run-checks.ps1` 退出 0：整树 build 0 error / 0 warning；推演 **704 通过 / 0 失败**；账本 20 用例 326 断言 0 失败；资源 437/42/604；架构守门 **0 违例**。**未实机**（PERF_LOG 默认 false，本轮不产生任何运行期日志）。 |
 
+### 4.23 NML 全部模组消失：模组目录里的 `nul` 保留名（2026-11-05 环境排障）
+
+- **起因**：用户 m05943：「我的模组加载器怎么直接不运作了，打开游戏无法加载模组，所有模组都消失，重新核查一下」。
+- **现象**：NML 1.2.1.1 本身加载成功（`Player.log` 64–506 行），`ForceLoadMods` 也成功触发 `Initialize()`；但模组列表为空，游戏仍继续生成世界。
+- **根因**：模组根目录存在 Windows 保留设备名文件 `nul`。`ModInfoUtils.getModNewestUpdateTimestamp` 用 `new FileInfo(...).CreationTimeUtc` 枚举文件时对它抛 `System.IO.IOException: 参数错误`；`TaskReplicator` 的 `stopOnFirstFailure` 取消整批 `CompileModNodes`，所以所有模组一起不加载。
+- **关键日志**：`C:/Users/lz/AppData/LocalLow/mkarpenko/WorldBox/Player.log` 522–582 行：`System.AggregateException: One or more errors occurred. (参数错误。 : '...\全文明...\全文明...\nul')`；栈含 `getModNewestUpdateTimestamp` → `doesModNeedRecompile` → `CompileModFromSource` → `CompileNodeInSession` → `CompileModNodes` → `WorldBoxMod.Update`。
+- **现场**：两处 `nul`：内层模组根 `E:/Game/WorldBox.God.Simulator/Mods/全文明种族版中文名v2.0（风格切换版）手机可用/全文明种族版中文名v2.0（风格切换版）手机可用/nul`（64 B，`taskkill` 错误输出）、外层包装目录 `E:/Game/WorldBox.God.Simulator/Mods/全文明种族版中文名v2.0（风格切换版）手机可用/nul`（165 B，`dir` 错误输出）。均为 Git Bash 将 `nul` 当普通文件名重定向产生，不是模组代码生成。
+- **修法**：普通 `del` / `Remove-Item` 对保留名无效；用 `\\?\` 扩展路径删除。删除后递归扫描整个 `Mods`，保留名文件 0 个；PowerShell 对模组目录 869 个文件逐个读 `CreationTimeUtc` 无异常。
+- **旁证**：`Player.log` 519 行：旧目录 `Mods/全文文明...` 没有 `mod.json`，NML 已跳过，不是本次原因。
+- **验证边界**：未启动游戏；需要重启游戏让 NML 重新编译。若仍为空，先看最新 `Player.log` 是否还有 `getModNewestUpdateTimestamp` 异常或其他模组目录的保留名。
+- **防复发**：Git Bash 重定向用 `/dev/null`，不要用 `>nul`；模组目录不得出现 `nul`/`con`/`aux`/`prn`/`com1-9`/`lpt1-9`。
+
 ---
 
 ## 五、代码地图
@@ -472,17 +486,21 @@ Tools/scripts/run-checks.ps1 -Verbose   # 打印每条用例
 
 通过标准：编译 0 error 0 warning；推演 0 失败；资源 OK。
 
-最近一次（2026-11-04，修复 `LEDGER_SIM` 类型冲突后、整树编译口径下复跑）：
+最近一次（2026-11-05 接手复跑，D37 大宗小宗页视觉改造之后）：
 
 | 步骤 | 结果 |
 |---|---|
 | build | 0 error，0 warning |
-| succession-sim | 规则、宪法、谱系、宗祧、绝嗣、分宗命名、图与布局、大宗小宗树、氏族立族/收族/分宗，含 300 例模糊；**702 通过 / 0 失败** |
+| succession-sim | 规则、宪法、谱系、宗祧、绝嗣、分宗命名、图与布局、大宗小宗树、氏族立族/收族/分宗，含 300 例模糊；**704 通过 / 0 失败** |
 | ledger-sim | 真实账本源码与对象替身；20 用例、326 断言、0 失败 |
 | assets | 437 词库、42 命名文件、604 生成器、双语 93 键对齐 |
 | architecture | 0 违例（补丁无旧引擎符号、纯逻辑层无 Unity 类型、`DataS` 键全声明） |
 
 这些只能证明「编译过、规则自洽、资源完整」，不证明游戏里行为正确。
+
+2026-11-05 的 NML 全模组消失是环境问题（见 4.23），未改模组代码，故未重跑；上表结果仍有效。
+
+2026-11-05 接手复跑（D37 与页签清理补丁落盘后）：`run-checks.ps1` 退出 0，上表五项全绿；模组目录 Windows 保留名扫描 0 个。仍**未启动游戏**，第九节实机清单一条未销。
 
 存档继承审计（只读，不进 `run-checks`）：
 
@@ -667,7 +685,7 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 ### 下一步按顺序执行
 
 1. 确认整树编译与 `LEDGER_SIM` 宏隔离，运行 `Tools/scripts/run-checks.ps1`，留下本次结果。
-2. 实际启动游戏并查看 NML/模组日志，先验证编译、加载、补丁与世系入口。
+2. 启动前确认模组目录没有 `nul` 等 Windows 保留名（见 4.23）；再实际启动游戏并查看 NML/模组日志，先验证编译、加载、补丁与世系入口。
 3. 用新世界与旧档执行第九节：未成年亲子继承、多代/跨族/双亲、死亡重载及切世界隔离。
 4. 复验鼠标、手机触控、外层滚动、窄窗、tooltip、关窗重开与切族，再按实际缺陷修复布局。
 5. 核心体验通过后，继续死亡头像、支路折叠与普通成员行定位，不先扩展年号或谥号。

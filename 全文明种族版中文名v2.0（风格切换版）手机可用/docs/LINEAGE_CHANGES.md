@@ -422,3 +422,14 @@ Tools/scripts/run-checks.ps1
 ### 验证
 
 build 0 error / 0 warning（整树口径）；succession-sim **702 通过 / 0 失败**（+`ClanLineageSim` 17 条）；ledger-sim 20 用例 / 326 断言 / 0 失败；assets 437/42/604；双语 93 键；architecture 0 违例。**未实机**——须重启游戏重编 DLL。
+
+---
+
+## 大宗小宗页视觉回原版 + 图钉改开氏族页（2026-11-05 追加，D37）
+
+用户 m05577：思维导图整体 UI 与原版差别大；点定位不应打开宗子人物页，应跳到对应氏族页。
+
+- `Code/UI/ClanTreeWindow.cs`：新增 `CardSkin()`，取 `Resources.Load<KeyValueField>("ui/KeyValueFieldStats")` 的根 `Image.sprite` 作卡片九宫格底；卡片底色改按所属氏族的 `Clan.getColor()`（`ColorAsset.getColorMain()`）与深棕 Lerp，标题/明细用 `getColorText()`；无氏族色时回退漆色。
+- 图钉改为每张卡都有，闭包传氏族 id；`OpenClanPage(id)` 先 `Close()`，再设 `SelectedMetas.selected_clan` 并 `ScrollWindow.showWindow("clan")`，打开原版氏族页。`Open` 不再接收开人物回调；宗子姓名点击仍走人物页。
+- 标题改 15 号金色；viewport 底色减淡到 alpha 0.28；祖先/后代连线改金色与中性灰；`cn_clan_tree_hint` 简繁体改为「图钉打开氏族页」。
+- 验证：build 0 error / 0 warning；succession-sim 702 通过 / 0 失败；ledger-sim 20 用例 / 326 断言 / 0 失败；assets 437/42/604；architecture 0 违例。**未实机**——须重启游戏重编 DLL。

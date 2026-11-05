@@ -529,3 +529,15 @@
 - 双语键 93（并发 UI 进程另加了「与前任关系」三键，本轮未新增键）。
 - 推演 702 通过；账本 20 用例 / 326 断言。
 - 规范文档已同步：`docs/SUCCESSION_SPEC.md`、`docs/CLAN_SPEC.md` 整篇按宪法重写；`docs/LINEAGE_CHANGES.md` 补「宪法整合」一节与旧档迁移说明。
+
+## D37 大宗小宗页：卡片改用氏族原生色，图钉改开氏族页
+
+用户 m05577：「思维导图做的还行，就是整体的UI风格和原版差别有点大。还有点击定位，为什么会点击定位到宗子身上？应该是直接跳转到相应的氏族页面。」
+
+- **卡片底色从固定漆色改为氏族原生色**：原版对氏族/人物卡片本来就按势力色着色，我们却一律深漆底，所以整页像另一个游戏。现在 `BuildCard` 按 `pEntry.Id` 查 `World.world.clans.get(id).getColor()`，用 `getColorMain()` 与深棕 `(0.07,0.06,0.05)` 按焦点 0.18 / 普通 0.32 做 `Color.Lerp`，文字用 `getColorText()`（明细行同色 0.78）。**为什么不用固定调色板**：氏族色是玩家在游戏里认识的识别符，换一套自造色等于让玩家重新认人。
+- **卡片底借原版统计行 prefab**：`CardSkin()` 取 `Resources.Load<KeyValueField>("ui/KeyValueFieldStats")` 根 `Image.sprite`，有则九宫格拉伸，失败退回纯色。**为什么不用自绘矩形**：`ui/KeyValueFieldStats` 是统计页每行同一套材质，边缘高光与圆角都跟着原版走；`ClanPanelUi` 的漆色按钮留给工具条，卡片不再用。
+- **图钉必须开氏族页，不是宗子页**：用户点的是「这张卡所属的氏族」，不是「这个氏族的现任宗子」。`OpenClanPage(id)` 先 `Close()` 再设 `SelectedMetas.selected_clan`、`ScrollWindow.showWindow("clan")`，与原生 `SelectedClan.openPeopleTab` 同一条窗口路径。**为什么先关浮层**：不关的话 `ClanTreeWindow.Update` 会因为 `SelectedMetas.selected_clan != _clan` 立刻关窗，且全屏遮罩会压住新开的氏族页。
+- **每张卡都放图钉**：原先只有 `ChiefId >= 0` 的卡才留图钉位，但「打开氏族页」对没有宗子的失宗族同样成立；现在闭包传 `pEntry.Id`，`Open` 不再接收 `Action<long> openActor`。**为什么保留 `ClanHistoryTab` 的 `OpenActor`**：宗子姓名点击仍应看人物，两处语义不同，不合并。
+- **保留深色 Plate 工具条按钮**：D31/D32 已定定位键为透明底 + 红色 `iconGPS`，D31 也记录过原版 SimpleButton 红底白字在谱牒页像警报灯；这一轮只改卡片与图钉语义，不把工具条改回红钮，避免把已验收的版式再推翻。
+- **代价与风险**：氏族色的 `getColorText()` 在浅色族徽上可能对比不足（已用 0.78 透明度压明细行，主标题仍用原色）；`Clan.getColor()` 在极旧档可能为空，已回退漆色 + `TextColor`。图钉仍在卡片右上角，触屏目标 20/24px，小于推荐的 44px——这是既有版式，不在这轮放大。
+- **验证**：整树编译 0 error / 0 warning；推演 702 通过 / 0 失败；账本 20 用例 / 326 断言 0 失败；资源 437/42/604；架构守门 0 违例。**未实机**——须重启游戏重编 DLL。

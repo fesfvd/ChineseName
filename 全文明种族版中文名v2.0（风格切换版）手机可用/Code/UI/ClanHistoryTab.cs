@@ -174,6 +174,11 @@ internal static class ClanHistoryTab
     private static void ConfigureTab(WindowMetaTab pTab, WindowMetaTabButtonsContainer pContainer)
     {
         pTab.name = TabName;
+
+        // 复用的原版条件页签同样带着 DragOrderElement / LocalizedText，
+        // 而且从未经过 CloneTab 的清理：直接激活会在 Start 里重复挂 Canvas、
+        // 并以空 key 调 getText(null)，异常穿过 MapBox.Update 把整局卡死。
+        ClanLineageCanvas.SanitizeTabObject(pTab.gameObject);
         pTab.gameObject.SetActive(true);
 
         if (pTab.tab_action == null) pTab.tab_action = new WindowMetaTabEvent();
@@ -1083,7 +1088,7 @@ internal static class ClanHistoryTab
         if (pWindow != null) _window = pWindow;
         Clan clan = SelectedMetas.selected_clan;
         if (clan == null || clan.data == null || _window == null) return;
-        ClanTreeWindow.Open(clan, _window.transform, OpenActor);
+        ClanTreeWindow.Open(clan, _window.transform);
     }
 
     /// <summary>打开整屏世系图。pFocusId &gt;= 0 时直接定位到该人物。</summary>

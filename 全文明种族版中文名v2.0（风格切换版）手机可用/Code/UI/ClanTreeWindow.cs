@@ -41,6 +41,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     private const float DefaultZoomMax = 1f;
 
     private static ClanTreeWindow _instance;
+    private static Sprite _card_skin;
+    private static bool _card_skin_loaded;
 
     private Clan _clan;
     private ScrollWindow _owner;
@@ -51,7 +53,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     private RectTransform _viewport;
     private Transform _nodeHost;
     private ClanTreeGeometry _geometry;
-    private Action<long> _openActor;
 
     private readonly List<ClanTreeCard> _cards = new List<ClanTreeCard>();
     private ClanTreeRadialLayout _layout;
@@ -68,7 +69,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
     internal static bool IsOpen { get { return _instance != null; } }
 
-    internal static void Open(Clan pClan, Transform pAnchor, Action<long> pOpenActor)
+    internal static void Open(Clan pClan, Transform pAnchor)
     {
         if (pClan == null || pClan.data == null || pAnchor == null) return;
 
@@ -103,7 +104,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         window._clan = pClan;
         window._canvasRoot = canvas;
         window._owner = pAnchor.GetComponentInParent<ScrollWindow>();
-        window._openActor = pOpenActor;
         window._focusId = pClan.getID();
         window.Build(pAnchor);
         window.Show();
@@ -185,8 +185,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
         float content_width = frame_width - Margin * 2f;
         float title_width = Mathf.Max(80f, frame_width - 258f);
-        _title = ClanPanelUi.AnchoredText(frame.transform, string.Empty, 14, TextAnchor.MiddleLeft,
-            ClanPanelUi.TextColor, Margin + 2f, 3f, title_width, TitleHeight - 6f);
+        _title = ClanPanelUi.AnchoredText(frame.transform, string.Empty, 15, TextAnchor.MiddleLeft,
+            ClanPanelUi.GoldColor, Margin + 2f, 3f, title_width, TitleHeight - 6f);
         _title.horizontalOverflow = HorizontalWrapMode.Wrap;
         _title.verticalOverflow = VerticalWrapMode.Truncate;
 
@@ -214,7 +214,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         _viewport.anchoredPosition = new Vector2(Margin, -viewport_top);
         _viewport.sizeDelta = new Vector2(content_width, viewport_height);
         Image viewport_background = viewport_object.AddComponent<Image>();
-        viewport_background.color = new Color(0.06f, 0.055f, 0.045f, 0.55f);
+        viewport_background.color = new Color(0.05f, 0.045f, 0.036f, 0.28f);
         viewport_background.raycastTarget = true;
         viewport_object.AddComponent<RectMask2D>();
 
@@ -331,7 +331,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         {
             _footer.text = component.Count == 0
                 ? L("cn_clan_tree_empty", "尚无氏族记录")
-                : L("cn_clan_tree_hint", "拖动平移 · 滚轮/双指缩放 · 点节点以其为中心 · 图钉定位宗子");
+                : L("cn_clan_tree_hint", "拖动平移 · 滚轮/双指缩放 · 点节点以其为中心 · 图钉打开氏族页");
         }
 
         if (pResetZoom) ResetView();
@@ -375,6 +375,20 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             + " · " + string.Format(L("cn_clan_tree_focus", "以 {0} 为中心"), focus_name);
     }
 
+    /// <summary>借原版统计行的行底 sprite 当卡片底：整页才和统计页同一套材质，不靠自绘色块。</summary>
+    private static Sprite CardSkin()
+    {
+        if (_card_skin_loaded) return _card_skin;
+        _card_skin_loaded = true;
+
+        KeyValueField prefab = Resources.Load<KeyValueField>("ui/KeyValueFieldStats");
+        if (prefab == null) return null;
+
+        Image image = prefab.GetComponent<Image>();
+        if (image != null) _card_skin = image.sprite;
+        return _card_skin;
+    }
+
     private ClanTreeCard BuildCard(ClanTreeEntry pEntry, bool pFocus, bool pHome, bool pRoot,
                                    bool pOrphan, bool pRoyal)
     {
@@ -390,16 +404,43 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         rect.sizeDelta = new Vector2(width, height);
 
         Image background = go.GetComponent<Image>();
-        background.color = pFocus ? ClanPanelUi.LacquerRaisedColor : new Color(0.13f, 0.115f, 0.09f, 0.90f);
+        Sprite card_skin = CardSkin();
+        if (card_skin != null)
+        {
+            background.sprite = card_skin;
+            background.type = Image.Type.Sliced;
+        }
+
+        Clan card_clan = World.world == null || World.world.clans == null
+            ? null : World.world.clans.get(pEntry.Id);
+        ColorAsset palette = card_clan == null ? null : card_clan.getColor();
+        Color ink;
+        if (palette != null)
+        {
+            Color main = palette.getColorMain();
+            Color shadow = new Color(0.07f, 0.06f, 0.05f, 1f);
+            background.color = Color.Lerp(main, shadow, pFocus ? 0.18f : 0.32f);
+            Color fill = background.color;
+            fill.a = pFocus ? 0.98f : 0.94f;
+            background.color = fill;
+            ink = palette.getColorText();
+        }
+        else
+        {
+            background.color = pFocus ? ClanPanelUi.LacquerRaisedColor
+                : new Color(0.20f, 0.18f, 0.14f, 0.95f);
+            ink = ClanPanelUi.TextColor;
+        }
         background.raycastTarget = true;
+        Color detail_ink = new Color(ink.r, ink.g, ink.b, 0.78f);
 
         Outline outline = go.AddComponent<Outline>();
-        outline.effectDistance = new Vector2(1f, -1f);
+        outline.effectDistance = pFocus ? new Vector2(2f, -2f) : new Vector2(1f, -1f);
         if (pFocus) outline.effectColor = ClanPanelUi.GoldColor;
-        else if (pHome) outline.effectColor = new Color(1f, 0.79f, 0.36f, 0.75f);
-        else if (pRoot) outline.effectColor = ClanPanelUi.RuleColor;
-        else if (pOrphan) outline.effectColor = new Color(0.55f, 0.50f, 0.44f, 0.55f);
-        else outline.effectColor = new Color(1f, 1f, 1f, 0.16f);
+        else if (pHome) outline.effectColor = new Color(1f, 0.79f, 0.36f, 0.85f);
+        else if (pRoot) outline.effectColor = new Color(1f, 0.86f, 0.50f, 0.55f);
+        else if (pOrphan) outline.effectColor = new Color(0.60f, 0.56f, 0.50f, 0.60f);
+        else outline.effectColor = new Color(0f, 0f, 0f, 0.45f);
 
         Button button = go.AddComponent<Button>();
         button.targetGraphic = background;
@@ -414,32 +455,31 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         long card_id = pEntry.Id;
         button.onClick.AddListener(delegate { FocusClan(card_id); });
 
-        float pin_space = pEntry.ChiefId >= 0L ? (pFocus ? 26f : 22f) : 4f;
-        float text_width = Mathf.Max(24f, width - pin_space - 12f);
+        float pin_space = pFocus ? 28f : 24f;
+        float text_width = Mathf.Max(24f, width - pin_space - 10f);
 
         string title = pEntry.Name;
         if (pHome) title += " · " + L("cn_clan_tree_selected", "本宗");
         if (pRoyal) title += " · " + L("cn_clan_tree_royal", "君统");
 
         Text name_text = ClanPanelUi.AnchoredText(go.transform, title, pFocus ? 12 : 10,
-            TextAnchor.MiddleLeft, pFocus || pRoot ? ClanPanelUi.GoldColor : ClanPanelUi.TextColor,
-            6f, pFocus ? -8f : -4f, text_width, pFocus ? 26f : 20f);
+            TextAnchor.MiddleLeft, ink, 6f, pFocus ? -8f : -4f, text_width, pFocus ? 26f : 20f);
         name_text.horizontalOverflow = HorizontalWrapMode.Wrap;
         name_text.verticalOverflow = VerticalWrapMode.Truncate;
 
         float line_one_y = pFocus ? -38f : -25f;
         Text line_one = ClanPanelUi.AnchoredText(go.transform, LineOne(pEntry, pRoot),
-            pFocus ? 9 : 8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, 6f, line_one_y, text_width, 17f);
+            pFocus ? 9 : 8, TextAnchor.MiddleLeft, detail_ink, 6f, line_one_y, text_width, 17f);
         line_one.horizontalOverflow = HorizontalWrapMode.Wrap;
         line_one.verticalOverflow = VerticalWrapMode.Truncate;
 
         Text line_two = ClanPanelUi.AnchoredText(go.transform, LineTwo(pEntry, pOrphan),
-            pFocus ? 9 : 8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor,
+            pFocus ? 9 : 8, TextAnchor.MiddleLeft, detail_ink,
             6f, line_one_y - 17f, text_width, 17f);
         line_two.horizontalOverflow = HorizontalWrapMode.Wrap;
         line_two.verticalOverflow = VerticalWrapMode.Truncate;
 
-        if (pEntry.ChiefId >= 0L) MakePin(go.transform, pFocus ? 24f : 20f, pEntry.ChiefId);
+        MakePin(go.transform, pFocus ? 24f : 20f, pEntry.Id);
 
         ClanTreeCard card = new ClanTreeCard();
         card.Id = pEntry.Id;
@@ -466,7 +506,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         return text;
     }
 
-    private void MakePin(Transform pParent, float pSize, long pChiefId)
+    private void MakePin(Transform pParent, float pSize, long pClanId)
     {
         GameObject button_object = new GameObject("cn_clan_tree_pin",
             typeof(RectTransform), typeof(Image), typeof(Button));
@@ -492,8 +532,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         colors.selectedColor = Color.white;
         colors.fadeDuration = 0.08f;
         button.colors = colors;
-        long chief_id = pChiefId;
-        button.onClick.AddListener(delegate { OpenActor(chief_id); });
+        long clan_id = pClanId;
+        button.onClick.AddListener(delegate { OpenClanPage(clan_id); });
 
         GameObject icon_object = new GameObject("cn_clan_tree_pin_icon",
             typeof(RectTransform), typeof(Image));
@@ -634,8 +674,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         Vector2 b = new Vector2(_pan.x + end.x * _zoom, _pan.y + end.y * _zoom);
 
         Color color = pEdge.Upward
-            ? new Color(0.86f, 0.70f, 0.42f, 0.55f)
-            : new Color(0.78f, 0.73f, 0.60f, 0.38f);
+            ? new Color(0.95f, 0.82f, 0.55f, 0.55f)
+            : new Color(0.86f, 0.86f, 0.86f, 0.34f);
 
         if (pEdge.Upward)
         {
@@ -680,11 +720,16 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         return pCenter + delta * Mathf.Min(tx, ty);
     }
 
-    private void OpenActor(long pId)
+    /// <summary>图钉打开卡片所属氏族的原版氏族页，而不是宗子的人物页。</summary>
+    private void OpenClanPage(long pClanId)
     {
-        Action<long> open = _openActor;
+        if (World.world == null || World.world.clans == null) return;
+        Clan target = World.world.clans.get(pClanId);
+        if (target == null || target.data == null) return;
+
         Close();
-        if (open != null) open(pId);
+        SelectedMetas.selected_clan = target;
+        ScrollWindow.showWindow("clan");
     }
 
     private void Update()

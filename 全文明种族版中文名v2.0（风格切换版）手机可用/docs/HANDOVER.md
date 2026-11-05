@@ -895,3 +895,11 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - `Code/UI/Kit/UiDesign.cs` 是唯一的换算口：`Scale(frameW, frameH)` 取 `Min(w/1180, h/880)` 并夹在 `0.35..1`（只缩不放），`Px` / `FontSize` / `Fit` 三个静态方法。
 - `UiWindow` 整屏浮层按 `UiDesign.Fit` 收成 1.341 比例、居中留边；`DesignScale` 暴露给内饰，标题牌宽与字号已经走它。
 - 下一轮：把 `ClanLineageCanvas`、`KinWindow`、`ClanTreeWindow` 里的死数字（ChromeHeight 92、卡 80×104、行高 17/24/54）改成 `Px(scale, 设计像素)`，工具栏与卡片才会随窗等比。
+
+## 13. 整屏窗与传承核查（D53 / D54 / D55，2026-11-06）
+
+- **D53 修正 D52 的收边**：整屏浮层不再按 1.341 收边，改为铺满画布（`canvas - 2*Edge`），比例系数改按**高度**算（`UiDesign.ScaleByHeight`）。1180/880=1.341 而 16:9 是 1.78，收边会让世系图缩成一小块。
+- 关闭键 62×26，并在 `Build` 末尾 `SetAsLastSibling()`——之前下半截被后建的内容层吃掉，只能点上半个。
+- **D54 表头拆列**：`LedgerRow.posthumous` 新增（落盘格式未变，`ReignRecord` 本就分开存 `era`/`posthumous`）；列序 世次 → 年号 → 谥号 → 人名 → 关系；旧档 `hasTitles=false` 时省掉年号谥号两列。
+- **D55 字号与行距**：姓名 11、其余 9；`RowHeight 38`、列头/页脚 26、纪略行 18；`GenerationWidth 30`，世次写「一世/二世」（`ChronicleText.Volume`）。
+- 实机验证清单未动：仍需重启游戏重编 dll，再逐项看三窗。

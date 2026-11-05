@@ -14,6 +14,20 @@ internal static partial class Program
 {
     private static int _assertions;
 
+    /// <summary>
+    /// 宗正史局三段工作（编年事件 / 播报接管 / 谥法庙号与导出）的用例挂在各自文件里，
+    /// 每个用例仍走 Main 里统一的 Reset + 新世界 + 新目录准备。
+    /// </summary>
+    private static (string Name, Action<string> Run)[] WithChronicleCases((string Name, Action<string> Run)[] pBase)
+    {
+        var all = new List<(string Name, Action<string> Run)>(pBase);
+        all.AddRange(ChronicleEventCases());
+        all.AddRange(ChronicleFeedCases());
+        all.AddRange(TitlingPoolCases());
+        all.AddRange(ChronicleExportCases());
+        return all.ToArray();
+    }
+
     private static int Main()
     {
         string[] args = Environment.GetCommandLineArgs();
@@ -52,6 +66,8 @@ internal static partial class Program
             ("Realm name follows the dynasty: kept on succession, changed on usurpation", RealmNameFollowsDynasty),
             ("Reset clears graph, kingdoms and folder and restores capture", ResetState)
         };
+
+        tests = WithChronicleCases(tests);
 
         int failed = 0;
         OwnedSandbox sandbox = null;

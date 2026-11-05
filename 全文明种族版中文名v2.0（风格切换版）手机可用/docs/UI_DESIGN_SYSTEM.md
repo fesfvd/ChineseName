@@ -23,7 +23,7 @@
 
 ## 二、色板（token）
 
-来源：Code/UI/ClanPanelUi.cs 顶部常量，改色只改这里。
+来源：`Code/UI/Kit/UiPalette.cs`，改色只改这里。`ClanPanelUi` 的同名常量是转发别名（W1-1 起，D38）。
 
 | token | RGBA | 用途 |
 |---|---|---|
@@ -36,7 +36,9 @@
 | LacquerRaisedColor | (0.22, 0.19, 0.14, 0.96) | 选中态漆底 |
 | RuleColor | (0.86, 0.70, 0.42, 0.45) | 金色发丝线 |
 | RuleDimColor | (1, 1, 1, 0.10) | 未选中态发丝线 |
-| SealColor（新增，建议） | (0.72, 0.24, 0.18, 0.95) | 朱印、附卷标记、警示 |
+| TabIdleColor | (1, 1, 1, 0.06) | 未选中页签的薄底 |
+| HintColor | (0.88, 0.74, 0.48, 0.88) | 引子文字（「点此展卷」这类） |
+| SealColor | (0.72, 0.24, 0.18, 0.95) | 朱印、附卷标记、警示 |
 
 规则：
 1. 不许在 Code/UI 里写裸 Color 字面量，除 SealColor 与一次性渐变；
@@ -83,11 +85,11 @@
 | 组件 | 代码位置 | 规格 | 状态 |
 |---|---|---|---|
 | 窗口框 | ClanLineageWindow.Build（克隆 ScrollWindow._bg_rect.sprite） | 九宫格；标题条高 32；关闭键 54×20 在 (宽-62, 5) | 静态 |
-| 漆底键 Plate | ClanPanelUi.Plate (:54) | 高 20；底 Lacquer；底部 1px Rule；文字居中 9 号 | normal/hover 1.30 亮/pressed 0.80，fade 0.08 |
-| 发丝线 Hairline | ClanPanelUi.Hairline (:31) | 1 单位高，宽自定 | 静态 |
-| 标签 Label/AnchoredText | ClanPanelUi.Label (:103) / AnchoredText (:134) | Wrap+Truncate 默认；AnchoredText 用 (0,1) 锚点绝对摆位 | 静态 |
+| 漆底键 Plate | UiKit.Plate（`Code/UI/Kit/UiKit.cs`） | 高 20；底 Lacquer；底部 1px Rule；文字居中 9 号 | normal/hover 1.30 亮/pressed 0.80，fade 0.08 |
+| 发丝线 Hairline | UiKit.Hairline | 1 单位高，宽自定 | 静态 |
+| 标签 Label/AnchoredText | UiKit.Label / UiKit.AnchoredText | Wrap+Truncate 默认（W4 迁移时改 Overflow）；AnchoredText 用 (0,1) 锚点绝对摆位 | 静态 |
 | 滚动列表 | ClanScrollList.Create | host 高 220；viewport 带 RectMask2D；content 用 Column | 3px 指示条 |
-| 页签 | ClanHistoryTab.MakeSwitchButton (:505) | 66×22，间距 6，底部 cn_switch_rule | 选中 LacquerRaised+金线+金字；未选 白 6% |
+| 页签 | UiTabs.CreateRow/Add/Place/ApplyLook（`Code/UI/Kit/UiTabs.cs`） | 66×22，间距 6，底部 cn_tab_rule | 选中 LacquerRaised+金线+金字；未选 白 6% |
 | 两行行 | KingdomLineageTab.AddRow | 行高 30；姓名 9 号在 (20,0)；年表 8 号在 (20,-15)；右列 MiddleRight | 斑马纹 RowColor；可点整行 |
 | 表头/页脚 | KingdomLineageTab.AddHeader/AddFooter | 高 22；底 0,0,0,0.42 / 0.24 | 静态 |
 | 列头 | AddHeader(pLeft, pRight, pMiddle) | 三列：主文/名号/关系 | 静态 |
@@ -96,6 +98,8 @@
 | 折叠标记 | ClanLineageNode.BindMarker | 16 号「…」，Gold，副标 +N | 可点 |
 
 新增组件必须先加进本表，再写代码。
+
+W1-1 已就位：令牌 `Code/UI/Kit/UiPalette.cs`、原语 `Code/UI/Kit/UiKit.cs`、页签 `Code/UI/Kit/UiTabs.cs`。`ClanPanelUi` 保留旧签名转发到 Kit，新代码直接调 Kit；W4 再逐页把旧调用点换过去（绞杀式，中间态必须可编译）。
 
 ---
 
@@ -232,7 +236,7 @@ python 脚本：
 
 1. **本纪页**（新建，按本文档做样板）；
 2. 传承核查页（已两行行，补表头/页脚/名号列的对齐）；
-3. 历代宗子页（页签、宗谱卡片、定位键已改，统一字号与线）；
+3. 历代宗子页（页签、宗谱卡片、定位键已改，统一字号与线；页签已迁 `UiTabs`）；
 4. 世系图（工具区已 4 行，改按钮为 Plate，统一节点卡）；
 5. 人物面板家谱（最后做，等前四页定稿）。
 

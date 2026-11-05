@@ -1,0 +1,191 @@
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.UI;
+
+namespace Chinese_Name.ui.kit;
+
+/// <summary>
+/// 原始控件：发丝线、漆底键、文本、竖排容器。
+///
+/// 这一层只认坐标和长度，不认「第几列」「表头还是行」这类业务含义——那些在 UiTabs、
+/// UiTable 里。所有页面都从这里取控件，页面自己不再 new Image / new Text。
+///
+/// 约定：默认绝对定位（anchor/pivot 都在左上），尺寸由调用方给死。不用
+/// Horizontal/VerticalLayoutGroup 管尺寸——childControl 关掉时子物体会保留
+/// 100×100 的默认 sizeDelta，直接把控件撑成大板（D35 的页签事故）。
+/// </summary>
+internal static class UiKit
+{
+    /// <summary>
+    /// 1px 发丝线。漆底块不描整圈边，只在上下压一道线，看起来才像纸面，
+    /// 而不是一个方块贴纸。pY 是线到父级顶边的距离。
+    /// </summary>
+    internal static Image Hairline(Transform pParent, float pX, float pY, float pWidth, Color pColor)
+    {
+        GameObject go = new GameObject("cn_rule", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(pParent, false);
+
+        Image image = go.GetComponent<Image>();
+        image.color = pColor;
+        image.raycastTarget = false;
+
+        RectTransform rect = go.GetComponent<RectTransform>();
+        AnchorTopLeft(rect);
+        rect.anchoredPosition = new Vector2(pX, -pY);
+        rect.sizeDelta = new Vector2(pWidth, UiPalette.LineHeight);
+
+        return image;
+    }
+
+    /// <summary>
+    /// 漆底按钮。不用原版 SimpleButton：它的红底白字在谱牒这种页面里像一排警报灯。
+    /// 悬停只提亮底子（ColorTint 是乘算，1.3 以上就是提亮），不换色相。
+    /// </summary>
+    internal static Button Plate(Transform pParent, string pName, string pText, float pX, float pY,
+                                 float pWidth, float pHeight, UnityAction pAction, Color pTextColor,
+                                 float pFontSize = UiPalette.BodySize)
+    {
+        GameObject go = new GameObject(pName, typeof(RectTransform), typeof(Image), typeof(Button));
+        go.transform.SetParent(pParent, false);
+
+        Image plate = go.GetComponent<Image>();
+        plate.color = UiPalette.Lacquer;
+
+        Button button = go.GetComponent<Button>();
+        button.targetGraphic = plate;
+        button.transition = Selectable.Transition.ColorTint;
+        button.colors = UiPalette.PlateTint();
+        if (pAction != null) button.onClick.AddListener(pAction);
+
+        Text label = Label(go.transform, pText, (int)pFontSize, TextAnchor.MiddleCenter, pTextColor,
+            pWidth - 6f, pHeight - 2f);
+        label.raycastTarget = false;
+        label.resizeTextForBestFit = true;
+        label.resizeTextMinSize = UiPalette.NoteSize;
+        label.resizeTextMaxSize = (int)pFontSize;
+        RectTransform labelRect = label.rectTransform;
+        AnchorTopLeft(labelRect);
+        labelRect.anchoredPosition = new Vector2(3f, -1f);
+        labelRect.sizeDelta = new Vector2(pWidth - 6f, pHeight - 2f);
+
+        RectTransform rect = go.GetComponent<RectTransform>();
+        AnchorTopLeft(rect);
+        rect.anchoredPosition = new Vector2(pX, -pY);
+        rect.sizeDelta = new Vector2(pWidth, pHeight);
+
+        Hairline(go.transform, 0f, pHeight - 1f, pWidth, UiPalette.Rule);
+        return button;
+    }
+
+    /// <summary>
+    /// 文本。字体统一取游戏当前字体；建面板时它可能还是 null（原版窗口先于字体加载），
+    /// 所以每次 Refresh 都要补挂一次，否则整块字一直空白（D35 教训）。
+    /// </summary>
+    internal static Text Label(Transform pParent, string pText, int pSize, TextAnchor pAnchor,
+                               Color? pColor = null, float pWidth = 0f, float pHeight = UiPalette.DetailLine)
+    {
+        GameObject go = new GameObject("cn_label", typeof(RectTransform), typeof(Text));
+        go.transform.SetParent(pParent, false);
+
+        Text label = go.GetComponent<Text>();
+        label.font = LocalizedTextManager.current_font;
+        label.fontSize = pSize;
+        label.color = pColor ?? UiPalette.Text;
+        label.alignment = pAnchor;
+        label.horizontalOverflow = HorizontalWrapMode.Wrap;
+        label.verticalOverflow = VerticalWrapMode.Truncate;
+        label.supportRichText = true;
+        label.text = pText ?? string.Empty;
+
+        RectTransform rect = go.GetComponent<RectTransform>();
+        rect.sizeDelta = new Vector2(pWidth, pHeight);
+
+        LayoutElement layout = go.AddComponent<LayoutElement>();
+        layout.preferredWidth = pWidth;
+        layout.preferredHeight = pHeight;
+        layout.minHeight = pHeight;
+
+        return label;
+    }
+
+    /// <summary>
+    /// 左上角定位的文本。表格类布局里位置比流式排版好控制：行内多列各给各的坐标，
+    /// 不会因为某列写长了就压到旁边一列上。
+    /// </summary>
+    internal static Text AnchoredText(Transform pParent, string pText, int pSize, TextAnchor pAnchor,
+                                      Color pColor, float pX, float pY, float pWidth, float pHeight)
+    {
+        Text label = Label(pParent, pText, pSize, pAnchor, pColor, pWidth, pHeight);
+
+        RectTransform rect = label.rectTransform;
+        AnchorTopLeft(rect);
+        rect.anchoredPosition = new Vector2(pX, pY);
+
+        return label;
+    }
+
+    /// <summary>
+    /// 竖排容器：唯一允许用布局组的地方（内容高度要跟着行数长）。
+    /// 子物体必须显式给 LayoutElement，否则布局组会把它们按 100×100 摆。
+    /// </summary>
+    internal static GameObject Column(Transform pParent, float pWidth, float pSpacing = 1f)
+    {
+        GameObject go = new GameObject("cn_column", typeof(RectTransform), typeof(VerticalLayoutGroup),
+            typeof(ContentSizeFitter));
+
+        go.transform.SetParent(pParent, false);
+
+        RectTransform rect = go.GetComponent<RectTransform>();
+        AnchorTopLeft(rect);
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = new Vector2(pWidth, 0f);
+
+        VerticalLayoutGroup layout = go.GetComponent<VerticalLayoutGroup>();
+        layout.childAlignment = TextAnchor.UpperLeft;
+        layout.spacing = pSpacing;
+        layout.padding = new RectOffset(0, 0, 0, 0);
+        layout.childControlWidth = false;
+        layout.childControlHeight = false;
+        layout.childForceExpandWidth = false;
+        layout.childForceExpandHeight = false;
+
+        ContentSizeFitter fitter = go.GetComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        return go;
+    }
+
+    /// <summary>清空子物体（列表重建用）。Destroy 延迟到帧末，不影响同一帧继续建新行。</summary>
+    internal static void Clear(Transform pParent)
+    {
+        if (pParent == null) return;
+
+        for (int i = pParent.childCount - 1; i >= 0; i--)
+        {
+            Object.Destroy(pParent.GetChild(i).gameObject);
+        }
+    }
+
+    /// <summary>锚点与 pivot 都压到左上：之后只需给 anchoredPosition 与 sizeDelta。</summary>
+    internal static void AnchorTopLeft(RectTransform pRect)
+    {
+        pRect.anchorMin = new Vector2(0f, 1f);
+        pRect.anchorMax = new Vector2(0f, 1f);
+        pRect.pivot = new Vector2(0f, 1f);
+    }
+
+    /// <summary>把一块内容摆到父级左上角的 (pX, pY)，并给死尺寸。</summary>
+    internal static void TopLeft(RectTransform pRect, float pX, float pY, float pWidth, float pHeight)
+    {
+        AnchorTopLeft(pRect);
+        pRect.anchoredPosition = new Vector2(pX, -pY);
+        pRect.sizeDelta = new Vector2(pWidth, pHeight);
+    }
+
+    /// <summary>原版的年份写法：1–13 年。</summary>
+    internal static string Years(int pFrom, int pTo)
+    {
+        return pFrom + "–" + pTo;
+    }
+}

@@ -382,6 +382,20 @@
 
 ---
 
+### 4.24 UI 组件库第一包：令牌、原语、页签收进 Kit（W1-1，2026-11-05）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m05425：「既然要建立高标准，那其他的 UI 必然也要进行改造了」，并要求把 UI 与性能合成一条统筹路线；拍板顺序「W1→W2→W3：先抽组件库，再让本纪落地」，允许改 `ClanPanelUi` 签名但必须绞杀式分两包、中间态可编译。 |
+| 新增 | `Code/UI/Kit/UiPalette.cs`（色 12 / 字号 4 / 行高 7 / 间距 8 / 控件 7 / 三套 ColorBlock）；`Code/UI/Kit/UiKit.cs`（Hairline、Plate、Label、AnchoredText、Column、Clear、AnchorTopLeft、TopLeft、Years）；`Code/UI/Kit/UiTabs.cs`（CreateRow / Add / Place / ApplyLook）。 |
+| 迁移 | `ClanPanelUi` 退为门面：旧签名原样保留、实现转调 Kit、色常量改成 `UiPalette.*` 别名，只有 `Row()`（`Resources.Load("ui/KeyValueFieldStats")`）留本地。`ClanHistoryTab` 三个页签改 `UiTabs.CreateRow` + 三次 `UiTabs.Add`（按钮名仍是 `cn_history_list_button` / `cn_history_tree_button` / `cn_clan_tree_button`，供 `BindExisting` 按名字找回），删掉 `MakeSwitchButton` / `PlaceSwitch` / `ApplySwitchLook` 与本地 `PlaceTopLeft`。 |
+| 等价性 | 视觉、尺寸、文案一律未改；`Label` 仍是 `Wrap + Truncate`（规范要求 `Overflow`），这条偏差留到 W4 逐页验证，不混进抽取包。 |
+| 坑 | ① `ColorBlock` 在 `UnityEngine.UI`，`UiPalette` 少写这个 using 就 CS0246（一次报 3 个）；② 新建 RectTransform 默认锚在父级中心，`UiTabs.Place` 必须显式 `AnchorTopLeft`，否则页签跑到行中间——编译器不报。 |
+| 验证 | build 整树 0 error / 0 warning；推演 **704** 通过 / 0 失败；账本 20 用例 / 326 断言；资源 437/42/604；双语 93 键；架构守门 0 违例。**未实机**。 |
+| 下一步 | W1-2：抽 `UiTable`（表头 / 页脚 / 分隔线 / 两行行 / 列头）并迁移传承核查页；W4 再逐页把调用点从门面换到 Kit。 |
+
+---
+
 ## 五、代码地图
 
 | 文件 | 职责 | 挂接点 |

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
+using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using NeoModLoader.General.UI.Prefabs;
 using UnityEngine;
@@ -34,15 +35,9 @@ internal static class ClanHistoryTab
     // 列表区之外的固定高度：概况 18 + 切换行 18 + 三处 4px 间距 + 上下内边距 4
     private const float ListReserved = 30f;
 
-    private const float ChiefRowHeight = 28f;
+    // 行高与页签尺寸统一从 UiPalette 取：谱牒类页面共用一套尺度，不在这里另立一套。
+    private const float ChiefRowHeight = UiPalette.ListRowHeight;
 
-    // 页签：两块定宽定高的漆板，自己带字与金线。不用 LayoutGroup 排——
-    // 放进去的子物体会按各自的 sizeDelta 占位，页签会被拉成两块大板、字也不知道跑到哪儿去。
-    private const float SwitchWidth = 66f;
-    private const float SwitchHeight = 22f;
-    private const float SwitchGap = 6f;
-
-    private const float TabRowHeight = 26f;
     private const float GenColumnWidth = 56f;
     // 「与前任关系」列：关系词最长四个字（叔伯父、侄女），8pt 下 32px 就够；
     // 留到 56 是为了不跟代际列一起缩成「…」，窄窗里它固定不缩。
@@ -51,8 +46,6 @@ internal static class ClanHistoryTab
     // 所以这里没有底色常量；图钉 sprite 自带留白，多出的 1px 溢出看不见。
     private const float LocateSize = 22f;
     private const float LocateIconSize = 24f;
-
-    private static readonly Color RowBandColor = new Color(0f, 0f, 0f, 0.16f);
 
     private static WindowMetaTab _tab;
     private static ClanWindow _window;
@@ -471,33 +464,17 @@ internal static class ClanHistoryTab
 
         // 概况行原先单独占一行（「已记录 8 人 · 点击按钮打开整屏世系图」），
         // 只在世系图页才有意义，现在并进下面的宗谱卡片，列表页多出 18px 给宗子行。
-        // 两个 LayoutGroup 不能挂在同一个物体上，切换行单独建，不与竖排容器共用
-        GameObject switch_row = new GameObject("cn_switch_row", typeof(RectTransform));
-        switch_row.transform.SetParent(root.transform, false);
+        // 页签行走 UiTabs：它自己绝对定位，绝不进布局组——布局组 childControl 关掉时
+        // 子物体会保留 100×100 的默认尺寸，两颗页签会被撑成两块大板，字与金线全看不见（D35）。
+        RectTransform switch_row = UiTabs.CreateRow(root.transform, "cn_switch_row", _panel_width);
 
-        RectTransform switch_rect = switch_row.GetComponent<RectTransform>();
-        switch_rect.anchorMin = new Vector2(0f, 1f);
-        switch_rect.anchorMax = new Vector2(0f, 1f);
-        switch_rect.pivot = new Vector2(0f, 1f);
-        switch_rect.sizeDelta = new Vector2(_panel_width, TabRowHeight);
-
-        LayoutElement switch_element = switch_row.AddComponent<LayoutElement>();
-        switch_element.preferredWidth = _panel_width;
-        switch_element.preferredHeight = TabRowHeight;
-        switch_element.minHeight = TabRowHeight;
-
-        _list_button = MakeSwitchButton(switch_row.transform,
-            ClanLineageCanvas.L("cn_clan_history_chiefs", "历代宗子"), true, delegate { SetView(false); });
-        _list_button.name = "cn_history_list_button";
-        PlaceSwitch(_list_button, 0f);
-        _tree_button = MakeSwitchButton(switch_row.transform,
-            ClanLineageCanvas.L("cn_clan_history_tree", "世系图"), false, delegate { SetView(true); });
-        _tree_button.name = "cn_history_tree_button";
-        PlaceSwitch(_tree_button, SwitchWidth + SwitchGap);
-        _clan_tree_button = MakeSwitchButton(switch_row.transform,
-            ClanLineageCanvas.L("cn_clan_tree_tab", "大宗小宗"), false, delegate { OpenClanTreeWindow(); });
-        _clan_tree_button.name = "cn_clan_tree_button";
-        PlaceSwitch(_clan_tree_button, (SwitchWidth + SwitchGap) * 2f);
+        // 按钮名保留旧名：BindExisting 靠它把热重载后的旧按钮接回来。
+        _list_button = UiTabs.Add(switch_row, "cn_history_list_button",
+            ClanLineageCanvas.L("cn_clan_history_chiefs", "历代宗子"), 0, delegate { SetView(false); });
+        _tree_button = UiTabs.Add(switch_row, "cn_history_tree_button",
+            ClanLineageCanvas.L("cn_clan_history_tree", "世系图"), 1, delegate { SetView(true); });
+        _clan_tree_button = UiTabs.Add(switch_row, "cn_clan_tree_button",
+            ClanLineageCanvas.L("cn_clan_tree_tab", "大宗小宗"), 2, delegate { OpenClanTreeWindow(); });
 
         // 列表自己带滚动：原版窗口撑不开内容区，行多了会画到窗口外面且拖不动。
         _list_scroll = ClanScrollList.Create(root.transform, pWindowViewport, _panel_width,
@@ -535,88 +512,6 @@ internal static class ClanHistoryTab
         if (width < 120f) width = PanelWidth;
 
         return Mathf.Clamp(width - 4f, 180f, 320f);
-    }
-
-    /// <summary>
-    /// 页签：竹简样式的漆底，选中才提亮并压一道金线。不再用原版那颗朱砂红底白字——
-    /// 两个红块并排挂在一个谱牒页上，像两颗按钮贴纸，也压不住下面的正文。
-    /// </summary>
-    private static Button MakeSwitchButton(Transform pParent, string pText, bool pActive,
-                                           UnityEngine.Events.UnityAction pAction)
-    {
-        GameObject go = new GameObject("cn_history_switch", typeof(RectTransform), typeof(Image),
-            typeof(Button));
-        go.transform.SetParent(pParent, false);
-
-        RectTransform rect = go.GetComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0f, 1f);
-        rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 1f);
-        rect.sizeDelta = new Vector2(SwitchWidth, SwitchHeight);
-
-        Image plate = go.GetComponent<Image>();
-        Button button = go.GetComponent<Button>();
-        button.targetGraphic = plate;
-        button.transition = Selectable.Transition.ColorTint;
-        ColorBlock colors = button.colors;
-        colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1.24f, 1.20f, 1.12f, 1f);
-        colors.pressedColor = new Color(0.82f, 0.80f, 0.74f, 1f);
-        colors.selectedColor = Color.white;
-        colors.fadeDuration = 0.08f;
-        button.colors = colors;
-        button.onClick.AddListener(pAction);
-
-        // 字铺满整块板再居中，不靠「左上角 + 偏移」摆位置：板子万一被改尺寸，字也不会跑到板外。
-        Text label = ClanPanelUi.AnchoredText(go.transform, pText, 9, TextAnchor.MiddleCenter,
-            ClanPanelUi.TextColor, 0f, 0f, SwitchWidth, SwitchHeight);
-        label.name = "cn_switch_label";
-        label.raycastTarget = false;
-        label.resizeTextForBestFit = false;
-        label.horizontalOverflow = HorizontalWrapMode.Overflow;
-        label.verticalOverflow = VerticalWrapMode.Truncate;
-
-        Image rule = ClanPanelUi.Hairline(go.transform, 0f, SwitchHeight - 1f, SwitchWidth,
-            ClanPanelUi.RuleDimColor);
-        rule.name = "cn_switch_rule";
-
-        ApplySwitchLook(button, pActive);
-        return button;
-    }
-
-    /// <summary>页签是绝对定位的两块板，不进布局组。</summary>
-    private static void PlaceSwitch(Button pButton, float pX)
-    {
-        if (pButton == null) return;
-
-        RectTransform rect = pButton.transform as RectTransform;
-        if (rect == null) return;
-
-        rect.anchoredPosition = new Vector2(pX, 0f);
-        rect.sizeDelta = new Vector2(SwitchWidth, SwitchHeight);
-    }
-
-    /// <summary>页签的选中态：底子提亮、字转金、底下那道线从暗线变金线。</summary>
-    private static void ApplySwitchLook(Button pButton, bool pActive)
-    {
-        if (pButton == null) return;
-
-        Image plate = pButton.targetGraphic as Image;
-        if (plate != null)
-            plate.color = pActive ? ClanPanelUi.LacquerRaisedColor : new Color(1f, 1f, 1f, 0.06f);
-
-        Text label = pButton.GetComponentInChildren<Text>(true);
-        if (label != null)
-        {
-            // 面板是在窗口预制的早期建起来的，那时字体可能还没挂上；每次刷新补挂一次，
-            // 否则字会一直空白（页签只剩两块板子）。
-            if (label.font == null) label.font = LocalizedTextManager.current_font;
-            label.color = pActive ? ClanPanelUi.GoldColor : ClanPanelUi.MutedColor;
-        }
-
-        Transform rule = pButton.transform.Find("cn_switch_rule");
-        Image ruleImage = rule == null ? null : rule.GetComponent<Image>();
-        if (ruleImage != null) ruleImage.color = pActive ? ClanPanelUi.RuleColor : ClanPanelUi.RuleDimColor;
     }
 
     /// <summary>
@@ -670,37 +565,28 @@ internal static class ClanHistoryTab
             ClanPanelUi.MutedColor, inner, 13f);
         _card_founder.name = "cn_chronicle_founder";
         _card_founder.raycastTarget = false;
-        PlaceTopLeft(_card_founder.rectTransform, 8f, 28f, inner, 13f);
+        UiKit.TopLeft(_card_founder.rectTransform, 8f, 28f, inner, 13f);
 
         _card_span = ClanPanelUi.Label(card.transform, string.Empty, 8, TextAnchor.MiddleLeft,
             ClanPanelUi.MutedColor, inner, 13f);
         _card_span.name = "cn_chronicle_span";
         _card_span.raycastTarget = false;
-        PlaceTopLeft(_card_span.rectTransform, 8f, 42f, inner, 13f);
+        UiKit.TopLeft(_card_span.rectTransform, 8f, 42f, inner, 13f);
 
         Text hint = ClanPanelUi.Label(card.transform,
             ClanLineageCanvas.L("cn_lineage_chronicle_hint", "点此展卷 · 整屏宗谱"), 8,
-            TextAnchor.MiddleRight, new Color(0.88f, 0.74f, 0.48f, 0.88f), inner, 12f);
+            TextAnchor.MiddleRight, UiPalette.Hint, inner, 12f);
         hint.raycastTarget = false;
-        PlaceTopLeft(hint.rectTransform, 8f, 57f, inner, 12f);
-    }
-
-    private static void PlaceTopLeft(RectTransform pRect, float pX, float pY, float pWidth, float pHeight)
-    {
-        pRect.anchorMin = new Vector2(0f, 1f);
-        pRect.anchorMax = new Vector2(0f, 1f);
-        pRect.pivot = new Vector2(0f, 1f);
-        pRect.anchoredPosition = new Vector2(pX, -pY);
-        pRect.sizeDelta = new Vector2(pWidth, pHeight);
+        UiKit.TopLeft(hint.rectTransform, 8f, 57f, inner, 12f);
     }
 
     private static void SetView(bool pTree)
     {
         _show_tree = pTree;
 
-        ApplySwitchLook(_list_button, !pTree);
-        ApplySwitchLook(_tree_button, pTree);
-        ApplySwitchLook(_clan_tree_button, false);
+        UiTabs.ApplyLook(_list_button, !pTree);
+        UiTabs.ApplyLook(_tree_button, pTree);
+        UiTabs.ApplyLook(_clan_tree_button, false);
 
         if (_list_scroll != null) _list_scroll.gameObject.SetActive(!pTree);
         if (_tree_column != null) _tree_column.gameObject.SetActive(pTree);
@@ -718,9 +604,9 @@ internal static class ClanHistoryTab
         if (_content == null) return;
 
         // 页签的字体/配色每次刷新都对一遍：面板建得早，字体可能后到。
-        ApplySwitchLook(_list_button, !_show_tree);
-        ApplySwitchLook(_tree_button, _show_tree);
-        ApplySwitchLook(_clan_tree_button, false);
+        UiTabs.ApplyLook(_list_button, !_show_tree);
+        UiTabs.ApplyLook(_tree_button, _show_tree);
+        UiTabs.ApplyLook(_clan_tree_button, false);
 
         if (_list_scroll != null) _list_scroll.gameObject.SetActive(!_show_tree);
         if (_tree_column != null) _tree_column.gameObject.SetActive(_show_tree);
@@ -887,7 +773,7 @@ internal static class ClanHistoryTab
         rect.sizeDelta = new Vector2(pWidth, ChiefRowHeight);
 
         Image background = row.GetComponent<Image>();
-        background.color = pIndex % 2 == 0 ? RowBandColor : new Color(0f, 0f, 0f, 0f);
+        background.color = pIndex % 2 == 0 ? UiPalette.Row : Color.clear;
         background.raycastTarget = false;
 
         LayoutElement layout = row.GetComponent<LayoutElement>();
@@ -941,18 +827,12 @@ internal static class ClanHistoryTab
         rect.sizeDelta = new Vector2(LocateSize, LocateSize);
 
         Image background = button_object.GetComponent<Image>();
-        background.color = new Color(1f, 1f, 1f, 0f);   // 全透明：只留图钉，底色与面板同色
+        background.color = Color.clear;   // 全透明：只留图钉，底色与面板同色
         background.raycastTarget = true;
 
         Button button = button_object.GetComponent<Button>();
         button.transition = Selectable.Transition.ColorTint;
-        ColorBlock colors = button.colors;
-        colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1.18f, 1.18f, 1.18f, 1f);
-        colors.pressedColor = new Color(0.76f, 0.76f, 0.76f, 1f);
-        colors.selectedColor = Color.white;
-        colors.fadeDuration = 0.08f;
-        button.colors = colors;
+        button.colors = UiPalette.IconTint();
         button.onClick.AddListener(new UnityAction(delegate { LocateMember(pActorId); }));
 
         GameObject icon_object = new GameObject("cn_locate_icon", typeof(RectTransform), typeof(Image));
@@ -1115,8 +995,8 @@ internal static class ClanHistoryTab
         if (scroll == null || scroll.tabs == null) return false;
         scroll.tabs.showTab(_tab);
         _show_tree = true;
-        ApplySwitchLook(_list_button, false);
-        ApplySwitchLook(_tree_button, true);
+        UiTabs.ApplyLook(_list_button, false);
+        UiTabs.ApplyLook(_tree_button, true);
         if (_list_scroll != null) _list_scroll.gameObject.SetActive(false);
         if (_tree_column != null) _tree_column.gameObject.SetActive(true);
         RenderTree(clan);

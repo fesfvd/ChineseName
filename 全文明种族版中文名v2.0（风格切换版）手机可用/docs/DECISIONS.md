@@ -640,7 +640,7 @@
 
 用户 m06060：`庙号你搞得也太随便了吧，世宗和高宗轮转，那么可能一个王朝有一堆高宗和世宗啊。还有谥号你整多一点啊，这么一点真不够用啊，你自己随便就能推演一两千年那么多国家，你这个绝对会重名一大堆。你根据谥号的定义，你推理出一些其他的搭配，或者把前后字拆开，保证这些前后字在随机搭配时都能产生还不错的效果`。
 
-- **庙号改成「本朝第一个空位」**：史书一朝之内不重庙号（唐有太宗就没有第二个太宗）。做法是给出四张**按偏好排序**的字池——开国 `FounderTemples`（太祖/高祖/烈祖/显祖/圣祖/成祖）、中兴 `RestoredTemples`（中宗/世祖/中祖/烈祖/显祖）、第二代 `SecondTemples`（太宗/高宗/世宗）、直系 `DirectTemples` 48 个、旁支 `CollateralTemples` 48 个。`Temple(record, usedTemples)` 先按继统类别选池，再 `FirstFree` 取池里第一个**本朝没用过**的；池用尽才允许从首位重来（480 年以上的王朝才会遇到，此时宁可重也不能编不存在的庙号）。`Grant` 里把「给上一任补庙号」也走同一张 used 表，旧存档（只有年号）的君主补庙号时同样不撞。
+- **庙号改成「本朝第一个空位」**：史书一朝之内不重庙号（唐有太宗就没有第二个太宗）。做法是给出四张**按偏好排序**的字池——开国 `FounderTemples`（太祖/高祖/烈祖/显祖/圣祖/成祖）、中兴 `RestoredTemples`（中宗/世祖/中祖/烈祖/显祖）、第二代 `SecondTemples`（太宗/高宗/世宗）、直系 `DirectTemples` 48 个、旁支 `CollateralTemples` 48 个。`Temple(record, usedTemples)` 先按继统类别选池，再 `FirstFree` 取池里第一个**本朝没用过**的。池的容量与「池尽」规则后来修订过（见 `docs/CHRONICLE_DATA.md` 与 D47）：直系、旁支各由 48 扩到 62 个史有明载的宗号，全朝兜底 70 号；单池用尽不再「从首位重来」，改为**跨池借一个全朝未用的实有庙号**（先宗号后祖号）——宁可让第六十三位直系借一个祖号，也不重号，所借仍是历代实有之号。`Grant` 里把「给上一任补庙号」也走同一张 used 表，旧存档（只有年号）的君主补庙号时同样不撞。
 - **为什么不用「世宗/高宗按世代奇偶轮转」**：那是上一版的做法，`generation % 2` 只有两个值，八世王朝必然出现四个世宗。庙号是「这一朝第几个某某宗」，不是「第几代」的函数。
 - **谥号分三层数据**：① `Words` 单谥 93 条（全部出自《逸周书·谥法解》，带原文）；② `Pairs` 有典双谥 25 条（带史书出处）；③ **派生双谥**——由「前缀字 + 主评字」按兼容表拼出，`CombinationCount` 现为 **1165**。派生是用户点名要的「把前后字拆开」，但不是乱拆：前缀字按族给白名单。
 - **前缀白名单（这是「读得顺」的全部机制）**：`MartialPrefixes` 29 字（孝昭明宣景成康章穆懿敬慎恭肃惠和安顺德宪简平光元定静献温良）配武功主字（武襄桓庄威烈翼）；`CivilPrefixes` 18 字（武襄烈威庄桓昭光孝德宪平献明宣景成康）配文治主字；`CivilPrefixesForWen` 12 字（去掉武襄烈威庄桓，避免「武文」这种读不通的）；`SteadyPrefixes` 26 字配守成主字。**中谥只要一个前缀：孝**（汉制帝谥统冠孝字，孝和、孝平、孝质都是这么来的）；**下谥不派生**（恶谥拉成双字不像史书，周厉王、隋炀帝都是单字）。
@@ -839,4 +839,27 @@
 
 - 无新增编译单元、无新增双语键（仍 121）、无新增推演用例（仍 784）。
 - `run-checks.ps1` 多一步 `mod-copies`，排在 `build` 之前：后面的全绿都要建立在「游戏加载的是这一份」之上。
+
+
+## D47 编年数据分支验收：跨池庙号、1.5 秒合并写盘、重复副本清账
+
+用户 m07546 交出第二会话的分支（`feat/chronicle-data`，base `2d8c785`，五个提交 `9c08b80..607fba4`），要求先 review 再合并。结论：**接受并合并**（`2763ba3`），本轮另补两件事——编年落盘的合并窗口、D42 庙号口径修订。
+
+- **验收对账**：`git diff 2d8c785..feat/chronicle-data --stat` = **20 files / +2836 −11**，比预期多的一行是 `mod.json → mod.json.disabled`（`3e71988`，防重复副本，D46）；禁用路径（`Code/UI`、`Code/Utils`、`Locales`、`Tools/sim`、`Tools/build`）命中 **0**；`LineageLedger.cs` 的 `version` 仍是 **6**，本分支不升版本。
+- **测试对账**：worktree 里 `dotnet run --project Tools/ledger-sim` = **55 用例 / 1425 断言 / 0 失败**（基线 29/589），`check-lineage-architecture.ps1` = **0 违例**。
+- **`FlushChronicle` 门面复核**：`internal static void FlushChronicle()` 只在 `LineageLedger` 内转调 `Flush()`，注释说明守门脚本只放行账本与 `GenealogyArchive`。接口不把账本生命周期泄给播报层，接受。
+- **谥号与编年的隔离**：`ReignScore.cs` 里 events / Chronicle / ReignEvent 的引用数为 **0**；编年只进 `ReignRecord.events`，定谥仍只看八项数值。事件层不会改谥，也不会因为随机记事压低评价。
+- **播报接管的补色**：`WorldLogPatch` 的 prefix `before_format` 在改写文案后手动 `__1.color = asset.color`；跳过原方法若只给 `__result`，播报会变白。这是整条接管链最容易漏的一步，已在 review 里确认。
+- **新问题：每条播报整本重写账本**。`ChronicleEvents.Register` → `FlushChronicle()` → `Flush()` → 整本 `WriteTo`；存档实测账本最大 **7496KB / 17464 节点**，而 `city_new` 几秒一条，长局会持续卡帧。改为 **1.5 秒合并窗口**：`CHRONICLE_FLUSH_INTERVAL_MS = 1500`，窗口内只置 `_chroniclePending`，下一次 `Flush`/`Save`（交接、存档、世界保存）一并落盘；窗口内的事件不丢，仍在内存。`Flush()` 里顺带清 pending 并刷新时钟。
+- **用例**：`Chronicle writes are coalesced into one flush per window`（账本 **56 用例 / 1434 断言**）——第一条立即写盘、第二条只标脏且文件里查不到、`Flush()` 后文件里能查到。
+- **庙号口径修订（D42 正文已同步）**：直系、旁支各 48 → **62** 个史有明载的宗号，全朝兜底 **70**；单池用尽不再「从首位重来」，改为**跨池借一个全朝未用的实有庙号**（先宗号后祖号）。六十位以内行为不变，六十二位以上的长朝不再重号。
+- **重复副本清账**：`git worktree remove --force Mods/wb-chronicle` + `git worktree prune`，`git worktree list` 只剩主树；分支 `feat/chronicle-data` 保留（唯一未并的是 `mod.json.disabled` 改名，D46 已在主树覆盖同一事实）。
+- **代价**：① 合并窗口意味着刚记的事件最多晚 1.5 秒进文件，崩溃窗口内可能丢最后一两条（换长局不卡帧）；② 跨池借号会让第六十几位直系拿到「太祖」这类开国号，史书里罕见，但比重号可接受；③ 灾异与外交播报不带 kingdom，仍只做显示接管、不入账（division 预留）。
+- **验证**：`run-checks.ps1` 退出 0——`mod copies: OK`、build 整树 0 error / 0 warning、推演 784、账本 **56 用例 / 1434 断言**、资源 437/42/604、架构 0 违例、双语 121 键。**未实机**：`CHRONICLE_TAKEOVER` 默认 false，四步冒烟（原版播报 / 文言且保留原色 / 事件去重不双记 / 存读档不丢）须重启游戏后确认。
+
+## 附：文档状态（D47 追加）
+
+- 双语键 121 不变（编年文言与庙号池都是代码内数据，不进 Locales）。
+- `docs/CHRONICLE_DATA.md` 是数据侧权威表（庙号池容量、kind 表、文言模板）；D42 只保留结论与理由，数字改动两处同步。
+- 账本新增两个 internal 测试钩子（`ChronicleFlushPending` / `ResetChronicleFlushClock`），只读写静态时钟，不参与玩法。
 

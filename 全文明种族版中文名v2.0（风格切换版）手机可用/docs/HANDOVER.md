@@ -517,6 +517,18 @@
 | 处置 | `git merge --no-ff feat/chronicle-data`；worktree 的 `mod.json` → `mod.json.disabled`（提交 `3e71988`）；新增 `Tools/scripts/check-mod-copies.ps1` 并挂为 `run-checks.ps1` 第一步；`Code/UI/KinWindow.cs` 的 mtime 推到 21:23:02 逼 NML 重编 |
 | 验证 | `run-checks.ps1` 退出 0：`mod copies: OK (single copy)`；build 0/0；推演 784；账本 **55 用例 / 1425 断言**；双语 121 键 |
 | 教训 | 并行 worktree 不得落在 `Mods/` 下；排查「没变化」先查「游戏编的是哪份源码」 |
+### 4.33 编年数据分支验收与落盘合并窗口（D47，2026-11-05）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | 第二会话交付 `feat/chronicle-data`（编年六类 + 接管 WorldLog + 谥法庙号 + 导出器），请主线 review 后合并 |
+| 验收 | 20 files / +2836 −11（多一行 `mod.json.disabled`）；禁改路径 0 命中；账本 version 仍 6；worktree 内 ledger-sim 55 用例 / 1425 断言、架构 0 违例 |
+| 增补 | `FlushChronicle` 加 1.5 秒合并窗口（`CHRONICLE_FLUSH_INTERVAL_MS`），窗口内只标脏；`ChronicleFlushPending` / `ResetChronicleFlushClock` 两个 internal 钩子；新用例后账本 56 用例 / 1434 断言 |
+| 口径 | D42 庙号池 48 → 62（直系、旁支各），全朝兜底 70，池尽跨池借实有庙号；D42 正文已同步 |
+| 清理 | `git worktree remove Mods/wb-chronicle` + `prune`；分支保留 |
+| 验证 | `run-checks.ps1` 退出 0：`mod-copies` OK、build 0/0、推演 784、账本 56/1434、资源 437/42/604、架构 0 违例、双语 121 |
+| 下一步 | 实机四步冒烟（`CHRONICLE_TAKEOVER` 默认 false）；灾异入账需在触发处调 `ChronicleEvents.Register` |
+
 ## 五、代码地图
 
 | 文件 | 职责 | 挂接点 |

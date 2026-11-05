@@ -1,6 +1,7 @@
 #if LEDGER_SIM // build-only: NML compiles every .cs in the mod folder, so keep these off the game build.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Chinese_Name.debug;
 
 namespace LedgerSim;
@@ -27,6 +28,8 @@ internal static partial class Program
             ChroniclePeople);
         yield return ("The same chronicle entry is written only once",
             ChronicleDedupe);
+        yield return ("Chronicle writes are coalesced into one flush per window",
+            ChronicleFlushCoalesced);
         yield return ("HasEvent answers for the reigning year only",
             ChronicleHasEventYear);
         yield return ("A kingdom without a matching reigning record is not chronicled",
@@ -134,6 +137,34 @@ internal static partial class Program
         Check(ChronicleEvents.Register(kingdom, 250, ReignEvent.DISASTER, "大水，河溢，漂没城郭。"),
             "a different disaster in the same year still registers");
         Equal(3, record.events.Count, "the second disaster is a new entry");
+    }
+
+    /// <summary>
+    /// 每条播报都整本重写账本会卡帧（长局账本能到 7MB），所以编年落盘有 1.5 秒合并窗口：
+    /// 窗口内的第一条写盘，随后的只标脏；Flush/Save 一并写出，事件不丢。
+    /// 这里用 pending 标志验证窗口本身，再读文件验证「被压住的条目确实写进去了」。
+    /// </summary>
+    private static void ChronicleFlushCoalesced(string folder)
+    {
+        Kingdom kingdom;
+        ReignKingdom(700, 7001, out kingdom);
+        LineageLedger.Save(folder);
+        LineageLedger.ResetChronicleFlushClock();
+
+        Check(ChronicleEvents.Register(kingdom, 250, ReignEvent.BUILD, ChronicleEvents.BuildPalaceText("章华观")),
+            "first entry registers");
+        Check(!LineageLedger.ChronicleFlushPending, "first entry is written immediately");
+
+        Check(ChronicleEvents.Register(kingdom, 250, ReignEvent.BUILD, ChronicleEvents.BuildPalaceText("姑苏台")),
+            "second entry in the same window registers");
+        Check(LineageLedger.ChronicleFlushPending, "second entry is held back inside the window");
+
+        string path = LedgerPath(folder);
+        Check(!File.ReadAllText(path).Contains("姑苏台"), "held entry is not on disk yet");
+
+        LineageLedger.Flush();
+        Check(!LineageLedger.ChronicleFlushPending, "flush clears the pending flag");
+        Check(File.ReadAllText(path).Contains("姑苏台"), "flush writes the held entry");
     }
 
     private static void ChronicleHasEventYear(string folder)

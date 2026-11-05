@@ -137,7 +137,7 @@
 - **编年文本在发生时写死**：`ReignEvent.text` 存的是当时拼好的文言句子（对手名、伤亡数只有当时知道），以后改措辞只能写迁移，或让新旧两种句子共存；谥号判据同理，判据一改，旧档的旧谥就解释不通。
 - **账本版本号在用例里写死**：三条旧用例是 `Equal(5, …"version"…)`，每次升版本必须同步，漏一处就红。
 - **谥号派生靠前缀白名单**：派生双谥（前缀字 + 主评字）读得顺全靠四张手工前缀表，加一族字就得同时排一张前缀表；白名单外的组合能拼出来但读不通，所以 `Pick` 只用白名单（D42）。
-- **庙号字池用尽会重号**：`FirstFree` 在池空时退回首位，960 年（48 个直系庙号 × 20 年）以上的王朝会出现两个同号庙宗。真要解决只能再造字池，而史书里的庙号本来就有限（D42）。
+- **庙号池用尽改为跨池借号**：直系、旁支各 62 个实有宗号、全朝 70（`docs/CHRONICLE_DATA.md`）；六十二位以上的直系会借到「太祖」一类祖号——不重号，但长朝里开国号会落到第六十几代身上。池子数字改动必须同步 CHRONICLE_DATA.md 与 D42（D47）。
 - **谥号权重是手工调的**：`ReignScore` 的 91 个字 / 25 条双谥、八个维度权重没有回归语料，只靠 12 条场景用例兜住「武功→武、辟地→襄、守成→平、暴君→厉」这类大方向。改权重前先跑 `Tools/ledger-sim`，改完再跑一次全量；如果新增场景与现有断言冲突，先确认是断言过严还是权重偏了，不要直接改断言迎合输出。
 - **双谥门槛是史实判断，不是拟合参数**：`ReignScore.Gate` 里每条双谥的准入条件（如「光武须继统 ≤0.2」「昭襄须疆域 ≥0.4 且战功 ≥0.3」）是照那位君主的实际功业写的，不是拿场景用例反推的系数。加一条双谥要同时说清「凭什么给他这个号」，否则宁可不开。
 - **源码文件一律用 UTF-8 写**：本轮曾用 PowerShell/python 混写 `Code/Debug/ReignScore.cs`，中文被写成 GBK，C# 按 UTF-8 读成乱码，编译能过但运行期打出来的全是乱码字（`谥号` 变成 `��`）。新增/改写 .cs 一律走 `tools.write`；怀疑编码坏了，用 python 按 `utf-8` 解码看有没有 `U+FFFD`，或直接看字节里有没有 `0x80` 以上的孤立字节。
@@ -191,8 +191,9 @@
 - [done] **U39 UI 第二轮 T1/T2/T3/T9**：整屏壳收进 `UiWindow`（遮罩/九宫格/标题牌/关闭/Esc），世系图先接；节点卡行距 26/43/56、姓名 bestfit 5–9 不换行；称谓按父母分（`KinshipRules.AncestorName/DescendantName` + `RelationTerm` 上溯下探，非直系写「旁支」）、层标签改中性「上 N 代/本世/下 N 代」（`LineageTerms.LayerSpan`）；宗法四档语义色 `ClanTierColor` 替换 `clan.getColor()` 随机色。样稿朱印全去。推演 720 / 账本 29 用例 589 断言（D44）。待实机。
 - [done] **U40 UI 第二轮 T4–T8 + 收尾**：世系图「只看此支」（`BranchFilter` = 后代 ∪ 到始祖父链，先 Filter 再 Collapse）、横向连线改区间贪心分轨（`LaneAllocator`，间距 6，废掉 `i%3` 三档）、「兄弟姐妹」开关（`SiblingSet` + 藕荷描边 + 庶出标「庶」）；本纪独立整屏 `ChronicleWindow`（只读 `LineageReport.Build`、卷首统计、四键、逐年编年、正卷/附卷、不画印）；人物家谱 `KinWindow` 真树（上三代/本世同胞/子女三列，点卡跳整屏世系图）+ `KinRelations` 数据层 + 入口挂原版 `UnitGenealogyElement.showContent`。推演 746 → 784，双语 101 → 121 键（D45）。待实机。
 - [done] **U41 重复 mod 副本导致加载旧 DLL**：并行 worktree 落在 `Mods/wb-chronicle` 且带同 GUID 的 `mod.json`，NML 只加载一份、恰好是 worktree 那份，于是 UI 改动「毫无变化」。处置：数据层 `--no-ff` 合并、worktree 的 `mod.json` 改名 `.disabled`、新增 `Tools/scripts/check-mod-copies.ps1` 并挂为 `run-checks.ps1` 第一步、推源码 mtime 逼重编。见 D46。
+- [done] **U42 编年数据分支验收 + 编年落盘合并窗口**：验收 `feat/chronicle-data`（20 files +2836/−11、禁改路径 0 命中、账本 version 仍 6；worktree 内 ledger-sim 55/1425、架构 0 违例），确认 `FlushChronicle` 门面可接受、`ReignScore` 不读编年。发现每条播报整本重写账本（最大 7496KB / 17464 节点）→ `CHRONICLE_FLUSH_INTERVAL_MS = 1500` 合并窗口 + `_chroniclePending`，`Flush()` 落盘并清 pending，内部钩子 `ChronicleFlushPending`/`ResetChronicleFlushClock`；新用例后账本 56 用例 / 1434 断言。清掉 worktree 副本；D42 庙号口径同步为「池尽跨池借实有庙号」。见 D47。
 - 技术债：家谱窗口的同胞只画 2 个、子女只画 6 个（3 列 × 2 行），再多就只剩「另有 N 人」——要翻页得先做卡片池，别直接堆 GameObject。
 - 技术债：家谱入口依赖 `actor.asset.inspect_genealogy`；没有家谱页的种族点不到这扇窗，以后要么补入口，要么在 `UnitWindow` 上另挂。
 - [paused] **U20 人物面板入口**：仿 `FamilyTree/Patch/PatchUnitWindow.cs`，在 `UnitWindow` 上克隆 `iconFavorite` 那类小按钮。用户 2026-11-04 明确「暂时不做，暂且按下不表」，不排期。
 
-最新全量（2026-11-05，D45 之后，UI 第二轮 T4–T8 收尾）：build 0 error / 0 warning（整树口径）；规则/亲等/图谱/焦点视野/折叠/文案/在位纪略/谱系重构/氏族立宗/世系称谓/单支/轨道/同胞/本纪体例/家谱 **784 通过 / 0 失败**；账本 **29 用例 / 589 断言 / 0 失败**；资源 437 词库 / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 121 键。本轮未运行游戏（须重启才重编 DLL）。 另：`run-checks.ps1` 已加 `mod-copies` 守门（同 GUID 第二份即红）。
+最新全量（2026-11-05，D47 之后，编年数据分支验收 + 落盘合并窗口）：build 0 error / 0 warning（整树口径）；规则/亲等/图谱/焦点视野/折叠/文案/在位纪略/谱系重构/氏族立宗/世系称谓/单支/轨道/同胞/本纪体例/家谱 **784 通过 / 0 失败**；账本 **56 用例 / 1434 断言 / 0 失败**；资源 437 词库 / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 121 键。本轮未运行游戏（须重启才重编 DLL）。 另：`run-checks.ps1` 已加 `mod-copies` 守门（同 GUID 第二份即红）。

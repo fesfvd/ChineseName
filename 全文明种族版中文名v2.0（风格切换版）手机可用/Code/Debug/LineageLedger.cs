@@ -150,6 +150,15 @@ internal static class LineageLedger
     private static string _folder;
     private static bool _world_ready = true;
 
+    /// <summary>
+    /// 编年落盘的最小间隔。WorldLog 的 city_new 一类播报几秒就有一条，而账本长局能到 7MB，
+    /// 每条都整本重写会卡帧；这里合并成「最多每 1.5 秒写一次」。窗口内的事件不会丢——
+    /// 仍在内存里，等到下一次 Flush/Save（交接、存档、世界保存）一并落盘。
+    /// </summary>
+    private const int CHRONICLE_FLUSH_INTERVAL_MS = 1500;
+    private static int _lastChronicleFlush;
+    private static bool _chroniclePending;
+
     public static KinGraph Graph { get { return _graph; } }
 
     public static IReadOnlyDictionary<long, LineageContext> Contexts { get { return _contexts; } }
@@ -165,6 +174,8 @@ internal static class LineageLedger
         _kingdoms = new Dictionary<long, KingdomLedger>();
         _folder = null;
         _world_ready = true;
+        _lastChronicleFlush = 0;
+        _chroniclePending = false;
     }
 
     public static void BeginWorldChange()
@@ -254,9 +265,11 @@ internal static class LineageLedger
         WriteTo(folder);
     }
 
-    /// <summary>每次交接后立刻落盘，避免崩档丢掉这一局的调试数据。</summary>
+    /// <summary>每次交接后立刻落盘，避免崩档丢掉这一局的调试数据。被压住的编年也在这里写出。</summary>
     public static void Flush()
     {
+        _chroniclePending = false;
+        _lastChronicleFlush = Environment.TickCount;
         if (string.IsNullOrEmpty(_folder)) return;
         WriteTo(_folder);
     }
@@ -267,7 +280,24 @@ internal static class LineageLedger
     /// </summary>
     internal static void FlushChronicle()
     {
-        Flush();
+        int now = Environment.TickCount;
+        if (unchecked(now - _lastChronicleFlush) >= CHRONICLE_FLUSH_INTERVAL_MS)
+        {
+            Flush();
+            return;
+        }
+        // 窗口内：只标脏。等到下一次 Flush/Save 或窗口过期后的下一条事件再写。
+        _chroniclePending = true;
+    }
+
+    /// <summary>是否还有被合并、尚未落盘的编年（测试与诊断用）。</summary>
+    internal static bool ChronicleFlushPending { get { return _chroniclePending; } }
+
+    /// <summary>把落盘时钟归零，让下一次 FlushChronicle 必定写盘（用例用）。</summary>
+    internal static void ResetChronicleFlushClock()
+    {
+        _lastChronicleFlush = 0;
+        _chroniclePending = false;
     }
 
     private static void WriteTo(string pFolder)

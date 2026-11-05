@@ -63,7 +63,7 @@ Tools/scripts/validate-assets.ps1     # 只校验资源
 
 `ModBuildCheck` 按 NML 的口径编译**整个模组目录**（`**\*.cs`，排除 `bin/obj`），不只是 `Code/`：游戏里 NML 编译的就是整棵树，放在 `Tools/` 下的 `*.cs` 也会被一起编进去。所以纯本地工具工程的源码必须用条件编译宏隔离，见第七节。
 
-`Tools/ValidateNameResources.ps1`、`Tools/SimulateNames.ps1` 是早期脚本，保留作参考，**不再是权威**。
+`Tools/Test-NameQuality.ps1` 是命名质量的权威入口：复刻 `CN_NameTemplate`/`CN_NameGeneratorAsset` 的取词与洗牌逻辑，按 `Tools/name_quality_rules.json` 判定，输出 `Tools/audit/name_quality_*.md/.json` 与样本 CSV，有 error 时退出码 1（`-Strict` 连 warning 一起判失败）。`Tools/ValidateNameResources.ps1`、`Tools/SimulateNames.ps1` 是早期脚本，保留作参考，**不再是权威**。
 
 打包分发给玩家前，删掉 `Tools/build/bin`、`Tools/build/obj`、`Tools/sim/bin`、`Tools/sim/obj`、`Tools/ledger-sim/bin`、`Tools/ledger-sim/obj`（`Tools/.gitignore` 已列出）。
 

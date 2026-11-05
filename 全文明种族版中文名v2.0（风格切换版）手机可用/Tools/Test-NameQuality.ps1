@@ -13,8 +13,11 @@
 #
 # 用法：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Test-NameQuality.ps1
-#   ... -Count 500 -Sample 20 -Profile W_西幻 -Style 写实
-#   ... -Generator 'human_*,elf_*' -Count 50
+#   ... -Count 500 -Sample 20 -Profile W_西幻 -Style 写实   按档位/风格层抽查
+#   ... -Generator 'human_*,elf_*' -Count 50              只看指定生成器（逗号通配）
+#   ... -Strict -Generator 'human_*'                      有 warning 也判失败
+#   ... -Rules Tools/name_quality_rules.json -OutDir Tools/audit -Seed 20251106
+# 退出码：0 通过；1 有 error（-Strict 时有 warning 也算）；报告与 CSV 落在 -OutDir。
 # ============================================================
 param(
     [ValidateRange(1, 100000)][int]$Count = 200,
@@ -676,11 +679,15 @@ foreach ($g in ($stats | Sort-Object Id)) {
     foreach ($smp in @($samples | Where-Object { $_.Generator -eq $g.Id })) {
         $mark = ''
         $vs = @($script:violations | Where-Object { $_.Generator -eq $g.Id -and $_.Name -eq $smp.Name -and $_.Name -ne '' })
-        $acc = New-Object System.Collections.ArrayList
-        foreach ($v in @($vs)) { if ($null -ne $v -and -not [string]::IsNullOrWhiteSpace([string]$v.Rule)) { [void]$acc.Add([string]$v.Rule) } }
-        $rules = @($acc | Select-Object -Unique)
-        if ($rules.Count -gt 0) { $mark = '　← ' + ($rules -join ',') }
-        if ($g.Id -eq 'alliance_name') { [System.IO.File]::AppendAllText('E:/Game/WorldBox.God.Simulator/Mods/全文明种族版中文名v2.0（风格切换版）手机可用/全文明种族版中文名v2.0（风格切换版）手机可用/Tools/audit/_dbg.txt', "name=[$($smp.Name)] vs=$($vs.Count) rules=$(@($rules).Count) mark=[$mark]`n") }
+        $acc = @()
+        $seen = @{}
+        foreach ($v in @($vs)) {
+            if ($null -ne $v) {
+                $rn = [string]$v.Rule
+                if (-not [string]::IsNullOrWhiteSpace($rn) -and -not $seen.ContainsKey($rn)) { $seen[$rn] = 1; $acc += $rn }
+            }
+        }
+        if ($acc.Count -gt 0) { $mark = '　← ' + ($acc -join ',') }
         $shown = $smp.Name
         if ([string]::IsNullOrEmpty($shown)) { $shown = '(空)' }
         [void]$md.Add('- ' + $shown + $mark)

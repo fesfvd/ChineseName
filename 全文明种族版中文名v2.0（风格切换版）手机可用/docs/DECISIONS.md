@@ -983,3 +983,19 @@
 - `Tools/scripts/run-checks.ps1` 退出 0：推演 784、账本 56 用例 1434 断言、资源 437/42/604、架构 0、双语 136。
 - 未实机（需重启游戏重编 dll）。
 
+## D55 本纪字号上调一档、行距放宽，行首补「世次」列（2026-11-06）
+
+用户要求（m08345）：「继续改本纪字号和行距，顺便加上一世二世的世次列」。
+
+- **字号**：姓名 9→11，其余（世次、年号、谥号、关系、列头、页脚、展开区纪略）8→9；空态提示 9→11。
+- **行高**：`RowHeight 30→38`、`HeaderHeight 22→26`、`FooterHeight 22→26`、`StatsLineHeight 15→18`、`StatsPadding 4→6`；行首图标 15→16，图标槽 20→22。姓名行 `y=1`、年表行 `y=-19`，两行在 38 高的行里各留 1 单位气口。
+- **世次列**：`GenerationWidth = 30f`，常驻在图标槽之后，`x = IconSlot`；文字走 `ChronicleText.Volume(generation)`（「一世 / 二世」，纯逻辑层已有，与本纪卷次同一套写法），`generationKnown = false` 时写「?」不猜。
+- **列序**：世次 → 年号 → 谥号 → 人名 → 与前任关系。`name_x = IconSlot + GenerationWidth + (pColumns ? EraWidth + PosthumousWidth : 0f)`；`RelationWidth 76→84`、`EraWidth/PosthumousWidth 42→46`，让步给字号后仍不折行。
+- **为什么现在用汉字世次而不是「第 N 世」**：一列 30 宽只够两个字，且与本纪卷首「一世」统一；「第 3 世」留给历代宗子表那套长写法。
+
+### 验证
+
+- `dotnet build`：0 error / 0 warning CS。
+- `run-checks.ps1` 退出 0：mod-copies OK、build 警告 0、推演 784、账本 56 用例 1434 断言、资源 437/42/604、架构 0、双语 136。
+- 未实机（需重启游戏重编 dll）。
+

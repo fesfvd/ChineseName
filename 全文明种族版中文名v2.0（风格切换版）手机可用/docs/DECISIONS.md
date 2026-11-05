@@ -500,6 +500,7 @@
 
 ## 附：文档状态（D35 追加）
 - 双语键 74 不变；无新增推演用例（这轮是布局与渲染，没有可断言的数据面）。
+- 顺手查清并补上：外层 wrapper 的 `.git` **一次提交都没有**（HEAD 只有 `ref: refs/heads/main`，`logs/HEAD`、`packed-refs`、`refs/heads/main`、`COMMIT_EDITMSG` 全都不存在），所以「git 有历史」是记忆偏差，回滚不了任何改动。已就地建立基线 `904509a`（617 文件，`.gitignore` 排除约 48MB 的 `bin/obj`，`core.autocrlf=false` + `* -text` 防 git 改写词库行尾），此后每轮可回滚。
 
 ## D36 宗法宪法整合：判定收归一层，补丁只做转发
 
@@ -528,4 +529,3 @@
 - 双语键 93（并发 UI 进程另加了「与前任关系」三键，本轮未新增键）。
 - 推演 702 通过；账本 20 用例 / 326 断言。
 - 规范文档已同步：`docs/SUCCESSION_SPEC.md`、`docs/CLAN_SPEC.md` 整篇按宪法重写；`docs/LINEAGE_CHANGES.md` 补「宪法整合」一节与旧档迁移说明。
-- 顺手查清并补上：外层 wrapper 的 `.git` **一次提交都没有**（HEAD 只有 `ref: refs/heads/main`，`logs/HEAD`、`packed-refs`、`refs/heads/main`、`COMMIT_EDITMSG` 全都不存在），所以「git 有历史」是记忆偏差，回滚不了任何改动。已就地建立基线 `904509a`（617 文件，`.gitignore` 排除约 48MB 的 `bin/obj`，`core.autocrlf=false` + `* -text` 防 git 改写词库行尾），此后每轮可回滚。

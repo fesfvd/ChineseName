@@ -41,6 +41,15 @@ public static class LineageRules
     public const int LINE_EVIDENCE_VERSION = 1;
 
     /// <summary>
+    /// 性能埋点总开关。默认关闭：关闭时每次 PerfProbe.Measure 只花一次 bool 判断，
+    /// 不取时间戳、不分配。排查卡顿时改 true，日志走 Player.log 的 [CN_PERF] 行。
+    ///
+    /// 必须是 static readonly 而不是 const：const 会被编译期折叠，
+    /// 埋在里面的分支就成了「无法访问的代码」（CS0162），而本项目要求 0 warning。
+    /// </summary>
+    public static readonly bool PERF_LOG = false;
+
+    /// <summary>
     /// 成人优先用于同一继承档内部；有合格子女时子女档优先于成年旁支。
     /// 无可继承子女时，后续亲属档仍优先成人，避免无摄政系统直接立幼主。
     /// </summary>

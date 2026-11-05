@@ -1,4 +1,5 @@
 using Chinese_Name.constants;
+using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
@@ -48,6 +49,15 @@ public class ClanFoundingPatch : IPatch
 
     [Hotfixable]
     private static void on_update_age(Actor __instance)
+    {
+        // 与 ActorAgeNamePatch 同挂 updateAge，是性能计划 H2 的第二热点。
+        using (PerfProbe.Measure("ClanFounding"))
+        {
+            SettleClanFounding(__instance);
+        }
+    }
+
+    private static void SettleClanFounding(Actor __instance)
     {
         if (__instance == null || __instance.data == null) return;
         if (!__instance.isSapient()) return;

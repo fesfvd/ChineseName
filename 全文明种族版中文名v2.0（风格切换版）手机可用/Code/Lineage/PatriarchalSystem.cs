@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
+using Chinese_Name.diagnostics;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.lineage
@@ -279,9 +280,14 @@ namespace Chinese_Name.lineage
         {
             pResult = null;
 
+            // 绝嗣遍历会扫全国活人（性能计划 H9/H11），单独计时，与 30ms 预算对照。
             bool provisional;
-            Actor pick = ExtinctionFinder.Pick(pKingdom, pPrevious, pPreviousId, pGender, pDescent,
-                out provisional);
+            Actor pick;
+            using (PerfProbe.Measure("Extinction"))
+            {
+                pick = ExtinctionFinder.Pick(pKingdom, pPrevious, pPreviousId, pGender, pDescent,
+                    out provisional);
+            }
             if (pick == null || pick.data == null) return false;
 
             PolityState current = PolityStateStore.Read(pKingdom);
@@ -978,6 +984,18 @@ namespace Chinese_Name.lineage
 
             pGender = GenderLaw.MaleOnly;
             pDescent = DescentLaw.Patrilineal;
+        }
+
+        /// <summary>
+        /// 王国当前法度（只取性别方向）。给补丁层的只读入口，避免补丁自己读文化重算一遍。
+        /// 证据链与继承判定走同一个 ResolveLaws，不会出现两套法度。
+        /// </summary>
+        internal static GenderLaw ResolveKingdomGender(Kingdom pKingdom, Actor pPrevious)
+        {
+            GenderLaw gender;
+            DescentLaw descent;
+            ResolveLaws(pKingdom, pPrevious, out gender, out descent);
+            return gender;
         }
 
         /// <summary>旧档可能只有 DataS 里的 last_king_*，没有图谱节点；补一个死者占位。</summary>

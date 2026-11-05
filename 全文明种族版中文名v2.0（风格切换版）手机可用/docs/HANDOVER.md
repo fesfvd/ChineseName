@@ -288,9 +288,9 @@
 | 起因 | 用户 m04928：「可以，这样的话，我觉得也有必要做一个新的按钮，新的页面用来展示氏族之间的关系了，大宗小宗。」 |
 | 入口 | ① 氏族统计页顶部新增一行「大宗小宗 / 查看」，不用先点「世系」；② 世系页第三个页签「大宗小宗」。两处都打开同一个整屏浮层。 |
 | 数据层 | 新增 `Code/UI/ClanTreeModel.cs`：只按 `parent_clan_id` 建树，`ClanTreeEntry` → `ClanTreeNode`（Depth/IsRoot/IsOrphan/IsSelected/IsRoyal）；根按 Tier→Generation→Id，子按同级排序；选中节点所在树整组置顶；父宗缺失作失宗根，父子成环不死循环。 |
-| 页面 | 新增 `Code/UI/ClanTreeWindow.cs`：遮罩 + 原版 `ScrollWindow._bg_rect` 九宫格边框 + 标题条 + 关闭/「回到本宗」+ 摘要行 + 自建 `ClanScrollList`。每行 48px：缩进/竖线/横线、左缘金色选中条、「大宗/小宗」badge、族名（本宗/君统后缀）、第二行「始祖 X · 宗子 Y · N 人」、右侧 GPS 图钉打开现任宗子人物面板。 |
+| 页面 | 新增 `Code/UI/ClanTreeWindow.cs`：遮罩 + 原版 `ScrollWindow._bg_rect` 九宫格边框 + 标题条 + 关闭/「回到本宗」+ 摘要行 + 自建 `ClanScrollList`。每行 48px：缩进/竖线/横线、左缘金色选中条、「大宗/小宗」badge、族名（本宗/君统后缀）、第二行「始祖 X · 宗子 Y · N 人」、右侧 GPS 图钉打开该氏族页。 |
 | 汇总 | 摘要 `大宗 {0} · 小宗 {1} · 共 {2} 族`；失宗根计入小宗；空数据只显示「尚无氏族记录」。 |
-| 交互 | Esc / 切族 / 原窗口失活自动关闭；「回到本宗」按行位置滚回当前氏族；点图钉先关浮层再打开人物面板，避免遮罩压住面板。 |
+| 交互 | Esc / 切族 / 原窗口失活自动关闭；「回到本宗」按行位置滚回当前氏族；点图钉先关浮层再打开该氏族页，避免遮罩压住面板。 |
 | 统计行 | `Code/Patches/ClanWindowTabPatch.cs` 复用 `StatsWindow.showStatRow` 反射签名，行名 `cn_clan_tree_entry`，图标 `iconClanList`；重复调用先查重，不叠行。 |
 | 文案 | `Locales/ch.json`、`cz.json` 各加 16 键：tab/title/close/locate/summary/empty/hint/unknown/root/branch/selected/royal/missing/detail/no_chief/orphan。 |
 | 用例 | `Tools/sim/ClanTreeModelSim.cs` 21 条：大宗置顶、长支/长孙支顺序、深度、本宗标记、父宗缺失失宗根、成环不死循环、选中树优先、同辈代次排序、大宗先于小宗、空表。 |
@@ -312,6 +312,59 @@
 | 规范文档 | `docs/SUCCESSION_SPEC.md`、`docs/CLAN_SPEC.md` 整篇按宪法重写；`DECISIONS.md` 新增 D36 并给 D20–D22 加「已被 D36 取代（部分）」标注；`BACKLOG.md` 改写 N12/N13/N16、新增 U28。 |
 | 用例 | 新增 `Tools/sim/ClanLineageSim.cs` 17 条：女性可归宗/不得新立/不得为小宗始祖/可入别支、父系收女不收女之子女、母系镜像、只收三代、证明深度不受全局 generation 影响、五服分宗与名额、`ClanBranchPlanner` 名额三例。 |
 | 验证 | 整树编译 0 error / 0 warning；推演 **702 通过 / 0 失败**；账本 20 用例 / 326 断言 0 失败；资源 437/42/604；双语 93 键；架构守门 0 违例。**未实机验收，须重启游戏重编 DLL** |
+
+---
+
+### 4.19 大宗小宗改为中心发散思维导图 + 宗子表关系列 + 页签崩溃（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m05184：① 大宗小宗页不要全图总览，要「由一个中心向外发散」的思维导图，能看出从属关系；② 历任宗子表头加「与前任关系」；③ 实机测试时游戏崩溃，附 `Player.log` / `error_2026_11_05_10_59_11.log`。 |
+| 布局 | 新增 `Code/UI/ClanTreeRadialLayout.cs`（纯逻辑，不引用 Unity）：本宗在中心；祖先链沿正上方（270°）；本宗后代向下扇面（90°）；祖先各支其余子女在两侧交替；环半径按 `max(上一环+RingGap, MinArc/最小角)` 计算，单节点环不撑半径。失宗根、`parent_clan_id` 成环、选中族不存在分别退到最小根/断环/最小根，未覆盖节点放最外圈。 |
+| 页面 | 重写 `Code/UI/ClanTreeWindow.cs`（535→950 行）：整屏自绘浮层，中心大卡 210×96、普通卡 158×72；祖先边为金色直线，后代边为二次贝塞尔；拖动平移、滚轮/双指缩放、点卡片换中心、「回到本宗」「全图」、GPS 图钉打开氏族页。空数据显「尚无氏族记录」；焦点失效时把 `_focusId` 同步到布局中心。 |
+| 数据 | `Code/UI/ClanTreeModel.cs` 只增 `ClanTreeAdjacency` / `CollectComponent` / `Compare`：双向 BFS 取本宗连通树，visited 防环；旧 `Build()` 扁平 DFS 顺序与 `Tools/sim/ClanTreeModelSim` 断言原样保留。 |
+| 关系列 | `Code/UI/ClanHistoryTab.cs` 历任宗子表在表头加「与前任关系」，每行从 `DataS.chief_relations` 流水读关系词；缺流水时首任显示「首任」，其余显示「—」；关系列定宽不随窄窗缩，姓名列可截断。 |
+| 崩溃根因 | 页签注入的复用路径 `TryUseHiddenTab` 绕过了 `CloneTab` 的 `SanitizeTabObject`：`ConfigureTab` 直接激活原版隐藏页签，继承来的 `DragOrderElement.Start` 重复挂 Canvas（日志 `Can't add component 'Canvas' to cn_clan_history_tab`），继承来的 `LocalizedText` key 为 null，`Start` 调 `LocalizedTextManager.getText(null)` 抛 `ArgumentNullException`，异常穿过 `MapBox.Update` 后每帧 NRE，整局卡死。 |
+| 崩溃修法 | `ClanHistoryTab.ConfigureTab` 与 `KingdomLineageTab.ConfigureTab` 都在 `SetActive(true)` 之前调用 `ClanLineageCanvas.SanitizeTabObject(pTab.gameObject)`；该函数先关对象，销毁 `DragOrderElement`，对 key 空/null/`??????` 的 `LocalizedText` 置 `autoField=false`/`enabled=false` 并销毁。克隆路径原本已调用，现在两条路径都在激活前清理。 |
+| 用例 | 复用 `Tools/sim/ClanTreeModelSim.cs` 21 条（大宗置顶、长支/长孙支、深度、本宗、失宗根、成环、选中树优先、同辈代次、大宗先于小宗、空表）；布局器另用仓库外临时工程跑三层树/12 子/8 级链/选中缺失/成环五场景，无节点丢失、无悬空边、无同环重叠。 |
+| 验证 | 整树编译 0 error / 0 warning；推演 **702 通过 / 0 失败**；账本 20 用例 / 326 断言 0 失败；资源 437/42/604；架构守门 0 违例；`git diff --check` 干净。**未实机验收，须重启游戏重编 DLL** |
+
+### 4.20 大宗小宗页视觉向原版靠拢 + 图钉改开氏族页（同日再追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m05577：「思维导图做的还行，就是整体的UI风格和原版差别有点大。还有点击定位，为什么会点击定位到宗子身上？应该是直接跳转到相应的氏族页面。」 |
+| 卡片材质 | `ClanTreeWindow.CardSkin()` 取 `Resources.Load<KeyValueField>("ui/KeyValueFieldStats")` 的根 `Image.sprite` 作九宫格底，与统计页同一套 prefab；加载失败退回纯色。 |
+| 卡片配色 | 按卡片所属氏族 `World.world.clans.get(id).getColor()` 取原生 `ColorAsset`：底色 `Color.Lerp(getColorMain(), 深棕(0.07,0.06,0.05), 焦点 0.18 / 普通 0.32)`（alpha 0.98/0.94），标题与细节用 `getColorText()`（明细行同色 0.78）；无氏族或无颜色时退回漆色与 `TextColor`。 |
+| 轮廓 | 保留焦点金 2px、本宗金 0.85、大宗金 0.55、失宗灰 0.60、普通黑 0.45；不再用统一深漆底盖住氏族色。 |
+| 图钉语义 | 从「打开宗子人物面板」改为「打开该卡片所属氏族的原版氏族页」：`OpenClanPage(id)` → `Clan target = World.world.clans.get(id)` 空判 → `Close()` → `SelectedMetas.selected_clan = target` → `ScrollWindow.showWindow("clan")`。与原生 `SelectedClan.openPeopleTab` 同一条窗口路径，先关浮层避免遮罩压住面板。 |
+| 图钉覆盖 | 每张卡都显示图钉（原先只有有宗子的卡才有），闭包传氏族 id；`Open` 不再接收 `Action<long> openActor` 参数。`ClanHistoryTab` 的宗子姓名点击仍走原 `OpenActor` 人物页，语义不变。 |
+| 其它视觉 | 标题 15 号金色；viewport 底色 alpha 0.28；祖先连线金 `(0.95,0.82,0.55,0.55)`、后代连线中性灰 `(0.86,0.86,0.86,0.34)`；页脚提示改「…图钉打开氏族页」。 |
+| 文案 | `Locales/ch.json`、`cz.json` 的 `cn_clan_tree_hint` 改为「圖釘打開氏族頁」/「图钉打开氏族页」。 |
+| 验证 | 整树编译 0 error / 0 warning；推演 702 通过 / 0 失败；账本 20 用例 / 326 断言 0 失败；资源 437/42/604；架构守门 0 违例。**未实机验收，须重启游戏重编 DLL** |
+
+### 4.21 君统不立女（C21）+ UI 规范 + 性能预算（2026-11-05 追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m05158：「君统也不许女……我们可以确定一个 UI 的设计原则和高标准和所需要取用的材料的地方了……性能优化也应该早点做吧」。 |
+| 宪法 | docs/PATRIARCHAL_CONSTITUTION.md 升 **v1.1**：新增 **C21 君统不立女**（父系只传男、母系镜像只传女；无本性别则过继 → 旁支 → 城主摄政 → 国除；C8 的异性承接只在宗祧保留；精灵平权暂不受约束）；新增 11.7 修订说明（含 save11 三重漂移证据、实现契约、旧档不回写、待补测试）；附录 A/B 与术语「临时执政」同步改写。 |
+| 计划 | docs/superpowers/plans/2026-11-05-clan-registry-and-royal-chronicle.md 的「待拍板第 1 条」改为**已定：禁**，契约基线第 2 条与条文表加入 C21。 |
+| UI 规范 | 新增 docs/UI_DESIGN_SYSTEM.md（v1.0）：五原则、色板 token、T1–T4 字号、间距栅格、组件库表、素材三路径（含 15 条已核实 ui/Icons 语义、prefab-only 克隆法、UnityPy 解包配方）、窗口层级、文案规则、十禁则、十四项验收、五页迁移顺序。 |
+| 性能 | 新增 docs/superpowers/plans/2026-11-05-performance-budget.md（v1.0）：60fps 目标与预算表、三条测量通道、H1–H13 热点（全部定位到文件与行）、P0–P7 任务、写码硬规矩、风险表、待填基准表。 |
+| 后续 | 当时未做的两件已在同日补上（见 ### 4.22）：门面排除异性 + 补丁 veto + 5 条新用例；性能 P0 埋点。`ApplyProvisionalHeir` 补血亲证明（C19）仍待做。 |
+| 验证 | 本轮只改文档，未跑 run-checks（上一轮 702/326/437-42-604/守门 0 违例仍有效）；代码改动待实现时同批复跑。 |
+
+### 4.22 P0 性能埋点 + C21 的原版否决（2026-11-05 追加）
+
+| 项 | 内容 |
+|---|---|
+| 起因 | 用户 m05306：「P0 埋点 + C21 的原版否决」。 |
+| 埋点 | 新增 `Code/Diagnostics/PerfProbe.cs`：`Measure(name)` 返回 struct 作用域，`using` 包裹即计时，关闭时只花一次 bool 判断、零分配；嵌套由 `_depth` 兜住（内层不重启秒表，其耗时算进外层）。每 100 次或单次 > 5ms 打一行 `[CN_PERF] name last= avg= max= n=` 到 Player.log。开关是新加的 `LineageRules.PERF_LOG`（**必须是 static readonly，不能是 const**——const 会被折成「无法访问的代码」触发 CS0162，而本项目要求 0 warning）。 |
+| 埋点位置 | `AgeHook`（`ActorAgeNamePatch.Actor_UpdateAge_Postfix`，每年每人，H1）、`ClanFounding`（`ClanFoundingPatch.on_update_age`，H2）、`KingSelect` / `LeaderSelect`（`KingdomSuccessionPatch` 两个 prefix 内的门面调用）、`Extinction`（`PatriarchalSystem.TryExtinction` 里的 `ExtinctionFinder.Pick`，H9/H11）、`Prove` 与 `LineageDescendants` 与 `LedgerLoad` / `LedgerSave`（`GenealogyArchive`，H10/H13）。`GenealogyArchive.Reset` 同时清空统计。 |
+| C21 否决 | `KingdomSuccessionPatch` 给 `SuccessionTool.getKingFromRoyalClan` 加 **postfix** `veto_female_king`：选出的人若与王国法度性别不符（`PatriarchalSystem.ResolveKingdomGender` + `SexMatchesLaw`），置 `__result = null` 并打 `[CN_Lineage] 君统不立女` 日志。置空安全——反编译确认 `KingdomBehCheckKing.findKingFromRoyalClan` 与 `execute` 都把 null 当「没人可继」，随后走 `getKingFromLeaders` 或「单城首府 leader 即位」，多城则裂国。城主层不设性别门（临时执政，C21 允许）。 |
+| 新入口 | `PatriarchalSystem.ResolveKingdomGender(Kingdom, Actor)`（internal，包私有的 `ResolveLaws`），避免补丁自己读文化重算一遍法度。 |
+| 验证 | `run-checks.ps1` 退出 0：整树 build 0 error / 0 warning；推演 **704 通过 / 0 失败**；账本 20 用例 326 断言 0 失败；资源 437/42/604；架构守门 **0 违例**。**未实机**（PERF_LOG 默认 false，本轮不产生任何运行期日志）。 |
 
 ---
 
@@ -342,8 +395,9 @@
 | `UI/KingdomLineageTab.cs` | 传承核查表：页内滚动、自绘两列、导出 | — |
 | `UI/ClanLineageCanvas.cs` | 独立画布、手势、搜索、聚焦导航、可视头像池与连线 | — |
 | `UI/ClanLineageWindow.cs` | 世系图独立大窗：遮罩、九宫格原版边框、内嵌画布 | — |
-| `UI/ClanTreeModel.cs` | 大宗小宗树纯逻辑：父宗建树、排序、失宗根、成环保护 | — |
-| `UI/ClanTreeWindow.cs` | 大宗小宗整屏浮层：行缩进/连线、badge、摘要、定位 | — |
+| `UI/ClanTreeModel.cs` | 大宗小宗树纯逻辑：父宗建树、排序、失宗根、成环保护、本宗连通分量 | — |
+| `UI/ClanTreeRadialLayout.cs` | 放射思维导图布局：中心/祖先链/后代扇面/兄弟支、环半径、包围盒（纯逻辑） | — |
+| `UI/ClanTreeWindow.cs` | 大宗小宗整屏思维导图：中心卡、贝塞尔连线、拖动/缩放/换中心、图钉打开氏族页 | — |
 | `Utils/ClanLineageGraph.cs` / `ClanLineageLayout.cs` | 始祖完整后代 DAG 与稳定分层布局 | — |
 | `Utils/ClanLineageScope.cs` | 焦点 ±N 代诱导子图与折叠边界计数（纯逻辑） | — |
 | `Utils/KinshipCore.cs` | 亲等判定纯逻辑：谱系图、共同祖先、称谓表 | — |

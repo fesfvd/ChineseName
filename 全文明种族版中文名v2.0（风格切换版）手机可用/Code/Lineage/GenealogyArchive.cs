@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Chinese_Name.debug;
+using Chinese_Name.diagnostics;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.lineage
@@ -22,6 +23,7 @@ namespace Chinese_Name.lineage
 
         public static void Reset()
         {
+            PerfProbe.Reset();
             LineageLedger.Reset();
         }
 
@@ -37,12 +39,19 @@ namespace Chinese_Name.lineage
 
         public static void Load(string pFolder)
         {
-            LineageLedger.Load(pFolder);
+            // 账本 2.2MB，读档是性能计划 H13 的入口，单独计时。
+            using (PerfProbe.Measure("LedgerLoad"))
+            {
+                LineageLedger.Load(pFolder);
+            }
         }
 
         public static void Save(string pFolder)
         {
-            LineageLedger.Save(pFolder);
+            using (PerfProbe.Measure("LedgerSave"))
+            {
+                LineageLedger.Save(pFolder);
+            }
         }
 
         public static void Flush()
@@ -77,7 +86,10 @@ namespace Chinese_Name.lineage
 
         public static GenealogyProof Prove(long pRootId, long pCandidateId, DescentLaw pDescent)
         {
-            return Repository.Prove(pRootId, pCandidateId, pDescent);
+            using (PerfProbe.Measure("Prove"))
+            {
+                return Repository.Prove(pRootId, pCandidateId, pDescent);
+            }
         }
 
         public static bool IsLegalDescendant(long pAncestorId, long pDescendantId, DescentLaw pDescent)
@@ -92,7 +104,10 @@ namespace Chinese_Name.lineage
 
         public static IReadOnlyList<long> LegalDescendants(long pRootId, DescentLaw pDescent, int pMaxDepth)
         {
-            return Repository.LegalDescendants(pRootId, pDescent, pMaxDepth);
+            using (PerfProbe.Measure("LineageDescendants"))
+            {
+                return Repository.LegalDescendants(pRootId, pDescent, pMaxDepth);
+            }
         }
 
         public static bool TryGetContext(long pActorId, out LineageContext pContext)

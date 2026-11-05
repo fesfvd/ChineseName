@@ -1,4 +1,5 @@
 using Chinese_Name.constants;
+using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
@@ -26,6 +27,15 @@ public class ActorAgeNamePatch : IPatch
 
     [Hotfixable]
     private static void Actor_UpdateAge_Postfix(Actor __instance)
+    {
+        // 每年每个活人都会走这里，是性能计划 H1 的头号热点，单独计时。
+        using (PerfProbe.Measure("AgeHook"))
+        {
+            SettleFirstYear(__instance);
+        }
+    }
+
+    private static void SettleFirstYear(Actor __instance)
     {
         if (__instance == null || __instance.data == null) return;
 

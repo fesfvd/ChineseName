@@ -3,7 +3,7 @@
 > **版本**：1.0（2026-11-05）
 > **缘起**：用户指示「性能优化也应该早点做，到后面打补丁可能会难；我们的机制结合原版运行逻辑，尽量让优化更好，原版本来就不算优化好。帧数太低就没有游戏体验」。
 > **定位**：本文只谈性能；礼制见 docs/PATRIARCHAL_CONSTITUTION.md，观感见 docs/UI_DESIGN_SYSTEM.md。
-> **状态**：计划（P0 埋点尚未写码）。
+> **状态**：v1.1（2026-11-05）。**P0 埋点已完成**（见第五章 P0 的「已完成」小节）；P1–P7 待做，每完成一项填附录 A 对应列。
 
 ---
 
@@ -75,12 +75,17 @@
 
 ## 五、任务分解
 
-### P0 埋点（1 天，先做，不做优化）
-- 新建 Code/Diagnostics/PerfProbe.cs + LineageRules.PERF_LOG 开关；
-- H1/H2/H4/H9/H10/H13 六处打点；
-- 产出基准数字（附录 A 表），此后每个 P 任务填一列。
+### P0 埋点（1 天，先做，不做优化）— **已完成 2026-11-05**
 
-**验收**：开关关闭时 0 分配、0 日志；打开时日志能读出上面六项耗时。
+已完成：
+
+- `Code/Diagnostics/PerfProbe.cs`：`Measure(name)` 返回 struct 作用域，`using` 包裹即计时；关闭时只花一次 bool 判断、不取时间戳、不分配。嵌套由 `_depth` 兜住（内层不重启秒表，耗时算进外层）。累计满 100 次或单次 > 5ms 打一行 `[CN_PERF] name last= avg= max= n=`。
+- 开关 `LineageRules.PERF_LOG`（Code/Constants/LineageRules.cs）。**必须保持 static readonly**：写成 const 会被编译期折叠，分支变成「无法访问的代码」并触发 CS0162，而本项目要求 0 warning。
+- 打点位置：`AgeHook`（H1）、`ClanFounding`（H2）、`KingSelect` / `LeaderSelect`（继承门面，H3/H4 的上游）、`Extinction`（H9 + H11）、`Prove` / `LineageDescendants`（H10）、`LedgerLoad` / `LedgerSave`（H13）。`GenealogyArchive.Reset` 会清空统计。
+
+怎么用：把 `LineageRules.PERF_LOG` 改 true → 重启游戏 → 玩到有继承/分宗/存档的一段 → 在 `C:/Users/lz/AppData/LocalLow/mkarpenko/WorldBox/Player.log` 里搜 `[CN_PERF]` → 把数字填进附录 A。测完记得改回 false，别把日志带进发布版。
+
+**验收**：开关关闭时 0 分配、0 日志（已满足）；开关打开时六项耗时可读（待实机填表）。
 
 ### P1 仓库缓存（收益最大、风险最低）
 - GenealogyArchive.Repository 改惰性单例，以「图版本号」失效：任何 CaptureActor/SeedNode/Reset 递增版本；

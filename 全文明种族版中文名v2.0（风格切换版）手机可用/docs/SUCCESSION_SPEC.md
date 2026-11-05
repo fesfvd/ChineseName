@@ -64,7 +64,9 @@
 
 三条法度在出生时固化进 `DataS`：`line_mode`（GenderLaw）、`line_descent_law`（DescentLaw）、`line_clan_law`（ClanLineLaw）。运行时只读固化值；无固化值的旧档由 `PatriarchalContextResolver.TryResolveExisting` 按「文化母权 + 种族」重算一次并回写。
 
-- 女性可以承接既有法统（绝嗣兜底，C8），但不得开国（C3）、不得为新氏族或小宗始祖。
+- 君统不立女（C21）：父系王国只传男、母系王国镜像只传女、`elf` 平权不设性别门。没有本性别继承人时依次「过继同宗昭穆相当者 → 旁支 → 城主摄政（临时执政）→ 国除」；C8 的异性承接自 v1.1 起只在宗祧保留（C18），不再适用于君统。
+- 女性不得开国（C3），不得为新氏族或小宗始祖（C18）。
+- 原版 `SuccessionTool.getKingFromRoyalClan` 只按年龄与特质排序、不看性别，所以补丁在 **postfix** 里补一道最后否决（`KingdomSuccessionPatch.veto_female_king`）：与法度不符即置 `__result = null`，原版随即走城主摄政或裂国；城主层（`getKingFromLeaders`）是临时执政，C21 允许，不设性别门。
 - 性别方向：种族 `elf` 平权优先，其次文化 `matriarchy` 母系，其余父系（`LineageRules.ResolveGenderMode`，只在出生解析时调用）。
 
 ## 六、绝嗣与立后（C12 遍历不截断）

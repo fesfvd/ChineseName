@@ -1,0 +1,225 @@
+#if LEDGER_SIM // build-only: NML compiles every .cs in the mod folder, so keep these off the game build.
+using System;
+using System.Collections.Generic;
+using Chinese_Name;
+using Chinese_Name.constants;
+using Chinese_Name.debug;
+
+namespace LedgerSim;
+
+internal static partial class Program
+{
+    /// <summary>工作包 B：原版播报接管（映射 / 去重 / 无国不抛 / 开关）。</summary>
+    private static IEnumerable<(string Name, Action<string> Run)> ChronicleFeedCases()
+    {
+        yield return ("工作包B：播报 asset 映射到编年七类", FeedMapping);
+        yield return ("工作包B：有主播报登记进当前本纪", FeedLedger);
+        yield return ("工作包B：无主播报不入账、不抛异常", FeedWithoutKingdom);
+        yield return ("工作包B：同一条播报重复投递只记一条", FeedDuplicate);
+        yield return ("工作包B：开关关闭不接管、打开后出文言整句", FeedRenderSwitch);
+        yield return ("工作包B：即位文本按账本写复国与入继大统", FeedAccessionFlags);
+    }
+
+    /// <summary>映射表逐条核对：表里有的进对应类，表里没有的交还原版。</summary>
+    private static void FeedMapping(string folder)
+    {
+        var expected = new (string Asset, string Kind)[]
+        {
+            ("king_new", ReignEvent.ACCESSION),
+            ("kingdom_royal_clan_new", ReignEvent.LAW),
+            ("kingdom_royal_clan_changed", ReignEvent.LAW),
+            ("kingdom_royal_clan_dead", ReignEvent.LAW),
+            ("king_dead", ReignEvent.LAW),
+            ("king_killed", ReignEvent.LAW),
+            ("king_left", ReignEvent.LAW),
+            ("king_fled_city", ReignEvent.LAW),
+            ("king_fled_capital", ReignEvent.LAW),
+            ("diplomacy_war_started", ReignEvent.WAR),
+            ("diplomacy_war_ended", ReignEvent.DIPLOMACY),
+            ("total_war_started", ReignEvent.DIPLOMACY),
+            ("alliance_new", ReignEvent.DIPLOMACY),
+            ("alliance_dissolved", ReignEvent.DIPLOMACY),
+            ("log_city_revolted", ReignEvent.REVOLT),
+            ("kingdom_fractured", ReignEvent.REVOLT),
+            ("kingdom_shattered", ReignEvent.REVOLT),
+            ("city_new", ReignEvent.BUILD),
+            ("city_destroyed", ReignEvent.PEOPLE),
+            ("kingdom_destroyed", ReignEvent.WAR),
+            ("kingdom_new", ReignEvent.LAW),
+            ("disaster_earthquake", ReignEvent.DISASTER),
+            ("disaster_dragon_from_farlands", ReignEvent.DISASTER)
+        };
+
+        foreach ((string asset, string kind) in expected)
+        {
+            string actual;
+            Check(ChronicleFeed.TryMapKind(asset, out actual), "应识别播报：" + asset);
+            Equal(kind, actual, "播报 " + asset + " 的 kind");
+        }
+
+        // 未映射的继续走原版：宠臣、自测标记、空 id。
+        foreach (string asset in new[] { "favorite_dead", "favorite_killed", "auto_tester", string.Empty })
+        {
+            string ignored;
+            Check(!ChronicleFeed.TryMapKind(asset, out ignored), "不应接管播报：" + asset);
+        }
+    }
+
+    /// <summary>有主之国：播报按 kind 与文言挂进该王当前本纪，年份取当时。</summary>
+    private static void FeedLedger(string folder)
+    {
+        Kingdom kingdom = FeedKingdom(301, 3011, "西羌");
+        List<ReignEvent> events = FeedEvents(301);
+        Equal(1, events.Count, "即位已由 RecordAccession 记成一条");
+
+        Check(ChronicleFeed.Observe(FeedMessage("city_new", kingdom, "长安")), "筑城播报应入账");
+        Check(ChronicleFeed.Observe(FeedMessage("kingdom_royal_clan_new", kingdom, "西羌", "赵氏")), "王族新建应入账");
+        Check(ChronicleFeed.Observe(FeedMessage("log_city_revolted", kingdom, "长安", "西羌")), "城叛应入账");
+        Check(ChronicleFeed.Observe(FeedMessage("city_destroyed", kingdom, "长安")), "城毁应入账");
+        Check(ChronicleFeed.Observe(FeedMessage("kingdom_fractured", kingdom, "西羌")), "割据应入账");
+        Check(ChronicleFeed.Observe(FeedMessage("king_dead", kingdom, "西羌", "姜小白")), "王崩应入账");
+
+        Equal(7, events.Count, "即位一条 + 播报六条");
+        Equal(250, events[1].year, "年份取事件发生当年");
+        Equal(ReignEvent.BUILD, events[1].kind, "筑城的 kind");
+        Equal("筑城于长安。", events[1].text, "筑城的文言");
+        Equal(ReignEvent.LAW, events[2].kind, "王族新建的 kind");
+        Equal("西羌国立赵氏为公族。", events[2].text, "王族新建的文言");
+        Equal(ReignEvent.REVOLT, events[3].kind, "城叛的 kind");
+        Equal("长安叛。", events[3].text, "城叛的文言");
+        Equal(ReignEvent.PEOPLE, events[4].kind, "城毁归人事");
+        Equal("长安陷，民散。", events[4].text, "城毁的文言");
+        Equal(ReignEvent.REVOLT, events[5].kind, "割据的 kind");
+        Equal("西羌国裂，诸城自立。", events[5].text, "割据的文言");
+        Equal(ReignEvent.LAW, events[6].kind, "王崩的 kind");
+        Equal("西羌王姜小白崩。", events[6].text, "王崩的文言");
+    }
+
+    /// <summary>取不到 kingdom 的播报（外交、灾异）不入账；空播报与已灭之国也不抛异常。</summary>
+    private static void FeedWithoutKingdom(string folder)
+    {
+        Kingdom kingdom = FeedKingdom(303, 3031, "北狄");
+        List<ReignEvent> events = FeedEvents(303);
+        int before = events.Count;
+
+        Check(!ChronicleFeed.Observe(FeedMessage("diplomacy_war_started", null, "北狄", "南蛮")), "宣战播报没有 kingdom，不入账");
+        Check(!ChronicleFeed.Observe(FeedMessage("disaster_earthquake", null, null, "长安")), "灾异播报没有 kingdom，不入账");
+
+        WorldLogMessage orphan = FeedMessage("king_new", null, "西羌", "姜小白");
+        orphan.kingdom_id = 987654L;
+        Check(!ChronicleFeed.Observe(orphan), "王国已不在世上，不入账");
+        Check(!ChronicleFeed.Observe(null), "空播报返回 false");
+
+        Equal(before, events.Count, "账本不应多出事件");
+        Equal(0, ModClass.Warnings.Count, "不应写警告");
+    }
+
+    /// <summary>同一条播报（含同文不同实例）只记一笔：去重键是 年份 + kind + 前八字。</summary>
+    private static void FeedDuplicate(string folder)
+    {
+        Kingdom kingdom = FeedKingdom(302, 3021, "南蛮");
+        WorldLogMessage message = FeedMessage("city_new", kingdom, "番禺");
+
+        Check(ChronicleFeed.Observe(message), "首次投递应入账");
+        Check(!ChronicleFeed.Observe(message), "同一实例重复投递应去重");
+        Check(!ChronicleFeed.Observe(FeedMessage("city_new", kingdom, "番禺")), "同文不同实例也应去重");
+
+        Equal(2, FeedEvents(302).Count, "即位一条 + 筑城一条");
+    }
+
+    /// <summary>开关只在编年层读：关着不接管，打开后出「年号，事。」的整句，未映射仍走原版。</summary>
+    private static void FeedRenderSwitch(string folder)
+    {
+        Kingdom kingdom = FeedKingdom(304, 3041, "西羌");
+        WorldLogMessage message = FeedMessage("city_new", kingdom, "长安");
+        message.timestamp = 240 * 60; // Date.getYear：六十刻一年 → 241 年
+
+        string text;
+        Check(!ChronicleFeed.Render(message, out text), "开关关闭时不应接管");
+        Check(text == null, "未接管时 pText 为 null");
+
+        bool previous = LineageRules.CHRONICLE_TAKEOVER;
+        try
+        {
+            LineageRules.CHRONICLE_TAKEOVER = true;
+
+            Check(ChronicleFeed.Render(message, out text), "开关打开后应接管");
+            Equal(ChronicleEvents.YearText(241) + "，筑城于长安。", text, "文言整句");
+            Check(text.StartsWith(ChronicleEvents.YearText(241) + "，", StringComparison.Ordinal)
+                && text.EndsWith("。", StringComparison.Ordinal), "应以年号起句、以句号收尾：" + text);
+
+            Check(ChronicleFeed.Render(FeedMessage("diplomacy_war_started", null, "西羌", "南蛮"), out text), "无主文言也应接管显示");
+            Equal(ChronicleEvents.YearText(250) + "，西羌国与南蛮国构兵。", text, "宣战的文言");
+
+            Check(!ChronicleFeed.Render(FeedMessage("favorite_dead", kingdom, "某人"), out text), "未映射播报即使开着开关也不接管");
+        }
+        finally
+        {
+            LineageRules.CHRONICLE_TAKEOVER = previous;
+        }
+    }
+
+    /// <summary>即位不写死「即位」：账本记着复国或旁支入继时，文本要写出得位来路。</summary>
+    private static void FeedAccessionFlags(string folder)
+    {
+        Kingdom restored = FeedKingdom(305, 3051, "西羌");
+        KingdomLedger restoredLedger = FeedLedgerOf(305);
+        restoredLedger.records.Add(new ReignRecord { year = 250, toId = 3052L, toName = "姜小白", restored = true });
+        restored.data.kingID = 3052L;
+
+        Check(ChronicleFeed.Observe(FeedMessage("king_new", restored, "西羌", "姜小白")), "复国即位应入账");
+        ReignRecord restoredRecord = restoredLedger.records[restoredLedger.records.Count - 1];
+        Equal(1, restoredRecord.events.Count, "本纪只应有即位一条");
+        Equal(ReignEvent.ACCESSION, restoredRecord.events[0].kind, "复国即位的 kind");
+        Equal("西羌王姜小白复国。", restoredRecord.events[0].text, "复国文本");
+
+        Kingdom collateral = FeedKingdom(306, 3061, "北狄");
+        KingdomLedger collateralLedger = FeedLedgerOf(306);
+        collateralLedger.records.Add(new ReignRecord { year = 250, toId = 3062L, toName = "赫连勃勃", relation = "侄孙" });
+        collateral.data.kingID = 3062L;
+
+        Check(ChronicleFeed.Observe(FeedMessage("king_new", collateral, "北狄", "赫连勃勃")), "旁支即位应入账");
+        ReignRecord collateralRecord = collateralLedger.records[collateralLedger.records.Count - 1];
+        Equal(1, collateralRecord.events.Count, "本纪只应有即位一条");
+        Equal("北狄王赫连勃勃入继大统。", collateralRecord.events[0].text, "旁支入继文本");
+    }
+
+    /// <summary>造一个有主之国的账本：先记首任即位，再把 kingID 指向他（RecordAccession 不写 kingID）。</summary>
+    private static Kingdom FeedKingdom(long pKingdomId, long pKingId, string pName)
+    {
+        Kingdom kingdom = MakeKingdom(pKingdomId);
+        kingdom.name = pName;
+        Actor king = Make(pKingId, "在位者", age: 40);
+        World.world.units.Add(king);
+        LineageLedger.RecordAccession(kingdom, -1L, string.Empty, king, false);
+        kingdom.data.kingID = pKingId;
+        World.world.kingdoms.Add(kingdom);
+        return kingdom;
+    }
+
+    private static List<ReignEvent> FeedEvents(long pKingdomId)
+    {
+        KingdomLedger ledger = FeedLedgerOf(pKingdomId);
+        return ledger.records[ledger.records.Count - 1].events;
+    }
+
+    private static KingdomLedger FeedLedgerOf(long pKingdomId)
+    {
+        KingdomLedger ledger;
+        if (!LineageLedger.TryGet(pKingdomId, out ledger))
+        {
+            throw new InvalidOperationException("账本缺失：" + pKingdomId);
+        }
+        return ledger;
+    }
+
+    /// <summary>伪造一条播报；kingdom 传 null 即模拟「不设 kingdom 字段」的全局播报。</summary>
+    private static WorldLogMessage FeedMessage(string pAssetId, Kingdom pKingdom,
+        string pSpecial1 = null, string pSpecial2 = null, string pSpecial3 = null)
+    {
+        WorldLogMessage message = new WorldLogMessage(pAssetId, pSpecial1, pSpecial2, pSpecial3);
+        if (pKingdom != null) message.kingdom = pKingdom;
+        return message;
+    }
+}
+#endif

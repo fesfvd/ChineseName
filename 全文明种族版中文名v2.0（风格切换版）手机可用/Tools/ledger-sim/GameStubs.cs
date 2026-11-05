@@ -111,10 +111,22 @@ internal sealed class ActorCollection : IEnumerable<Actor>
     IEnumerator IEnumerable.GetEnumerator() { return GetEnumerator(); }
 }
 
+// 播报凭 kingdom_id 反解王国（WorldLogMessage.kingdom）；替身只补这一条边界。
+internal sealed class KingdomCollection
+{
+    private readonly Dictionary<long, Kingdom> _kingdoms = new Dictionary<long, Kingdom>();
+    public Kingdom get(long id) { return _kingdoms.TryGetValue(id, out Kingdom kingdom) ? kingdom : null; }
+    public void Add(Kingdom kingdom)
+    {
+        if (kingdom != null && kingdom.data != null) _kingdoms[kingdom.data.id] = kingdom;
+    }
+}
+
 internal sealed class World
 {
     public static World world { get; set; } = new World();
     public ActorCollection units { get; set; } = new ActorCollection();
+    public KingdomCollection kingdoms { get; set; } = new KingdomCollection();
 }
 
 internal static class Date

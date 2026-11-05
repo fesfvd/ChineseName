@@ -19,6 +19,13 @@
     <Compile Include="..\..\Code\Debug\ReignTitling.cs" Link="Linked\ReignTitling.cs" />
     <Compile Include="..\..\Code\Debug\ReignScore.cs" Link="Linked\ReignScore.cs" />
     <Compile Include="..\..\Code\Debug\RealmName.cs" Link="Linked\RealmName.cs" />
+    <!-- 宗正史局数据层：文言文本 + 挂载去重。补丁层（Code/Patches）不进本工程。 -->
+    <Compile Include="..\..\Code\Debug\ChronicleEvents.cs" Link="Linked\ChronicleEvents.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ChronicleEvents.cs')" />
+    <Compile Include="..\..\Code\Debug\ChronicleFeed.cs" Link="Linked\ChronicleFeed.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ChronicleFeed.cs')" />
+    <Compile Include="..\..\Code\Debug\ChronicleExport.cs" Link="Linked\ChronicleExport.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ChronicleExport.cs')" />
     <Compile Include="..\..\Code\Lineage\PatriarchalTypes.cs" Link="Linked\PatriarchalTypes.cs" />
     <Compile Include="..\..\Code\Lineage\LineageCulturePolicy.cs" Link="Linked\LineageCulturePolicy.cs" />
     <Compile Include="..\..\Code\Utils\KinshipCore.cs" Link="Linked\KinshipCore.cs" />

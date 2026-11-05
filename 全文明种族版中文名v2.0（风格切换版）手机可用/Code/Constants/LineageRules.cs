@@ -50,6 +50,17 @@ public static class LineageRules
     public static readonly bool PERF_LOG = false;
 
     /// <summary>
+    /// 编年文案接管开关。关闭时游戏播报仍说原版白话（"Kingdom X declared war on Y"），
+    /// 我们的编年数据照常采集；打开后 HistoryHud 里同一条播报改由 ChronicleFeed 出文言。
+    /// 默认关闭：先让数据层在实机跑稳，再逐条换文案。
+    ///
+    /// 必须是 static readonly 而不是 const：const 会被编译期折叠，
+    /// 分支成为「无法访问的代码」并触发 CS0162，而本项目要求 0 warning。
+    /// 开关只在 Code/Debug/ChronicleFeed.cs 里读；Code/Patches 不读 LineageRules（守门脚本会拦）。
+    /// </summary>
+    public static readonly bool CHRONICLE_TAKEOVER = false;
+
+    /// <summary>
     /// 成人优先用于同一继承档内部；有合格子女时子女档优先于成年旁支。
     /// 无可继承子女时，后续亲属档仍优先成人，避免无摄政系统直接立幼主。
     /// </summary>

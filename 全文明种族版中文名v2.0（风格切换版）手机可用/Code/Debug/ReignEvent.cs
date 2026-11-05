@@ -15,6 +15,15 @@ internal sealed class ReignEvent
     public const string TERRITORY = "territory";
     public const string DIVISION = "division";
 
+    // ── 宗正史局扩充（编年粒度）────────────────────────────────
+    // 只加常量，不改账本版本、不改本纪排版；UI 按 kind 分组即可。
+    public const string DISASTER = "disaster";     // 灾异：饥荒 / 瘟疫 / 火山 / 雷击 / 旱涝
+    public const string BUILD = "build";           // 营建：筑城 / 道路 / 奇观
+    public const string DIPLOMACY = "diplomacy";   // 外交：结盟 / 和亲 / 罢兵 / 朝贡
+    public const string REVOLT = "revolt";         // 内乱：叛乱 / 内战 / 篡位 / 割据
+    public const string LAW = "law";               // 法理：入继 / 过继 / 复国 / 立储
+    public const string PEOPLE = "people";         // 人口：大迁徙 / 暴增 / 流亡
+
     public int year;
     public string kind = string.Empty;
     public string text = string.Empty;

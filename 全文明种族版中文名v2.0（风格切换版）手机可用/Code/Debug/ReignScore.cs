@@ -60,12 +60,17 @@ internal static class ReignScore
     internal const int FamilySteady = 3;
     internal const int FamilyDark = 4;
 
+    /// <summary>
+    /// 单谥字。Source 只在本轮补典的字上非空（《逸周书·谥法解》之外的可考注疏）；
+    /// 旧字一律留空——这张表只是判定用的内存数据，不进存档，加字段不动账本版本。
+    /// </summary>
     private sealed class PosthumousWord
     {
         public string Word;
         public int Grade;
         public int Family;
         public string Phrase;
+        public string Source;
         public float[] Weights;
     }
 
@@ -149,6 +154,10 @@ internal static class ReignScore
         W("简", Upper, "平易不訾曰简；壹德不解曰简", 0f, 0.3f, 0f, 0f, 0.4f, 0.5f, 0.2f, 0f),
         W("夷", Upper, "克杀秉政曰夷；安心好静曰夷", 0.1f, 0.3f, 0.1f, 0.1f, 0.4f, 0.4f, 0.2f, 0f),
         W("靓", Upper, "柔德考众曰靓", 0f, 0.3f, 0f, 0f, 0.5f, 0.4f, 0.2f, 0f),
+        // 本轮补典：考、胡并见《逸周书·谥法解》，旧表未收单字。「考，成也」旧只作双谥考烈的注脚，
+        // 今补为单字；「保民耆艾曰胡」取养老安民之义，故与考同列守成。
+        A("考", Upper, FamilySteady, "考，成也", "《逸周书·谥法解》「考，成也」", 0.1f, 0.2f, 0f, 0f, 0.3f, 0.4f, 0.2f, 0f),
+        A("胡", Upper, FamilySteady, "保民耆艾曰胡；弥年寿考曰胡", "《逸周书·谥法解》「保民耆艾曰胡」", 0.1f, 0.3f, 0f, 0f, 0.4f, 0.4f, 0.5f, 0f),
 
         // ── 中谥 ─────────────────────────────────────────────────────
         W("平", Middle, "治而无眚曰平；执事有制曰平", 0f, 0.2f, 0f, 0f, 0.3f, 0.2f, 0.2f, 0f),
@@ -167,6 +176,9 @@ internal static class ReignScore
         W("湣", Middle, "在国逢难曰湣；使民悲伤曰湣", 0f, 0.2f, 0f, 0f, 0.2f, 0.3f, 0.1f, 0.3f),
         W("声", Middle, "不生其国曰声", 0f, 0.1f, 0f, 0f, 0.2f, 0.1f, 0.1f, 0.2f),
         W("靖", Middle, "宽乐令终曰靖；柔德安众曰靖", 0.1f, 0.3f, 0f, 0f, 0.2f, 0.1f, 0.2f, 0f),
+        // 「民无能名曰神」：无善可称，亦无可指之恶，依《谥法解》列中谥。
+        // 神只作单字——它进不了 SteadySuffixes，PrefixesFor 不配「孝」，免得造出「孝神」。
+        A("神", Middle, FamilyCivil, "民无能名曰神", "《逸周书·谥法解》「民无能名曰神」", 0.1f, 0.2f, 0f, 0f, 0.2f, 0.2f, 0.2f, 0f),
 
         // ── 下谥（一律单字：史书里的恶谥绝大多数是单字）────────────────
         W("殇", Lower, "短折不成曰殇", 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.5f),
@@ -185,6 +197,10 @@ internal static class ReignScore
         W("糠", Lower, "凶年无谷曰糠", 0f, 0f, 0f, -0.2f, 0f, -0.3f, 0f, 0.6f),
         W("丁", Lower, "述义不克曰丁；迷而不悌曰丁", 0f, 0f, -0.1f, -0.2f, 0f, -0.4f, 0f, 0.4f),
         W("携", Lower, "息政外交曰携", 0f, 0f, -0.1f, -0.2f, 0f, -0.4f, 0f, 0.4f),
+        // 本轮补典：灵、伤并见《逸周书·谥法解》。灵是史书常见恶谥（晋灵公、汉灵帝），
+        // 旧表反缺；伤取「未家短折」，与殇、哀同列下谥，下谥不派生，只作单字。
+        A("灵", Lower, FamilyDark, "乱而不损曰灵；好祭鬼怪曰灵", "《逸周书·谥法解》「乱而不损曰灵」", 0f, -0.1f, -0.1f, -0.2f, 0f, -0.3f, 0f, 0.5f),
+        A("伤", Lower, FamilyDark, "未家短折曰伤", "《逸周书·谥法解》「未家短折曰伤」", 0f, 0f, 0f, 0f, 0f, -0.2f, 0f, 0.6f),
     };
 
     // 双谥全部有典：战国诸侯王与两汉帝王。Text 是连读，Source 是出处，判据里一并写出。
@@ -222,6 +238,23 @@ internal static class ReignScore
         P("悼襄", "赵悼襄王", Middle, FamilyCivil, "辟地有德曰襄；年中早夭曰悼", 0.3f, 0.2f, 0.2f, 0.2f, 0.2f, 0.2f, 0.1f, 0.2f),
         P("孝平", "汉平帝", Middle, FamilyCivil, "治而无眚曰平；慈惠爱亲曰孝", 0f, 0.3f, 0f, 0f, 0.4f, 0.3f, 0.1f, 0.1f),
         P("孝哀", "汉哀帝", Middle, FamilyCivil, "蚤孤短折曰哀；慈惠爱亲曰孝", 0f, 0.1f, 0f, 0f, 0.2f, 0.2f, 0f, 0.3f),
+
+        // ── 本轮补典 · 有典双谥 ───────────────────────────────────────
+        // 旧二十五条不动，补的十三条一律追加在后：点积相同时先来者胜，旧用例的定谥次序不变。
+        // 每条都是历代实有的谥号，两个字都在上面的字库里，Phrase 照两字谥法解连读。
+        P("宣武", "北魏宣武帝", Upper, FamilyMartial, "圣善周闻曰宣；克定祸乱曰武", 0.7f, 0.3f, 0.9f, 0.3f, 0f, 0.3f, 0.2f, 0f),
+        P("武烈", "吴武烈帝", Upper, FamilyMartial, "有功安民曰烈；克定祸乱曰武", 0.5f, 0.2f, 0.9f, 0.3f, 0f, 0.3f, 0.1f, 0f),
+        P("孝桓", "汉桓帝", Upper, FamilyMartial, "辟土服远曰桓；慈惠爱亲曰孝", 0.5f, 0.3f, 0.6f, 0.2f, 0f, 0.3f, 0.1f, 0f),
+        P("孝庄", "北魏孝庄帝", Upper, FamilyMartial, "兵甲亟作曰庄；慈惠爱亲曰孝", 0.4f, 0.3f, 0.5f, 0.2f, 0.1f, 0.3f, 0.1f, 0f),
+        P("孝惠", "汉惠帝", Upper, FamilyCivil, "柔质慈民曰惠；慈惠爱亲曰孝", 0.1f, 0.6f, 0f, 0f, 0.5f, 0.5f, 0.2f, 0f),
+        P("孝明", "汉明帝", Upper, FamilyCivil, "照临四方曰明；慈惠爱亲曰孝", 0.2f, 0.5f, 0.1f, 0f, 0.4f, 0.5f, 0.2f, 0f),
+        P("孝章", "汉章帝", Upper, FamilyCivil, "法度大明曰章；慈惠爱亲曰孝", 0.1f, 0.6f, 0.1f, 0.2f, 0.4f, 0.4f, 0.2f, 0f),
+        P("简文", "晋简文帝", Upper, FamilyCivil, "平易不訾曰简；慈惠爱民曰文", 0.1f, 0.4f, 0f, 0f, 0.5f, 0.5f, 0.2f, 0f),
+        P("孝安", "汉安帝", Upper, FamilySteady, "好和不争曰安；慈惠爱亲曰孝", 0.1f, 0.4f, 0f, 0f, 0.5f, 0.4f, 0.3f, 0.1f),
+        P("孝顺", "汉顺帝", Upper, FamilySteady, "慈和遍服曰顺；慈惠爱亲曰孝", 0.1f, 0.4f, 0f, 0f, 0.5f, 0.4f, 0.3f, 0.1f),
+        P("孝献", "汉献帝", Middle, FamilyCivil, "聪明睿智曰献；慈惠爱亲曰孝", 0f, 0.2f, 0f, 0f, 0.3f, 0.2f, 0.1f, 0.2f),
+        P("孝和", "汉和帝", Middle, FamilySteady, "柔远能迩曰和；慈惠爱亲曰孝", 0f, 0.2f, 0f, 0f, 0.4f, 0.3f, 0.1f, 0f),
+        P("孝质", "汉质帝", Middle, FamilySteady, "名实不爽曰质；慈惠爱亲曰孝", 0f, 0.1f, 0f, 0f, 0.2f, 0.2f, 0.1f, 0.2f),
     };
 
     // ── 派生双谥的构词表 ────────────────────────────────────────────────
@@ -289,6 +322,43 @@ internal static class ReignScore
     internal static int WordCount { get { return Words.Length; } }
     internal static int PairCount { get { return Pairs.Length; } }
 
+    /// <summary>本轮补典的单字（皆有出处）。用例与文档据此逐字核对，旧字不动。</summary>
+    internal static readonly string[] AttestedAdditions = { "灵", "伤", "神", "考", "胡" };
+
+    /// <summary>单谥字的出处；旧字未单列出处，返回空串。</summary>
+    internal static string WordSource(string pWord)
+    {
+        if (string.IsNullOrEmpty(pWord)) return string.Empty;
+        for (int i = 0; i < Words.Length; i++)
+        {
+            if (Words[i].Word == pWord) return Words[i].Source ?? string.Empty;
+        }
+        return string.Empty;
+    }
+
+    /// <summary>某一档的全部单谥字，用例用来验「新字确实进了这一档」。</summary>
+    internal static string[] WordsInGrade(int pGrade)
+    {
+        List<string> words = new List<string>();
+        for (int i = 0; i < Words.Length; i++)
+        {
+            if (Words[i].Grade == pGrade) words.Add(Words[i].Word);
+        }
+        return words.ToArray();
+    }
+
+    /// <summary>有典双谥的第 i 条文字；越界返回空串。</summary>
+    internal static string PairText(int pIndex)
+    {
+        return pIndex >= 0 && pIndex < Pairs.Length ? Pairs[pIndex].Text : string.Empty;
+    }
+
+    /// <summary>有典双谥的第 i 条史实出处；越界返回空串。</summary>
+    internal static string PairSource(int pIndex)
+    {
+        return pIndex >= 0 && pIndex < Pairs.Length ? Pairs[pIndex].Source : string.Empty;
+    }
+
     internal static int UpperCount { get { return Count(Upper); } }
     internal static int MiddleCount { get { return Count(Middle); } }
     internal static int LowerCount { get { return Count(Lower); } }
@@ -325,6 +395,23 @@ internal static class ReignScore
         };
     }
 
+    /// <summary>
+    /// 补典用构造：族与出处都显式写死，不经 FamilyOfWord 猜。新增字只停在这一层，
+    /// 旧 W() 保持原样——一个字族归属若改了，旧朝的谥号会整批重排，那是不该有的回归。
+    /// </summary>
+    private static PosthumousWord A(string pWord, int pGrade, int pFamily, string pPhrase, string pSource, params float[] pWeights)
+    {
+        return new PosthumousWord
+        {
+            Word = pWord,
+            Grade = pGrade,
+            Family = pFamily,
+            Phrase = pPhrase,
+            Source = pSource,
+            Weights = pWeights,
+        };
+    }
+
     // 双谥的准入：每个名号都绑着它当年凭什么得这两个字。只看点积会让权重大的名号通吃
     // （「光武」会盖住所有武功之主），所以先过一遍史实门槛，再比贴合度。
     private static bool Gate(string pText, ReignMetrics m)
@@ -356,6 +443,21 @@ internal static class ReignScore
             case "悼襄": return m.realm >= 0.2f && m.war <= 0f;
             case "孝平": return m.peace >= 0.4f;
             case "孝哀": return m.disaster >= 0.2f;
+            // 本轮补的十三条有典双谥：每条都绑史实，门槛按各自得谥的缘由定。
+            // 门槛同时保证它们只在旧条目用尽、或事功确实另成一路时才顶上，不打乱旧用例的定谥。
+            case "宣武": return m.realm >= 0.6f && m.war >= 0.5f;                   // 北魏宣武帝：拓边兼大捷
+            case "武烈": return m.realm >= 0.5f && m.war >= 0.45f;                  // 吴武烈帝：创业未半而武功著
+            case "孝桓": return m.people >= 0.25f && m.war >= 0.1f && m.war <= 0.5f; // 汉桓帝：承平之世小有边功
+            case "孝庄": return m.war >= 0.3f && m.war <= 0.5f;                    // 北魏孝庄帝：有战功而无大辟地
+            case "孝惠": return m.people >= 0.2f && m.war <= 0.05f && m.tenure < 0.6f && m.legitimacy >= 0.6f; // 汉惠帝：守成早世
+            case "孝明": return m.realm >= 0.15f && m.war >= 0.2f && m.peace >= 0.2f; // 汉明帝：拓边而能息兵
+            case "孝章": return m.people >= 0.3f && m.casualty >= 0.15f && m.peace >= 0.3f; // 汉章帝：户口蕃息
+            case "简文": return m.people >= 0.15f && m.war <= 0f && m.tenure <= 0.4f && m.legitimacy >= 0.5f; // 晋简文帝：在位短而无兵事
+            case "孝安": return m.peace >= 0.5f && m.disaster >= 0.15f && m.war <= 0.1f; // 汉安帝：和议与灾异并见
+            case "孝顺": return m.peace >= 0.55f && m.disaster >= 0.1f && m.people >= 0.1f; // 汉顺帝：偏安而户口不失
+            case "孝献": return m.legitimacy <= 0.1f;                              // 汉献帝：失国之势
+            case "孝和": return m.peace >= 0.4f && m.war <= 0.05f && m.disaster <= 0.1f; // 汉和帝：守成无兵
+            case "孝质": return m.disaster >= 0.3f && m.legitimacy <= 0.3f;        // 汉质帝：幼冲遇变
             default: return true;
         }
     }
@@ -734,7 +836,8 @@ internal static class ReignScore
     /// <summary>中谥只走汉制「孝某」一种配法，下谥一律单谥，其余按主评字所属族取前缀表。</summary>
     private static string[] PrefixesFor(string pWord, int pGrade)
     {
-        if (pGrade == Middle) return pWord == "孝" ? null : SinglePrefix;
+        // 中谥只给能作主评的字配「孝」；神这类补典字只作单谥，不造「孝神」。
+        if (pGrade == Middle) return pWord == "孝" || !Contains(SteadySuffixes, pWord) ? null : SinglePrefix;
         if (pGrade != Upper) return null;
         if (Contains(MartialSuffixes, pWord)) return MartialPrefixes;
         if (pWord == "文") return CivilPrefixesForWen;
@@ -757,6 +860,12 @@ internal static class ReignScore
     }
 
     /// <summary>这个字在不在字库里（用例据此验证派生双谥的两个字都有谥法解）。</summary>
+    /// <summary>某个字能配出的派生前缀；不能作主评时为空。用例据此把所有派生号一次占掉，单字与双谥的边界才验得干净。</summary>
+    internal static string[] Prefixes(string pWord, int pGrade)
+    {
+        return PrefixesFor(pWord, pGrade);
+    }
+
     internal static bool HasWord(string pWord)
     {
         return PhraseOf(pWord).Length > 0;

@@ -46,7 +46,7 @@ internal static class ReignTitling
 
     /// <summary>
     /// 直系继统偏好的宗号。史书上一朝之内庙号不重复（唐有高祖、太宗、高宗、中宗、睿宗、玄宗……），
-    /// 所以这里给足四十八个位子，按偏好序取第一个没被本王朝用过的。
+    /// 所以按偏好序取第一个没被本王朝用过的。旧池四十八位，按「一朝六十位」算太紧，本轮补到六十二位。
     /// </summary>
     private static readonly string[] DirectTemples =
     {
@@ -54,7 +54,12 @@ internal static class ReignTitling
         "理宗", "度宗", "端宗", "恭宗", "顺宗", "德宗", "文宗", "武宗", "睿宗", "玄宗",
         "代宗", "成宗", "定宗", "康宗", "庄宗", "明宗", "昭宗", "哀宗", "熙宗", "毅宗",
         "怀宗", "简宗", "思宗", "义宗", "兴宗", "崇宗", "景宗", "襄宗", "裕宗", "哲宗",
-        "徽宗", "钦宗", "世宗", "中宗", "太宗", "仁宗", "孝宗", "英宗"
+        "徽宗", "钦宗", "世宗", "中宗", "太宗", "仁宗", "孝宗", "英宗",
+        // 本轮补池：十四位历代实有的宗号，一宗一朝，不作拟名——
+        // 唐懿宗/僖宗、宋真宗、金章宗、辽圣宗/道宗、明熹宗、
+        // 西夏桓宗/惠宗/献宗、南明安宗/绍宗、汉赵烈宗、南唐元宗。
+        "真宗", "懿宗", "僖宗", "章宗", "圣宗", "道宗", "熹宗", "桓宗", "惠宗",
+        "安宗", "绍宗", "献宗", "烈宗", "元宗"
     };
 
     /// <summary>旁支入继偏好「世宗、仁宗、孝宗」这一路——史书上入继大统者多称世宗、孝宗、仁宗。</summary>
@@ -64,8 +69,40 @@ internal static class ReignTitling
         "徽宗", "钦宗", "光宗", "宁宗", "理宗", "度宗", "端宗", "恭宗", "显宗", "顺宗",
         "德宗", "文宗", "武宗", "睿宗", "玄宗", "肃宗", "代宗", "成宗", "定宗", "康宗",
         "庄宗", "明宗", "昭宗", "哀宗", "熙宗", "毅宗", "怀宗", "简宗", "敬宗", "思宗",
-        "义宗", "兴宗", "崇宗", "景宗", "襄宗", "裕宗", "太宗", "高宗"
+        "义宗", "兴宗", "崇宗", "景宗", "襄宗", "裕宗", "太宗", "高宗",
+        // 与直系同补十四位实有宗号，两池仍同一字集、只差偏好次序。
+        "真宗", "懿宗", "僖宗", "章宗", "圣宗", "道宗", "熹宗", "桓宗", "惠宗",
+        "安宗", "绍宗", "献宗", "烈宗", "元宗"
     };
+
+    // ── 跨池兜底 ────────────────────────────────────────────────────────
+    // 旧口径（D42）是「偏好池用尽就从首位重来，宁可重号也不编不存在的庙号」。
+    // 本包改成跨池借位：偏好池用尽后，从全朝可用庙号里取第一个没用过的——
+    // 先宗号后祖号，全是历代实有之号。宁可让第六十三位直系借一个祖号，也不重号。
+    private static readonly string[] FallbackTemples = BuildFallbackTemples();
+
+    /// <summary>全朝可用庙号：按礼制顺序（开国、复国、第二世、直系、旁支）去重排定，次序固定以保证可复算。</summary>
+    private static string[] BuildFallbackTemples()
+    {
+        List<string> all = new List<string>();
+        AddFallback(all, FounderTemples);
+        AddFallback(all, RestoredTemples);
+        AddFallback(all, SecondTemples);
+        AddFallback(all, DirectTemples);
+        AddFallback(all, CollateralTemples);
+        return all.ToArray();
+    }
+
+    private static void AddFallback(List<string> pAll, string[] pPool)
+    {
+        for (int i = 0; i < pPool.Length; i++) if (!pAll.Contains(pPool[i])) pAll.Add(pPool[i]);
+    }
+
+    /// <summary>一朝不重号的庙号总数（各池去重后的并集）。用例与文档据此核对容量。</summary>
+    internal static int TempleCapacity
+    {
+        get { return FallbackTemples.Length; }
+    }
 
     /// <summary>本王朝已用过的年号。</summary>
     internal static HashSet<string> UsedEras(KingdomLedger pLedger)
@@ -136,16 +173,20 @@ internal static class ReignTitling
     {
         if (pRecord == null) return string.Empty;
 
+        string[] pool;
         if (pRecord.dynastyGeneration <= 1)
         {
-            return pRecord.restored
-                ? FirstFree(pUsed, RestoredTemples)
-                : FirstFree(pUsed, FounderTemples);
+            pool = pRecord.restored ? RestoredTemples : FounderTemples;
         }
+        else if (pRecord.restored) pool = RestoredTemples;
+        else if (pRecord.dynastyGeneration == 2) pool = SecondTemples;
+        else pool = IsCollateral(pRecord.relation) ? CollateralTemples : DirectTemples;
 
-        if (pRecord.restored) return FirstFree(pUsed, RestoredTemples);
-        if (pRecord.dynastyGeneration == 2) return FirstFree(pUsed, SecondTemples);
-        return FirstFree(pUsed, IsCollateral(pRecord.relation) ? CollateralTemples : DirectTemples);
+        string name = FirstFree(pUsed, pool);
+        // 偏好池用尽才跨池借位：单池满意味着一朝已有六十余位同类型君主，
+        // 此时借一个全朝未用的实有庙号，胜过重号。
+        if (pUsed != null && pUsed.Contains(name)) name = FirstFree(pUsed, FallbackTemples);
+        return name;
     }
 
     internal static string Temple(ReignRecord pRecord)

@@ -79,6 +79,11 @@ namespace SuccessionSim
             RunLineageTextScenarios();
             RunLineageTermsScenarios();
             RunLineageRelationScenarios();
+            RunBranchFilterScenarios();
+            RunLaneAllocatorScenarios();
+            RunSiblingSetScenarios();
+            RunChronicleTextScenarios();
+            RunKinRelationsScenarios();
             RunReignStatsScenarios();
             RunClanLineageScenarios();
 

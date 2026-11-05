@@ -82,55 +82,55 @@
 
 **Files:** Create `Code/Utils/BranchFilter.cs`；Modify `Code/UI/ClanLineageCanvas.cs`（工具区加开关、`ApplyFocus` 前插过滤）。
 
-- [ ] 纯逻辑：`BranchFilter.Descendants(graph, rootId)` 返回 root 的直系后代集合；`BranchFilter.LineToFounder(graph, id, founderId)` 返回该节点的父链；`BranchFilter.Isolate(graph, scope, id)` 返回 `子集 + 边`（只留两端都在集合内的边）。
-- [ ] UI：工具区第三行加「只看此支」开关（`UiKit.Plate`，激活态金色描边）。开启后 `_scope` 换成 `Isolate` 结果，状态行显示「单支 · N 人 · 第 X 世起」，再点一次恢复全族。
-- [ ] 与折叠共存：先 `Isolate` 再 `ClanLineageCollapse.Apply`（顺序不能反，否则额度按错误人数算）。
-- [ ] 单测：`Tools/sim/BranchFilterSim.cs` 8 条（含：根自己、无子、孙子跨层、旁支不进集合、边不悬空、路径含焦点、路径到始祖、空图）。
-- [ ] 校验 + 提交：`世系图：只看此支（直线后代 + 到始祖的路径）`。
+- [x] 纯逻辑：`BranchFilter.Descendants(graph, rootId)` 返回 root 的直系后代集合；`BranchFilter.LineToFounder(graph, id, founderId)` 返回该节点的父链；`BranchFilter.Isolate(graph, scope, id)` 返回 `子集 + 边`（只留两端都在集合内的边）。
+- [x] UI：工具区第三行加「只看此支」开关（`UiKit.Plate`，激活态金色描边）。开启后 `_scope` 换成 `Isolate` 结果，状态行显示「单支 · N 人 · 第 X 世起」，再点一次恢复全族。
+- [x] 与折叠共存：先 `Isolate` 再 `ClanLineageCollapse.Apply`（顺序不能反，否则额度按错误人数算）。
+- [x] 单测：`Tools/sim/BranchFilterSim.cs` 8 条（含：根自己、无子、孙子跨层、旁支不进集合、边不悬空、路径含焦点、路径到始祖、空图）。
+- [x] 校验 + 提交：`世系图：只看此支（直线后代 + 到始祖的路径）`。
 
 ## Task 5: 连线不重叠（「不同线叠在一块」）
 
 **Files:** Create `Code/Utils/LaneAllocator.cs`；Modify `Code/UI/ClanLineageCanvas.BuildIndexes/DrawSiblingGroup`（`:880-960`）。
 
-- [ ] 纯逻辑：`LaneAllocator.Allocate(List<(float minX, float maxX, float preferredY)> groups, float top, float bottom, float gap)`：按 `preferredY` 从下往上、按 x 左缘排序做贪心；同一 y 上 x 区间不重叠的两组可共用轨道；每条轨道 `gap = 6`。返回每组实际 y。
-- [ ] 现状问题：`DrawSiblingGroup` 的 `bus = clamp(top - 14 - pRung*10)` 只有 3 档（`i % 3`），第 4 组起必然与前面某组同 y 且 x 重叠 → 用户看到的「并拢」。改为全层统一分配轨道。
-- [ ] 竖直段只在子节点 x 处从本轨道落到卡片顶；父到横线的竖段同理，**禁止竖线穿过别人的轨道区间**。
-- [ ] 单测：`Tools/sim/LaneAllocatorSim.cs` 10 条：三组不重叠、五组各占轨、区间可共用、轨道间距 6、数量多于可用轨道时压缩、空输入、单组、逆序输入结果稳定、贴合 top/bottom、结果可复现。
-- [ ] 校验 + 提交：`世系图：横向连线按轨道分配，不再并线`。
+- [x] 纯逻辑：`LaneAllocator.Allocate(List<(float minX, float maxX, float preferredY)> groups, float top, float bottom, float gap)`：按 `preferredY` 从下往上、按 x 左缘排序做贪心；同一 y 上 x 区间不重叠的两组可共用轨道；每条轨道 `gap = 6`。返回每组实际 y。
+- [x] 现状问题：`DrawSiblingGroup` 的 `bus = clamp(top - 14 - pRung*10)` 只有 3 档（`i % 3`），第 4 组起必然与前面某组同 y 且 x 重叠 → 用户看到的「并拢」。改为全层统一分配轨道。
+- [x] 竖直段只在子节点 x 处从本轨道落到卡片顶；父到横线的竖段同理，**禁止竖线穿过别人的轨道区间**。
+- [x] 单测：`Tools/sim/LaneAllocatorSim.cs` 10 条：三组不重叠、五组各占轨、区间可共用、轨道间距 6、数量多于可用轨道时压缩、空输入、单组、逆序输入结果稳定、贴合 top/bottom、结果可复现。
+- [x] 校验 + 提交：`世系图：横向连线按轨道分配，不再并线`。
 
 ## Task 6: 兄弟姐妹开关（用户明确要在宗族世系里加）
 
 **Files:** Create `Code/Utils/SiblingSet.cs`；Modify `Code/UI/ClanLineageCanvas.cs`（工具区开关 + 高亮）。
 
-- [ ] 纯逻辑：`SiblingSet.Of(graph, actorId)` 取同父或同母的其它子女，按 `BirthOrder` 升序，返回 `(id, rank, isMale)` 列表；同父异母要标 `庶`。
-- [ ] UI：工具区加「兄弟姐妹」开关；开启且有焦点时，把兄弟姐妹并入视野（与既有 `_scope` 求并集），卡片描边改藕荷色 `(0.87,0.62,0.70)` 并在身份行标「兄/弟/姊/妹」。焦点本身保持金框。
-- [ ] 关闭开关即回到原视野（不重建窗口，只重算 scope）。
-- [ ] 单测：`Tools/sim/SiblingSetSim.cs` 7 条（同父同母、同父异母标庶、无兄弟姐妹、排行序、死者也在集合、跨族不入、空图）。
-- [ ] 校验 + 提交：`世系图：兄弟姐妹开关（旁系高亮 + 庶出标注）`。
+- [x] 纯逻辑：`SiblingSet.Of(graph, actorId)` 取同父或同母的其它子女，按 `BirthOrder` 升序，返回 `(id, rank, isMale)` 列表；同父异母要标 `庶`。
+- [x] UI：工具区加「兄弟姐妹」开关；开启且有焦点时，把兄弟姐妹并入视野（与既有 `_scope` 求并集），卡片描边改藕荷色 `(0.87,0.62,0.70)` 并在身份行标「兄/弟/姊/妹」。焦点本身保持金框。
+- [x] 关闭开关即回到原视野（不重建窗口，只重算 scope）。
+- [x] 单测：`Tools/sim/SiblingSetSim.cs` 7 条（同父同母、同父异母标庶、无兄弟姐妹、排行序、死者也在集合、跨族不入、空图）。
+- [x] 校验 + 提交：`世系图：兄弟姐妹开关（旁系高亮 + 庶出标注）`。
 
 ## Task 7: 本纪整屏窗口（**独立**，不与传承核查合并）
 
 **Files:** Create `Code/UI/ChronicleWindow.cs`、`Code/Utils/ChronicleText.cs`；Modify `Code/UI/KingdomLineageTab.cs`（页签顶部加「本纪」入口按钮）。
 
-- [ ] 数据：`LineageReport.Build(...)` 已给出 `LedgerRow` 的 `realm/regnal/era/posthumousReason/events/reignUntil/reigning/startCities/endCities/...`；本任务**只读**，不改账本。
-- [ ] 卷首（沿用样式稿）：标题「{国号}本纪」，右上一枚朱印「宗正之印」；卷首统计一行 `国 X　氏 Y　世 N 主　年 M　城 C　民 P`（`ChronicleText.Headline(summary)` 纯函数）。
-- [ ] 四键：`展开全卷`（全部卷展开编年）、`收起`（只留卷头）、`标注`（显示/隐藏谥法判据与法理注）、`导出本纪`（写存档目录 `chronicle-{国号}.txt`，复用 `LineageReport.Export` 的编年段）。
-- [ ] 每任一卷：`一世 · 太祖武皇帝 · 承光 · 1-24 年 · 在位 24 年 · 首任`，下挂 `events` 逐年行（`元年　王即位，改元承光…`）；`restored/权领` 走「附卷」样式（暗红底、标「非太祖后」）。
-- [ ] 滚动：整页 `ScrollRect` + `RectMask2D`（复用 `ClanScrollList` 的三层结构，别自己写滚轮）。
-- [ ] 入口：`KingdomLineageTab` 页签里加一个 `本纪` 按钮（放在「导出文本」上方一行），点击 `ChronicleWindow.Open(kingdom)`；**不改**传承核查现有行结构。
-- [ ] 单测：`Tools/sim/ChronicleTextSim.cs` 6 条（卷首统计无数据时写「失载」、元年行、改元行、附卷标记、空事件、事件按年排序）。
-- [ ] 校验 + 提交：`本纪：独立整屏窗口（卷首/朱印/四键/逐年编年/附卷）`。
+- [x] 数据：`LineageReport.Build(...)` 已给出 `LedgerRow` 的 `realm/regnal/era/posthumousReason/events/reignUntil/reigning/startCities/endCities/...`；本任务**只读**，不改账本。
+- [x] 卷首（沿用样式稿）：标题「{国号}本纪」，右上一枚朱印「宗正之印」；卷首统计一行 `国 X　氏 Y　世 N 主　年 M　城 C　民 P`（`ChronicleText.Headline(summary)` 纯函数）。
+- [x] 四键：`展开全卷`（全部卷展开编年）、`收起`（只留卷头）、`标注`（显示/隐藏谥法判据与法理注）、`导出本纪`（写存档目录 `chronicle-{国号}.txt`，复用 `LineageReport.Export` 的编年段）。
+- [x] 每任一卷：`一世 · 太祖武皇帝 · 承光 · 1-24 年 · 在位 24 年 · 首任`，下挂 `events` 逐年行（`元年　王即位，改元承光…`）；`restored/权领` 走「附卷」样式（暗红底、标「非太祖后」）。
+- [x] 滚动：整页 `ScrollRect` + `RectMask2D`（复用 `ClanScrollList` 的三层结构，别自己写滚轮）。
+- [x] 入口：`KingdomLineageTab` 页签里加一个 `本纪` 按钮（放在「导出文本」上方一行），点击 `ChronicleWindow.Open(kingdom)`；**不改**传承核查现有行结构。
+- [x] 单测：`Tools/sim/ChronicleTextSim.cs` 6 条（卷首统计无数据时写「失载」、元年行、改元行、附卷标记、空事件、事件按年排序）。
+- [x] 校验 + 提交：`本纪：独立整屏窗口（卷首/朱印/四键/逐年编年/附卷）`。
 
 ## Task 8: 人物家谱（含兄弟姐妹）
 
 **Files:** Create `Code/UI/KinWindow.cs`、`Code/Utils/KinRelations.cs`；Create `Code/Patches/UnitWindowKinPatch.cs`；Modify `Code/Patches` 注册（`ModClass` 扫描 `IPatch` 自动注册，无需改列表）。
 
-- [ ] 纯逻辑：`KinRelations.Of(actor)` 返回 `父亲/母亲/配偶(Actor.lover)/子女（按 BirthOrder）/兄弟姐妹/上三代父系`；全部带 `id + name + isMale + birth + death + rankText`。跨族（不同 clan）打 `cross` 标。
-- [ ] 窗口：360×430（样式稿 B）——身份行、上三代三行、焦点金卡、子女按排行两列、兄弟姐妹一行、配偶一行、底部两键「看整屏世系图」「定位此人」。
-- [ ] 入口：`UnitWindow` 右上角克隆 `iconFavorite` 那类小按钮（参考 `Mods/0.51.+数据流家庭树FamilyTree_0.4.0/.../Patch/PatchUnitWindow.cs`），点击 `KinWindow.Open(actor)`。
-- [ ] 生育/死亡未知写 `?`（`KinNode.UNKNOWN_BIRTH == int.MinValue`，别直接打印）。
-- [ ] 单测：`Tools/sim/KinRelationsSim.cs` 9 条（全空、只有父、只有母、父母异族、子女排行序、兄弟姐妹含庶出、配偶在、死者仍在谱、跨族标）。
-- [ ] 校验 + 提交：`人物家谱：上三代/焦点/子女排行/兄弟姐妹/配偶 + 人物窗口入口`。
+- [x] 纯逻辑：`KinRelations.Of(actor)` 返回 `父亲/母亲/配偶(Actor.lover)/子女（按 BirthOrder）/兄弟姐妹/上三代父系`；全部带 `id + name + isMale + birth + death + rankText`。跨族（不同 clan）打 `cross` 标。
+- [x] 窗口：360×430（样式稿 B）——身份行、上三代三行、焦点金卡、子女按排行两列、兄弟姐妹一行、配偶一行、底部两键「看整屏世系图」「定位此人」。
+- [x] 入口：`UnitWindow` 右上角克隆 `iconFavorite` 那类小按钮（参考 `Mods/0.51.+数据流家庭树FamilyTree_0.4.0/.../Patch/PatchUnitWindow.cs`），点击 `KinWindow.Open(actor)`。
+- [x] 生育/死亡未知写 `?`（`KinNode.UNKNOWN_BIRTH == int.MinValue`，别直接打印）。
+- [x] 单测：`Tools/sim/KinRelationsSim.cs` 9 条（全空、只有父、只有母、父母异族、子女排行序、兄弟姐妹含庶出、配偶在、死者仍在谱、跨族标）。
+- [x] 校验 + 提交：`人物家谱：上三代/焦点/子女排行/兄弟姐妹/配偶 + 人物窗口入口`。
 
 ## Task 9: 大宗小宗语义配色（「颜色完全混乱」）
 
@@ -147,10 +147,10 @@
 
 **Files:** Modify `Code/UI/ClanLineageWindow.cs`；Modify `docs/{DECISIONS,HANDOVER,BACKLOG}.md`；两份 `.workbuddy/memory/2026-11-05.md`。
 
-- [ ] `ClanLineageWindow.Build` 改走 `UiWindow`，删除自绘遮罩/框/标题/关闭；工具区随内容区高度重算（`ChromeHeight` 仍 92）。
-- [ ] 文档：DECISIONS 追加一条（为什么本纪独立、为什么不再用每族随机色、轨道分配算法）；HANDOVER 加一行表格；BACKLOG 更新条目与末行统计。
-- [ ] 全量校验 `run-checks.ps1` 退出 0；`verify-build.ps1` 0 warning。
-- [ ] 提交并提示用户重启游戏。
+- [x] `ClanLineageWindow.Build` 改走 `UiWindow`，删除自绘遮罩/框/标题/关闭；工具区随内容区高度重算（`ChromeHeight` 仍 92）。
+- [x] 文档：DECISIONS 追加一条（为什么本纪独立、为什么不再用每族随机色、轨道分配算法）；HANDOVER 加一行表格；BACKLOG 更新条目与末行统计。
+- [x] 全量校验 `run-checks.ps1` 退出 0；`verify-build.ps1` 0 warning。
+- [x] 提交并提示用户重启游戏。
 
 ---
 
@@ -169,3 +169,10 @@
 ## 并行施工建议（另一个会话能干什么）
 
 见对话里的答复：把**数据与文案层**切给第二个会话（编年事件种类、谥法/庙号考据扩充、导出器、用例），它在独立 `git worktree` 里干活，不碰 `Code/UI/**`、不碰 `Locales/**`、不运行 `Tools/build`，合并时由主线跑全量校验。
+
+## 完成情况（2026-11-05 收尾）
+
+- T1–T9 全部完成；提交分两批：D44（T1/T2/T3/T9）与 D45（T4–T8）。
+- T7「右上一枚朱印宗正之印」作废：用户 m06845 要求去掉所有朱印，本纪窗口只留文字标记。
+- T8 入口改方案：原版人物面板自带家谱页（`UnitWindow._button_genealogy_tab` + `UnitGenealogyElement`），改为 Harmony 挂 `UnitGenealogyElement.showContent` 后置加一枚「家谱」键，不再克隆 `iconFavorite`（坐标不可靠）。
+- 本纪四个开关里的「导出本纪」直接复用 `LineageReport.Export` 的编年段，不另写导出器。

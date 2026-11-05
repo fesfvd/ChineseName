@@ -58,6 +58,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private readonly Dictionary<long, long> _parentOf = new Dictionary<long, long>();
     private readonly Dictionary<long, LineageParentKind> _parentKind = new Dictionary<long, LineageParentKind>();
     private readonly Dictionary<long, List<long>> _childrenOf = new Dictionary<long, List<long>>();
+    // 「只看此支」「兄弟姐妹」两个开关。前者把视野收到某人的后代加回始祖的那条路径，
+    // 后者把同父或同母的同胞并进视野并描藕荷边；两个都在 scope 建好之后立刻裁剪，
+    // 于是折叠仍然作用在「已经筛过的这一群人」上，而不是先折叠再筛。
+    private bool _branchOnly;
+    private long _branchRoot = -1L;
+    private bool _siblingsOn;
+    private readonly Dictionary<long, string> _siblingTerms = new Dictionary<long, string>();
+    private Button _branchButton;
+    private Button _siblingButton;
     // 每条谱系层左侧的「上 N 代 / 焦点 / 下 N 代」标签（见 RenderLayerLabels）。
     private readonly Dictionary<int, Vector3> _layerBands = new Dictionary<int, Vector3>();
     private readonly List<Text> _layerLabels = new List<Text>();
@@ -231,13 +240,18 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         MakeButton(pHost, "+", (w + 4f) * 4f, 24f, w,
             delegate { ZoomAt(_viewport.rect.size * 0.5f, _zoom * 1.25f); });
 
-        int columns = pWindowButton ? 4 : 3;
+        int columns = pWindowButton ? 6 : 5;
         float q = (pWidth - 4f * (columns - 1)) / columns;
         MakeButton(pHost, L("cn_lineage_more_up", "上代+"), 0f, 48f, q, delegate { Expand(1, 0); });
         MakeButton(pHost, L("cn_lineage_more_down", "下代+"), q + 4f, 48f, q, delegate { Expand(0, 1); });
         MakeButton(pHost, L("cn_lineage_locate_selected", "定位所选"), (q + 4f) * 2f, 48f, q, LocateSelected);
+        // 两个开关要能改配色（开着描金、关着素面），所以走 ClanPanelUi.Plate 拿回 Button。
+        _branchButton = ClanPanelUi.Plate(pHost, "cn_lineage_branch", L("cn_lineage_branch", "只看此支"),
+            (q + 4f) * 3f, 48f, q, 20f, ToggleBranch, ClanPanelUi.TextColor);
+        _siblingButton = ClanPanelUi.Plate(pHost, "cn_lineage_siblings", L("cn_lineage_siblings", "兄弟姐妹"),
+            (q + 4f) * 4f, 48f, q, 20f, ToggleSiblings, ClanPanelUi.TextColor);
         if (pWindowButton)
-            MakeButton(pHost, L("cn_lineage_large", "放大"), (q + 4f) * 3f, 48f, q,
+            MakeButton(pHost, L("cn_lineage_large", "放大"), (q + 4f) * 5f, 48f, q,
                 delegate { if (_openWindow != null) _openWindow(); });
 
         // 焦点说明只留一行，长的部分截断；它本来就只是「我现在看的是谁」的提示。
@@ -289,6 +303,14 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         }
         _overview = false;
         _scope = null;
+        if (!same)
+        {
+            // 换族时两个开关都归位：上一族的「单支」根在新族里根本不存在。
+            _branchOnly = false;
+            _branchRoot = -1L;
+            _siblingsOn = false;
+            _siblingTerms.Clear();
+        }
         _searchIds.Clear();
         _names.Clear();
         HashSet<long> ids = new HashSet<long>();
@@ -602,6 +624,9 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         _focusId = pId;
         _selected = pId;
         _overview = false;
+        // 单支模式跟着焦点走：点了别人，这一支就以他为根重算，
+        // 否则新焦点可能落在旧支的视野外，点完只剩一张空图。
+        if (_branchOnly) _branchRoot = pId;
         ApplyFocus(false);
         CenterOn(pId);
         Describe(pId);
@@ -626,6 +651,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         _focusId = id;
         _selected = id;
         _overview = false;
+        if (_branchOnly) _branchRoot = id;
         ApplyFocus(false);
         CenterOn(id);
         Describe(id);
@@ -663,6 +689,11 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         else
         {
             _scope = ClanLineageScope.Build(_graph, _focusId, _focusUp, _focusDown);
+            // 先并同胞、再收单支：两个开关同时开着时，「只看此支」是最终边界，
+            // 兄弟姐妹只在同一支内才留得下来——否则旁系同胞会把单支重新撑成一大片。
+            IncludeSiblings(_scope);
+            if (_branchOnly && _branchRoot >= 0L)
+                _scope = BranchFilter.Filter(_scope, BranchFilter.Branch(_graph, _branchRoot, _graph.founderId));
             // 先排一次拿到「谁在第几层、x 在哪」，再按层裁掉距离焦点最远的人，
             // 最后用裁剪后的集合重排——「…」标记因此落在被折叠那群人的位置上。
             _layout = ClanLineageLayout.Build(_scope.nodes, _scope.edges, NodeWidth, LayerGap, 18f);
@@ -681,13 +712,83 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         }
         if (_layout.positions.Count > 0) _layout.height += extraHeight;
         RebuildRelationIndex();
+        RebuildSiblingTerms();
         BuildIndexes();
         ReleaseAll();
         UpdateFocusLabel();
+        StyleToggles();
         _dirty = true;
         if (!pFit) return;
         if (_viewport != null && _viewport.rect.width > 1f && _viewport.rect.height > 1f) Fit();
         else _fitPending = true;
+    }
+
+    /// <summary>
+    /// 把同父或同母的同胞并进视野。哥哥姐姐本来就在焦点同一层，
+    /// 但 scope 的「上 N 代 / 下 N 代」只沿父系与子代走，同胞的子女也在外面；
+    /// 这里只补同胞本人与他们到父母的边，不加他们的后代——那是「只看此支」的活。
+    /// </summary>
+    private void IncludeSiblings(ClanLineageScope pScope)
+    {
+        if (!_siblingsOn || _graph == null || pScope == null || _focusId < 0L) return;
+        List<SiblingEntry> siblings = SiblingSet.Of(_graph, _focusId);
+        if (siblings.Count == 0) return;
+        bool added = false;
+        foreach (SiblingEntry sibling in siblings)
+            if (pScope.nodes.Add(sibling.id)) added = true;
+        if (!added) return;
+        foreach (ClanLineageEdge edge in _graph.edges)
+            if (pScope.nodes.Contains(edge.parentId) && pScope.nodes.Contains(edge.childId) && !pScope.edges.Contains(edge))
+                pScope.edges.Add(edge);
+    }
+
+    /// <summary>记下每个同胞该写「兄/弟/姊/妹」（庶出加庶），卡片身份行要用。</summary>
+    private void RebuildSiblingTerms()
+    {
+        _siblingTerms.Clear();
+        if (!_siblingsOn || _graph == null || _focusId < 0L) return;
+        foreach (SiblingEntry sibling in SiblingSet.Of(_graph, _focusId))
+            _siblingTerms[sibling.id] = SiblingSet.Term(sibling);
+    }
+
+    /// <summary>只看此人这一支：他的全部后代 + 他到始祖的父系路径。再点一次回到常规视野。</summary>
+    private void ToggleBranch()
+    {
+        if (_graph == null) return;
+        _branchOnly = !_branchOnly;
+        _branchRoot = _focusId;
+        if (_branchOnly)
+        {
+            ApplyFocus(false);
+            CenterOn(_focusId);
+        }
+        else ApplyFocus(true);
+    }
+
+    /// <summary>兄弟姐妹开关。关掉就回原视野，窗口不重建。</summary>
+    private void ToggleSiblings()
+    {
+        if (_graph == null) return;
+        _siblingsOn = !_siblingsOn;
+        ApplyFocus(false);
+        if (_siblingsOn) Fit();
+        else CenterOn(_focusId);
+    }
+
+    /// <summary>开着的开关描金、暗底；关着的保持素面。文案与底色都在这里改，别处不再复制。</summary>
+    private void StyleToggles()
+    {
+        StyleToggle(_branchButton, _branchOnly);
+        StyleToggle(_siblingButton, _siblingsOn);
+    }
+
+    private static void StyleToggle(Button pButton, bool pOn)
+    {
+        if (pButton == null) return;
+        Image plate = pButton.targetGraphic as Image;
+        if (plate != null) plate.color = pOn ? new Color(0.34f, 0.27f, 0.14f, 0.95f) : ClanPanelUi.LacquerColor;
+        Text label = pButton.GetComponentInChildren<Text>(true);
+        if (label != null) label.color = pOn ? ClanPanelUi.GoldColor : ClanPanelUi.TextColor;
     }
 
     /// <summary>把某一层再放出一批人（一批 = DefaultCap）。放到超过人数上限为止。</summary>
@@ -730,6 +831,10 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             text += " · " + string.Format(L("cn_lineage_hidden_children", "另有 {0} 位后代未显示"), hiddenChild);
         if (_collapse != null && _collapse.hiddenCount > 0)
             text += " · " + string.Format(L("cn_lineage_collapsed", "已折叠 {0} 人"), _collapse.hiddenCount);
+        if (_branchOnly && _branchRoot >= 0L)
+            text += " · " + string.Format(L("cn_lineage_branch_line", "单支 {0} 人"), _layout.positions.Count);
+        if (_siblingsOn && _siblingTerms.Count > 0)
+            text += " · " + string.Format(L("cn_lineage_sibling_line", "同胞 {0} 人"), _siblingTerms.Count);
         if (_missingFounder) text += " · " + L("cn_lineage_missing_founder", "始祖·资料缺失");
         _rootLabel.text = text;
     }
@@ -955,12 +1060,59 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             list.Add(pair.Key);
         }
 
-        // 父级按 x 排序，再按序给横线错开三级台阶；相邻两家的横线不会压成一条。
+        // 父级按 x 排序。横线不再用「i % 3」的三级台阶——第 4 组起必然并线。
+        // 先给每个多子父组算一个 desideratum（跨多宽、想离孩子多近），
+        // 交 LaneAllocator 统一分轨道：x 区间不重叠的可以共用一条，重叠的必须错开，
+        // 间距恒 6，于是堂亲的横线再也不会压在伯父家的横线上。
         _branchSlots.Clear();
         List<long> parents = new List<long>(groups.Keys);
         parents.Sort((a, b) => _layout.positions[a].x.CompareTo(_layout.positions[b].x));
+
+        List<LaneSpan> spans = new List<LaneSpan>();
+        Dictionary<long, int> spanOf = new Dictionary<long, int>();
+        float laneTop = float.MinValue;
+        float laneBottom = float.MaxValue;
+        foreach (long parentId in parents)
+        {
+            List<long> children = groups[parentId];
+            if (children.Count < 2) continue;
+            ClanLineagePosition parent = _layout.positions[parentId];
+            float top = float.MaxValue;
+            float minX = parent.x;
+            float maxX = parent.x;
+            foreach (long id in children)
+            {
+                ClanLineagePosition child = _layout.positions[id];
+                top = Mathf.Min(top, child.y - NodeHeight * 0.5f);
+                minX = Mathf.Min(minX, child.x);
+                maxX = Mathf.Max(maxX, child.x);
+            }
+            float low = Mathf.Max(parent.y + NodeHeight * 0.5f + 6f, 0f);
+            float high = Mathf.Max(low, top - 4f);
+            laneTop = Mathf.Max(laneTop, low);
+            laneBottom = Mathf.Min(laneBottom, high);
+            spanOf[parentId] = spans.Count;
+            spans.Add(new LaneSpan { minX = minX, maxX = maxX, preferredY = top - 14f });
+        }
+        if (laneBottom < laneTop) laneBottom = laneTop;
+        float[] lanes = LaneAllocator.Allocate(spans, laneTop, laneBottom, LaneAllocator.DefaultGap);
         for (int i = 0; i < parents.Count; i++)
-            DrawSiblingGroup(groups[parents[i]], parents[i], i % 3);
+        {
+            int span;
+            float bus;
+            if (!spanOf.TryGetValue(parents[i], out span)) { bus = 0f; }
+            else
+            {
+                // 轨道是全局排的，落到单个父组时还要夹回「自家父母底边与孩子顶边之间」，
+                // 否则一家的线可能跑到别家的代沟里去。
+                List<long> children = groups[parents[i]];
+                ClanLineagePosition parent = _layout.positions[parents[i]];
+                float top = float.MaxValue;
+                foreach (long id in children) top = Mathf.Min(top, _layout.positions[id].y - NodeHeight * 0.5f);
+                bus = Mathf.Clamp(lanes[span], parent.y + NodeHeight * 0.5f + 6f, top - 4f);
+            }
+            DrawSiblingGroup(groups[parents[i]], parents[i], bus);
+        }
 
         _nodeIndex = new SpatialIndex(_nodes);
         _lineIndex = new SpatialIndex(_lines);
@@ -991,7 +1143,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     /// 一个父级下的全部孩子：父 → 竖线下到横线，横线只跨自己这几个孩子，再逐个下到卡片顶边。
     /// 独子不画横线，直接一条折线连过去，省掉一格横线。
     /// </summary>
-    private void DrawSiblingGroup(List<long> pChildren, long pParentId, int pRung)
+    private void DrawSiblingGroup(List<long> pChildren, long pParentId, float pBus)
     {
         ClanLineagePosition parent = _layout.positions[pParentId];
         float parentBottom = parent.y + NodeHeight * 0.5f;
@@ -1027,9 +1179,9 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             maxX = Mathf.Max(maxX, child.x);
         }
 
-        // 横线高度：孩子顶边往上 14 / 24 / 34（三级台阶），夹在父母底边与孩子顶边之间，
-        // 保证既不穿卡片，也不贴到父母卡上。
-        float bus = Mathf.Clamp(top - 14f - pRung * 10f, parentBottom + 6f, top - 4f);
+        // 横线高度由 LaneAllocator 统一给定（pBus），这里只兜一次底：
+        // 保证既不穿卡片，也不贴到父母卡上。独子分支不走到这里，pBus 传 0 无影响。
+        float bus = Mathf.Clamp(pBus, parentBottom + 6f, top - 4f);
         AddSegment(new Vector2(parent.x, parentBottom), new Vector2(parent.x, bus), color);
         AddSegment(new Vector2(Mathf.Min(minX, parent.x), bus), new Vector2(Mathf.Max(maxX, parent.x), bus), color);
         foreach (long id in pChildren)
@@ -1087,10 +1239,16 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                     Actor actor = Live(id);
                     KinNode snapshot;
                     if (_graph.nodes.TryGetValue(id, out snapshot))
-                        node.Bind(id, actor, Name(id), Years(id, snapshot), NodeState(id, snapshot),
-                            Female(id, snapshot), Click);
+                    {
+                        string sibling;
+                        string state = NodeState(id, snapshot);
+                        if (_siblingTerms.TryGetValue(id, out sibling)) state = sibling + " · " + state;
+                        node.Bind(id, actor, Name(id), Years(id, snapshot), state,
+                            Female(id, snapshot), Click, _siblingTerms.ContainsKey(id));
+                    }
                     else
-                        node.Bind(id, actor, Name(id), string.Empty, string.Empty, Female(id, new KinNode()), Click);
+                        node.Bind(id, actor, Name(id), string.Empty, string.Empty, Female(id, new KinNode()), Click,
+                            _siblingTerms.ContainsKey(id));
                 }
                 _active.Add(id, node);
             }
@@ -1439,6 +1597,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
     private long _id;
     private Actor _actor;
     private Action<long> _click;
+    // 同胞用藕荷描边与旁人分开：宗法里兄弟同辈，但在「我要看这一房」的语境里必须先认出来。
+    private bool _sibling;
 
     internal static ClanLineageNode Create(Transform pParent, UiUnitAvatarElement pPrefab)
     {
@@ -1528,11 +1688,12 @@ internal sealed class ClanLineageNode : MonoBehaviour
     }
 
     internal void Bind(long pId, Actor pActor, string pName, string pYears, string pState, bool pFemale,
-                       Action<long> pClick)
+                       Action<long> pClick, bool pSibling = false)
     {
         _id = pId;
         _actor = pActor;
         _click = pClick;
+        _sibling = pSibling;
         _sex.gameObject.SetActive(true);
         _sex.sprite = SpriteTextureLoader.getSprite(pFemale ? "ui/Icons/iconFemale" : "ui/Icons/iconMale");
         _sex.color = pFemale ? new Color(0.87f, 0.62f, 0.70f, 0.95f) : new Color(0.55f, 0.73f, 0.86f, 0.95f);
@@ -1558,6 +1719,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _id = pId;
         _actor = null;
         _click = pClick;
+        _sibling = false;
         _name.fontSize = 16;
         _name.text = "…";
         _name.color = ClanPanelUi.GoldColor;
@@ -1581,6 +1743,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         }
 
         _outline.effectColor = pSelected || (_actor != null && _actor.isKing()) ? ClanPanelUi.GoldColor
+            : _sibling ? new Color(0.87f, 0.62f, 0.70f, 0.95f)
             : _actor == null ? Color.gray
             : _actor.isCityLeader() ? new Color(0.8f, 0.84f, 0.88f, 0.8f)
             : (_actor.clan != null && _actor.clan.getChief() == _actor) ? new Color(0.55f, 0.42f, 0.12f, 0.8f)

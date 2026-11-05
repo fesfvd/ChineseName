@@ -583,6 +583,13 @@ internal static class KingdomLineageTab
 
         AddFooter(width, "传承概况", summary.ShortText(), ClanPanelUi.MutedColor, null);
 
+        // 本纪：整屏卷轴。与这一页同源（LineageReport.Build），但当成史传读，不是核对表。
+        AddFooter(width, "本纪", "整屏卷轴 · 逐年编年", ClanPanelUi.GoldColor, delegate
+        {
+            if (_content == null) return;
+            ChronicleWindow.Open(SelectedMetas.selected_kingdom, _content.transform);
+        });
+
         AddFooter(width, "导出文本", "写入存档目录", ClanPanelUi.GoldColor, delegate
         {
             string path = LineageReport.Export(SelectedMetas.selected_kingdom);

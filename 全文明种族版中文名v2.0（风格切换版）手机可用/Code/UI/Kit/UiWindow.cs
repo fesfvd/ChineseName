@@ -29,6 +29,10 @@ namespace Chinese_Name.ui.kit
         private Canvas _canvas;
         private ScrollWindow _owner;
 
+        /// <summary>固定尺寸（&gt; 0 时生效）；0 表示铺满画布。</summary>
+        private float _fixedWidth;
+        private float _fixedHeight;
+
         /// <summary>框本体：调用方按需往里放内容，坐标以框左上角为原点。</summary>
         internal RectTransform Frame { get { return _frame; } }
 
@@ -43,6 +47,22 @@ namespace Chinese_Name.ui.kit
         /// 找不到画布返回 null，调用方按「开不了」处理即可。
         /// </summary>
         internal static UiWindow Open(Transform pAnchor, string pTitle, UnityAction pOnClose)
+        {
+            return Open(pAnchor, pTitle, pOnClose, 0f, 0f);
+        }
+
+        /// <summary>
+        /// 定尺窗：人物家谱这种「一张小谱」不该铺满屏幕，但壳、遮罩、标题牌仍要与其他浮层一致，
+        /// 所以复用同一个壳，只把框的尺寸收到 pWidth × pHeight（不超出画布）。
+        /// </summary>
+        internal static UiWindow OpenCard(Transform pAnchor, string pTitle, float pWidth, float pHeight,
+                                          UnityAction pOnClose)
+        {
+            return Open(pAnchor, pTitle, pOnClose, pWidth, pHeight);
+        }
+
+        private static UiWindow Open(Transform pAnchor, string pTitle, UnityAction pOnClose,
+                                     float pWidth, float pHeight)
         {
             if (pAnchor == null) return null;
             Canvas canvas = pAnchor.GetComponentInParent<Canvas>();
@@ -61,6 +81,8 @@ namespace Chinese_Name.ui.kit
             window._canvas = canvas;
             window._owner = pAnchor.GetComponentInParent<ScrollWindow>();
             window._onClose = pOnClose;
+            window._fixedWidth = pWidth;
+            window._fixedHeight = pHeight;
             window.Build(pTitle);
             return window;
         }
@@ -101,6 +123,8 @@ namespace Chinese_Name.ui.kit
 
             float frameWidth = Mathf.Max(240f, canvasWidth - Edge * 2f);
             float frameHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
+            if (_fixedWidth > 0f) frameWidth = Mathf.Min(frameWidth, Mathf.Max(240f, _fixedWidth));
+            if (_fixedHeight > 0f) frameHeight = Mathf.Min(frameHeight, Mathf.Max(220f, _fixedHeight));
 
             GameObject frame = new GameObject("cn_window_frame", typeof(RectTransform));
             frame.transform.SetParent(transform, false);

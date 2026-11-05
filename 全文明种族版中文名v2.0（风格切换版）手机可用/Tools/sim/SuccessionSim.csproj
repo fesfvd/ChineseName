@@ -32,7 +32,12 @@
     <Compile Include="..\..\Code\Utils\ClanLineageLayout.cs" Link="Linked\ClanLineageLayout.cs" />
     <Compile Include="..\..\Code\Utils\ClanLineageScope.cs" Link="Linked\ClanLineageScope.cs" />
     <Compile Include="..\..\Code\Utils\ClanLineageCollapse.cs" Link="Linked\ClanLineageCollapse.cs" />
+    <Compile Include="..\..\Code\Utils\BranchFilter.cs" Link="Linked\BranchFilter.cs" />
+    <Compile Include="..\..\Code\Utils\LaneAllocator.cs" Link="Linked\LaneAllocator.cs" />
+    <Compile Include="..\..\Code\Utils\SiblingSet.cs" Link="Linked\SiblingSet.cs" />
+    <Compile Include="..\..\Code\Utils\KinRelations.cs" Link="Linked\KinRelations.cs" />
     <Compile Include="..\..\Code\Utils\LineageTerms.cs" Link="Linked\LineageTerms.cs" />
+    <Compile Include="..\..\Code\Utils\ChronicleText.cs" Link="Linked\ChronicleText.cs" />
     <Compile Include="..\..\Code\Utils\KinTermText.cs" Link="Linked\KinTermText.cs" />
     <Compile Include="..\..\Code\Utils\KingTitles.cs" Link="Linked\KingTitles.cs" />
     <Compile Include="..\..\Code\Utils\ReignStatsText.cs" Link="Linked\ReignStatsText.cs" />

@@ -754,3 +754,56 @@
 - 双语键 93 不变（国号是代码里的中文数据，不进 Locales）。
 - 派生规则全在 `Code/Debug/RealmName.cs` 一张后缀表 + 一个截断函数里，加通名只改数据。
 - 账本断言 550 → 589；新增的 `realms.txt` / `names.txt` 是调参产物，不入库。
+
+## D45 UI 第二轮收尾：只看此支、轨道分配、兄弟姐妹、本纪窗口、人物家谱
+
+**背景**（用户 m07026「继续，剩余项全部」）：D44 做完 T1/T2/T3/T9 后，本轮把计划
+`docs/superpowers/plans/2026-11-05-lineage-ui-round2.md` 剩下的 T4–T8 与 T10 全部落地。
+
+**T4 只看此支 `Code/Utils/BranchFilter.cs`**：单支不是「只要后代」，而是 **后代 ∪ 焦点 → 始祖的父链**。
+理由：若只留后代，始祖不在视野里，连线断在半空；且折叠额度按「每层人数」算，缺了祖辈那几层，额度会算到错的层上。
+实现 `Descendants`（按边建 children 表后 BFS）、`LineToFounder`（沿 father 上溯，缺父退 parent1，≤256 步防环）、
+`Branch(graph, root, founder)` = 两者并上 root 本身，`Filter(scope, keep)` 只留两端都在集合内的边。
+接线顺序 **先 Filter 再 Collapse**（写反了额度按全族人数算，一开单支就把该展的全折起来）。
+工具区第三行加「只看此支」开关（`ClanPanelUi.Plate` 转 `Button` 以便改底色）；开着换焦点会把根跟着换（`_branchRoot`），
+状态行追加「单支 N 人」。
+
+**T5 横向连线按轨道分配 `Code/Utils/LaneAllocator.cs`**：旧实现 `bus = clamp(top - 14 - pRung*10)` 只有 `i % 3` 三档，
+第 4 组起必与前面某组同 y 且 x 重叠——这正是「不同颜色的线仍会重叠」。改成区间贪心：每组父级给一个 `LaneSpan{minX,maxX,preferredY}`，
+按 preferredY 从下往上、再按 minX 排序，能塞进已有轨道（x 区间不重叠）就共用，否则新开一条，轨道间距 `DefaultGap = 6`，
+超下界夹到 `top-4`。轨道数不再有上限，也不再与「第几组」相关。
+
+**T6 兄弟姐妹开关 `Code/Utils/SiblingSet.cs`**：同父或同母的其它子女，`half = 不是父母都同` → 称谓前加「庶」，按出生年排序
+（未知用 id 兜底）出 兄/弟/姊/妹。UI 是**并集**不是裁剪：把同胞本人与两端都在集合内的边并进 scope，
+卡片描边改藕荷 `(0.87,0.62,0.70)`、身份行前缀「兄/弟/姊/妹」，焦点金框优先。关掉开关 `ApplyFocus(true)` 回原视野，不重建窗口。
+
+**T7 本纪独立整屏 `Code/UI/ChronicleWindow.cs` + `Code/Utils/ChronicleText.cs`**：用户裁决（m06627）「不合并，只要本纪」，
+所以传承核查页一行不动，只在页脚上方加一行入口。窗口只读 `LineageReport.Build` 的 `LedgerRow`，**不改账本**；
+体例全在 `ChronicleText` 纯函数里（汉字数字 0–999、`YearLabel` 元年/二年、`Volume` 一世/附卷、`Stats` 卷首统计、
+`Reign` 名号+年号+在位、`Posthumous` 谥法、`Annex` 正卷/附卷判定），窗口只负责排版与四个开关。
+`restored`、权领、无记录者走**附卷**（`UiPalette.Seal` 只做文字标记，不画印——用户 m06845 已要求去掉所有朱印）。
+滚动复用 `ClanScrollList` 三层（`cn_scroll_viewport/cn_scroll_content`），不自己写滚轮。
+
+**T8 人物家谱 `Code/UI/KinWindow.cs` + `Code/Utils/KinRelations.cs` + `Code/Patches/KinWindowPatch.cs`**：
+用户说「家谱本质上也是世系图那种树状分叉」，所以窗口是**树**不是清单：上三代夫妻两列（父左母右、金线相连）→ 本世（同胞在左、
+本人在中、配偶在右）→ 子女三列，先画连线再画卡片。点任意卡片 → 关小窗、开整屏世系图并定位到该人；
+底两键「打开整屏世系图」「定位此人」（`SelectedUnit.select` + `ScrollWindow.showWindow("unit")`）。
+排行复用 `KinTermText.ForBirthOrder`（长子/次子/四女），未知年写「?」而不是 `int.MinValue`。
+**入口改了方案**：计划里写克隆 `iconFavorite` 小按钮，实测坐标不可靠；改为反编译确认原版人物面板**本来就有家谱页**
+（`UnitWindow._button_genealogy_tab` + `UnitGenealogyElement`），于是 Harmony 挂 `UnitGenealogyElement.showContent` 后置，
+在该页右上角加一枚 ignoreLayout 的「家谱」键。少造一个入口，也不改原版排版。
+
+**验证**：build 整树 0 error / 0 warning；推演 **784 通过 / 0 失败**（+`BranchFilterSim` 9、`LaneAllocatorSim` 10、
+`SiblingSetSim` 7、`ChronicleTextSim` 23、`KinRelationsSim` 13）；账本 29 用例 / 589 断言；资源 437/42/604；架构 0 违例；
+双语 **121 键**（新增 20 键：本纪 10 + 家谱 9 + `cn_window_close`）。**未实机，须重启游戏才重编 DLL。**
+
+**代价**：① 家谱入口依赖 `actor.asset.inspect_genealogy`，没有这一页的种族点不到；② 同胞只画 2 个 + 「另有 N 人」、
+子女只画 6 个（3 列 × 2 行），超出部分靠整屏世系图；③ 上溯固定 3 代，再远要看世系图；④ 轨道分配每次重建都重算（O(n log n)），
+节点上千时值得缓存——按性能预算的 P4 再做。
+
+## 附：文档状态（D45 追加）
+
+- 双语键 93 → **121**（此前各条记录里的 93 是 D38 时的数；本轮实测 `Locales/ch.json`、`cz.json` 各 121 键）。
+- 新增 5 个用例文件：`Tools/sim/BranchFilterSim.cs`、`LaneAllocatorSim.cs`、`SiblingSetSim.cs`、`ChronicleTextSim.cs`、`KinRelationsSim.cs`；
+  `SuccessionSim.csproj` 各加一条 `Link`，`Program.cs` 依次在 `RunLineageRelationScenarios()` / `RunChronicleTextScenarios()` 之后调用。
+- 本纪窗口按用户裁决**不画朱印**；计划 T7 里「右上一枚朱印」一条作废。

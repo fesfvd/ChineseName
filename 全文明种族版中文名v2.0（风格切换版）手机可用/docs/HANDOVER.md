@@ -496,6 +496,17 @@
 | 验证 | build 整树 0/0；推演 **720 通过**；账本 29 用例 589 断言；资源 437/42/604；架构 0 违例；双语 93 键。未实机 |
 | 下一步 | T4 只看此支、T5 轨道分配、T6 兄弟姐妹开关、T7 本纪窗口、T8 人物家谱、T10 世系图收尾 |
 
+### 4.31 UI 第二轮收尾：只看此支、轨道分配、兄弟姐妹、本纪窗口、人物家谱（2026-11-05）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | 用户「继续，剩余项全部」；计划 `2026-11-05-lineage-ui-round2.md` 的 T4–T8 未做 |
+| 新增 | `Code/Utils/BranchFilter.cs`、`LaneAllocator.cs`、`SiblingSet.cs`、`KinRelations.cs`、`ChronicleText.cs`；`Code/UI/ChronicleWindow.cs`、`KinWindow.cs`；`Code/Patches/KinWindowPatch.cs` |
+| 改动 | `ClanLineageCanvas`（两个开关 + 单支/同胞状态行 + 轨道分配 + 同胞描边）、`UiWindow`（`OpenCard` 固定尺寸）、`KingdomLineageTab`（页脚加「本纪」入口）、`Locales` 各 +20 键 |
+| 关键决定 | 单支 = 后代 ∪ 到始祖的父链，且**先 Filter 再 Collapse**；横线改区间贪心分轨（间距 6），废弃 `i%3` 三档；家谱入口挂原版 `UnitGenealogyElement.showContent` 而不是克隆图标（原版本就有家谱页）；本纪独立整屏、只读账本、不画印 |
+| 测试 | 推演 784（+62）；账本 29 用例 / 589 断言；build 整树 0/0；资源 437/42/604；架构 0 违例；双语 121 键 |
+| 下一步 | 实机验收本轮全部 UI（须重启游戏）；性能预算 P4 再看是否需要缓存轨道 |
+
 ## 五、代码地图
 
 | 文件 | 职责 | 挂接点 |

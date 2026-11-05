@@ -13,7 +13,7 @@ namespace SuccessionSim
             UnknownIsNeverDirect();
             EligibleAndAliveAreMandatory();
             AdultOnlyBreaksAnEqualBirthOrder();
-            FemaleInheritsExistingLineButCannotFoundOne();
+            FemaleCannotInheritKingshipUnderC21();
             ProvisionalIsNotDynastic();
             ClanHeadshipUsesProofNotGlobalGeneration();
             ClanHeadshipReturnsActingChief();
@@ -93,7 +93,12 @@ namespace SuccessionSim
             E(d, SuccessionDecisionKind.Selected, 3, "成人只在同出生序时破平");
         }
 
-        private static void FemaleInheritsExistingLineButCannotFoundOne()
+        /// <summary>
+        /// C21（2026-11-05）：君统不立女。父系预设下王位只在男性中选，
+        /// 无男则交绝嗣层（过继 → 城主摄政 → 国除），不再有「女性承接」这一档；
+        /// 母系预设是镜像（只传女）。女性开国同时仍被拒绝（C3/C10）。
+        /// </summary>
+        private static void FemaleCannotInheritKingshipUnderC21()
         {
             FoundingDecision founding = PatriarchalConstitution.DecideFounding(new FoundingRequest
             {
@@ -104,12 +109,28 @@ namespace SuccessionSim
             Check("女性开国不产生太祖", founding.FounderId == -1L);
             Check("女性开国不转临时持有人", founding.ProvisionalHolderId == -1L);
 
-            SuccessionDecision d = Select(
+            SuccessionDecision female_only = Select(
                 new[] { C(9, 1, 0, 1, 2, female: true) },
                 new Dictionary<long, GenealogyProof>(), 1,
                 GenderLaw.MaleOnly, DescentLaw.Patrilineal,
-                SuccessionScope.Kingship, allowOppositeSex: true);
-            E(d, SuccessionDecisionKind.Selected, 9, "无男性时女性可承接既有法统");
+                SuccessionScope.Kingship, allowOppositeSex: false);
+            Check("C21 父系：只有女性候选时不立女",
+                female_only.Kind != SuccessionDecisionKind.Selected && female_only.CandidateId <= 0L);
+
+            SuccessionDecision male_only_law = Select(
+                new[] { C(10, 1, 0, 1, 1) },
+                new Dictionary<long, GenealogyProof>(), 1,
+                GenderLaw.FemaleOnly, DescentLaw.Matrilineal,
+                SuccessionScope.Kingship, allowOppositeSex: false);
+            Check("C21 母系镜像：只有男性候选时不立男",
+                male_only_law.Kind != SuccessionDecisionKind.Selected && male_only_law.CandidateId <= 0L);
+
+            SuccessionDecision both = Select(
+                new[] { C(11, 1, 0, 1, 1, female: true), C(12, 1, 0, 1, 2) },
+                new Dictionary<long, GenealogyProof>(), 1,
+                GenderLaw.MaleOnly, DescentLaw.Patrilineal,
+                SuccessionScope.Kingship, allowOppositeSex: false);
+            E(both, SuccessionDecisionKind.Selected, 12, "C21 父系：男女同列时只取男");
         }
 
         private static void ProvisionalIsNotDynastic()

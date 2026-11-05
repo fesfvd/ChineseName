@@ -31,7 +31,7 @@ internal static class ExtinctionFinder
 
         LineageExtinctionSearch search = new LineageExtinctionSearch(GenealogyArchive.Graph);
         ExtinctionPlan plan = search.Build(pPreviousId, pGender, pDescent,
-            delegate(long pId) { return IsEligible(pId, pKingdom, pPreviousId); },
+            delegate(long pId) { return IsEligible(pId, pKingdom, pPreviousId, pGender); },
             delegate(long pId) { return spouses.Contains(pId); },
             cityIds,
             delegate(long pId) { return IsAdult(pId); });
@@ -129,9 +129,15 @@ internal static class ExtinctionFinder
         return actor;
     }
 
-    private static bool IsEligible(long pId, Kingdom pKingdom, long pPreviousId)
+    /// <summary>
+    /// 血亲层的双重门：既要是本国可继位的活人，也要符合法度的性别（C21）。
+    /// 城主层不走这里——城主是无血缘的临时执政，不是继承人。
+    /// </summary>
+    private static bool IsEligible(long pId, Kingdom pKingdom, long pPreviousId, GenderLaw pGender)
     {
-        return Resolve(pId, pKingdom, pPreviousId) != null;
+        Actor actor = Resolve(pId, pKingdom, pPreviousId);
+        if (actor == null) return false;
+        return PatriarchalSystem.SexMatchesLaw(pGender, actor.data.sex == ActorSex.Female);
     }
 
     private static bool IsAdult(long pId)

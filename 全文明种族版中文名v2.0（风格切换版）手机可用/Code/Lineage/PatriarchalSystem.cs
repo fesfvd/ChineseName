@@ -199,8 +199,10 @@ namespace Chinese_Name.lineage
             request.Gender = gender;
             request.Descent = descent;
             request.Scope = SuccessionScope.Kingship;
-            // 异性承接是最后一档：只有没有任何同性别宗亲时才会用到。
-            request.AllowOppositeSex = true;
+            // C21（2026-11-05）：君统只在法度许可的本性别内产生，取消异性承接这一档。
+            // 无本性别继承人时交 TryExtinction：绝嗣搜索也只认同性别血亲，
+            // 再往下才是城主摄政（临时执政）与国除，见 11.7.3。
+            request.AllowOppositeSex = false;
             request.Candidates = candidates;
 
             SuccessionDecision decision = PatriarchalConstitution.SelectSuccessor(request,
@@ -1034,6 +1036,15 @@ namespace Chinese_Name.lineage
         private static bool IsUsableClan(Clan pClan)
         {
             return pClan != null && !pClan.isRekt();
+        }
+
+        /// <summary>
+        /// C21：君统的性别门。绝嗣适配层（ExtinctionFinder）也要用同一条判断，
+        /// 否则血亲层会把异性放进候选，等于把 C21 又从后门绕开。
+        /// </summary>
+        internal static bool SexMatchesLaw(GenderLaw pLaw, bool pFemale)
+        {
+            return sex_matches_law(pLaw, pFemale);
         }
 
         private static bool sex_matches_law(GenderLaw pLaw, bool pFemale)

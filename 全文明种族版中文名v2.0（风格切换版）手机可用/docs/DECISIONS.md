@@ -966,3 +966,20 @@
 - 不逐个控件乘系数，而是把 `UiWindow.Content` 整棵子树换算：尺寸除以 `s`、`localScale = s`。1080p 上框是 1421×1060、`s≈1.2`，内容设计空间约 **1171×850**，正好落在 1180×880 附近，窗内 9 号字、17 高行、80 宽卡片都按样稿比例出现。
 - 好处：三扇窗的内饰一行不改就等比了；`ContentWidth/ContentHeight` 从此是设计单位，新内饰继续写设计像素即可。
 - 例外：定尺窗（人物家谱）不进设计空间——它的尺寸本来就是内容算出来的，放大反而糊。
+
+## D54 本纪表头拆成年号、谥号两列，行序改为年号 → 谥号 → 人名（2026-11-06）
+
+用户要求（m08255）：「继续改本纪表头，拆成年号和谥号两列，行序调成年号、谥号、人名」。
+
+- **不改落盘格式**：`ReignRecord` 本来就分开存 `era`、`posthumous`、`temple`、`realm`；`Title`（`KingTitles.Compose(era, posthumous)`）只是给导出用的合并串。这次只在 `LedgerRow` 上多暴露一个 `posthumous` 字段（`LedgerRow.posthumous`，由 `record.posthumous` 赋值），旧存档照样读得出来。
+- **列宽**：`EraWidth = 42f`、`PosthumousWidth = 42f`（`Code/UI/KingdomLineageTab.cs`）。`TitleWidthMax`（64f 的「名号」合并列）删除。
+- **行内**：`name_x = IconSlot + EraWidth + PosthumousWidth`，年号画在 `IconSlot`、谥号画在 `IconSlot + EraWidth`，都是 8 号金色左对齐、`Overflow` 不折行；人名从 `name_x` 起，宽度 `pWidth - relation_width - name_x - 4 - ChevronWidth`。
+- **列头**：`AddHeader(pWidth, pColumns, pName, pRight)`，`pColumns = summary.hasTitles`；有年号/谥号时画「年号 / 谥号 / 国王 · 在位 / 与前任关系」，没有（旧档）就退回单列「国王 · 在位」，不留两个空列。
+- **为什么固定列宽而不是按内容自适应**：一列宽度随最长者变，整页每一行的姓名起点就会跟着抖动；年号最多三字、谥号最多三字，定宽 42 足够，宁可极少数越界也不让左缘参差。
+
+### 验证
+
+- `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS。
+- `Tools/scripts/run-checks.ps1` 退出 0：推演 784、账本 56 用例 1434 断言、资源 437/42/604、架构 0、双语 136。
+- 未实机（需重启游戏重编 dll）。
+

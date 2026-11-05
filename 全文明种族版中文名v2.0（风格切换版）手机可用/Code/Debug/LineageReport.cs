@@ -32,6 +32,7 @@ internal sealed class LedgerRow
     public string regnal = string.Empty;  // 庙号 + 谥号 + 王，如「太祖昭襄王」
     public string realm = string.Empty;   // 国号：一朝一号，改朝换号（见 RealmName）
     public string era = string.Empty;     // 年号
+    public string posthumous = string.Empty;  // 谥号：即位时定年号，卸任时定谥（与 era 分列显示）
     public string posthumousReason = string.Empty;  // 谥法判据，与谥号一起落盘
     public List<ReignEvent> events = new List<ReignEvent>();  // 编年，文本在发生时写定
 
@@ -212,6 +213,7 @@ internal static class LineageReport
                     regnal = record.Regnal,
                     realm = record.realm,
                     era = record.era,
+                    posthumous = record.posthumous,
                     posthumousReason = record.posthumousReason,
                     events = record.events ?? new List<ReignEvent>(),
                     toId = record.toId,

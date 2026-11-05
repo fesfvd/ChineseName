@@ -335,7 +335,7 @@ function Get-Locale([string]$id) {
 
 $script:paramProviders = @{
     'race' = { param($id) Get-Race $id }
-    'id' = { param($id) 'mock' }
+    'id' = { param($id) '' }
     'locale' = { param($id) Get-Locale $id }
     'type' = { param($id) Get-TypeOf $id }
     'material' = { param($id) 'iron' }
@@ -675,8 +675,12 @@ foreach ($g in ($stats | Sort-Object Id)) {
     [void]$md.Add('')
     foreach ($smp in @($samples | Where-Object { $_.Generator -eq $g.Id })) {
         $mark = ''
-        $vs = @($script:violations | Where-Object { $_.Generator -eq $g.Id -and $_.Name -eq $smp.Name })
-        if ($vs.Count -gt 0) { $mark = '　← ' + (($vs | ForEach-Object { $_.Rule }) -join ',') }
+        $vs = @($script:violations | Where-Object { $_.Generator -eq $g.Id -and $_.Name -eq $smp.Name -and $_.Name -ne '' })
+        $acc = New-Object System.Collections.ArrayList
+        foreach ($v in @($vs)) { if ($null -ne $v -and -not [string]::IsNullOrWhiteSpace([string]$v.Rule)) { [void]$acc.Add([string]$v.Rule) } }
+        $rules = @($acc | Select-Object -Unique)
+        if ($rules.Count -gt 0) { $mark = '　← ' + ($rules -join ',') }
+        if ($g.Id -eq 'alliance_name') { [System.IO.File]::AppendAllText('E:/Game/WorldBox.God.Simulator/Mods/全文明种族版中文名v2.0（风格切换版）手机可用/全文明种族版中文名v2.0（风格切换版）手机可用/Tools/audit/_dbg.txt', "name=[$($smp.Name)] vs=$($vs.Count) rules=$(@($rules).Count) mark=[$mark]`n") }
         $shown = $smp.Name
         if ([string]::IsNullOrEmpty($shown)) { $shown = '(空)' }
         [void]$md.Add('- ' + $shown + $mark)

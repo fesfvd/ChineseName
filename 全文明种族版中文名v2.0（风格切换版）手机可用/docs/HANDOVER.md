@@ -443,6 +443,26 @@
 | 验证 | build 整树 0 error / 0 warning；推演 704 通过 / 0 失败；账本 25 用例 381 断言 0 失败；资源 437/42/604；架构 0 违例。**未实机，须重启游戏才重编 DLL** |
 | 下一步 | W3 本纪窗口（把名号、编年、判据搬进整屏窗口）；W1-2 抽 UiTable 迁移传承核查页 |
 
+### 4.28 庙号一朝不重、谥号改「派生双谥」（2026-11-05）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | 用户 m06060：「庙号你搞得也太随便了吧，世宗和高宗轮转……还有谥号你整多一点啊……把前后字拆开，保证这些前后字在随机搭配时都能产生还不错的效果」 |
+| 庙号 | 改成「本朝第一个空位」。四张按偏好排序的字池：`FounderTemples`（太祖/高祖/烈祖/显祖/圣祖/成祖）、`RestoredTemples`、`SecondTemples`、`DirectTemples` 48、`CollateralTemples` 48；`Temple(record, usedTemples)` 按继统选池 + `FirstFree` 取未用者；给上一任补庙号也走同一张 used 表 |
+| 为何改 | 旧做法 `generation % 2` 只有两个值，八世王朝必出四个世宗。庙号是「这一朝第几个某某宗」，不是「第几代」的函数 |
+| 谥号三层 | ① `Words` 单谥 93 条（全部有《逸周书·谥法解》原文）；② `Pairs` 有典双谥 25 条（带史书出处）；③ 派生双谥 = 前缀字 + 主评字，`CombinationCount` = 1165 |
+| 前缀白名单 | `MartialPrefixes` 29 字配武襄桓庄威烈翼；`CivilPrefixes` 18 字配文治；`CivilPrefixesForWen` 12 字（去掉武襄烈威庄桓，避免「武文」）；`SteadyPrefixes` 26 字配守成；**中谥只允许「孝」**（汉制帝谥统冠孝字）；**下谥不派生** |
+| 灾异字门槛 | `CalamityWords`（湣愍哀悼隐冲声绍殇怀）须 `disaster >= 0.15` 或 `years <= 6` 或 `legitimacy <= -0.3` 或 `people <= -0.3`；不合者进 `deferred` 排最后 |
+| 温和退路 | 中谥档字少，用尽会掉进灾异字 → 正常候选后追加 `MildFallback`（安定静简夷靓），保证第 12 个平庸君主读作「孝静」而不是「孝湣」 |
+| 三遍扫描 | pass0 主评字本朝未用；pass1 允许重复主评但按 `OrderBySuffixCount` 升序轮转（否则连出「昭安昭静昭定昭靓」）；pass2 才放宽到灾异字 |
+| 族判定 | 旧 `HasFamily` 用「双谥里出现过该字」推断，导致中谥档被误判为空、满屏「平」；改 `HasWordFamily(grade, family)` 直查字库 |
+| 实测 | `--dump-names` 打印四类君主各 12 位：48 位君主 **47 个不同谥号、重号 0**；可选名号 1165。战功 孝武/武灵/昭襄/庄襄/威烈/光武…；文治 孝平/孝靖/孝顷/孝和…；守成 孝夷/孝简/昭安/昭静…；失德 丑/抗/厉/刺/躁/荒/炀/缪/戾/丁/携 |
+| 工具 | `Tools/ledger-sim/NameDump.cs`（`--dump-names`），输出 `names.txt`（UTF-8 无 BOM，控制台 GBK 会乱码），临时产物不入库 |
+| 用例 | 新增 `TitlingNeverRepeatsInsideDynasty`（40 任旁支，庙号/谥号各自不重）与 `TitlingDerivedPairsAreReadable`（`CombinationCount >= 800`、占掉六个有典双谥后须给两字派生号、两字都在字库、判据含「；」且无出处）；账本 **27 用例 / 550 断言** |
+| 坑 | ① 缺 `using System.Collections.Generic;` 报 CS0246；② 缺「德」字时派生判据出现空串「谥法「；在国逢难曰湣…」」；③ 「湣」原落 default → 判成文治，和平君主满屏「湣」；④ 控制台 GBK，dump 必须写 UTF-8 文件 |
+| 验证 | build 整树 0 error / 0 warning；推演 704 通过 / 0 失败；账本 27 用例 550 断言 0 失败；资源 437/42/604；架构 0 违例。**未实机，须重启游戏才重编 DLL** |
+| 下一步 | W3 本纪窗口；W1-2 抽 UiTable 迁移传承核查页 |
+
 ## 五、代码地图
 
 | 文件 | 职责 | 挂接点 |

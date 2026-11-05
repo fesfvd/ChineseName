@@ -11,7 +11,8 @@ namespace Chinese_Name.debug;
 ///   2. 判据文字与谥号一起落盘——日后有人问「凭什么是武」，答案在同一行存档里。
 ///   3. 纯函数、不碰游戏类型，于是推演工程能逐条断言，不需要开游戏。
 ///
-/// 年号取两字，同一王国不重名；庙号按世系与继位方式定；谥号按疆域、战事、人口、在位长短分类取字。
+/// 年号、庙号、谥号三样都**一国内不重名**：年号按字池定序取空位，庙号按世系偏好序取空位，
+/// 谥号先取有典双谥、再取派生双谥、最后才单字。一个王朝几十位君主也撞不上号。
 /// </summary>
 internal static class ReignTitling
 {
@@ -31,14 +32,42 @@ internal static class ReignTitling
         "隆", "庆", "祥", "瑞"
     };
 
-    /// <summary>旁支入继的庙号。用关系词判，不另存字段。</summary>
-    private static readonly string[] CollateralTemples =
+    // ── 庙号字池 ────────────────────────────────────────────────────────
+    // 祖号只给开国与复国，宗号给继体之君。史书上「祖」有功者方称（太祖、高祖、世祖、成祖），
+    // 所以这里不是随便轮：开国取太祖一系，复国取中宗/世祖一系，第二世固定太宗。
+    private static readonly string[] FounderTemples =
+    { "太祖", "高祖", "烈祖", "显祖", "圣祖", "成祖" };
+
+    private static readonly string[] RestoredTemples =
+    { "中宗", "世祖", "中祖", "烈祖", "显祖" };
+
+    private static readonly string[] SecondTemples =
+    { "太宗", "高宗", "世宗" };
+
+    /// <summary>
+    /// 直系继统偏好的宗号。史书上一朝之内庙号不重复（唐有高祖、太宗、高宗、中宗、睿宗、玄宗……），
+    /// 所以这里给足四十八个位子，按偏好序取第一个没被本王朝用过的。
+    /// </summary>
+    private static readonly string[] DirectTemples =
     {
-        "世宗", "仁宗", "孝宗", "宪宗", "宣宗", "英宗", "穆宗", "神宗",
-        "熙宗", "光宗", "宁宗", "理宗", "度宗", "端宗", "恭宗"
+        "高宗", "显宗", "肃宗", "敬宗", "宪宗", "宣宗", "穆宗", "神宗", "光宗", "宁宗",
+        "理宗", "度宗", "端宗", "恭宗", "顺宗", "德宗", "文宗", "武宗", "睿宗", "玄宗",
+        "代宗", "成宗", "定宗", "康宗", "庄宗", "明宗", "昭宗", "哀宗", "熙宗", "毅宗",
+        "怀宗", "简宗", "思宗", "义宗", "兴宗", "崇宗", "景宗", "襄宗", "裕宗", "哲宗",
+        "徽宗", "钦宗", "世宗", "中宗", "太宗", "仁宗", "孝宗", "英宗"
     };
 
-    /// <summary>上一个年号用过的集合。跨王朝也算重复——同一国的年号重复会读成同一位王。</summary>
+    /// <summary>旁支入继偏好「世宗、仁宗、孝宗」这一路——史书上入继大统者多称世宗、孝宗、仁宗。</summary>
+    private static readonly string[] CollateralTemples =
+    {
+        "世宗", "仁宗", "孝宗", "英宗", "中宗", "宪宗", "宣宗", "穆宗", "神宗", "哲宗",
+        "徽宗", "钦宗", "光宗", "宁宗", "理宗", "度宗", "端宗", "恭宗", "显宗", "顺宗",
+        "德宗", "文宗", "武宗", "睿宗", "玄宗", "肃宗", "代宗", "成宗", "定宗", "康宗",
+        "庄宗", "明宗", "昭宗", "哀宗", "熙宗", "毅宗", "怀宗", "简宗", "敬宗", "思宗",
+        "义宗", "兴宗", "崇宗", "景宗", "襄宗", "裕宗", "太宗", "高宗"
+    };
+
+    /// <summary>本王朝已用过的年号。</summary>
     internal static HashSet<string> UsedEras(KingdomLedger pLedger)
     {
         HashSet<string> used = new HashSet<string>();
@@ -47,6 +76,32 @@ internal static class ReignTitling
         {
             string era = pLedger.records[i] == null ? null : pLedger.records[i].era;
             if (!string.IsNullOrEmpty(era)) used.Add(era);
+        }
+        return used;
+    }
+
+    /// <summary>本王朝已用过的庙号。</summary>
+    internal static HashSet<string> UsedTemples(KingdomLedger pLedger)
+    {
+        HashSet<string> used = new HashSet<string>();
+        if (pLedger == null || pLedger.records == null) return used;
+        for (int i = 0; i < pLedger.records.Count; i++)
+        {
+            string temple = pLedger.records[i] == null ? null : pLedger.records[i].temple;
+            if (!string.IsNullOrEmpty(temple)) used.Add(temple);
+        }
+        return used;
+    }
+
+    /// <summary>本王朝已用过的谥号。传给 ReignScore 是为了不再给出同一个号。</summary>
+    internal static HashSet<string> UsedPosthumous(KingdomLedger pLedger)
+    {
+        HashSet<string> used = new HashSet<string>();
+        if (pLedger == null || pLedger.records == null) return used;
+        for (int i = 0; i < pLedger.records.Count; i++)
+        {
+            string word = pLedger.records[i] == null ? null : pLedger.records[i].posthumous;
+            if (!string.IsNullOrEmpty(word)) used.Add(word);
         }
         return used;
     }
@@ -73,24 +128,40 @@ internal static class ReignTitling
     }
 
     /// <summary>
-    /// 庙号。开国/改朝第一任为太祖，第二世为太宗，复辟为中宗，
-    /// 旁支入继为世宗一系，其余按世代轮转。判据全在账本已有字段里，不新增状态。
+    /// 庙号。开国第一世为太祖，第二世为太宗，复国为中宗，旁支入继按「世宗、仁宗、孝宗」一路，
+    /// 直系按「高宗、显宗、肃宗」一路——都是从本王朝没用过的位子里取第一个。
+    /// 史书上一朝之内不重庙号，这里照办：pUsed 传本王朝已有的庙号。
     /// </summary>
-    internal static string Temple(ReignRecord pRecord)
+    internal static string Temple(ReignRecord pRecord, HashSet<string> pUsed)
     {
         if (pRecord == null) return string.Empty;
-        if (pRecord.restored) return "中宗";
-        if (pRecord.dynastyGeneration <= 1) return "太祖";
-        if (pRecord.dynastyGeneration == 2) return "太宗";
-        if (IsCollateral(pRecord.relation))
+
+        if (pRecord.dynastyGeneration <= 1)
         {
-            int index = (pRecord.dynastyGeneration - 3) % CollateralTemples.Length;
-            if (index < 0) index += CollateralTemples.Length;
-            return CollateralTemples[index];
+            return pRecord.restored
+                ? FirstFree(pUsed, RestoredTemples)
+                : FirstFree(pUsed, FounderTemples);
         }
 
-        // 直系：第三世起用世宗、高宗轮转
-        return pRecord.dynastyGeneration % 2 == 1 ? "世宗" : "高宗";
+        if (pRecord.restored) return FirstFree(pUsed, RestoredTemples);
+        if (pRecord.dynastyGeneration == 2) return FirstFree(pUsed, SecondTemples);
+        return FirstFree(pUsed, IsCollateral(pRecord.relation) ? CollateralTemples : DirectTemples);
+    }
+
+    internal static string Temple(ReignRecord pRecord)
+    {
+        return Temple(pRecord, null);
+    }
+
+    /// <summary>按偏好序取第一个没被用过的；全用完才退回首位（一个王朝几十位君主不会走到）。</summary>
+    private static string FirstFree(HashSet<string> pUsed, string[] pPool)
+    {
+        if (pPool == null || pPool.Length == 0) return string.Empty;
+        for (int i = 0; i < pPool.Length; i++)
+        {
+            if (pUsed == null || !pUsed.Contains(pPool[i])) return pPool[i];
+        }
+        return pPool[0];
     }
 
     private static bool IsCollateral(string pRelation)
@@ -107,8 +178,9 @@ internal static class ReignTitling
     /// <summary>
     /// 谥号 + 判据。真正的判定在 ReignScore：先算八项事功与功德分，再按档位匹配谥字库。
     /// 这里只负责「什么时候不能给谥」——数据失载就给平，不拿缺失当恶政。
+    /// pUsed 传本王朝已用过的谥号，避免重号。
     /// </summary>
-    internal static string Posthumous(ReignRecord pRecord, int pEndYear, out string pReason)
+    internal static string Posthumous(ReignRecord pRecord, int pEndYear, HashSet<string> pUsed, out string pReason)
     {
         pReason = string.Empty;
         if (pRecord == null) return "平";
@@ -124,9 +196,14 @@ internal static class ReignTitling
         ReignVerdict verdict = ReignScore.Evaluate(pRecord, pEndYear);
         string phrase;
         string source;
-        string word = ReignScore.Pick(verdict, out phrase, out source);
+        string word = ReignScore.Pick(verdict, pUsed, out phrase, out source);
         pReason = ReignScore.Explain(verdict, phrase, source);
         return word;
+    }
+
+    internal static string Posthumous(ReignRecord pRecord, int pEndYear, out string pReason)
+    {
+        return Posthumous(pRecord, pEndYear, null, out pReason);
     }
 
     /// <summary>
@@ -137,21 +214,27 @@ internal static class ReignTitling
     {
         if (pLedger == null || pRecord == null) return;
 
-        HashSet<string> used = UsedEras(pLedger);
+        HashSet<string> usedEras = UsedEras(pLedger);
         int seed = (int)(pRecord.toId & 0xFFFF) * 31 + pRecord.seq * 17 + pRecord.dynastyGeneration * 7;
-        pRecord.era = NextEra(seed, used);
-        pRecord.temple = Temple(pRecord);
+        pRecord.era = NextEra(seed, usedEras);
+
+        // 先给上一任补庙号（旧存档只有年号），再给新君定——新君取位子时才知道哪些号已经用过
+        HashSet<string> usedTemples = UsedTemples(pLedger);
+        if (pPrevious != null && string.IsNullOrEmpty(pPrevious.temple))
+        {
+            pPrevious.temple = Temple(pPrevious, usedTemples);
+            if (!string.IsNullOrEmpty(pPrevious.temple)) usedTemples.Add(pPrevious.temple);
+        }
+        pRecord.temple = Temple(pRecord, usedTemples);
 
         pRecord.events.Add(new ReignEvent(pRecord.year, ReignEvent.ACCESSION,
             "即位，改元" + pRecord.era + "。"));
 
         if (pPrevious != null)
         {
-            // 旧存档（v4 及以前）只有年号没庙号，卸任时补一个，读出来的本纪才整齐
-            if (string.IsNullOrEmpty(pPrevious.temple)) pPrevious.temple = Temple(pPrevious);
-
+            HashSet<string> usedPosthumous = UsedPosthumous(pLedger);
             string reason;
-            pPrevious.posthumous = Posthumous(pPrevious, pPreviousEndYear, out reason);
+            pPrevious.posthumous = Posthumous(pPrevious, pPreviousEndYear, usedPosthumous, out reason);
             pPrevious.posthumousReason = reason;
 
             if (pPrevious.endCities != pPrevious.reignCities || pPrevious.endPopulation != pPrevious.reignPopulation)

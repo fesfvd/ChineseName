@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Chinese_Name.utils;   // KinDegree
 
@@ -39,10 +40,12 @@ internal sealed class ReignVerdict
 /// <summary>
 /// 功德公式与谥字库。
 ///
-/// 两套数据：<see cref="Words"/> 是单谥字（下谥一律单字，依史例：周厉王、隋炀帝、汉灵帝），
-/// <see cref="Pairs"/> 是双谥（上谥与中谥用，全部取自史书里真出现过的组合，如秦昭襄王、赵武灵王、
-/// 汉孝文帝、赵惠文王）。双谥不是随手拼两个字，而是整条记录带出处、带权重，
-/// 加一条就多一种有典可查的名号。
+/// 三层数据：<see cref="Words"/> 是单谥字（下谥一律单字，依史例：周厉王、隋炀帝、汉灵帝）；
+/// <see cref="Pairs"/> 是**有典双谥**（整条带出处，如秦昭襄王、赵武灵王、汉孝文帝）；
+/// 其余双谥由「前缀字 + 主评字」按兼容表派生（见 <see cref="MartialPrefixes"/> 一族）。
+///
+/// 派生不是乱拼：前缀与主评的搭配规则是从史书双谥的构词法反推的（昭襄、庄襄、孝武、武成、惠文），
+/// 两个字的谥法解都会写进判据。史实双谥先选，用过了才派生——同一个王国内不出现重名。
 /// </summary>
 internal static class ReignScore
 {
@@ -102,6 +105,7 @@ internal static class ReignScore
         W("穆", Upper, "布德执义曰穆；中情见貌曰穆", 0.1f, 0.3f, 0f, 0.1f, 0.6f, 0.5f, 0.2f, 0f),
         W("惠", Upper, "柔质慈民曰惠；爱民好与曰惠", 0f, 0.5f, 0f, 0f, 0.5f, 0.6f, 0.2f, 0f),
         W("懿", Upper, "柔克为懿；温柔贤善曰懿", 0.1f, 0.4f, 0f, 0.1f, 0.5f, 0.7f, 0.2f, 0f),
+        W("德", Upper, "绥柔士民曰德；谏争不威曰德", 0.1f, 0.3f, 0.1f, 0.1f, 0.4f, 0.7f, 0.2f, 0f),
         W("孝", Upper, "慈惠爱亲曰孝；秉德不回曰孝", 0f, 0.3f, 0f, 0f, 0.3f, 0.8f, 0.2f, 0f),
         W("忠", Upper, "危身奉上曰忠", 0f, 0.2f, 0.3f, 0.1f, 0.3f, 0.7f, 0.2f, 0f),
         W("义", Upper, "制事合宜曰义", 0.1f, 0.2f, 0.3f, 0.1f, 0.4f, 0.6f, 0.1f, 0f),
@@ -162,6 +166,7 @@ internal static class ReignScore
         W("绍", Middle, "疏远继位曰绍", 0f, 0.1f, 0f, 0f, 0.2f, 0.1f, 0.1f, 0.2f),
         W("湣", Middle, "在国逢难曰湣；使民悲伤曰湣", 0f, 0.2f, 0f, 0f, 0.2f, 0.3f, 0.1f, 0.3f),
         W("声", Middle, "不生其国曰声", 0f, 0.1f, 0f, 0f, 0.2f, 0.1f, 0.1f, 0.2f),
+        W("靖", Middle, "宽乐令终曰靖；柔德安众曰靖", 0.1f, 0.3f, 0f, 0f, 0.2f, 0.1f, 0.2f, 0f),
 
         // ── 下谥（一律单字：史书里的恶谥绝大多数是单字）────────────────
         W("殇", Lower, "短折不成曰殇", 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.5f),
@@ -218,6 +223,66 @@ internal static class ReignScore
         P("孝平", "汉平帝", Middle, FamilyCivil, "治而无眚曰平；慈惠爱亲曰孝", 0f, 0.3f, 0f, 0f, 0.4f, 0.3f, 0.1f, 0.1f),
         P("孝哀", "汉哀帝", Middle, FamilyCivil, "蚤孤短折曰哀；慈惠爱亲曰孝", 0f, 0.1f, 0f, 0f, 0.2f, 0.2f, 0f, 0.3f),
     };
+
+    // ── 派生双谥的构词表 ────────────────────────────────────────────────
+    // 史书双谥是有限的（战国两汉就那二十几个），可玩家要推演一两千年、几十个国家，
+    // 只靠史实条目必然重名。所以把双谥拆成「前缀字 + 主评字」：主评字仍由事功选出，
+    // 前缀字从与它相配的褒义字里取，造出的读法回到「昭襄」「孝武」「武成」这一路构词法。
+    //
+    // 搭配规则（照史书构词法归纳，不是自由拼）：
+    //   · 武功族主评（武襄桓庄威烈翼勇圉）配美德/文治前缀 —— 昭襄、庄襄、孝武、惠武；
+    //   · 文治守成族主评（文景宣昭明成康…）配武功/开疆前缀 —— 武成、惠文、光宣；
+    //   · 守成族主评（静安定靖简…）配美德前缀 —— 孝和、昭定、孝哀。
+    //   · 下谥一律单字，不参与派生。
+    private static readonly string[] MartialPrefixes =
+    {
+        "孝", "昭", "明", "宣", "景", "成", "康", "章", "穆", "懿",
+        "敬", "慎", "恭", "肃", "惠", "和", "安", "顺", "德", "宪",
+        "简", "平", "光", "元", "定", "静", "献", "温", "良"
+    };
+
+    private static readonly string[] CivilPrefixes =
+    {
+        "武", "襄", "烈", "威", "庄", "桓", "昭", "光", "孝", "德",
+        "宪", "平", "献", "明", "宣", "景", "成", "康"
+    };
+
+    /// <summary>中谥的唯一配法：汉制帝谥统冠孝字（孝和、孝安、孝质）。</summary>
+    private static readonly string[] SinglePrefix = { "孝" };
+
+    /// <summary>「文」作主评时只配美德前缀：武文、桓文这类读法不像谥号。</summary>
+    private static readonly string[] CivilPrefixesForWen =
+    {
+        "昭", "光", "孝", "德", "宪", "平", "献", "明", "宣", "景", "成", "康"
+    };
+
+    private static readonly string[] SteadyPrefixes =
+    {
+        "孝", "昭", "明", "宣", "景", "成", "康", "章", "穆", "懿",
+        "敬", "慎", "恭", "肃", "惠", "和", "安", "顺", "德", "宪",
+        "简", "平", "光", "元", "定", "静"
+    };
+
+    private static readonly string[] MartialSuffixes =
+    { "武", "襄", "桓", "庄", "威", "烈", "翼" };
+
+    /// <summary>能当「主评」出现在双谥后半的字。生僻或读不通的字（比、誉、商、使…）只作单谥。</summary>
+    private static readonly string[] CivilSuffixes =
+    {
+        "文", "景", "宣", "昭", "明", "成", "康", "穆", "惠", "懿",
+        "孝", "忠", "义", "礼", "信", "温", "良", "恭", "俭", "让",
+        "敬", "肃", "元", "宪", "章", "献", "光", "正", "直", "节",
+        "顺", "度", "慎", "悫", "匡", "戴", "釐"
+    };
+
+    private static readonly string[] SteadySuffixes =
+    {
+        "静", "安", "定", "靖", "简", "夷", "靓", "平", "质", "和", "冲",
+        "怀", "悼", "哀", "隐", "愍", "顷", "僖", "愿", "绍", "湣", "声"
+    };
+
+    /// <summary>中谥用尽时可借用的温和上谥（只用于守成君主，不进上谥的正常排序）。</summary>
+    private static readonly string[] MildFallback = { "安", "定", "静", "简", "夷", "靓" };
 
     private static readonly string[] TraitLabels = { "疆", "民", "战", "损", "和", "德", "久", "灾" };
 
@@ -318,7 +383,7 @@ internal static class ReignScore
             case "静": case "安": case "定": case "靖": case "简": case "夷":
             case "靓": case "声":
             case "平": case "质": case "和": case "冲": case "怀": case "悼": case "哀":
-            case "隐": case "愍": case "顷": case "僖": case "愿": case "绍":
+            case "隐": case "愍": case "湣": case "顷": case "僖": case "愿": case "绍":
                 return FamilySteady;
             case "殇": case "厉": case "幽": case "炀": case "荒": case "缪":
             case "刺": case "躁": case "戾": case "丑": case "夸": case "易":
@@ -432,16 +497,11 @@ internal static class ReignScore
     }
 
     /// <summary>
-    /// 上谥、中谥优先取有典的双谥（同档同族里点积最大），下谥与幼主取单字。
-    /// 平手取字库顺序，保证读档重算结果一致。pSource 回传双谥出处。
+    /// 选谥。顺序：① 有典双谥（同档同族、过门槛、本王朝没用过）；② 派生双谥（主评字 + 兼容前缀）；
+    /// ③ 单字；④ 实在用完才允许重名。pUsed 是本王朝已用过的谥号，保证一位君主一个号。
+    /// 平手取字库顺序，读档重算结果一致。
     /// </summary>
-    internal static string Pick(ReignVerdict pVerdict, out string pPhrase)
-    {
-        string source;
-        return Pick(pVerdict, out pPhrase, out source);
-    }
-
-    internal static string Pick(ReignVerdict pVerdict, out string pPhrase, out string pSource)
+    internal static string Pick(ReignVerdict pVerdict, HashSet<string> pUsed, out string pPhrase, out string pSource)
     {
         pPhrase = string.Empty;
         pSource = string.Empty;
@@ -459,6 +519,7 @@ internal static class ReignScore
                 if (pair.Grade != pVerdict.grade) continue;
                 if (pVerdict.family != 0 && pair.Family != pVerdict.family && HasFamily(pVerdict.grade, pVerdict.family)) continue;
                 if (!Gate(pair.Text, pVerdict.metrics)) continue;
+                if (pUsed != null && pUsed.Contains(pair.Text)) continue;
 
                 float fit = Dot(pair.Weights, x);
                 if (fit > bestPairFit + 0.0005f)
@@ -475,41 +536,248 @@ internal static class ReignScore
             }
         }
 
-        int best = -1;
-        float bestFit = float.NegativeInfinity;
-        for (int i = 0; i < Words.Length; i++)
-        {
-            PosthumousWord word = Words[i];
-            if (word.Grade != pVerdict.grade) continue;
-            // 族内优先；该档没有这一族才退回整档，避免字库不全时无字可用。
-            if (pVerdict.family != 0 && word.Family != pVerdict.family && HasFamily(pVerdict.grade, pVerdict.family)) continue;
+        int[] ranked = RankedWords(pVerdict, x);
 
-            float fit = Dot(word.Weights, x);
-            if (fit > bestFit + 0.0005f)
+        // 派生双谥：主评字不变，只换一个还没用过的前缀（昭武、明武、宣武……）
+        // 三遍：① 主评字这一朝没用过 ② 允许重复主评 ③ 才轮到不合事功的灾异字（孝湣、孝哀）
+        if (pVerdict.grade != Lower)
+        {
+            for (int pass = 0; pass < 3; pass++)
             {
-                bestFit = fit;
-                best = i;
+                // 第二遍主评字都建过了：按「这个主评用过几次」轮着来，别一朝全是「…安王」
+                int[] order = pass == 1 ? OrderBySuffixCount(ranked, pUsed) : ranked;
+                for (int r = 0; r < order.Length; r++)
+                {
+                    PosthumousWord word = Words[order[r]];
+                    if (pass == 0 && UsedSuffix(pUsed, word.Word)) continue;
+                    if (pass < 2 && !Eligible(word, pVerdict.metrics)) continue;
+                    string[] prefixes = PrefixesFor(word.Word, word.Grade);
+                    if (prefixes == null) continue;
+                    for (int i = 0; i < prefixes.Length; i++)
+                    {
+                        if (prefixes[i] == word.Word) continue;
+                        string name = prefixes[i] + word.Word;
+                        if (pUsed != null && pUsed.Contains(name)) continue;
+                        pPhrase = PhraseOf(prefixes[i]) + "；" + word.Phrase;
+                        pSource = string.Empty;
+                        return name;
+                    }
+                }
             }
         }
 
-        if (best < 0)
+        for (int r = 0; r < ranked.Length; r++)
         {
-            // 字库缺档时的兜底，不让流程抛异常。
-            if (pVerdict.grade == Upper) { pPhrase = "布义行刚曰景"; return "景"; }
-            if (pVerdict.grade == Lower)
-            {
-                if (pVerdict.metrics.years <= 2) { pPhrase = "短折不成曰殇"; return "殇"; }
-                pPhrase = "恭仁短折曰哀";
-                return "哀";
-            }
-            pPhrase = "治而无眚曰平";
-            return "平";
+            string single = Words[ranked[r]].Word;
+            if (pUsed != null && pUsed.Contains(single)) continue;
+            pPhrase = Words[ranked[r]].Phrase;
+            return single;
         }
 
-        pPhrase = Words[best].Phrase;
-        return Words[best].Word;
+        // 一个王朝上百位君主才会走到这里：宁可重名，也不让谥号空着
+        if (ranked.Length > 0)
+        {
+            pPhrase = Words[ranked[0]].Phrase;
+            return Words[ranked[0]].Word;
+        }
+
+        if (pVerdict.grade == Upper) { pPhrase = "布义行刚曰景"; return "景"; }
+        if (pVerdict.grade == Lower)
+        {
+            if (pVerdict.metrics.years <= 2) { pPhrase = "短折不成曰殇"; return "殇"; }
+            pPhrase = "恭仁短折曰哀";
+            return "哀";
+        }
+        pPhrase = "治而无眚曰平";
+        return "平";
     }
 
+    internal static string Pick(ReignVerdict pVerdict, out string pPhrase, out string pSource)
+    {
+        return Pick(pVerdict, null, out pPhrase, out pSource);
+    }
+
+    internal static string Pick(ReignVerdict pVerdict, out string pPhrase)
+    {
+        string source;
+        return Pick(pVerdict, null, out pPhrase, out source);
+    }
+
+    /// <summary>灾异字（湣愍哀悼隐冲声绍殇怀）：只有真遭了灾、短折或得位不正才配得上。</summary>
+    private static readonly string[] CalamityWords =
+    {
+        "湣", "愍", "哀", "悼", "隐", "冲", "声", "绍", "殇", "怀",
+    };
+
+    private static bool Eligible(PosthumousWord pWord, ReignMetrics pMetrics)
+    {
+        if (!Contains(CalamityWords, pWord.Word)) return true;
+        return pMetrics.disaster >= 0.15f || pMetrics.years <= 6
+            || pMetrics.legitimacy <= -0.3f || pMetrics.people <= -0.3f;
+    }
+
+    /// <summary>按贴合度排好序的单字下标：同档同族优先，该档缺族才退回整档。</summary>
+    private static int[] RankedWords(ReignVerdict pVerdict, float[] pVector)
+    {
+        List<int> indexes = new List<int>();
+        List<int> deferred = new List<int>();
+        bool useFamily = pVerdict.family != 0 && HasWordFamily(pVerdict.grade, pVerdict.family);
+        for (int i = 0; i < Words.Length; i++)
+        {
+            if (Words[i].Grade != pVerdict.grade) continue;
+            if (useFamily && Words[i].Family != pVerdict.family) continue;
+            if (Eligible(Words[i], pVerdict.metrics)) indexes.Add(i);
+            else deferred.Add(i);
+        }
+
+        // 该档这一族被门槛清空：放宽族，别让名号空着
+        if (indexes.Count == 0 && deferred.Count == 0 && useFamily)
+        {
+            for (int i = 0; i < Words.Length; i++)
+            {
+                if (Words[i].Grade == pVerdict.grade) indexes.Add(i);
+            }
+        }
+
+        SortByFit(indexes, pVector);
+
+        // 中谥只有十来个字，一朝几十位君主不够用：先用「安、定、静、简、夷、靓」这类
+        // 温和上谥顶上（汉安帝、汉顺帝都是无大功无大过的守成之君），最后才轮到灾异字
+        if (pVerdict.grade == Middle)
+        {
+            List<int> mild = new List<int>();
+            for (int i = 0; i < Words.Length; i++)
+            {
+                if (Words[i].Grade != Upper) continue;
+                if (!Contains(MildFallback, Words[i].Word)) continue;
+                mild.Add(i);
+            }
+            SortByFit(mild, pVector);
+            for (int i = 0; i < mild.Count; i++) indexes.Add(mild[i]);
+        }
+
+        // 灾异字排在后面：先给「平、和、靖」，实在用尽才轮到「湣、哀」
+        SortByFit(deferred, pVector);
+        for (int i = 0; i < deferred.Count; i++) indexes.Add(deferred[i]);
+        return indexes.ToArray();
+    }
+
+    /// <summary>插入排序：字库几十条，稳定、够快，也不用引入 System.Linq。</summary>
+    private static void SortByFit(List<int> pIndexes, float[] pVector)
+    {
+        for (int i = 1; i < pIndexes.Count; i++)
+        {
+            int key = pIndexes[i];
+            float keyFit = Dot(Words[key].Weights, pVector);
+            int j = i - 1;
+            while (j >= 0 && Dot(Words[pIndexes[j]].Weights, pVector) < keyFit - 0.0005f)
+            {
+                pIndexes[j + 1] = pIndexes[j];
+                j--;
+            }
+            pIndexes[j + 1] = key;
+        }
+    }
+
+    /// <summary>按「这个主评字被用过几次」稳定升序重排，用得少的先上。</summary>
+    private static int[] OrderBySuffixCount(int[] pRanked, HashSet<string> pUsed)
+    {
+        int[] order = new int[pRanked.Length];
+        for (int i = 0; i < pRanked.Length; i++) order[i] = pRanked[i];
+        for (int i = 1; i < order.Length; i++)
+        {
+            int key = order[i];
+            int keyCount = SuffixCount(pUsed, Words[key].Word);
+            int j = i - 1;
+            while (j >= 0 && SuffixCount(pUsed, Words[order[j]].Word) > keyCount)
+            {
+                order[j + 1] = order[j];
+                j--;
+            }
+            order[j + 1] = key;
+        }
+        return order;
+    }
+
+    private static int SuffixCount(HashSet<string> pUsed, string pWord)
+    {
+        if (pUsed == null) return 0;
+        int n = 0;
+        foreach (string name in pUsed)
+        {
+            if (name != null && name.Length > 0 && name[name.Length - 1].ToString() == pWord) n++;
+        }
+        return n;
+    }
+
+    /// <summary>这一朝已经有人拿这个字当过主评（谥号末字）了。</summary>
+    private static bool UsedSuffix(HashSet<string> pUsed, string pWord)
+    {
+        if (pUsed == null) return false;
+        foreach (string name in pUsed)
+        {
+            if (name != null && name.Length > 0 && name[name.Length - 1].ToString() == pWord) return true;
+        }
+        return false;
+    }
+
+    /// <summary>这一档的字库里有没有这一族。有典双谥跨族，不能拿它当「字库支持这一族」的证据。</summary>
+    private static bool HasWordFamily(int pGrade, int pFamily)
+    {
+        for (int i = 0; i < Words.Length; i++)
+        {
+            if (Words[i].Grade == pGrade && Words[i].Family == pFamily) return true;
+        }
+        return false;
+    }
+
+    /// <summary>中谥只走汉制「孝某」一种配法，下谥一律单谥，其余按主评字所属族取前缀表。</summary>
+    private static string[] PrefixesFor(string pWord, int pGrade)
+    {
+        if (pGrade == Middle) return pWord == "孝" ? null : SinglePrefix;
+        if (pGrade != Upper) return null;
+        if (Contains(MartialSuffixes, pWord)) return MartialPrefixes;
+        if (pWord == "文") return CivilPrefixesForWen;
+        if (Contains(CivilSuffixes, pWord)) return CivilPrefixes;
+        if (Contains(SteadySuffixes, pWord)) return SteadyPrefixes;
+        return null;
+    }
+
+    private static bool Contains(string[] pArray, string pValue)
+    {
+        for (int i = 0; i < pArray.Length; i++) if (pArray[i] == pValue) return true;
+        return false;
+    }
+
+    /// <summary>单字的谥法解；字库外的字返回空串（判据里不写空引号）。</summary>
+    private static string PhraseOf(string pWord)
+    {
+        for (int i = 0; i < Words.Length; i++) if (Words[i].Word == pWord) return Words[i].Phrase;
+        return string.Empty;
+    }
+
+    /// <summary>这个字在不在字库里（用例据此验证派生双谥的两个字都有谥法解）。</summary>
+    internal static bool HasWord(string pWord)
+    {
+        return PhraseOf(pWord).Length > 0;
+    }
+
+    /// <summary>可选名号总数：单字 + 有典双谥 + 派生双谥。用例守住「不会很快用完」。</summary>
+    internal static int CombinationCount
+    {
+        get
+        {
+            int n = Words.Length + Pairs.Length;
+            for (int i = 0; i < Words.Length; i++)
+            {
+                if (Words[i].Grade == Lower) continue;
+                string[] prefixes = PrefixesFor(Words[i].Word, Words[i].Grade);
+                if (prefixes == null) continue;
+                for (int k = 0; k < prefixes.Length; k++) if (prefixes[k] != Words[i].Word) n++;
+            }
+            return n;
+        }
+    }
     private static float Dot(float[] pWeights, float[] pVector)
     {
         float sum = 0f;

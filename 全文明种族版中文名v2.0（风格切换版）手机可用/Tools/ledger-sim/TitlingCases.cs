@@ -48,10 +48,11 @@ internal static partial class Program
             "restoration is 中宗");
         Equal("世宗", ReignTitling.Temple(new ReignRecord { dynastyGeneration = 3, relation = "侄孙" }),
             "first collateral entry is 世宗");
-        Equal("仁宗", ReignTitling.Temple(new ReignRecord { dynastyGeneration = 4, relation = "侄孙" }),
-            "later collateral entries rotate");
+        HashSet<string> usedTemples = new HashSet<string> { "世宗" };
+        Equal("仁宗", ReignTitling.Temple(new ReignRecord { dynastyGeneration = 4, relation = "侄孙" }, usedTemples),
+            "collateral entries walk the pool in order");
         Equal("高宗", ReignTitling.Temple(new ReignRecord { dynastyGeneration = 4, relation = "长子" }),
-            "straight line alternates 世宗/高宗");
+            "straight line entries start at 高宗");
     }
 
     private static void TitlingPosthumousRules(string folder)
@@ -99,7 +100,8 @@ internal static partial class Program
         // 无功无过、在位长久：守成中谥；在位一年：殇
         ReignRecord idle = Known(cities: 10, endCities: 10, pop: 100, endPop: 100,
             won: 0, lost: 0, peace: 0, startYear: 100);
-        Equal("和", ReignTitling.Posthumous(idle, 140, out reason), "long idle reign is 和");
+        // 汉制帝谥多冠「孝」字（汉和帝即孝和皇帝），所以守成中谥也读作双谥
+        Equal("孝和", ReignTitling.Posthumous(idle, 140, out reason), "long idle reign reads 孝和");
         Equal("殇", ReignTitling.Posthumous(idle, 101, out reason), "short idle reign is 殇");
 
         ReignRecord unknown = new ReignRecord { year = 100, statsKnown = false };
@@ -123,6 +125,74 @@ internal static partial class Program
         ReignVerdict once = ReignScore.Evaluate(martial, 130);
         ReignVerdict twice = ReignScore.Evaluate(martial, 130);
         Check(once.grade == twice.grade && Math.Abs(once.merit - twice.merit) < 0.001f, "verdict is deterministic");
+    }
+
+
+    /// <summary>
+    /// 一个王朝四十位君主：庙号与谥号都不许重号。
+    /// 旧实现让直系在「世宗/高宗」之间轮转，一个王朝会出现一堆世宗——这条用例就是钉死它。
+    /// </summary>
+    private static void TitlingNeverRepeatsInsideDynasty(string folder)
+    {
+        KingdomLedger ledger = new KingdomLedger { kingdomId = 502 };
+
+        for (int i = 0; i < 40; i++)
+        {
+            ReignRecord record = Known(cities: 10, endCities: 10 + (i % 3), pop: 100, endPop: 100 + (i % 4) * 10,
+                won: i % 2, lost: 0, peace: 0, startYear: 100 + i * 10);
+            record.seq = i + 1;
+            record.toId = 9000 + i;
+            record.dynastyGeneration = i + 1;
+            record.relation = i % 5 == 4 ? "侄孙" : "长子";
+            ledger.records.Add(record);
+            ReignTitling.Grant(ledger, record, i == 0 ? null : ledger.records[i - 1], record.year + 10);
+        }
+
+        HashSet<string> temples = new HashSet<string>();
+        HashSet<string> posthumous = new HashSet<string>();
+        for (int i = 0; i < ledger.records.Count; i++)
+        {
+            ReignRecord record = ledger.records[i];
+            Check(!string.IsNullOrEmpty(record.temple), "every king gets a temple name");
+            Check(temples.Add(record.temple), "temple name never repeats inside one dynasty: " + record.temple);
+
+            if (i == ledger.records.Count - 1) continue;   // 末任还没卸任，尚未定谥
+            Check(!string.IsNullOrEmpty(record.posthumous), "outgoing kings all get a posthumous name");
+            Check(posthumous.Add(record.posthumous),
+                "posthumous name never repeats inside one dynasty: " + record.posthumous);
+        }
+
+        Check(temples.Count >= 38, "forty reigns spread over the temple pool: " + temples.Count);
+        Check(posthumous.Count >= 38, "thirty-nine reigns spread over the name pool: " + posthumous.Count);
+    }
+
+    /// <summary>史实双谥用完之后必须能派生出新号，且两个字都有谥法解、判据里都写出来。</summary>
+    private static void TitlingDerivedPairsAreReadable(string folder)
+    {
+        Check(ReignScore.CombinationCount >= 800,
+            "name bank expands well past the attested pairs: " + ReignScore.CombinationCount);
+
+        ReignRecord martial = Known(cities: 10, endCities: 12, pop: 100, endPop: 150,
+            won: 4, lost: 1, peace: 0, startYear: 100);
+        ReignVerdict verdict = ReignScore.Evaluate(martial, 130);
+
+        // 这条事功本来会命中「孝武」「昭襄」「武灵」「威烈」「昭烈」「庄襄」，先把它们占掉
+        HashSet<string> used = new HashSet<string> { "孝武", "昭襄", "武灵", "威烈", "昭烈", "庄襄" };
+
+        string phrase;
+        string source;
+        string derived = ReignScore.Pick(verdict, used, out phrase, out source);
+
+        Equal(2, derived.Length, "used-up attested pairs fall back to a derived pair: " + derived);
+        Check(ReignScore.HasWord(derived.Substring(0, 1)), "prefix has a 谥法 entry: " + derived);
+        Check(ReignScore.HasWord(derived.Substring(1, 1)), "main word has a 谥法 entry: " + derived);
+        Check(phrase.Contains("；"), "derived pair quotes both entries: " + phrase);
+        Check(string.IsNullOrEmpty(source), "derived pairs do not invent a historical source");
+
+        // 再占掉这个派生号，应当换一个前缀而不是重号
+        used.Add(derived);
+        string next = ReignScore.Pick(verdict, used, out phrase, out source);
+        Check(next != derived, "the next king gets a different derived name: " + next);
     }
 
     private static void TitlingGrantWritesBackToPrevious(string folder)

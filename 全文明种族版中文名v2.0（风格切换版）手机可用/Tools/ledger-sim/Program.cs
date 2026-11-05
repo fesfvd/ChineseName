@@ -16,6 +16,9 @@ internal static partial class Program
 
     private static int Main()
     {
+        string[] args = Environment.GetCommandLineArgs();
+        if (args.Length > 1 && args[1] == "--dump-names") { DumpNames(); return 0; }
+
         var tests = new (string Name, Action<string> Run)[]
         {
             ("KinNode constructor has unknown/default sentinels", NodeDefaults),
@@ -40,6 +43,8 @@ internal static partial class Program
             ("Eras are two characters and unique inside one kingdom", TitlingEraIsUnique),
             ("Temple names follow generation, restoration and collateral entry", TitlingTempleRules),
             ("Posthumous names follow the recorded facts and keep a reason", TitlingPosthumousRules),
+            ("Temple and posthumous names never repeat inside one dynasty", TitlingNeverRepeatsInsideDynasty),
+            ("Derived double posthumous names stay readable and sourced", TitlingDerivedPairsAreReadable),
             ("Handover grants the outgoing king his posthumous name", TitlingGrantWritesBackToPrevious),
             ("War outcomes become chronicle events with losses", TitlingWarEventText),
             ("Reset clears graph, kingdoms and folder and restores capture", ResetState)

@@ -16,13 +16,13 @@ namespace Chinese_Name.ui;
 internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDragHandler,
     IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler, IPointerClickHandler
 {
-    internal const float NodeWidth = 64f;
+    internal const float NodeWidth = 80f;
     // 76 → 88：多挤出一行「生卒年」。卡片仿 FamilyTree 那种信息密度（姓名／生卒／身份），
     // 但只加这一行——再加就变成小作文，一屏反而看不清谁是谁。
-    internal const float NodeHeight = 88f;
+    internal const float NodeHeight = 104f;
     // 层间距 = 相邻两代卡片中心的距离。88 高的卡片配 158 的步长，代与代之间留出 70 的空档，
     // 才够画「父 → 横线 → 子」的三段肘线；早先 108 只剩 20，所有横线挤在同一条缝里。
-    private const float LayerGap = 158f;
+    private const float LayerGap = 172f;
     private const float DetailZoom = 0.65f;
     private RectTransform _host;
     private RectTransform _viewport;
@@ -1755,19 +1755,19 @@ internal sealed class ClanLineageNode : MonoBehaviour
 
         // 头像衬底：原版立绘是 28x28 的方形像素画，直接贴在半透明底上会发灰。
         // 先垫一块近黑的方牌，再压一层 1px 方框，头像才立得住（演示稿里那个圆是画稿的问题，游戏里一律方形）。
-        GameObject portraitBg = ClanLineageCanvas.Box("cn_lineage_portrait_bg", go.transform, 30f, 30f);
-        ClanLineageCanvas.Place(portraitBg.transform as RectTransform, 17f, 1f, 30f, 30f);
+        GameObject portraitBg = ClanLineageCanvas.Box("cn_lineage_portrait_bg", go.transform, 34f, 34f);
+        ClanLineageCanvas.Place(portraitBg.transform as RectTransform, 23f, 3f, 34f, 34f);
         Image portraitBgImage = portraitBg.AddComponent<Image>();
         portraitBgImage.color = new Color(0.07f, 0.065f, 0.05f, 0.95f);
         portraitBgImage.raycastTarget = false;
 
-        node._portraitFrame = Line(go.transform, "cn_lineage_portrait_frame", 18f, 2f, 28f, 1f);
-        Line(go.transform, "cn_lineage_portrait_frame_b", 18f, 29f, 28f, 1f);
-        Line(go.transform, "cn_lineage_portrait_frame_l", 18f, 2f, 1f, 28f);
-        Line(go.transform, "cn_lineage_portrait_frame_r", 45f, 2f, 1f, 28f);
+        node._portraitFrame = Line(go.transform, "cn_lineage_portrait_frame", 24f, 4f, 32f, 1f);
+        Line(go.transform, "cn_lineage_portrait_frame_b", 24f, 35f, 32f, 1f);
+        Line(go.transform, "cn_lineage_portrait_frame_l", 24f, 4f, 1f, 32f);
+        Line(go.transform, "cn_lineage_portrait_frame_r", 55f, 4f, 1f, 32f);
 
-        GameObject placeholder = ClanLineageCanvas.Box("cn_lineage_no_portrait", go.transform, 26f, 26f);
-        ClanLineageCanvas.Place(placeholder.transform as RectTransform, 19f, 2f, 26f, 26f);
+        GameObject placeholder = ClanLineageCanvas.Box("cn_lineage_no_portrait", go.transform, 30f, 30f);
+        ClanLineageCanvas.Place(placeholder.transform as RectTransform, 25f, 5f, 30f, 30f);
         node._placeholder = placeholder.AddComponent<Image>();
         node._placeholder.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconClanList");
         node._placeholder.color = new Color(0.5f, 0.5f, 0.5f, 0.85f);
@@ -1782,39 +1782,39 @@ internal sealed class ClanLineageNode : MonoBehaviour
             avatarRect.anchorMin = new Vector2(0.5f, 1f);
             avatarRect.anchorMax = new Vector2(0.5f, 1f);
             avatarRect.pivot = new Vector2(0.5f, 0.5f);
-            avatarRect.anchoredPosition = new Vector2(0f, -16f);
+            avatarRect.anchoredPosition = new Vector2(0f, -20f);
 
             // 原版头像 prefab 是给大面板用的，按它自己的边长缩到 28px，不同体型的种族也不会溢出卡片。
             RectTransform prefabRect = pPrefab.transform as RectTransform;
             float side = prefabRect == null ? 50f : Mathf.Max(prefabRect.rect.width, prefabRect.rect.height);
-            node._avatar.transform.localScale = Vector3.one * (28f / Mathf.Max(1f, side));
+            node._avatar.transform.localScale = Vector3.one * (32f / Mathf.Max(1f, side));
             foreach (Graphic graphic in node._avatar.GetComponentsInChildren<Graphic>(true)) graphic.raycastTarget = false;
             foreach (Button button in node._avatar.GetComponentsInChildren<Button>(true)) button.enabled = false;
             foreach (TipButton tip in node._avatar.GetComponentsInChildren<TipButton>(true)) tip.enabled = false;
         }
 
         // 右上角性别徽记。字号小，图案比「♂」可靠——游戏字体不一定带这些符号。
-        GameObject sex = ClanLineageCanvas.Box("cn_lineage_sex", go.transform, 9f, 9f);
-        ClanLineageCanvas.Place(sex.transform as RectTransform, 51f, 3f, 9f, 9f);
+        GameObject sex = ClanLineageCanvas.Box("cn_lineage_sex", go.transform, 10f, 10f);
+        ClanLineageCanvas.Place(sex.transform as RectTransform, 67f, 42f, 10f, 10f);
         node._sex = sex.AddComponent<Image>();
         node._sex.preserveAspect = true;
         node._sex.raycastTarget = false;
 
         // 三行行距 27 / 44 / 57，各留 1 单位缝：早先 29 / 45 / 57，姓名的第二行会压进生卒行。
         // 姓名开 bestfit：族名动辄五六个字，64 宽的卡片放不下就缩到 5pt，不换行、不折成两截。
-        node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 10, 2f, 25f, 60f, 16f);
+        node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 11, 2f, 40f, 76f, 17f);
         node._name.alignment = TextAnchor.MiddleCenter;
         node._name.horizontalOverflow = HorizontalWrapMode.Overflow;
         node._name.verticalOverflow = VerticalWrapMode.Truncate;
         node._name.resizeTextForBestFit = true;
         node._name.resizeTextMinSize = 5;
-        node._name.resizeTextMaxSize = 10;
+        node._name.resizeTextMaxSize = 11;
 
-        node._years = ClanLineageCanvas.Label(go.transform, string.Empty, 7, 2f, 43f, 60f, 12f);
+        node._years = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 58f, 76f, 13f);
         node._years.alignment = TextAnchor.MiddleCenter;
         node._years.color = ClanPanelUi.MutedColor;
 
-        node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 56f, 60f, 16f);
+        node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 73f, 76f, 16f);
         node._state.alignment = TextAnchor.MiddleCenter;
         node._state.color = ClanPanelUi.MutedColor;
         node._state.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -1862,7 +1862,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _sex.sprite = SpriteTextureLoader.getSprite(pFemale ? "ui/Icons/iconFemale" : "ui/Icons/iconMale");
         _sex.color = pFemale ? new Color(0.87f, 0.62f, 0.70f, 0.95f) : new Color(0.55f, 0.73f, 0.86f, 0.95f);
         // 折叠标记把字号撑到 16，复用回普通卡片时要还原，否则姓名会溢出版心。
-        _name.fontSize = 10;
+        _name.fontSize = 11;
         _name.text = pName;
         _years.text = pYears;
         _state.text = pState;

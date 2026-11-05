@@ -261,6 +261,15 @@ internal static class LineageLedger
         WriteTo(_folder);
     }
 
+    /// <summary>
+    /// 编年层挂上事件后请求立即落盘。账本生命周期由本文件独占（守门脚本只放行本文件与
+    /// GenealogyArchive 调 Reset/Load/Save/Flush），所以外部一律走这个入口，不直接调 Flush。
+    /// </summary>
+    internal static void FlushChronicle()
+    {
+        Flush();
+    }
+
     private static void WriteTo(string pFolder)
     {
         try

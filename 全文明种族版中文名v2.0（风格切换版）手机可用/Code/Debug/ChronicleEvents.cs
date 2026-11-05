@@ -35,7 +35,7 @@ internal static class ChronicleEvents
         if (IsDuplicate(record, pYear, pKind, pText)) return false;
         if (record.events == null) record.events = new List<ReignEvent>();
         record.events.Add(new ReignEvent(pYear, pKind, pText));
-        LineageLedger.Flush();
+        LineageLedger.FlushChronicle();
         return true;
     }
 
@@ -199,6 +199,189 @@ internal static class ChronicleEvents
         string act = Clean(pAct, "民徙");
         if (pCount > 0) act += ApproxCountText(pCount);
         return act + "。";
+    }
+
+    // ── 六类句式扩充：一类事，几副笔墨 ────────────────────────────
+    // 原版播报只说「出了什么事」，编年还得说「史官怎么落笔」；同一桩灾异、同一场盟会，
+    // 说法不止一种（旱与疫不同辞，结盟与朝贡不同辞）。这里按场景各备一句，
+    // 供投喂方按 asset 与上下文挑选。
+    // 名物一律由调用方传入，句式不回查世界：事发之后城名、族名都会变，回查必然失真。
+
+    // ── 灾异 ──────────────────────────────────────────────────────
+
+    /// <summary>饥荒：「大饥，饿死者万余，开仓赈之。」</summary>
+    public static string DisasterFamineText(string pRelief, int pDead)
+    {
+        string text = "大饥";
+        if (pDead > 0) text += "，饿死者" + ApproxCountText(pDead);
+        string relief = Clean(pRelief, string.Empty);
+        if (!string.IsNullOrEmpty(relief)) text += "，" + relief;
+        return text + "。";
+    }
+
+    /// <summary>瘟疫：「疫大作，病死者三千余。」</summary>
+    public static string DisasterPlagueText(int pDead)
+    {
+        if (pDead <= 0) return "疫大作，死者相枕。";
+        return "疫大作，病死者" + ApproxCountText(pDead) + "。";
+    }
+
+    /// <summary>火山：「地火发于其地，焚其城郭。」</summary>
+    public static string DisasterVolcanoText(string pPlace)
+    {
+        return "地火发于" + Clean(pPlace, "其地") + "，焚其城郭。";
+    }
+
+    /// <summary>雷击：「雷震于其地，焚其宫室。」</summary>
+    public static string DisasterThunderText(string pPlace)
+    {
+        return "雷震于" + Clean(pPlace, "其地") + "，焚其宫室。";
+    }
+
+    /// <summary>旱：「大旱，河渠尽涸，禾稼不生。」</summary>
+    public static string DisasterDroughtText()
+    {
+        return "大旱，河渠尽涸，禾稼不生。";
+    }
+
+    /// <summary>水：「大水，河溢，漂没城郭。」</summary>
+    public static string DisasterFloodText(string pRiver)
+    {
+        return "大水，" + Clean(pRiver, "河") + "溢，漂没城郭。";
+    }
+
+    // ── 营建 ──────────────────────────────────────────────────────
+
+    /// <summary>修路：「自国中开道至边关，以通商旅。」</summary>
+    public static string BuildRoadText(string pFrom, string pTo)
+    {
+        return "自" + Clean(pFrom, "国中") + "开道至" + Clean(pTo, "边关") + "，以通商旅。";
+    }
+
+    /// <summary>起观：「起章华观，极土木之丽。」</summary>
+    public static string BuildPalaceText(string pName)
+    {
+        return "起" + Clean(pName, "离宫") + "，极土木之丽。";
+    }
+
+    /// <summary>凿渠：「凿渠于其地，引水溉田。」</summary>
+    public static string BuildCanalText(string pPlace)
+    {
+        return "凿渠于" + Clean(pPlace, "其地") + "，引水溉田。";
+    }
+
+    /// <summary>置仓：「置仓于其地，以蓄粮饷。」</summary>
+    public static string BuildGranaryText(string pPlace)
+    {
+        return "置仓于" + Clean(pPlace, "其地") + "，以蓄粮饷。";
+    }
+
+    /// <summary>筑城：「城其地，浚隍，以为守备。」</summary>
+    public static string BuildWallText(string pPlace)
+    {
+        return "城" + Clean(pPlace, "其地") + "，浚隍，以为守备。";
+    }
+
+    // ── 外交 ──────────────────────────────────────────────────────
+
+    /// <summary>结盟：「与南越结盟，约为兄弟之国。」</summary>
+    public static string AllianceText(string pOther)
+    {
+        return "与" + Clean(pOther, "其国") + "结盟，约为兄弟之国。";
+    }
+
+    /// <summary>和亲：「与南越和亲，边境以安。」</summary>
+    public static string MarriageText(string pOther)
+    {
+        return "与" + Clean(pOther, "其国") + "和亲，边境以安。";
+    }
+
+    /// <summary>罢兵：「与南越罢兵，复通使。」</summary>
+    public static string PeaceText(string pOther)
+    {
+        return "与" + Clean(pOther, "其国") + "罢兵，复通使。";
+    }
+
+    /// <summary>朝贡：「南越遣使来朝，贡方物。」</summary>
+    public static string TributeText(string pOther)
+    {
+        return Clean(pOther, "其国") + "遣使来朝，贡方物。";
+    }
+
+    // ── 内乱 ──────────────────────────────────────────────────────
+
+    /// <summary>叛乱：「宗室举兵反，讨平之。」</summary>
+    public static string RebellionText(string pWho)
+    {
+        return Clean(pWho, "宗室") + "举兵反，讨平之。";
+    }
+
+    /// <summary>内战：「宗室相攻，与其党战于国中。」</summary>
+    public static string CivilWarText(string pOther)
+    {
+        return "宗室相攻，与" + Clean(pOther, "其党") + "战于国中。";
+    }
+
+    /// <summary>篡位：「权臣弑君自立。」</summary>
+    public static string UsurpText(string pWho)
+    {
+        return Clean(pWho, "权臣") + "弑君自立。";
+    }
+
+    /// <summary>割据：「其地据险自守，不奉朝命。」</summary>
+    public static string SeparatismText(string pPlace)
+    {
+        return Clean(pPlace, "其地") + "据险自守，不奉朝命。";
+    }
+
+    // ── 法理 ──────────────────────────────────────────────────────
+
+    /// <summary>入继：「宗子入继大统。」</summary>
+    public static string EntryText(string pHeir)
+    {
+        return Clean(pHeir, "宗子") + "入继大统。";
+    }
+
+    /// <summary>过继：「以宗子为嗣，入承先君之祀。」</summary>
+    public static string AdoptionText(string pChild, string pLine)
+    {
+        return "以" + Clean(pChild, "宗子") + "为嗣，入承" + Clean(pLine, "先君") + "之祀。";
+    }
+
+    /// <summary>复国：「复旧国社稷，祀其先君。」</summary>
+    public static string RestorationText(string pRealm)
+    {
+        return "复" + Clean(pRealm, "旧国") + "社稷，祀其先君。";
+    }
+
+    /// <summary>立储：「立刘据为太子。」</summary>
+    public static string HeirText(string pHeir)
+    {
+        return "立" + Clean(pHeir, "宗子") + "为太子。";
+    }
+
+    // ── 人口 ──────────────────────────────────────────────────────
+
+    /// <summary>迁徙：「徙民于东鄙，凡万余口。」</summary>
+    public static string MigrationText(string pPlace, int pCount)
+    {
+        string text = "徙民于" + Clean(pPlace, "其地");
+        if (pCount > 0) text += "，凡" + ApproxCountText(pCount) + "口";
+        return text + "。";
+    }
+
+    /// <summary>暴增：「户口滋息，增万余。」</summary>
+    public static string BoomText(int pCount)
+    {
+        if (pCount <= 0) return "户口滋息，民物阜康。";
+        return "户口滋息，增" + ApproxCountText(pCount) + "。";
+    }
+
+    /// <summary>流亡：「民多流亡，散者万余。」</summary>
+    public static string ExileText(int pCount)
+    {
+        if (pCount <= 0) return "民多流亡，城邑为空。";
+        return "民多流亡，散者" + ApproxCountText(pCount) + "。";
     }
 
     private static string Clean(string pValue, string pFallback)

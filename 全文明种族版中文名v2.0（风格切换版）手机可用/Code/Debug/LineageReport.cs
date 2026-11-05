@@ -28,7 +28,11 @@ internal sealed class LedgerRow
     public bool generationKnown = true;
 
     public bool restored;       // 同一人第二次在位
-    public string title = string.Empty;   // 年号 · 谥号，本轮为空
+    public string title = string.Empty;   // 年号 · 谥号（旧版列）
+    public string regnal = string.Empty;  // 庙号 + 谥号 + 皇帝，如「太祖武皇帝」
+    public string era = string.Empty;     // 年号
+    public string posthumousReason = string.Empty;  // 谥法判据，与谥号一起落盘
+    public List<ReignEvent> events = new List<ReignEvent>();  // 编年，文本在发生时写定
 
     // 在位区间：退位年 = 下一任继位年；现任算到当前年
     public int reignUntil;
@@ -203,6 +207,10 @@ internal static class LineageReport
                     generationKnown = record.generationKnown,
                     restored = record.restored,
                     title = record.Title,
+                    regnal = record.Regnal,
+                    era = record.era,
+                    posthumousReason = record.posthumousReason,
+                    events = record.events ?? new List<ReignEvent>(),
                     toId = record.toId,
                     hasReignStats = record.statsKnown,
                     startCities = record.reignCities,
@@ -391,6 +399,50 @@ internal static class LineageReport
                         + "　" + ReignStatsText.Population(row.startPopulation, row.endPopulation));
                     text.AppendLine("      " + ReignStatsText.Wars(row.warsWon, row.warsLost, row.warsPeace, row.warsOngoing));
                     text.AppendLine("      " + ReignStatsText.Losses(row.deadOurs, row.deadTheirs));
+                    text.AppendLine();
+                }
+            }
+
+            // 本纪：名号与编年。数据先于样式——这里先给出可直接核对的纯文本形态。
+            List<LedgerRow> chronicle = new List<LedgerRow>();
+            foreach (LedgerRow row in rows)
+            {
+                if (row.recorded) chronicle.Add(row);
+            }
+
+            if (chronicle.Count > 0)
+            {
+                text.AppendLine();
+                text.AppendLine("本纪（编年）");
+                text.AppendLine("====================");
+                text.AppendLine("体例：\t「名号」= 庙号 + 谥号；谥号是下一任即位时按在位事实定的，判据附在同一行。");
+                text.AppendLine("\t编年只记当时写下的文本，事后再算不出当时的数字。");
+                text.AppendLine();
+
+                foreach (LedgerRow row in chronicle)
+                {
+                    string head = "[" + row.index + "] " + row.ReignText + "　" + row.KingText;
+                    if (!string.IsNullOrEmpty(row.era)) head += "　年号 " + row.era;
+                    if (!string.IsNullOrEmpty(row.regnal)) head += "　" + row.regnal;
+                    text.AppendLine(head);
+
+                    if (!string.IsNullOrEmpty(row.posthumousReason))
+                    {
+                        text.AppendLine("      谥法：" + row.posthumousReason);
+                    }
+
+                    if (row.events.Count == 0)
+                    {
+                        text.AppendLine("      （无编年）");
+                    }
+                    else
+                    {
+                        foreach (ReignEvent item in row.events)
+                        {
+                            text.AppendLine("      第 " + item.year + " 年　" + item.text);
+                        }
+                    }
+
                     text.AppendLine();
                 }
             }

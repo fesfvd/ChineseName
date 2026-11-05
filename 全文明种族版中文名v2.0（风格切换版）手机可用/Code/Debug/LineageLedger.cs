@@ -41,10 +41,14 @@ internal sealed class ReignRecord
     // 同一人第二次在位
     public bool restored;
 
-    // ── 年号与谥号：本轮只留通道，值为空，填法见 docs/KINGDOM_LINEAGE_PLAN.md
+    // ── 名号三件套：即位定年号与庙号，卸任定谥号（见 ReignTitling）
     public string era = string.Empty;
+    public string temple = string.Empty;
     public string posthumous = string.Empty;
     public string posthumousReason = string.Empty;
+
+    // ── 编年：哪一年发生了什么。文本在发生当时拼好，事后不再重算
+    public List<ReignEvent> events = new List<ReignEvent>();
 
     // 即位时的国力快照，供日后定谥时算得失
     public int reignCities;
@@ -65,6 +69,12 @@ internal sealed class ReignRecord
     public string Title
     {
         get { return KingTitles.Compose(era, posthumous); }
+    }
+
+    /// <summary>「太祖武皇帝」这种读法。年号单独成牌，不挤在正名里。</summary>
+    public string Regnal
+    {
+        get { return ReignTitling.Regnal(this); }
     }
 }
 
@@ -104,7 +114,7 @@ internal sealed class LineageContextDto
 
 internal sealed class LedgerFileDto
 {
-    public int version = 4;
+    public int version = 5;
     public Dictionary<long, KinNodeDto> nodes = new Dictionary<long, KinNodeDto>();
     public Dictionary<long, LineageContextDto> contexts = new Dictionary<long, LineageContextDto>();
     public List<KingdomLedger> kingdoms = new List<KingdomLedger>();
@@ -575,6 +585,10 @@ internal static class LineageLedger
         }
 
         ledger.records.Add(record);
+
+        // 名号在交接这一刻补齐：年号与庙号给新君，谥号给上一任（此时它的卸任快照刚拍完）
+        ReignTitling.Grant(ledger, record, previous, record.year);
+
         Trim(ledger);
         Flush();
     }
@@ -653,12 +667,15 @@ internal static class LineageLedger
             ModClass.LogWarning("判定战事立场失败：" + e.Message);
         }
 
+        int ours = 0;
+        int theirs = 0;
+
         if (attacker || defender)
         {
             try
             {
-                int ours = attacker ? pWar.getDeadAttackers() : pWar.getDeadDefenders();
-                int theirs = attacker ? pWar.getDeadDefenders() : pWar.getDeadAttackers();
+                ours = attacker ? pWar.getDeadAttackers() : pWar.getDeadDefenders();
+                theirs = attacker ? pWar.getDeadDefenders() : pWar.getDeadAttackers();
                 if (ours > 0) record.deadOurs += ours;
                 if (theirs > 0) record.deadTheirs += theirs;
             }
@@ -673,7 +690,30 @@ internal static class LineageLedger
         record.endCities = SafeCityCount(pKingdom);
         record.endPopulation = SafePopulation(pKingdom);
 
+        ReignTitling.AddWarEvent(record, Date.getCurrentYear(), pOutcome, OpponentName(pWar, pKingdom), ours, theirs);
+
         Flush();
+    }
+
+    /// <summary>
+    /// 对手国名。War 只保证给出主攻与主守两方，我们可能站在任意一边（也可能是被拖进来的盟友），
+    /// 所以按「不是自己那一方」取；取不到就留空，由 AddWarEvent 回退成「邻国」。
+    /// </summary>
+    private static string OpponentName(War pWar, Kingdom pKingdom)
+    {
+        try
+        {
+            Kingdom attacker = pWar.getMainAttacker();
+            Kingdom defender = pWar.getMainDefender();
+            bool self_is_attacker = attacker != null && attacker == pKingdom;
+            Kingdom other = self_is_attacker ? defender : attacker;
+            return other == null ? string.Empty : other.name;
+        }
+        catch (Exception e)
+        {
+            ModClass.LogWarning("读取对手国名失败：" + e.Message);
+            return string.Empty;
+        }
     }
 
     private static void Trim(KingdomLedger pLedger)

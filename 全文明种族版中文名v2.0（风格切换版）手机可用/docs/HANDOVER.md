@@ -396,6 +396,20 @@
 
 ---
 
+
+### 4.25 账本 v5：年号、庙号、谥号与编年（W2 数据层，2026-11-05）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | 用户 m05582：本纪样式稿里的卷首统计、逐年事件、庙号谥号年号都没有数据支撑，「先把数据做了再谈样式」 |
+| 新增 | `Code/Debug/ReignEvent.cs`（year/kind/text，文本在发生时写定）；`Code/Debug/ReignTitling.cs`（`NextEra` / `Temple` / `Posthumous` / `Grant` / `AddWarEvent` / `Regnal`） |
+| 数据 | `ReignRecord` 增 `temple` 与 `events`；账本 v4 → **v5**；`RecordAccession` 调 `Grant`（新君年号庙号 + 上一任谥号）；`RecordWarOutcome` 追加战事事件并取对手名 |
+| 规则 | 年号两字、定序枚举、同国唯一；庙号：太祖/太宗/中宗/旁支世宗一系/直系世宗高宗轮转；谥号按疆域、战事、人口、在位长短分档，判据 `posthumousReason` 与谥号同存 |
+| 导出 | `LineageReport.Export` 新增「本纪（编年）」段：在位区间 + 御名 + 年号 + 名号，下附谥法与逐年事件 |
+| 用例 | `Tools/ledger-sim/TitlingCases.cs` 5 条（年号唯一与确定性 / 庙号五分支 / 谥号八分支 / 交接写回上一任 / 战事事件文本），账本 20 → **25 用例 / 372 断言** |
+| 坑 | ① 账本 sim 的 `Program` 原本不是 `partial`，加用例文件后报 CS0260；② 用例签名必须是 `Action<string>`（要吃 folder 参数）；③ GameStubs 的 `War` 缺 `getMainAttacker/getMainDefender`；④ 三条旧用例把版本号写死成 4，v5 后必须同步 |
+| 验证 | build 整树 0 error / 0 warning；推演 704；账本 25 用例 372 断言；资源 437/42/604；架构 0 违例。**未实机** |
+
 ## 五、代码地图
 
 | 文件 | 职责 | 挂接点 |

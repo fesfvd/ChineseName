@@ -134,6 +134,8 @@
 - **布局组 `childControl*=false` 时子物体保留默认 100×100**：`HorizontalLayoutGroup` 不接管尺寸时只按各自 `sizeDelta` 排位，忘了写尺寸的子物体就以 100×100 占位（D35 的两个页签被拉成大板就是这么来的）。要么显式设 `sizeDelta`，要么干脆别进布局组、自己绝对定位。
 - **git 基线已在 2026-11-04 23:10 建立**：此前外层 wrapper 的 `.git` 只有 `HEAD → ref: refs/heads/main`，`logs/HEAD`、`packed-refs`、`refs/heads/main`、`COMMIT_EDITMSG` 全不存在，`git log --all` 为空（D34 的截断事故因此只能靠反编译旧 DLL 救）。现在 `904509a`（617 文件，排除 `bin/obj`）起步，`.gitignore` 挡掉约 48MB 构建产物，`core.autocrlf=false` + `* -text` 保证 git 不改写词库文本的行尾。**以后每轮改完记得提交**，否则下次改坏还是只能靠反编译。
 - **展示文案要在显示侧归一化，不要改存档**：`ReignRecord.relation` 是落盘字符串，旧档里是「第 2 子」。改写入口救不了历史行、迁移存档又要牵动版本与回滚，所以 `LineageReport.Build` 统一过 `KinTermText.Normalize`（D32）。同类问题（称号、爵位）以后照这个位置做。
+- **编年文本在发生时写死**：`ReignEvent.text` 存的是当时拼好的文言句子（对手名、伤亡数只有当时知道），以后改措辞只能写迁移，或让新旧两种句子共存；谥号判据同理，判据一改，旧档的旧谥就解释不通。
+- **账本版本号在用例里写死**：三条旧用例是 `Equal(5, …"version"…)`，每次升版本必须同步，漏一处就红。
 
 ## 人工验证记录
 
@@ -171,6 +173,7 @@
 - [done] **U31 P0 性能埋点 + C21 的原版否决**：新增 `Code/Diagnostics/PerfProbe.cs`（struct 作用域计时；关闭时零分配零日志；`[CN_PERF]` 只打汇总行）与 `LineageRules.PERF_LOG` 开关（必须 static readonly，const 会触发 CS0162）。埋 7 处：AgeHook / ClanFounding / KingSelect / LeaderSelect / Extinction / Prove+LineageDescendants / LedgerLoad+LedgerSave。`KingdomSuccessionPatch` 给 `SuccessionTool.getKingFromRoyalClan` 加 postfix `veto_female_king`：原版不看性别，选出的人与法度不符即置 null，交回城主摄政或裂国（C21）；新增 `PatriarchalSystem.ResolveKingdomGender` 供补丁只读法度。待实机。
 - [done] **U32 大宗小宗页改用氏族原生色 + 图钉改开氏族页**：卡片底借原版统计行 prefab（`ui/KeyValueFieldStats` 根 Image 的九宫格 sprite），底色按 `World.world.clans.get(id).getColor()` 的 `getColorMain()` 与深棕 `(0.07,0.06,0.05)` 做 `Color.Lerp`（焦点 0.18 / 普通 0.32），文字用 `getColorText()`；图钉从「开宗子人物页」改成「开该卡片所属氏族的原版氏族页」（`OpenClanPage` → `SelectedMetas.selected_clan` + `ScrollWindow.showWindow("clan")`），且每张卡都显示图钉。标题 15 号金色、view 底色 alpha 0.28、祖先连线金 / 后代连线灰（D37）。待实机。
 - [done] **U33 UI 组件库第一包（W1-1）**：令牌收进 `Code/UI/Kit/UiPalette.cs`（色板 12 项，含 `TabIdle` 未选中页签 / `Hint` 引子 / `Seal` 朱印；字号 T1–T4、四档行高、间距与控件尺寸、三套 ColorBlock），原语收进 `Code/UI/Kit/UiKit.cs`（Hairline / Plate / Label / AnchoredText / Column / Clear / AnchorTopLeft / TopLeft / Years），页签收进 `Code/UI/Kit/UiTabs.cs`（静态助手而非有状态组件——氏族页按名字找回按钮，引用必须留在页面字段）。`ClanPanelUi` 退为门面保留旧签名转发，`ClanHistoryTab` 三个页签改走 UiTabs（D38）。纯重构、视觉零变化。待实机看一眼页签位置。
+- [done] **U34 账本 v5：年号、庙号、谥号与编年（W2 数据层）**：`ReignRecord` 增 `temple` 与 `events`，账本 v4 → v5；新增 `ReignEvent`（year/kind/text，文本发生时写定）与 `ReignTitling`（年号定序枚举且同国唯一、庙号按世系与入继方式、谥号按疆域战事人口在位长短分档并把判据与谥号同存）；`Grant` 在即位时给新君年号庙号、给上一任定谥；战事收场记「伐X，克之」「与X战，败绩」「与X和，罢兵」并附双方战损；导出新增「本纪（编年）」段。5 条新用例（账本 25 用例 / 372 断言）。**数据先于样式**，本纪窗口（W3）等数据落定再做（D39）。待实机。
 - [paused] **U20 人物面板入口**：仿 `FamilyTree/Patch/PatchUnitWindow.cs`，在 `UnitWindow` 上克隆 `iconFavorite` 那类小按钮。用户 2026-11-04 明确「暂时不做，暂且按下不表」，不排期。
 
-最新全量（2026-11-05，D38 之后，W1-1 抽取包）：build 0 error / 0 warning（整树口径）；规则/亲等/图谱/焦点视野/折叠/文案/在位纪略/谱系重构/氏族立族收族宗祧分宗 **704 通过 / 0 失败**；账本 20 用例 / 326 断言 / 0 失败；资源 437 词库 / 42 文件 / 604 生成器；双语 **93 键**对齐；架构守门 0 违例。本轮没有运行游戏；实机前须重启，否则跑的还是旧 DLL（`CompiledMods/一米_中文名.dll` 的 mtime 必须晚于 `Code/` 最新改动）。
+最新全量（2026-11-05，D39 之后，W2 数据层）：build 0 error / 0 warning（整树口径）；规则/亲等/图谱/焦点视野/折叠/文案/在位纪略/谱系重构/氏族立族收族宗祧分宗 **704 通过 / 0 失败**；账本 **25 用例 / 372 断言 / 0 失败**；资源 437 词库 / 42 文件 / 604 生成器；双语 **93 键**对齐；架构守门 0 违例。本轮没有运行游戏；实机前须重启，否则跑的还是旧 DLL（`CompiledMods/一米_中文名.dll` 的 mtime 必须晚于 `Code/` 最新改动）。

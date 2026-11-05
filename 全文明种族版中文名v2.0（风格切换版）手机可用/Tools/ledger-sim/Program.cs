@@ -10,7 +10,7 @@ using Newtonsoft.Json.Linq;
 
 namespace LedgerSim;
 
-internal static class Program
+internal static partial class Program
 {
     private static int _assertions;
 
@@ -37,6 +37,11 @@ internal static class Program
             ("Destroy snapshot without died_time uses current year", DeathYearFallback),
             ("Accession records survive reload; from-load accession adds no duplicate", AccessionRoundTrip),
             ("War outcomes accumulate on the reigning record and close on handover", WarChronicle),
+            ("Eras are two characters and unique inside one kingdom", TitlingEraIsUnique),
+            ("Temple names follow generation, restoration and collateral entry", TitlingTempleRules),
+            ("Posthumous names follow the recorded facts and keep a reason", TitlingPosthumousRules),
+            ("Handover grants the outgoing king his posthumous name", TitlingGrantWritesBackToPrevious),
+            ("War outcomes become chronicle events with losses", TitlingWarEventText),
             ("Reset clears graph, kingdoms and folder and restores capture", ResetState)
         };
 
@@ -360,7 +365,7 @@ internal static class Program
         Equal(-1L, missing.LineParentId, "missing context falls back to unknown parent");
         Equal(0, missing.EvidenceVersion, "missing context has no evidence");
         LineageLedger.Save(folder);
-        Equal(4, ReadJson(folder).Value<int>("version"), "next save upgrades to version 4");
+        Equal(5, ReadJson(folder).Value<int>("version"), "next save upgrades to version 5");
     }
 
     private static void ContextRoundTrip(string folder)
@@ -372,7 +377,7 @@ internal static class Program
             ClanLineLaw.Patrilineal, 1400L, LineageCulturePolicy.EVIDENCE_VERSION));
         LineageLedger.Save(folder);
         JObject json = ReadJson(folder);
-        Equal(4, json.Value<int>("version"), "context save uses version 4");
+        Equal(5, json.Value<int>("version"), "context save uses version 5");
         Equal(2, ((JObject)json["contexts"]).Count, "both contexts are written");
         Equal((int)GenderLaw.Equal, json["contexts"]?["1401"]?.Value<int>("gender"), "gender serialized");
         Equal((int)DescentLaw.Bilateral, json["contexts"]?["1401"]?.Value<int>("descent"), "descent serialized");
@@ -450,7 +455,7 @@ internal static class Program
         KinNode addedExpected = Node(802);
         LineageLedger.Save(folder); // Existing path: executes production File.Replace.
         JObject after = ReadJson(folder);
-        Equal(4, after.Value<int>("version"), "current file version");
+        Equal(5, after.Value<int>("version"), "current file version");
         Equal(2, ((JObject)after["nodes"]).Count, "second Save keeps old node and adds new node");
         Check(JToken.DeepEquals(originalRecords, after["kingdoms"]), "second Save loses no accession records");
         Equal("第二次保存更新", after["nodes"]?["801"]?.Value<string>("name"), "replacement actually wrote new bytes");

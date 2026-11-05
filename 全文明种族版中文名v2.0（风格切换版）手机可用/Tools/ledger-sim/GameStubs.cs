@@ -71,6 +71,8 @@ internal sealed class War
     public Kingdom main_attacker { get; set; }
     public Kingdom main_defender { get; set; }
     public bool Alive { get; set; } = true;
+    public Kingdom getMainAttacker() { return main_attacker; }
+    public Kingdom getMainDefender() { return main_defender; }
     public bool isAttacker(Kingdom pKingdom) { return pKingdom != null && pKingdom == main_attacker; }
     public bool isDefender(Kingdom pKingdom) { return pKingdom != null && pKingdom == main_defender; }
     public int getDeadAttackers() { return data.dead_attackers; }

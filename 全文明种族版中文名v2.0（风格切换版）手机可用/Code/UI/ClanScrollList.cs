@@ -74,6 +74,11 @@ internal sealed class ClanScrollList : MonoBehaviour
         GameObject content_object = ClanPanelUi.Column(viewport_object.transform, list_width, pSpacing);
         content_object.name = "cn_scroll_content";
 
+        // 底部留 16：末行原来贴着裁切边，滚到底仍有一截看不见（2026-11-06「历代宗子拉不到底」）。
+        VerticalLayoutGroup content_layout = content_object.GetComponent<VerticalLayoutGroup>();
+        if (content_layout != null)
+            content_layout.padding = new RectOffset(2, 2, 2, 16);
+
         RectTransform content_rect = content_object.GetComponent<RectTransform>();
         content_rect.anchoredPosition = Vector2.zero;
 

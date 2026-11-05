@@ -40,6 +40,15 @@ internal static class UiDesign
         return Mathf.Clamp(scale, 0.35f, 2f);
     }
 
+    /// <summary>
+    /// 只按高度算的等比系数：整屏窗铺满 16:9 时，横着多出来的宽度给列，字号与行高只随高度变。
+    /// </summary>
+    internal static float ScaleByHeight(float pFrameHeight)
+    {
+        if (pFrameHeight <= 1f) return 1f;
+        return Mathf.Clamp(pFrameHeight / Height, 0.35f, 2f);
+    }
+
     /// <summary>设计像素 → 当前窗口像素。</summary>
     internal static float Px(float pScale, float pDesignPixels)
     {

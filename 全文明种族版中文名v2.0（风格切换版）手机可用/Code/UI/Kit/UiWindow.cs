@@ -139,14 +139,14 @@ namespace Chinese_Name.ui.kit
             }
             else
             {
-                // 整屏浮层：收成 1180:880 的设计稿比例，居中留边。
-                // 铺满 16:9 时版式会被横向拉长，卡片之间空出一大片（D52 之前就是这样）。
-                Vector2 fitted = UiDesign.Fit(Mathf.Max(240f, canvasWidth - Edge * 2f),
-                    Mathf.Max(220f, canvasHeight - Edge * 2f));
-                frameWidth = fitted.x;
-                frameHeight = fitted.y;
+                // 整屏浮层：铺满画布（用户 2026-11-06 要求）。
+                // 上一版收成 1180:880 留黑边，世系图那种大谱被压成一小块，还不如铺满。
+                frameWidth = Mathf.Max(240f, canvasWidth - Edge * 2f);
+                frameHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
             }
-            float designScale = UiDesign.Scale(frameWidth, frameHeight);
+
+            // 等比系数按高度算：行高、字号都是纵向节奏，横着多出来的宽度留给列，不拉字。
+            float designScale = UiDesign.ScaleByHeight(frameHeight);
             DesignScale = designScale;
 
             GameObject frame = new GameObject("cn_window_frame", typeof(RectTransform));
@@ -225,14 +225,17 @@ namespace Chinese_Name.ui.kit
             // 关闭键放在标题牌右侧，压住框沿：与内容区不重叠，也不再和工具区的「搜索」抢位置（D29 教训）。
             string closeText = LocalizedTextManager.getText("cn_window_close");
             if (string.IsNullOrEmpty(closeText) || closeText == "cn_window_close") closeText = "关闭";
-            UiKit.Plate(frame.transform, "cn_window_close", closeText, frameWidth - 62f, 5f, 54f, 22f,
-                delegate { Close(); }, UiPalette.Text, UiPalette.DetailSize);
+            // 关闭键：热区比字大一圈（62×26），并且放到最后一个兄弟——以前它在内容之前，
+            // 下半截被后建的内容层吃掉，用户得点上半截才关得掉（2026-11-06 反馈）。
+            Button closeButton = UiKit.Plate(frame.transform, "cn_window_close", closeText,
+                frameWidth - 70f, 4f, 62f, 26f, delegate { Close(); }, UiPalette.Text, UiPalette.DetailSize);
 
             GameObject content = new GameObject("cn_window_content", typeof(RectTransform));
             content.transform.SetParent(frame.transform, false);
             Content = content.transform as RectTransform;
             UiKit.TopLeft(Content, Margin, TitleHeight, contentWidth, contentHeight);
             if (designSpace) Content.localScale = new Vector3(designScale, designScale, 1f);
+            if (closeButton != null) closeButton.transform.SetAsLastSibling();
         }
 
         private static void AddPaper(RectTransform pFrame, float pWidth, float pHeight)

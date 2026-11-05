@@ -481,6 +481,21 @@
 | 验证 | build 整树 0 error / 0 warning；推演 704 通过 / 0 失败；账本 29 用例 589 断言 0 失败；资源 437/42/604；架构 0 违例。**未实机，须重启游戏才重编 DLL** |
 | 下一步 | W3 本纪窗口（把国号、庙号、谥号、编年搬进整屏窗口）；W1-2 抽 UiTable 迁移传承核查页 |
 
+### 4.30 UI 第二轮：整屏壳 UiWindow、卡片三行、称谓分父母、宗法四档色（2026-11-05）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | 用户 m06733 要求所有样稿达到本纪那份的标准（卷面语言、不是平铺）；m06845「去掉所有朱印，其他的照做」 |
+| 新文件 | `Code/UI/Kit/UiWindow.cs`（遮罩/九宫格/标题牌/关闭键/Esc 自关）、`Code/UI/Kit/ClanTierColor.cs`（四档语义色）、`Tools/sim/LineageRelationSim.cs` |
+| 壳 | `UiWindow.Open(anchor, title, onClose)`；标题牌宽 `min(360, frameWidth-140)`；关闭键 54×22 在 `(frameWidth-62,5)`；内容 `(8,32)`。`ClanLineageWindow` 已接，`ClanTreeWindow` 待接 |
+| 卡片 | 行距 29/45/57 → **26/43/56**（各留 1 缝）；姓名 `Overflow` + bestfit 5..9；右上角 9×9 性别图标（♀藕荷 / ♂天青），死者也显示 |
+| 称谓 | `KinshipRules.AncestorName/DescendantName` 公开；`RelationTerm` 上溯 ≤32 步 / 下探 BFS，非直系写「旁支」；层标签改 `LineageTerms.LayerSpan` |
+| 配色 | 本宗金/君统朱/大宗竹绿/小宗天青/失宗灰；`Of` 优先级 失宗>本宗>君统>大宗>小宗；卡片底压暗到 0.60/0.70，左带 3 单位原色条 |
+| 朱印 | 样稿脚本删 `seal_at`；`UiPalette.Seal` 保留给「附卷/分宗」标记 |
+| 坑 | ① `ClanTreeWindow` 在 `Chinese_Name.ui`、色板在 `Chinese_Name.ui.kit`，漏 using 直接 CS0246；② 推演工程没有 `Equal` 助手，字符串断言沿用 `Check(name, expr == "…")` 写法；③ 节点行距若不留缝，9 号字的行盒会压住下一行 |
+| 验证 | build 整树 0/0；推演 **720 通过**；账本 29 用例 589 断言；资源 437/42/604；架构 0 违例；双语 93 键。未实机 |
+| 下一步 | T4 只看此支、T5 轨道分配、T6 兄弟姐妹开关、T7 本纪窗口、T8 人物家谱、T10 世系图收尾 |
+
 ## 五、代码地图
 
 | 文件 | 职责 | 挂接点 |

@@ -1,0 +1,181 @@
+using System;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.UI;
+
+namespace Chinese_Name.ui.kit
+{
+    /// <summary>
+    /// 整屏浮层窗口的壳：遮罩 + 九宫格框 + 标题牌 + 关闭键 + 内容原点。
+    ///
+    /// 世系图、大宗小宗、人物家谱、本纪四扇窗共用这一套边框与标题，不再各写一份
+    /// （D34 之前三扇窗各画各的遮罩和标题，改一次边距要改三处）。
+    /// 不克隆原版 TabbedWindow：那会把页签状态和 ScrollWindow._all_windows 一起带进来。
+    /// </summary>
+    internal sealed class UiWindow : MonoBehaviour
+    {
+        /// <summary>标题条高度：标题牌 22 高，上下各留 5。</summary>
+        internal const float TitleHeight = 32f;
+
+        /// <summary>框内内容距框左/右/底的内边距。</summary>
+        internal const float Margin = 8f;
+
+        /// <summary>整窗距画布边缘：留 10 才是「全屏级」，但不至于顶到屏幕边。</summary>
+        private const float Edge = 10f;
+
+        private RectTransform _frame;
+        private Text _title;
+        private UnityAction _onClose;
+        private Canvas _canvas;
+        private ScrollWindow _owner;
+
+        /// <summary>框本体：调用方按需往里放内容，坐标以框左上角为原点。</summary>
+        internal RectTransform Frame { get { return _frame; } }
+
+        /// <summary>内容原点：已经让过标题条与内边距，宽高都算好了。</summary>
+        internal RectTransform Content { get; private set; }
+
+        internal float ContentWidth { get; private set; }
+        internal float ContentHeight { get; private set; }
+
+        /// <summary>
+        /// 在 pAnchor 所在画布上开一扇整屏窗。pAnchor 用来找画布与原版窗口（借它的九宫格底图），
+        /// 找不到画布返回 null，调用方按「开不了」处理即可。
+        /// </summary>
+        internal static UiWindow Open(Transform pAnchor, string pTitle, UnityAction pOnClose)
+        {
+            if (pAnchor == null) return null;
+            Canvas canvas = pAnchor.GetComponentInParent<Canvas>();
+            if (canvas == null) return null;
+
+            GameObject host = new GameObject("cn_window", typeof(RectTransform));
+            host.transform.SetParent(canvas.transform, false);
+            host.transform.SetAsLastSibling();
+            RectTransform hostRect = host.transform as RectTransform;
+            hostRect.anchorMin = Vector2.zero;
+            hostRect.anchorMax = Vector2.one;
+            hostRect.offsetMin = Vector2.zero;
+            hostRect.offsetMax = Vector2.zero;
+
+            UiWindow window = host.AddComponent<UiWindow>();
+            window._canvas = canvas;
+            window._owner = pAnchor.GetComponentInParent<ScrollWindow>();
+            window._onClose = pOnClose;
+            window.Build(pTitle);
+            return window;
+        }
+
+        /// <summary>换标题（换族、换人时用）。</summary>
+        internal void SetTitle(string pTitle)
+        {
+            if (_title != null) _title.text = pTitle ?? string.Empty;
+        }
+
+        internal void Close()
+        {
+            UnityAction callback = _onClose;
+            _onClose = null;
+            if (callback != null) callback();
+            if (this != null) Destroy(gameObject);
+        }
+
+        private void Build(string pTitle)
+        {
+            RectTransform host = transform as RectTransform;
+            float canvasWidth = host.rect.width > 1f ? host.rect.width : 1280f;
+            float canvasHeight = host.rect.height > 1f ? host.rect.height : 720f;
+
+            // 遮罩：点空白处关窗。0.72 与旧世系图一致——再淡就分不清哪层是浮层。
+            GameObject backdrop = new GameObject("cn_window_backdrop", typeof(RectTransform));
+            backdrop.transform.SetParent(transform, false);
+            RectTransform backdropRect = backdrop.transform as RectTransform;
+            backdropRect.anchorMin = Vector2.zero;
+            backdropRect.anchorMax = Vector2.one;
+            backdropRect.offsetMin = Vector2.zero;
+            backdropRect.offsetMax = Vector2.zero;
+            Image dim = backdrop.AddComponent<Image>();
+            dim.color = new Color(0f, 0f, 0f, 0.72f);
+            Button dismiss = backdrop.AddComponent<Button>();
+            dismiss.transition = Selectable.Transition.None;
+            dismiss.onClick.AddListener(delegate { Close(); });
+
+            float frameWidth = Mathf.Max(240f, canvasWidth - Edge * 2f);
+            float frameHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
+
+            GameObject frame = new GameObject("cn_window_frame", typeof(RectTransform));
+            frame.transform.SetParent(transform, false);
+            _frame = frame.transform as RectTransform;
+            _frame.anchorMin = _frame.anchorMax = new Vector2(0.5f, 0.5f);
+            _frame.pivot = new Vector2(0.5f, 0.5f);
+            _frame.anchoredPosition = Vector2.zero;
+            _frame.sizeDelta = new Vector2(frameWidth, frameHeight);
+
+            Image frameImage = frame.AddComponent<Image>();
+            Sprite skin = FrameSprite();
+            if (skin != null)
+            {
+                // 九宫格拉伸保留四角云纹与工字纹边条——这是「原版风味」的来源，别自己画方框。
+                frameImage.sprite = skin;
+                frameImage.type = Image.Type.Sliced;
+                frameImage.color = Color.white;
+            }
+            else
+            {
+                frameImage.color = new Color(0.16f, 0.17f, 0.14f, 0.98f);
+            }
+
+            float contentWidth = frameWidth - Margin * 2f;
+            float contentHeight = frameHeight - TitleHeight - Margin;
+            ContentWidth = contentWidth;
+            ContentHeight = contentHeight;
+
+            // 标题牌：黑漆小匾 + 金发丝线，压在框顶正中。不用朱印（用户明确不要印）。
+            float plateWidth = Mathf.Min(360f, frameWidth - 140f);
+            float plateX = (frameWidth - plateWidth) * 0.5f;
+            GameObject plate = new GameObject("cn_window_plate", typeof(RectTransform), typeof(Image));
+            plate.transform.SetParent(frame.transform, false);
+            RectTransform plateRect = plate.transform as RectTransform;
+            UiKit.TopLeft(plateRect, plateX, 5f, plateWidth, 22f);
+            Image plateImage = plate.GetComponent<Image>();
+            plateImage.color = new Color(0.10f, 0.09f, 0.07f, 0.96f);
+            plateImage.raycastTarget = false;
+            UiKit.Hairline(plate.transform, 0f, 0f, plateWidth, UiPalette.Rule);
+            UiKit.Hairline(plate.transform, 0f, 21f, plateWidth, UiPalette.Rule);
+
+            _title = UiKit.AnchoredText(plate.transform, pTitle, UiPalette.TitleSize, TextAnchor.MiddleCenter,
+                UiPalette.Gold, 4f, 0f, plateWidth - 8f, 22f);
+            _title.raycastTarget = false;
+
+            // 关闭键放在标题牌右侧，压住框沿：与内容区不重叠，也不再和工具区的「搜索」抢位置（D29 教训）。
+            string closeText = LocalizedTextManager.getText("cn_window_close");
+            if (string.IsNullOrEmpty(closeText) || closeText == "cn_window_close") closeText = "关闭";
+            UiKit.Plate(frame.transform, "cn_window_close", closeText, frameWidth - 62f, 5f, 54f, 22f,
+                delegate { Close(); }, UiPalette.Text, UiPalette.DetailSize);
+
+            GameObject content = new GameObject("cn_window_content", typeof(RectTransform));
+            content.transform.SetParent(frame.transform, false);
+            Content = content.transform as RectTransform;
+            UiKit.TopLeft(Content, Margin, TitleHeight, contentWidth, contentHeight);
+        }
+
+        private Sprite FrameSprite()
+        {
+            if (_owner == null || _owner._bg_rect == null) return null;
+            Image image = _owner._bg_rect.GetComponent<Image>();
+            return image == null ? null : image.sprite;
+        }
+
+        private void Update()
+        {
+            if (_canvas == null)
+            {
+                Close();
+                return;
+            }
+
+            // 原版窗口被切走时一并收起，避免浮层悬空。
+            if (_owner != null && !_owner.gameObject.activeInHierarchy) Close();
+            else if (Input.GetKeyDown(KeyCode.Escape)) Close();
+        }
+    }
+}

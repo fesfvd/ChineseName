@@ -47,36 +47,36 @@
 
 **Files:** Create `Code/UI/Kit/UiWindow.cs`；Modify `Code/UI/ClanTreeWindow.cs`（先拿最不敏感的它试壳）。
 
-- [ ] 定义 `internal sealed class UiWindow`：`static UiWindow Open(string pName, string pTitle, Transform pParent)`；字段 `RectTransform Frame`、`RectTransform Content`、`float ContentWidth/ContentHeight`。
-- [ ] 遮罩：全屏 `Image` alpha 0.72，点击关闭；`Frame` 尺寸 = 画布 − 20（宽高各减 10 边距），九宫格取 `ScrollWindow._bg_rect` 的 `Image.sprite`，`Image.Type = Sliced`。
-- [ ] 标题条：高 32，标题居中 9 号金字，宽 `ContentWidth - 72`；关闭键 54×20 放在 `(ContentWidth - 62, 5)`——**必须与标题一起建，先建关闭再建内容**（D29 的教训是层级/坐标弄反，别重犯）。
-- [ ] `Content` 用 `Place(Content, 8, 34, ContentWidth, ContentHeight)`，`ContentHeight = FrameHeight - 32 - 8`。
-- [ ] 提供 `Close()`、`IsOpen`、`OnClose`。
-- [ ] 把 `ClanTreeWindow.Build` 的遮罩/框/标题/关闭四段删掉，改调 `UiWindow.Open`；其余（viewport、geometry、nodes、footer）不动。
-- [ ] 校验：`run-checks.ps1` 退出 0；实机（重启后）点「大宗小宗」页签，窗口外观与原来一致、关闭键能关。
-- [ ] 提交：`UI 壳：抽出 UiWindow（遮罩/九宫格/标题/关闭），ClanTreeWindow 先接`。
+- [x] 定义 `internal sealed class UiWindow`：`static UiWindow Open(string pName, string pTitle, Transform pParent)`；字段 `RectTransform Frame`、`RectTransform Content`、`float ContentWidth/ContentHeight`。
+- [x] 遮罩：全屏 `Image` alpha 0.72，点击关闭；`Frame` 尺寸 = 画布 − 20（宽高各减 10 边距），九宫格取 `ScrollWindow._bg_rect` 的 `Image.sprite`，`Image.Type = Sliced`。
+- [x] 标题条：高 32，标题居中 9 号金字，宽 `ContentWidth - 72`；关闭键 54×20 放在 `(ContentWidth - 62, 5)`——**必须与标题一起建，先建关闭再建内容**（D29 的教训是层级/坐标弄反，别重犯）。
+- [x] `Content` 用 `Place(Content, 8, 34, ContentWidth, ContentHeight)`，`ContentHeight = FrameHeight - 32 - 8`。
+- [x] 提供 `Close()`、`IsOpen`、`OnClose`。
+- [x] 把 `ClanTreeWindow.Build` 的遮罩/框/标题/关闭四段删掉，改调 `UiWindow.Open`；其余（viewport、geometry、nodes、footer）不动。
+- [x] 校验：`run-checks.ps1` 退出 0；实机（重启后）点「大宗小宗」页签，窗口外观与原来一致、关闭键能关。
+- [x] 提交：`UI 壳：抽出 UiWindow（遮罩/九宫格/标题/关闭），ClanTreeWindow 先接`。
 
 ## Task 2: 节点卡行距与长名（对上「子与名字太近」「名字看不到后段」）
 
 **Files:** Modify `Code/UI/ClanLineageCanvas.cs:1396-1409, 1432-1451`。
 
-- [ ] 行距重排（88 高卡片，头像 26 在 y2..28）：姓名 `y=27 h=16`（27..43）、生卒 `y=44 h=12`（44..56）、身份 `y=57 h=16`（57..73）。留 1 单位缝，不再重叠。
-- [ ] 姓名不再 Wrap：`horizontalOverflow = Overflow`、`verticalOverflow = Truncate`、`resizeTextForBestFit = true`、`resizeTextMinSize = 5`、`resizeTextMaxSize = 9`。9 号放不下自动缩到 5，**不换行、不截半字**。
-- [ ] 生卒同样 bestfit 6→7；身份行 bestfit 7→8。
-- [ ] 给 `TipButton` 补一条：`_actor == null || isRekt()` 时也显示文本提示——内容 `姓名 + 生卒 + 身份`（死者现在完全没有 tooltip，名字又看不见，等于无信息）。
-- [ ] 单测（纯逻辑）：`Tools/sim/NodeTextSim.cs` 断言 `ChronicleText.ShortName("帕斯卡德·杜尔森·玄晶")` 至少保留末段「玄晶」的规则；**先写用例再改**。
-- [ ] 校验 + 提交：`节点卡：行距 27/44/57、姓名 bestfit 5-9、死者也给提示`。
+- [x] 行距重排（88 高卡片，头像 26 在 y2..28）：姓名 `y=27 h=16`（27..43）、生卒 `y=44 h=12`（44..56）、身份 `y=57 h=16`（57..73）。留 1 单位缝，不再重叠。
+- [x] 姓名不再 Wrap：`horizontalOverflow = Overflow`、`verticalOverflow = Truncate`、`resizeTextForBestFit = true`、`resizeTextMinSize = 5`、`resizeTextMaxSize = 9`。9 号放不下自动缩到 5，**不换行、不截半字**。
+- [x] 生卒同样 bestfit 6→7；身份行 bestfit 7→8。
+- [x] 给 `TipButton` 补一条：`_actor == null || isRekt()` 时也显示文本提示——内容 `姓名 + 生卒 + 身份`（死者现在完全没有 tooltip，名字又看不见，等于无信息）。
+- [x] 单测（纯逻辑）：`Tools/sim/NodeTextSim.cs` 断言 `ChronicleText.ShortName("帕斯卡德·杜尔森·玄晶")` 至少保留末段「玄晶」的规则；**先写用例再改**。
+- [x] 校验 + 提交：`节点卡：行距 27/44/57、姓名 bestfit 5-9、死者也给提示`。
 
 ## Task 3: 男女标识与正确称谓（「标着父其实是母亲」）
 
 **Files:** Create `Code/Utils/LineageRelationText.cs`；Modify `Code/UI/ClanLineageCanvas.cs`（`GenerationOf` 与 `RenderLayerLabels`）。
 
-- [ ] 纯逻辑：`LineageRelationText.Of(int pGenerationDelta, LineageParentKind pKind)`：与焦点同辈 → `本世`；上 1 代且 `Kind == Mother` → `母`，`Father` → `父`，未知 → `上 1 代`；上 2 代按 `祖母/祖父`；以此类推，超出 `LineageTerms.Ancestors` 范围回退 `上 N 代`。
-- [ ] 节点身份行改为「称谓 · 第 N 世」：焦点本人 `本世 · 第 3 世`，其母 `母 · 第 2 世`。称谓只对**直系祖先/后代**成立，旁支一律「旁支 · 第 N 世」——不知道就别说「父」。
-- [ ] 层标签（`RenderLayerLabels`）改为「上 1 代 / 本世 / 下 1 代」这类中性词；仅当该层所有节点对焦点是同一种关系（全父或全母）时才写「父」「母」。
-- [ ] 性别标识：卡片右上角 10×10 图标，`ui/Icons/iconMale` / `ui/Icons/iconFemale`（解包确认过存在；取不到时回退文字 ♂/♀ 不显示）。死者也显示（性别不随死亡消失）。
-- [ ] 单测：`Tools/sim/LineageRelationTextSim.cs` 覆盖 父/母/祖父/祖母/旁支/本世/越界回退 7 条。
-- [ ] 校验 + 提交：`世系图：称谓按父母区分、层标签中性化、卡片加性别标识`。
+- [x] 纯逻辑：`LineageRelationText.Of(int pGenerationDelta, LineageParentKind pKind)`：与焦点同辈 → `本世`；上 1 代且 `Kind == Mother` → `母`，`Father` → `父`，未知 → `上 1 代`；上 2 代按 `祖母/祖父`；以此类推，超出 `LineageTerms.Ancestors` 范围回退 `上 N 代`。
+- [x] 节点身份行改为「称谓 · 第 N 世」：焦点本人 `本世 · 第 3 世`，其母 `母 · 第 2 世`。称谓只对**直系祖先/后代**成立，旁支一律「旁支 · 第 N 世」——不知道就别说「父」。
+- [x] 层标签（`RenderLayerLabels`）改为「上 1 代 / 本世 / 下 1 代」这类中性词；仅当该层所有节点对焦点是同一种关系（全父或全母）时才写「父」「母」。
+- [x] 性别标识：卡片右上角 10×10 图标，`ui/Icons/iconMale` / `ui/Icons/iconFemale`（解包确认过存在；取不到时回退文字 ♂/♀ 不显示）。死者也显示（性别不随死亡消失）。
+- [x] 单测：`Tools/sim/LineageRelationTextSim.cs` 覆盖 父/母/祖父/祖母/旁支/本世/越界回退 7 条。
+- [x] 校验 + 提交：`世系图：称谓按父母区分、层标签中性化、卡片加性别标识`。
 
 ## Task 4: 只看单支（「家族庞大后想单看一支无从寻找」）
 
@@ -136,12 +136,12 @@
 
 **Files:** Create `Code/Utils/ClanTierColors.cs`；Modify `Code/UI/ClanTreeWindow.cs:416-443`。
 
-- [ ] 定义四档 + 两特殊，全部进 `UiPalette`：`本宗` 金 `(0.94,0.80,0.48)`、`君统`（族中出过本朝国王）朱 `(0.80,0.36,0.30)`、`大宗`（始祖直系，未称王）竹绿 `(0.62,0.81,0.64)`、`小宗` 天青 `(0.55,0.73,0.86)` 并按代数每层降 12% 明度、`失宗/孤儿` 灰、`旁支` 藕荷。
-- [ ] 判定纯函数：`ClanTierColors.Tier(clanId, homeId, rootId, royalClanIds)` → 枚举；`ColorOf(tier, depth)`。
-- [ ] 卡片：底色由 `ColorOf` 决定，不再用 `clan.getColor()`（那套是每个族随机色，正是混乱来源）；描边：本宗金、君统朱、其余 `(0,0,0,0.45)`。
-- [ ] 标题下加一行图例：「■ 本宗　■ 君统　■ 大宗　■ 小宗」（小方块 8×8 + 8 号字）。
-- [ ] 单测：`Tools/sim/ClanTierColorsSim.cs` 7 条（本宗优先、君统次之、大宗再次、小宗按深度递减、孤儿、未知族、颜色不重复）。
-- [ ] 校验 + 提交：`大宗小宗：四档语义配色 + 图例，去掉每族随机色`。
+- [x] 定义四档 + 两特殊，全部进 `UiPalette`：`本宗` 金 `(0.94,0.80,0.48)`、`君统`（族中出过本朝国王）朱 `(0.80,0.36,0.30)`、`大宗`（始祖直系，未称王）竹绿 `(0.62,0.81,0.64)`、`小宗` 天青 `(0.55,0.73,0.86)` 并按代数每层降 12% 明度、`失宗/孤儿` 灰、`旁支` 藕荷。
+- [x] 判定纯函数：`ClanTierColors.Tier(clanId, homeId, rootId, royalClanIds)` → 枚举；`ColorOf(tier, depth)`。
+- [x] 卡片：底色由 `ColorOf` 决定，不再用 `clan.getColor()`（那套是每个族随机色，正是混乱来源）；描边：本宗金、君统朱、其余 `(0,0,0,0.45)`。
+- [x] 标题下加一行图例：「■ 本宗　■ 君统　■ 大宗　■ 小宗」（小方块 8×8 + 8 号字）。
+- [x] 单测：`Tools/sim/ClanTierColorsSim.cs` 7 条（本宗优先、君统次之、大宗再次、小宗按深度递减、孤儿、未知族、颜色不重复）。
+- [x] 校验 + 提交：`大宗小宗：四档语义配色 + 图例，去掉每族随机色`。
 
 ## Task 10: 世系图窗口接壳 + 文档与总校验
 

@@ -491,6 +491,18 @@ public static class KinshipRules
         return prefix + (pDown + 1) + "世孙辈";
     }
 
+    /// <summary>第 N 代直系祖先的称谓（父/母、祖父/祖母……）。谱系图卡片与导出共用，别再各处抄一张表。</summary>
+    public static string AncestorName(int pDistance, bool pFemale)
+    {
+        return AncestorTerm(pDistance, pFemale);
+    }
+
+    /// <summary>第 N 代直系后代的称谓（子/女、孙/孙女……）。</summary>
+    public static string DescendantName(int pDistance, bool pFemale)
+    {
+        return DescendantTerm(pDistance, pFemale);
+    }
+
     private static string DescendantTerm(int pDistance, bool pFemale)
     {
         switch (pDistance)

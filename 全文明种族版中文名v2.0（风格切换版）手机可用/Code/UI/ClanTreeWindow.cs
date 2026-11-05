@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Chinese_Name.constants;
+using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -411,36 +412,25 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             background.type = Image.Type.Sliced;
         }
 
-        Clan card_clan = World.world == null || World.world.clans == null
-            ? null : World.world.clans.get(pEntry.Id);
-        ColorAsset palette = card_clan == null ? null : card_clan.getColor();
-        Color ink;
-        if (palette != null)
-        {
-            Color main = palette.getColorMain();
-            Color shadow = new Color(0.07f, 0.06f, 0.05f, 1f);
-            background.color = Color.Lerp(main, shadow, pFocus ? 0.18f : 0.32f);
-            Color fill = background.color;
-            fill.a = pFocus ? 0.98f : 0.94f;
-            background.color = fill;
-            ink = palette.getColorText();
-        }
-        else
-        {
-            background.color = pFocus ? ClanPanelUi.LacquerRaisedColor
-                : new Color(0.20f, 0.18f, 0.14f, 0.95f);
-            ink = ClanPanelUi.TextColor;
-        }
+        // 颜色只表示宗法身份，不再取每个氏族自己的随机色（D43 之后的配色统一）。
+        Color tier = ClanTierColor.Of(pHome, pRoyal, pRoot, pOrphan);
+        background.color = ClanTierColor.Card(tier, pFocus);
         background.raycastTarget = true;
+        Color ink = ClanPanelUi.TextColor;
         Color detail_ink = new Color(ink.r, ink.g, ink.b, 0.78f);
+
+        // 左侧 3 单位身份条：颜色与图例一致，扫一眼就知道这是大宗还是小宗。
+        GameObject band = new GameObject("cn_clan_tree_band", typeof(RectTransform), typeof(Image));
+        band.transform.SetParent(go.transform, false);
+        RectTransform bandRect = band.transform as RectTransform;
+        ClanLineageCanvas.Place(bandRect, 0f, 0f, 3f, height);
+        Image bandImage = band.GetComponent<Image>();
+        bandImage.color = ClanTierColor.Band(tier);
+        bandImage.raycastTarget = false;
 
         Outline outline = go.AddComponent<Outline>();
         outline.effectDistance = pFocus ? new Vector2(2f, -2f) : new Vector2(1f, -1f);
-        if (pFocus) outline.effectColor = ClanPanelUi.GoldColor;
-        else if (pHome) outline.effectColor = new Color(1f, 0.79f, 0.36f, 0.85f);
-        else if (pRoot) outline.effectColor = new Color(1f, 0.86f, 0.50f, 0.55f);
-        else if (pOrphan) outline.effectColor = new Color(0.60f, 0.56f, 0.50f, 0.60f);
-        else outline.effectColor = new Color(0f, 0f, 0f, 0.45f);
+        outline.effectColor = pFocus ? ClanPanelUi.GoldColor : new Color(0f, 0f, 0f, 0.45f);
 
         Button button = go.AddComponent<Button>();
         button.targetGraphic = background;

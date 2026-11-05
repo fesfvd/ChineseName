@@ -53,6 +53,11 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private ClanLineageLayout _layout;
     private bool _missingFounder;
     private long _selected = -1L;
+    // 称谓索引：每张卡片只认一个父级（父系优先，父不明才退母系），与连线用的是同一棵树。
+    // 有了它才能说清「这张卡是母、还是旁支」，否则一排人只能都写「第 4 世」。
+    private readonly Dictionary<long, long> _parentOf = new Dictionary<long, long>();
+    private readonly Dictionary<long, LineageParentKind> _parentKind = new Dictionary<long, LineageParentKind>();
+    private readonly Dictionary<long, List<long>> _childrenOf = new Dictionary<long, List<long>>();
     // 每条谱系层左侧的「上 N 代 / 焦点 / 下 N 代」标签（见 RenderLayerLabels）。
     private readonly Dictionary<int, Vector3> _layerBands = new Dictionary<int, Vector3>();
     private readonly List<Text> _layerLabels = new List<Text>();
@@ -435,16 +440,94 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         if (actor.clan != null && actor.clan != _clan)
             return L("cn_lineage_cross_clan", "跨族") + " · " + actor.clan.name;
         // 第三行原本写「谱系层 2」——那是布局层号，不是族人认得的说法。
-        // 改按族内世代写「第 N 世」：generation 是世界代数，减掉始祖那一代才是本族第几世；
-        // 世代缺失的人物退回布局层号，至少不空着。
+        // 现在写「称谓 · 第 N 世」：称谓按相对焦点算（父/母、子/女、旁支），
+        // 世代仍按族内第几世（generation 减始祖那一代）；世代缺失时只留称谓。
         int generation = GenerationOf(pId, pNode);
+        string term = RelationTerm(pId, pNode);
         if (generation <= 0)
         {
             ClanLineagePosition pos;
-            if (!_layout.positions.TryGetValue(pId, out pos)) return string.Empty;
+            if (!_layout.positions.TryGetValue(pId, out pos)) return term;
             generation = pos.layer + 1;
         }
-        return string.Format(L("cn_clan_history_generation", "第 {0} 世"), generation);
+        return term + " · " + string.Format(L("cn_clan_history_generation", "第 {0} 世"), generation);
+    }
+
+    /// <summary>
+    /// 这个人相对焦点是谁：本世、父/母/祖父/祖母……或子/女/孙/孙女……，都不是就写旁支。
+    /// 往上顺 _parentOf 走到焦点（父系优先的那条边），往下用 _childrenOf 逐层下探。
+    /// 只认这条单亲树：同一个人既有父边又有母边，两条都算会把「叔父」说成「父」。
+    /// </summary>
+    private string RelationTerm(long pId, KinNode pNode)
+    {
+        if (_focusId < 0L || _graph == null) return string.Empty;
+        if (pId == _focusId) return LineageTerms.Self;
+
+        long cursor = pId;
+        for (int distance = 1; distance <= 32; distance++)
+        {
+            long parent;
+            if (!_parentOf.TryGetValue(cursor, out parent)) break;
+            if (parent == _focusId) return KinshipRules.AncestorName(distance, pNode.female);
+            cursor = parent;
+        }
+
+        List<long> frontier = new List<long> { _focusId };
+        HashSet<long> seen = new HashSet<long> { _focusId };
+        for (int distance = 1; distance <= 32 && frontier.Count > 0; distance++)
+        {
+            List<long> next = new List<long>();
+            foreach (long id in frontier)
+            {
+                List<long> children;
+                if (!_childrenOf.TryGetValue(id, out children)) continue;
+                foreach (long child in children)
+                {
+                    if (child == pId) return KinshipRules.DescendantName(distance, pNode.female);
+                    if (seen.Add(child)) next.Add(child);
+                }
+            }
+            frontier = next;
+        }
+        return LineageTerms.Collateral;
+    }
+
+    /// <summary>活着的人以 Actor 为准（可能已被改名/换姓），只剩快照的人用账本里记的性别。</summary>
+    private bool Female(long pId, KinNode pNode)
+    {
+        Actor actor = Live(pId);
+        return actor != null ? actor.data.sex == ActorSex.Female : pNode.female;
+    }
+
+    /// <summary>重建称谓索引；与 BuildIndexes 的挑父规则一致（父 0 < 母 1 < 其它 2）。</summary>
+    private void RebuildRelationIndex()
+    {
+        _parentOf.Clear();
+        _parentKind.Clear();
+        _childrenOf.Clear();
+        if (_graph == null) return;
+
+        Dictionary<long, int> bestRank = new Dictionary<long, int>();
+        foreach (ClanLineageEdge edge in _edges ?? _graph.edges)
+        {
+            int rank = KindRank(edge.kind);
+            int existing;
+            if (bestRank.TryGetValue(edge.childId, out existing) && existing <= rank) continue;
+            bestRank[edge.childId] = rank;
+            _parentOf[edge.childId] = edge.parentId;
+            _parentKind[edge.childId] = edge.kind;
+        }
+
+        foreach (KeyValuePair<long, long> pair in _parentOf)
+        {
+            List<long> children;
+            if (!_childrenOf.TryGetValue(pair.Value, out children))
+            {
+                children = new List<long>();
+                _childrenOf.Add(pair.Value, children);
+            }
+            children.Add(pair.Key);
+        }
     }
 
     /// <summary>人物在自家族谱里的第几世（始祖为 1）；世代资料缺失时返回 0。</summary>
@@ -597,6 +680,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             _layout.positions[id] = position;
         }
         if (_layout.positions.Count > 0) _layout.height += extraHeight;
+        RebuildRelationIndex();
         BuildIndexes();
         ReleaseAll();
         UpdateFocusLabel();
@@ -1003,9 +1087,10 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                     Actor actor = Live(id);
                     KinNode snapshot;
                     if (_graph.nodes.TryGetValue(id, out snapshot))
-                        node.Bind(id, actor, Name(id), Years(id, snapshot), NodeState(id, snapshot), Click);
+                        node.Bind(id, actor, Name(id), Years(id, snapshot), NodeState(id, snapshot),
+                            Female(id, snapshot), Click);
                     else
-                        node.Bind(id, actor, Name(id), string.Empty, string.Empty, Click);
+                        node.Bind(id, actor, Name(id), string.Empty, string.Empty, Female(id, new KinNode()), Click);
                 }
                 _active.Add(id, node);
             }
@@ -1089,7 +1174,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             int delta = pair.Key - focusLayer;
             // 《尔雅·释亲》九族称谓：父/祖父/曾祖……子/孙/曾孙……
             // 超出九族才退回「上 N 代」。简繁同形，写死不进 Locales。
-            label.text = Chinese_Name.utils.LineageTerms.Layer(delta);
+            label.text = Chinese_Name.utils.LineageTerms.LayerSpan(delta);
             label.color = delta == 0 ? ClanPanelUi.GoldColor : ClanPanelUi.MutedColor;
             label.rectTransform.anchoredPosition = new Vector2(
                 _pan.x + (pair.Value.x - 8f) * _zoom,
@@ -1347,6 +1432,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
     private Image _placeholder;
     private Text _name;
     private Text _years;
+    private Image _sex;
     private Text _state;
     private Button _button;
     private TipButton _tip;
@@ -1393,19 +1479,31 @@ internal sealed class ClanLineageNode : MonoBehaviour
             foreach (TipButton tip in node._avatar.GetComponentsInChildren<TipButton>(true)) tip.enabled = false;
         }
 
-        node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 9, 2f, 29f, 60f, 17f);
-        node._name.alignment = TextAnchor.MiddleCenter;
-        node._name.horizontalOverflow = HorizontalWrapMode.Wrap;
-        node._name.verticalOverflow = VerticalWrapMode.Truncate;
+        // 右上角性别徽记。字号小，图案比「♂」可靠——游戏字体不一定带这些符号。
+        GameObject sex = ClanLineageCanvas.Box("cn_lineage_sex", go.transform, 9f, 9f);
+        ClanLineageCanvas.Place(sex.transform as RectTransform, 51f, 3f, 9f, 9f);
+        node._sex = sex.AddComponent<Image>();
+        node._sex.preserveAspect = true;
+        node._sex.raycastTarget = false;
 
-        node._years = ClanLineageCanvas.Label(go.transform, string.Empty, 7, 2f, 45f, 60f, 12f);
+        // 三行行距 27 / 44 / 57，各留 1 单位缝：早先 29 / 45 / 57，姓名的第二行会压进生卒行。
+        // 姓名开 bestfit：族名动辄五六个字，64 宽的卡片放不下就缩到 5pt，不换行、不折成两截。
+        node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 9, 2f, 26f, 60f, 16f);
+        node._name.alignment = TextAnchor.MiddleCenter;
+        node._name.horizontalOverflow = HorizontalWrapMode.Overflow;
+        node._name.verticalOverflow = VerticalWrapMode.Truncate;
+        node._name.resizeTextForBestFit = true;
+        node._name.resizeTextMinSize = 5;
+        node._name.resizeTextMaxSize = 9;
+
+        node._years = ClanLineageCanvas.Label(go.transform, string.Empty, 7, 2f, 43f, 60f, 12f);
         node._years.alignment = TextAnchor.MiddleCenter;
         node._years.color = ClanPanelUi.MutedColor;
 
-        node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 57f, 60f, 18f);
+        node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 56f, 60f, 16f);
         node._state.alignment = TextAnchor.MiddleCenter;
         node._state.color = ClanPanelUi.MutedColor;
-        node._state.horizontalOverflow = HorizontalWrapMode.Wrap;
+        node._state.horizontalOverflow = HorizontalWrapMode.Overflow;
         node._state.verticalOverflow = VerticalWrapMode.Truncate;
 
         // 命中区盖住整张卡片：头像自己是要露出来的，所以按钮放在最上层、近乎透明的图上。
@@ -1429,11 +1527,15 @@ internal sealed class ClanLineageNode : MonoBehaviour
         return node;
     }
 
-    internal void Bind(long pId, Actor pActor, string pName, string pYears, string pState, Action<long> pClick)
+    internal void Bind(long pId, Actor pActor, string pName, string pYears, string pState, bool pFemale,
+                       Action<long> pClick)
     {
         _id = pId;
         _actor = pActor;
         _click = pClick;
+        _sex.gameObject.SetActive(true);
+        _sex.sprite = SpriteTextureLoader.getSprite(pFemale ? "ui/Icons/iconFemale" : "ui/Icons/iconMale");
+        _sex.color = pFemale ? new Color(0.87f, 0.62f, 0.70f, 0.95f) : new Color(0.55f, 0.73f, 0.86f, 0.95f);
         // 折叠标记把字号撑到 16，复用回普通卡片时要还原，否则姓名会溢出版心。
         _name.fontSize = 9;
         _name.text = pName;
@@ -1459,6 +1561,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _name.fontSize = 16;
         _name.text = "…";
         _name.color = ClanPanelUi.GoldColor;
+        _sex.gameObject.SetActive(false);
         _years.text = string.Empty;
         _state.text = "+" + pCount;
         _state.color = ClanPanelUi.GoldColor;

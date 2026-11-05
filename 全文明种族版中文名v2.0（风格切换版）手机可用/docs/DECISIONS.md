@@ -699,6 +699,56 @@
 （新增 `RealmNameFromNames` 18 条派生断言、`RealmNameFollowsDynasty` 9 条接线断言：开国取都城、父传子沿用、篡位换号、改朝从一世起、存读不丢）；
 资源 437/42/604；架构 0 违例；双语 93 键不变。**未实机，须重启游戏才重编 DLL**。
 
+## D44 UI 第二轮接手：整屏壳收进 UiWindow、节点卡改三行、称谓按父母分、宗法四档色
+
+**背景**（用户 m06733 / m06845）：「所有 UI 样稿，除了本纪的样稿既美观又有原版风味，其他的只是平平无奇」→ 返工样稿；
+「去掉所有朱印，其他的照做」→ 按 `docs/superpowers/plans/2026-11-05-lineage-ui-round2.md` 的 T1–T10 落地。
+本轮完成 T1 / T2 / T3 / T9 四项（T4 只看此支、T5 轨道分配、T6 兄弟姐妹、T7 本纪窗口、T8 人物家谱仍待做）。
+
+**T1 整屏壳 `Code/UI/Kit/UiWindow.cs`**：三个整屏窗口（世系图、大宗小宗、以后的本纪）各自写一遍遮罩、九宫格、标题牌、关闭键，
+坐标与层级迟早会写歪（D29 就是挪错了一层 RectTransform）。收成一个壳：
+`UiWindow.Open(pAnchor, pTitle, pOnClose)` 负责找 Canvas、建 host、遮罩 alpha 0.72 点击关闭、frame 取画布 −20 并用
+`ScrollWindow._bg_rect` 的九宫格 sprite、黑漆标题牌（宽 `min(360, frameWidth-140)`、高 22、上下各一道金发丝线）、
+`UiKit.Plate` 关闭键 54×22 在 `(frameWidth-62, 5)`、内容区 `(Margin=8, TitleHeight=32)`；
+`Update` 里管 Esc 与原版窗口失活自关。`ClanLineageWindow` 整窗改挂这个壳（组件挂在 host 上，不再自己建壳），
+`ClanTreeWindow` 保留原壳（它的卡片几何与页脚耦合较深），下一步再换。
+
+**T2 节点卡三行行距**：88 高卡片、头像 26 在 y2..28，原来姓名 29 / 生卒 45 / 身份 57——姓名 9 号字底边压到 44，
+与生卒行重叠 1 单位，于是「子和名字太近」。改 **26 / 43 / 56**（姓名 26..42、生卒 43..55、身份 56..72），三行各留 1 单位缝。
+姓名不再换行：`horizontalOverflow = Overflow` + `resizeTextForBestFit` 5..9——长名自动缩字，不再被截成「帕斯卡德·杜尔」，
+死后也不靠 tooltip 才知道全名。
+
+**T3 称谓按父母分、层标签中性化、卡片标性别**：
+- 新增 `KinshipRules.AncestorName(int 距离, bool 女性)` / `DescendantName(...)`（原来只有私有的 AncestorTerm，界面拿不到）；
+- `ClanLineageCanvas.RelationTerm`：先顺 `_parentOf` 上溯（≤32 步）命中焦点 → 写「父/母/祖父/祖母…」；再从焦点 BFS 下探 →
+  「子/女/孙/孙女…」；都不是 → 「旁支」；焦点本人 → 「本世」。挑父规则与连线一致（父 0 < 母 1 < 其它 2）。
+  旧实现把一排人一律标「父」，所以「标着父其实是母亲」。
+- 层标签改 `LineageTerms.LayerSpan(delta)`：本世 / 上 N 代 / 下 N 代。**称谓属于某个人，层标签属于整排**：
+  一排里既有父辈又有叔伯，写「父」就是错的。
+- 卡片右上角 9×9 性别图标（`ui/Icons/iconFemale` 藕荷 / `iconMale` 天青），死者也显示——性别不随死亡消失。
+
+**T9 宗法四档语义色 `Code/UI/Kit/ClanTierColor.cs`**：本宗金 (0.94,0.80,0.48) / 君统朱 (0.80,0.36,0.30) /
+大宗竹绿 (0.62,0.81,0.64) / 小宗天青 (0.55,0.73,0.86) / 失宗灰 (0.60,0.56,0.50)；
+`Of(本宗, 君统, 大宗, 失宗)` 优先级 失宗 > 本宗 > 君统 > 大宗 > 小宗；卡片底 `Card(tier, focus)` 把色压到 0.60/0.70 的暗底，
+左侧 3 单位身份条 `Band(tier)` 用原色——一眼看出宗法位置，同时不牺牲文字可读性。
+`ClanTreeWindow.BuildCard` 删掉 `clan.getColor()` 的随机取色（每个氏族都不同色，才显得乱），文字统一 `ClanPanelUi.TextColor`。
+
+**朱印全部去掉**（用户 m06845）：样稿生成脚本 `noseal.py` 删掉四处 `seal_at` 参数并重出四张 PNG；
+`UiPalette.Seal` 令牌保留，仍用于「附卷 / 分宗」这类标记，只是不再画印。
+
+**验证**：build 整树 0 error / 0 warning；推演 **720 通过 / 0 失败**（新增 `LineageRelationSim` 16 条：父/母/祖父/祖母/曾祖母、
+子/女/孙女、越界不塌、LayerSpan 0/-1/3/-12、旁支、九族两端）；账本 29 用例 / 589 断言 0 失败；资源 437/42/604；架构 0 违例；双语 93 键。
+**未实机，须重启游戏才重编 DLL。**
+
+**代价**：① `ClanTreeWindow` 还没接壳，两个窗口的壳暂时并存；② 性别图标靠 `SpriteTextureLoader` 路径取，取不到时该格为空（不崩、也不回退文字）；
+③ 称谓只对直系成立，旁支一律「旁支」——不是亲属称谓表，是一条能自证的规则。
+
+## 附：文档状态（D44 追加）
+
+- 双语键 93 不变（称谓、层标签、「旁支」都是代码里的中文常量，与谥号同理；要进 Locales 得等 UI 文案统一收口）。
+- 新增 `Tools/sim/LineageRelationSim.cs`，`Program.cs` 里在 `RunLineageTermsScenarios()` 后调用。
+- 样稿 PNG 已重出（`.workbuddy/shots/mock2-*.png`），朱印不可见。
+
 ## 附：文档状态（D43 追加）
 
 - 双语键 93 不变（国号是代码里的中文数据，不进 Locales）。

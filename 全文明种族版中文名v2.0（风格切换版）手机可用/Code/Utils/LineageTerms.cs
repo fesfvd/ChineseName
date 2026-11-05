@@ -8,6 +8,9 @@ namespace Chinese_Name.utils
     public static class LineageTerms
     {
         public const string Self = "本世";
+
+        /// <summary>不在焦点直系线上的人。旁系不分亲疏——谱系图只标方向，亲等由账本算。</summary>
+        public const string Collateral = "旁支";
         public const string Founder = "始祖";
 
         private static readonly string[] Ancestors =
@@ -37,6 +40,17 @@ namespace Chinese_Name.utils
         {
             if (pGeneration <= 0) return string.Empty;
             return pGeneration == 1 ? Founder : "第 " + pGeneration + " 世";
+        }
+
+        /// <summary>
+        /// 层标签：只标方位，不带称谓。
+        /// 称谓属于具体某个人（这张卡是「母」还是「父」），层标签属于整排——
+        /// 一排里既有父辈又有叔伯，写成「父」就是错的，所以这里一律「上 N 代 / 本世 / 下 N 代」。
+        /// </summary>
+        public static string LayerSpan(int pDelta)
+        {
+            if (pDelta == 0) return Self;
+            return pDelta > 0 ? "下 " + pDelta + " 代" : "上 " + (-pDelta) + " 代";
         }
 
         /// <summary>谱系层标签：九族之内用称谓，之外退回「上 N 代 / 下 N 代」。</summary>

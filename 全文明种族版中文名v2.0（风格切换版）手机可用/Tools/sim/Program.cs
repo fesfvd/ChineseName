@@ -77,7 +77,8 @@ namespace SuccessionSim
             RunClanLineageScopeScenarios();
             RunClanLineageCollapseScenarios();
             RunLineageTextScenarios();
-        RunLineageTermsScenarios();
+            RunLineageTermsScenarios();
+            RunLineageRelationScenarios();
             RunReignStatsScenarios();
             RunClanLineageScenarios();
 

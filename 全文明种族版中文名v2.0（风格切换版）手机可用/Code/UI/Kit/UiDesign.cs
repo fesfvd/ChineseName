@@ -30,13 +30,14 @@ internal static class UiDesign
 
     /// <summary>
     /// 缩放系数：等比，取「最紧的那一边」，这样内容永远装得下，不会被裁掉。
-    /// 只缩不放——窗口比设计稿还大时保持 1，免得把 9 号字放大成 30 号。
+    /// 允许放大到 2 倍：1080p 上整屏窗是 1421×1060，系数 1.2，内饰正好把框填满；
+    /// 上限 2 只是防止超宽屏把 9 号字放大成巨字。
     /// </summary>
     internal static float Scale(float pFrameWidth, float pFrameHeight)
     {
         if (pFrameWidth <= 1f || pFrameHeight <= 1f) return 1f;
         float scale = Mathf.Min(pFrameWidth / Width, pFrameHeight / Height);
-        return Mathf.Clamp(scale, 0.35f, 1f);
+        return Mathf.Clamp(scale, 0.35f, 2f);
     }
 
     /// <summary>设计像素 → 当前窗口像素。</summary>

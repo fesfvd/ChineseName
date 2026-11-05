@@ -188,8 +188,19 @@ namespace Chinese_Name.ui.kit
             AddPaper(_frame, frameWidth, frameHeight);
             if (!chrome) AddFrameRules(_frame, frameWidth, frameHeight);
 
+            // 整屏浮层把内容区换成「设计空间」：尺寸除以系数、子树整体乘系数。
+            // 这样窗里的 9 号字、17 高的行、80 宽的卡片都按 1180×880 那份样稿的比例出现，
+            // 屏幕再大也只是等比放大，不会出现「框很大、字很小、卡片挤成一排」。
+            // 定尺窗（人物家谱）仍按屏幕单位排版：它的尺寸本来是内容算出来的，不该被放大。
+            bool designSpace = _fixedWidth <= 0f && _fixedHeight <= 0f && designScale > 0.01f;
             float contentWidth = frameWidth - Margin * 2f;
             float contentHeight = frameHeight - TitleHeight - Margin;
+            if (designSpace)
+            {
+                contentWidth /= designScale;
+                contentHeight /= designScale;
+            }
+
             ContentWidth = contentWidth;
             ContentHeight = contentHeight;
 
@@ -221,6 +232,7 @@ namespace Chinese_Name.ui.kit
             content.transform.SetParent(frame.transform, false);
             Content = content.transform as RectTransform;
             UiKit.TopLeft(Content, Margin, TitleHeight, contentWidth, contentHeight);
+            if (designSpace) Content.localScale = new Vector3(designScale, designScale, 1f);
         }
 
         private static void AddPaper(RectTransform pFrame, float pWidth, float pHeight)

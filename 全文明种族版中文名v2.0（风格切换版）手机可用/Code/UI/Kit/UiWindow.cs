@@ -45,6 +45,9 @@ namespace Chinese_Name.ui.kit
         internal float ContentWidth { get; private set; }
         internal float ContentHeight { get; private set; }
 
+        /// <summary>当前窗口相对 1180×880 设计稿的缩放系数；内饰按设计像素排版时乘它。</summary>
+        internal float DesignScale { get; private set; }
+
         /// <summary>
         /// 在 pAnchor 所在画布上开一扇整屏窗。pAnchor 用来找画布与原版窗口（借它的九宫格底图），
         /// 找不到画布返回 null，调用方按「开不了」处理即可。
@@ -124,10 +127,27 @@ namespace Chinese_Name.ui.kit
             dismiss.transition = Selectable.Transition.None;
             dismiss.onClick.AddListener(delegate { Close(); });
 
-            float frameWidth = Mathf.Max(240f, canvasWidth - Edge * 2f);
-            float frameHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
-            if (_fixedWidth > 0f) frameWidth = Mathf.Min(frameWidth, Mathf.Max(240f, _fixedWidth));
-            if (_fixedHeight > 0f) frameHeight = Mathf.Min(frameHeight, Mathf.Max(220f, _fixedHeight));
+            float frameWidth;
+            float frameHeight;
+            if (_fixedWidth > 0f || _fixedHeight > 0f)
+            {
+                // 定尺窗（人物家谱）：尺寸由内容算，只夹在画布内。
+                frameWidth = Mathf.Max(240f, canvasWidth - Edge * 2f);
+                frameHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
+                if (_fixedWidth > 0f) frameWidth = Mathf.Min(frameWidth, Mathf.Max(240f, _fixedWidth));
+                if (_fixedHeight > 0f) frameHeight = Mathf.Min(frameHeight, Mathf.Max(220f, _fixedHeight));
+            }
+            else
+            {
+                // 整屏浮层：收成 1180:880 的设计稿比例，居中留边。
+                // 铺满 16:9 时版式会被横向拉长，卡片之间空出一大片（D52 之前就是这样）。
+                Vector2 fitted = UiDesign.Fit(Mathf.Max(240f, canvasWidth - Edge * 2f),
+                    Mathf.Max(220f, canvasHeight - Edge * 2f));
+                frameWidth = fitted.x;
+                frameHeight = fitted.y;
+            }
+            float designScale = UiDesign.Scale(frameWidth, frameHeight);
+            DesignScale = designScale;
 
             GameObject frame = new GameObject("cn_window_frame", typeof(RectTransform));
             frame.transform.SetParent(transform, false);
@@ -174,7 +194,7 @@ namespace Chinese_Name.ui.kit
             ContentHeight = contentHeight;
 
             // 标题牌：黑漆小匾 + 金发丝线，压在框顶正中。不用朱印（用户明确不要印）。
-            float plateWidth = Mathf.Min(380f, frameWidth - 150f);
+            float plateWidth = Mathf.Min(UiDesign.Px(designScale, 380f), frameWidth - 150f);
             float plateX = (frameWidth - plateWidth) * 0.5f;
             GameObject plate = new GameObject("cn_window_plate", typeof(RectTransform), typeof(Image));
             plate.transform.SetParent(frame.transform, false);
@@ -186,7 +206,8 @@ namespace Chinese_Name.ui.kit
             UiKit.Hairline(plate.transform, 0f, 0f, plateWidth, UiPalette.Rule);
             UiKit.Hairline(plate.transform, 0f, 21f, plateWidth, UiPalette.Rule);
 
-            _title = UiKit.AnchoredText(plate.transform, pTitle, UiPalette.TitleSize + 2, TextAnchor.MiddleCenter,
+            _title = UiKit.AnchoredText(plate.transform, pTitle,
+                UiDesign.FontSize(designScale, UiPalette.TitleSize + 2), TextAnchor.MiddleCenter,
                 UiPalette.Gold, 4f, 0f, plateWidth - 8f, 22f);
             _title.raycastTarget = false;
 

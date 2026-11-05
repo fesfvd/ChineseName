@@ -888,3 +888,10 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 6. 更新 `docs/BACKLOG.md` 的状态位。
 
 打包分发前删掉 `Tools/build/bin`、`Tools/build/obj`、`Tools/sim/bin`、`Tools/sim/obj`、`Tools/ledger-sim/bin`、`Tools/ledger-sim/obj`。
+
+## 12. 版式基准（D52，2026-11-05）
+
+- 设计母本：**1180×880**，PC 优先，暂不做手机专用版式；字体固定用游戏自带字体。
+- `Code/UI/Kit/UiDesign.cs` 是唯一的换算口：`Scale(frameW, frameH)` 取 `Min(w/1180, h/880)` 并夹在 `0.35..1`（只缩不放），`Px` / `FontSize` / `Fit` 三个静态方法。
+- `UiWindow` 整屏浮层按 `UiDesign.Fit` 收成 1.341 比例、居中留边；`DesignScale` 暴露给内饰，标题牌宽与字号已经走它。
+- 下一轮：把 `ClanLineageCanvas`、`KinWindow`、`ClanTreeWindow` 里的死数字（ChromeHeight 92、卡 80×104、行高 17/24/54）改成 `Px(scale, 设计像素)`，工具栏与卡片才会随窗等比。

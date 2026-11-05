@@ -946,3 +946,17 @@
 - 双语键 130 -> 136（`cn_lineage_count`、`cn_lineage_legend_home/royal/major/minor/fold`），ch 繁体、cz 简体。
 - 无新增推演用例；无新增账本用例。
 - 样稿仍是 PIL 画的，但 `UiChrome.Frame()` 的像素规则与样稿边框同源（外框 2px、金线 inset 4、圆角 7、四角刻线）。
+
+## D52 版式基准定为 1180×880，整屏浮层按设计稿比例收边（2026-11-05）
+
+用户裁决（m08008）：「180×880 为设计基准、其余尺寸等比缩放并重排。目前以pc为准，暂时不考虑手机端 固定使用游戏自带字体」。
+
+- **基准**：1180×880 设计像素，PC 优先，手机端这一轮不单独做；字体固定用游戏自带字体（`LocalizedTextManager.current_font`）。
+- **新增 `Code/UI/Kit/UiDesign.cs`**：`Width = 1180f`、`Height = 880f`、`Aspect = 1180/880`；`Scale(frameW, frameH) = Clamp(Min(w/1180, h/880), 0.35f, 1f)`（只缩不放，免得 9 号字被放大成 30 号）；`Px(scale, designPx)`、`FontSize(scale, designPx)`（下限 8 号）、`Fit(availW, availH)`（按 1.341 收边、居中留黑）。
+- **`UiWindow`**：整屏浮层（无 `_fixedWidth/_fixedHeight`）不再铺满 16:9，改 `UiDesign.Fit(canvas - 2*Edge)`；定尺窗（人物家谱）仍按内容算尺寸。新增 `DesignScale` 属性给内饰用；标题牌宽由 `380` 改为 `UiDesign.Px(scale, 380f)`，标题字号走 `UiDesign.FontSize`。
+- **为什么**：1180/880 = 1.341，而 16:9 桌面是 1.78。同样一套绝对坐标，在 1.78 的框里横向空出一大片，卡片缩成一排——之前「看着差得远」有一半是这个比例问题。
+
+### 验证
+
+- `Tools/scripts/run-checks.ps1` 退出 0：build 整树 0 error / 0 warning、推演 784、账本 56 用例 1434 断言、资源 437/42/604、架构 0、双语 136。
+- 未实机；内饰（工具栏、卡片、行高）下一轮再按 `Px(scale, …)` 换算，本轮只定基准与收边。

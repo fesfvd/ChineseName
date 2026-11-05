@@ -193,6 +193,8 @@
 - [done] **U41 重复 mod 副本导致加载旧 DLL**：并行 worktree 落在 `Mods/wb-chronicle` 且带同 GUID 的 `mod.json`，NML 只加载一份、恰好是 worktree 那份，于是 UI 改动「毫无变化」。处置：数据层 `--no-ff` 合并、worktree 的 `mod.json` 改名 `.disabled`、新增 `Tools/scripts/check-mod-copies.ps1` 并挂为 `run-checks.ps1` 第一步、推源码 mtime 逼重编。见 D46。
 - [done] **U42 编年数据分支验收 + 编年落盘合并窗口**：验收 `feat/chronicle-data`（20 files +2836/−11、禁改路径 0 命中、账本 version 仍 6；worktree 内 ledger-sim 55/1425、架构 0 违例），确认 `FlushChronicle` 门面可接受、`ReignScore` 不读编年。发现每条播报整本重写账本（最大 7496KB / 17464 节点）→ `CHRONICLE_FLUSH_INTERVAL_MS = 1500` 合并窗口 + `_chroniclePending`，`Flush()` 落盘并清 pending，内部钩子 `ChronicleFlushPending`/`ResetChronicleFlushClock`；新用例后账本 56 用例 / 1434 断言。清掉 worktree 副本；D42 庙号口径同步为「池尽跨池借实有庙号」。见 D47。
 - [done] **U43 家谱与浮层壳按样稿重做**：`UiKit.TextAt`（y 向下）/`VLine`；`UiWindow` 加纸纹（64x64 噪点平铺）与双层金线；`KinWindow` 重排为「左 34 世次栏 + 80x36 三行卡 + 夫妻横线 + 父子折线」，窗高按行数算（旧版固定 564 空一片）；入口从页签条移到窗口右下角并改名「展开家谱」。双语 130 键（D48）。待实机。
+- [done] **U44 节点卡卷面化**：漆底不透、顶 3 单位身份色条、四边 1px 发丝线、头像 30 单位方牌 + 1px 框；不再用 `Outline` 当边框。演示稿圆头像改方并重出四图（D49）。待实机。
+- 技术债：每张节点卡多 6 个 Image，一屏 40 卡时对象偏多；若后续卡顿，改成一张自绘网格或合批。
 - 技术债：`UiKit.AnchoredText` 的正 y 朝上，新页面一律改用 `TextAt`；老页面的负号暂时别动，等 W4 换调用点时一并清。
 - 技术债：家谱的同胞上限 2、子女上限 3 是坐标算出来的硬限（卡 80 + 世次栏 34）；要更多得做卡片池与分页。
 - 技术债：家谱窗口的同胞只画 2 个、子女只画 6 个（3 列 × 2 行），再多就只剩「另有 N 人」——要翻页得先做卡片池，别直接堆 GameObject。

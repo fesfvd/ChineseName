@@ -1600,6 +1600,15 @@ internal sealed class ClanLineageNode : MonoBehaviour
     // 同胞用藕荷描边与旁人分开：宗法里兄弟同辈，但在「我要看这一房」的语境里必须先认出来。
     private bool _sibling;
 
+    // 卷面语言（D49）：卡片不是一块半透明黑底，而是「漆底 + 顶色条 + 一圈 1px 金线」。
+    // 顶色条说明身份（君统金 / 同胞藕荷 / 常人淡线），细线把卡片从背景里拓出来。
+    private Image _band;
+    private Image _frameTop;
+    private Image _frameBottom;
+    private Image _frameLeft;
+    private Image _frameRight;
+    private Image _portraitFrame;
+
     internal static ClanLineageNode Create(Transform pParent, UiUnitAvatarElement pPrefab)
     {
         GameObject go = ClanLineageCanvas.Box("cn_lineage_node", pParent, ClanLineageCanvas.NodeWidth,
@@ -1611,6 +1620,33 @@ internal sealed class ClanLineageNode : MonoBehaviour
         node._background.color = new Color(0f, 0f, 0f, 0.35f);
         node._outline = go.AddComponent<Outline>();
         node._outline.effectDistance = new Vector2(1f, -1f);
+
+        // 顶色条：3 单位高，通栏。色由 Position 按身份给，默认是极淡的一道线。
+        GameObject band = ClanLineageCanvas.Box("cn_lineage_band", go.transform, ClanLineageCanvas.NodeWidth, 3f);
+        ClanLineageCanvas.Place(band.transform as RectTransform, 0f, 0f, ClanLineageCanvas.NodeWidth, 3f);
+        node._band = band.AddComponent<Image>();
+        node._band.raycastTarget = false;
+
+        // 1px 边框：四道发丝线。别用 Outline 当边框——它带模糊，缩到 0.6 倍就成了灰边。
+        node._frameTop = Line(go.transform, "cn_lineage_frame_t", 0f, 3f, ClanLineageCanvas.NodeWidth, 1f);
+        node._frameBottom = Line(go.transform, "cn_lineage_frame_b", 0f, ClanLineageCanvas.NodeHeight - 1f,
+            ClanLineageCanvas.NodeWidth, 1f);
+        node._frameLeft = Line(go.transform, "cn_lineage_frame_l", 0f, 3f, 1f, ClanLineageCanvas.NodeHeight - 3f);
+        node._frameRight = Line(go.transform, "cn_lineage_frame_r", ClanLineageCanvas.NodeWidth - 1f, 3f, 1f,
+            ClanLineageCanvas.NodeHeight - 3f);
+
+        // 头像衬底：原版立绘是 28x28 的方形像素画，直接贴在半透明底上会发灰。
+        // 先垫一块近黑的方牌，再压一层 1px 方框，头像才立得住（演示稿里那个圆是画稿的问题，游戏里一律方形）。
+        GameObject portraitBg = ClanLineageCanvas.Box("cn_lineage_portrait_bg", go.transform, 30f, 30f);
+        ClanLineageCanvas.Place(portraitBg.transform as RectTransform, 17f, 1f, 30f, 30f);
+        Image portraitBgImage = portraitBg.AddComponent<Image>();
+        portraitBgImage.color = new Color(0.07f, 0.065f, 0.05f, 0.95f);
+        portraitBgImage.raycastTarget = false;
+
+        node._portraitFrame = Line(go.transform, "cn_lineage_portrait_frame", 18f, 2f, 28f, 1f);
+        Line(go.transform, "cn_lineage_portrait_frame_b", 18f, 29f, 28f, 1f);
+        Line(go.transform, "cn_lineage_portrait_frame_l", 18f, 2f, 1f, 28f);
+        Line(go.transform, "cn_lineage_portrait_frame_r", 45f, 2f, 1f, 28f);
 
         GameObject placeholder = ClanLineageCanvas.Box("cn_lineage_no_portrait", go.transform, 26f, 26f);
         ClanLineageCanvas.Place(placeholder.transform as RectTransform, 19f, 2f, 26f, 26f);
@@ -1687,6 +1723,16 @@ internal sealed class ClanLineageNode : MonoBehaviour
         return node;
     }
 
+    /// <summary>发丝线：颜色由 Position 统一给，这里只摆位置。</summary>
+    private static Image Line(Transform pParent, string pName, float pX, float pY, float pWidth, float pHeight)
+    {
+        GameObject go = ClanLineageCanvas.Box(pName, pParent, pWidth, pHeight);
+        ClanLineageCanvas.Place(go.transform as RectTransform, pX, pY, pWidth, pHeight);
+        Image image = go.AddComponent<Image>();
+        image.raycastTarget = false;
+        return image;
+    }
+
     internal void Bind(long pId, Actor pActor, string pName, string pYears, string pState, bool pFemale,
                        Action<long> pClick, bool pSibling = false)
     {
@@ -1710,7 +1756,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
             _avatar.gameObject.SetActive(pActor != null);
             if (pActor != null) _avatar.show(pActor);
         }
-        _background.color = pActor == null ? new Color(0.2f, 0.2f, 0.2f, 0.5f) : new Color(0f, 0f, 0f, 0.35f);
+        // 漆底近黑而不透明：底下是连线与纸纹，半透明底会把线透出来，卡片读不清。
+        _background.color = pActor == null ? new Color(0.18f, 0.17f, 0.15f, 0.92f) : new Color(0.13f, 0.12f, 0.10f, 0.94f);
     }
 
     /// <summary>同代过载折叠成的「…」卡片：只留一个展开提示，不画头像也不显示生卒。</summary>
@@ -1729,24 +1776,29 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _state.color = ClanPanelUi.GoldColor;
         _placeholder.gameObject.SetActive(false);
         if (_avatar != null) _avatar.gameObject.SetActive(false);
-        _background.color = new Color(0.1f, 0.09f, 0.06f, 0.82f);
+        _background.color = new Color(0.10f, 0.09f, 0.06f, 0.92f);
     }
 
     internal void Position(Vector2 pPoint, float pZoom, bool pSelected)
     {
         _rect.anchoredPosition = new Vector2(pPoint.x, -pPoint.y);
         _rect.localScale = Vector3.one * pZoom;
-        if (_id <= -1000000L)
-        {
-            _outline.effectColor = new Color(0.55f, 0.45f, 0.2f, 0.9f);
-            return;
-        }
+        Color accent;
+        if (_id <= -1000000L) accent = new Color(0.55f, 0.45f, 0.2f, 0.9f);
+        else if (pSelected || (_actor != null && _actor.isKing())) accent = ClanPanelUi.GoldColor;
+        else if (_sibling) accent = new Color(0.87f, 0.62f, 0.70f, 0.95f);
+        else if (_actor == null) accent = Color.gray;
+        else if (_actor.isCityLeader()) accent = new Color(0.8f, 0.84f, 0.88f, 0.8f);
+        else if (_actor.clan != null && _actor.clan.getChief() == _actor) accent = new Color(0.55f, 0.42f, 0.12f, 0.8f);
+        else accent = ClanPanelUi.LineColor;
 
-        _outline.effectColor = pSelected || (_actor != null && _actor.isKing()) ? ClanPanelUi.GoldColor
-            : _sibling ? new Color(0.87f, 0.62f, 0.70f, 0.95f)
-            : _actor == null ? Color.gray
-            : _actor.isCityLeader() ? new Color(0.8f, 0.84f, 0.88f, 0.8f)
-            : (_actor.clan != null && _actor.clan.getChief() == _actor) ? new Color(0.55f, 0.42f, 0.12f, 0.8f)
-            : ClanPanelUi.LineColor;
+        _outline.effectColor = accent;
+        _band.color = new Color(accent.r, accent.g, accent.b, Mathf.Max(0.18f, accent.a * 0.85f));
+        Color hair = new Color(accent.r, accent.g, accent.b, Mathf.Max(0.12f, accent.a * 0.45f));
+        _frameTop.color = hair;
+        _frameBottom.color = hair;
+        _frameLeft.color = hair;
+        _frameRight.color = hair;
+        _portraitFrame.color = new Color(accent.r, accent.g, accent.b, Mathf.Max(0.25f, accent.a * 0.7f));
     }
 }

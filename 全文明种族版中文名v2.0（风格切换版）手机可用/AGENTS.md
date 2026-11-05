@@ -174,3 +174,4 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 - 长列表页（传承核查、历代宗子）用 `ClanScrollList` 自带 `ScrollRect`，高度跟窗口视口走。不要指望原版外层滚动：内容根 `ignoreLayout` 或只有 CSF 时外层 content 高度恒为 0，拖不动（D25）。
 - 列表行用 `ClanPanelUi.AnchoredText` 定宽两列自绘，不用原版 `ui/KeyValueFieldStats`（右值列窄，长文本会压到左列）。行高固定，长姓名只截断不换行；图标只放在行尾的独立小按钮里，不要逐行混排行首图标（会让左缘参差）。
 - 同代人数过载用 `ClanLineageCollapse` 折叠成「…+N」，不要改布局去「代际换列」：换列会把「一层就是一代」这个最直观的参照弄糊（D28）。折叠额度随 `_layerExtra` 走，换族/回始祖时清空。
+- 并行 worktree 绝不能放在游戏 `Mods/` 下：NML 递归扫描每个 `mod.json`，同 GUID 只留一份，会静默加载另一份源码（D46）。`git worktree add ../xxx` 的上一级是外层 wrapper，仍在 `Mods/` 里；要么放到游戏目录之外，要么把 worktree 的 `mod.json` 改名 `mod.json.disabled`。

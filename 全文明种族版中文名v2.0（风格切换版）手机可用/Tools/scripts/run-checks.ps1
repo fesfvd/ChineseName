@@ -26,6 +26,12 @@ function Run-Step([string]$pName, [scriptblock]$pAction) {
     }
 }
 
+# First, before anything else: NML silently keeps one copy per GUID, so a stray second copy
+# would make every later check pass while the game runs stale code.
+Run-Step "mod-copies" {
+    & (Join-Path $PSScriptRoot "check-mod-copies.ps1")
+}
+
 Run-Step "build" {
     & (Join-Path $PSScriptRoot "verify-build.ps1") -Configuration "Debug"
 }

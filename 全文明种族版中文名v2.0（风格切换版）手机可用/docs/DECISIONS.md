@@ -807,3 +807,36 @@
 - 新增 5 个用例文件：`Tools/sim/BranchFilterSim.cs`、`LaneAllocatorSim.cs`、`SiblingSetSim.cs`、`ChronicleTextSim.cs`、`KinRelationsSim.cs`；
   `SuccessionSim.csproj` 各加一条 `Link`，`Program.cs` 依次在 `RunLineageRelationScenarios()` / `RunChronicleTextScenarios()` 之后调用。
 - 本纪窗口按用户裁决**不画朱印**；计划 T7 里「右上一枚朱印」一条作废。
+
+## D46 改完「毫无变化」：NML 每个 GUID 只加载一份，worktree 把自己顶掉了
+
+### 现象
+
+用户重启后回「和改之前没有出现任何变化」。但 `CompiledMods/一米_中文名.dll`（404480B，13:15:58Z）确实比上一版新，说明**重编发生过**——变的不是时机，是**编的是谁**。
+
+### 证据链
+
+1. `C:/Users/lz/AppData/LocalLow/mkarpenko/WorldBox/Player.log`（GBK）第 520 行：`[NML]: Repeat Mod with 一米_中文名, Only load one of them`。
+2. `ilspycmd -l c` 列 DLL 里的类型：有第二会话数据层的 `ChronicleEvents / ChronicleExport / ChronicleFeed`，**没有** `ChronicleWindow / KinWindow / UiWindow / BranchFilter / LaneAllocator / SiblingSet`。
+3. 因此那份 DLL 来自第二会话的 worktree `Mods/wb-chronicle/…`（UI 停在 2d8c785），不是主树。
+
+根因：当初为了并行开工用 `git worktree add ../wb-chronicle`，相对外层 wrapper 正好落在 `Mods/wb-chronicle`——而 NML **递归扫描整个 `Mods/`**，两份 `mod.json` 的 `GUID` 都是 `一米_中文名`（识别键是 GUID，不是目录名），它只留一份，恰好留了 worktree 那份。
+
+### 处置
+
+- 数据层走正规合并：`git merge --no-ff feat/chronicle-data`（先核对两分支改动文件**零重叠**）。账本用例 29 → **55 / 1425 断言**。
+- worktree 的 `mod.json` 改名 `mod.json.disabled`，并在其 `docs/CHRONICLE_DATA.md` 末尾写明原因；该分支提交 `3e71988`。
+- 新增守门 `Tools/scripts/check-mod-copies.ps1`：读本模组 GUID，递归扫 `Mods/` 与 `worldbox_Data/StreamingAssets/mods/`，同 GUID 出现第二份就 exit 1。已作为 `run-checks.ps1` **第一步**（`mod-copies`），跑通输出 `mod copies: OK (single copy)`。
+- 防「时间戳误判」：DLL 13:15:58Z 比主树源码新，NML 可能据此跳过重编，所以把 `Code/UI/KinWindow.cs` 的 mtime 推到 21:23:02（本地），确保下次启动必编主树。
+
+### 教训
+
+- **并行 worktree 绝不能落在游戏会扫描的目录里**。`git worktree add ../name` 的「上一级」是外层 wrapper，不是游戏目录之外。
+- 排查「改完没变化」时，先问「游戏到底编了哪份源码」：比对 DLL 类型表（`ilspycmd -l c`）+ 运行时日志里的 `Repeat Mod`，比反复检查自己的 diff 快得多。
+- PowerShell 5.1 的 `Get-Content -Raw` 默认按 ANSI 读 UTF-8，`ConvertFrom-Json` 会因为中文变成乱码而报「无效的 JSON 字符 (87)」——读 `mod.json` 一律 `-Encoding UTF8`。
+
+## 附：文档状态（D46 追加）
+
+- 无新增编译单元、无新增双语键（仍 121）、无新增推演用例（仍 784）。
+- `run-checks.ps1` 多一步 `mod-copies`，排在 `build` 之前：后面的全绿都要建立在「游戏加载的是这一份」之上。
+

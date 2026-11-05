@@ -507,6 +507,16 @@
 | 测试 | 推演 784（+62）；账本 29 用例 / 589 断言；build 整树 0/0；资源 437/42/604；架构 0 违例；双语 121 键 |
 | 下一步 | 实机验收本轮全部 UI（须重启游戏）；性能预算 P4 再看是否需要缓存轨道 |
 
+### 4.32 重复 mod 副本：改完「毫无变化」的真凶（D46，2026-11-05）
+
+| 项 | 内容 |
+| --- | --- |
+| 现象 | 用户重启后仍看不到新 UI；DLL 确实重编过（404480B，13:15:58Z） |
+| 取证 | `Player.log` 第 520 行 `[NML]: Repeat Mod with 一米_中文名, Only load one of them`；DLL 里有 `ChronicleFeed` 却没有 `KinWindow/UiWindow` |
+| 根因 | 并行 worktree `Mods/wb-chronicle/…` 也带 `mod.json`，GUID 相同，NML 递归扫 `Mods/` 只留一份，留了 worktree |
+| 处置 | `git merge --no-ff feat/chronicle-data`；worktree 的 `mod.json` → `mod.json.disabled`（提交 `3e71988`）；新增 `Tools/scripts/check-mod-copies.ps1` 并挂为 `run-checks.ps1` 第一步；`Code/UI/KinWindow.cs` 的 mtime 推到 21:23:02 逼 NML 重编 |
+| 验证 | `run-checks.ps1` 退出 0：`mod copies: OK (single copy)`；build 0/0；推演 784；账本 **55 用例 / 1425 断言**；双语 121 键 |
+| 教训 | 并行 worktree 不得落在 `Mods/` 下；排查「没变化」先查「游戏编的是哪份源码」 |
 ## 五、代码地图
 
 | 文件 | 职责 | 挂接点 |

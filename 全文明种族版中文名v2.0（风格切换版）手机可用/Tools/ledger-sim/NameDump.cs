@@ -52,6 +52,109 @@ internal static partial class Program
         Console.WriteLine("names.txt written, " + distinctPosthumous.Count + " distinct posthumous names");
     }
 
+    /// <summary>
+    /// 国号调参用：dotnet run -- --dump-realms 拿 word_libraries 里全部国名 / 城名 / 国名后缀
+    /// 真跑一遍 RealmName，把字数分布、重号、抽样写到 realms.txt（UTF-8）。控制台是 GBK，中文会乱码。
+    /// </summary>
+    private static void DumpRealms()
+    {
+        string library = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "word_libraries"));
+        if (!Directory.Exists(library))
+        {
+            Console.WriteLine("word_libraries not found at " + library);
+            return;
+        }
+
+        List<string> suffixes = new List<string>();
+        foreach (string file in Directory.GetFiles(library, "*国名后缀.txt", SearchOption.AllDirectories))
+        {
+            suffixes.AddRange(ReadWords(file));
+        }
+
+        List<string> names = new List<string>();
+        foreach (string file in Directory.GetFiles(library, "*国名.txt", SearchOption.AllDirectories))
+        {
+            foreach (string word in ReadWords(file))
+            {
+                names.Add(word);
+                // 游戏里国名是「国名 + 国名后缀」拼出来的，所以两种都要过一遍
+                foreach (string suffix in suffixes) names.Add(word + suffix);
+            }
+        }
+
+        Dictionary<string, int> counts = new Dictionary<string, int>();
+        Dictionary<string, string> first = new Dictionary<string, string>();
+        int[] histogram = new int[4];
+        List<string> lines = new List<string>();
+
+        for (int i = 0; i < names.Count; i++)
+        {
+            string realm = RealmName.FromName(names[i]);
+            if (string.IsNullOrEmpty(realm)) continue;
+
+            int length = realm.Length;
+            histogram[length < 3 ? length : 3]++;
+
+            counts[realm] = counts.TryGetValue(realm, out int n) ? n + 1 : 1;
+            if (!first.ContainsKey(realm)) first[realm] = names[i];
+        }
+
+        List<KeyValuePair<string, int>> ranked = new List<KeyValuePair<string, int>>(counts);
+        ranked.Sort((a, b) => b.Value.CompareTo(a.Value));
+
+        lines.Add("国号派生实测：word_libraries 全部「国名」与「国名+国名后缀」");
+        lines.Add("样本 " + names.Count + " 条，得国号 " + counts.Count + " 个");
+        lines.Add("字数：一字 " + histogram[1] + "，两字 " + histogram[2] + "，三字以上 " + histogram[3]);
+        lines.Add(string.Empty);
+        lines.Add("── 重号最多的二十个（同号不同国，史书也这样：两个「秦」隔着几百年） ──");
+        for (int i = 0; i < ranked.Count && i < 20; i++)
+        {
+            lines.Add("  " + ranked[i].Key + " ×" + ranked[i].Value + "　例：" + first[ranked[i].Key]);
+        }
+
+        lines.Add(string.Empty);
+        lines.Add("── 抽样四十条（原名 → 国号） ──");
+        int step = Math.Max(1, names.Count / 40);
+        for (int i = 0; i < names.Count && lines.Count < 200; i += step)
+        {
+            lines.Add("  " + names[i] + " → " + RealmName.FromName(names[i]));
+        }
+
+        lines.Add(string.Empty);
+        lines.Add("── 城名当国号（开国取都城） ──");
+        foreach (string file in Directory.GetFiles(library, "*城名.txt", SearchOption.AllDirectories))
+        {
+            List<string> cities = ReadWords(file);
+            for (int i = 0; i < cities.Count && i < 60; i += 10)
+            {
+                lines.Add("  " + cities[i] + " → " + RealmName.FromName(cities[i]));
+            }
+        }
+
+        lines.Add(string.Empty);
+        lines.Add("── 改朝取族姓 ──");
+        string[] surnames = { "房柳烟", "长孙", "玄晶", "慕容", "司马", "欧阳" };
+        foreach (string surname in surnames)
+        {
+            lines.Add("  " + surname + " → " + RealmName.Derive(true, "天池灵境", "琉璃甸国", surname));
+        }
+
+        File.WriteAllText("realms.txt", string.Join(Environment.NewLine, lines), new UTF8Encoding(false));
+        Console.WriteLine("realms.txt written, " + counts.Count + " distinct realm names from " + names.Count + " samples");
+    }
+
+    private static List<string> ReadWords(string pFile)
+    {
+        List<string> words = new List<string>();
+        foreach (string line in File.ReadAllLines(pFile, Encoding.UTF8))
+        {
+            string word = line.Trim();
+            if (word.Length > 0 && !word.StartsWith("#")) words.Add(word);
+        }
+
+        return words;
+    }
+
     private static string Repeats(KingdomLedger pLedger)
     {
         Dictionary<string, int> counts = new Dictionary<string, int>();

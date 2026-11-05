@@ -18,6 +18,7 @@
     <Compile Include="..\..\Code\Debug\ReignEvent.cs" Link="Linked\ReignEvent.cs" />
     <Compile Include="..\..\Code\Debug\ReignTitling.cs" Link="Linked\ReignTitling.cs" />
     <Compile Include="..\..\Code\Debug\ReignScore.cs" Link="Linked\ReignScore.cs" />
+    <Compile Include="..\..\Code\Debug\RealmName.cs" Link="Linked\RealmName.cs" />
     <Compile Include="..\..\Code\Lineage\PatriarchalTypes.cs" Link="Linked\PatriarchalTypes.cs" />
     <Compile Include="..\..\Code\Lineage\LineageCulturePolicy.cs" Link="Linked\LineageCulturePolicy.cs" />
     <Compile Include="..\..\Code\Utils\KinshipCore.cs" Link="Linked\KinshipCore.cs" />

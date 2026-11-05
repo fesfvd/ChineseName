@@ -463,6 +463,24 @@
 | 验证 | build 整树 0 error / 0 warning；推演 704 通过 / 0 失败；账本 27 用例 550 断言 0 失败；资源 437/42/604；架构 0 违例。**未实机，须重启游戏才重编 DLL** |
 | 下一步 | W3 本纪窗口；W1-2 抽 UiTable 迁移传承核查页 |
 
+### 4.29 国号：开国取都城、改朝取族姓（2026-11-05）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | 用户 m06321：「你还没有解决国号的问题吧，如何确定它是什么国呢？不是所有的国家名字都是单字啊」 |
+| 此前状况 | 账本里没有国号：`KingdomLedger` 只有 `kingdomId`/`name`/`records`；游戏国名是 `{国名}{后缀}` 的多字串（琉璃甸国、金狼庭国、黑水靺鞨国、辉焰联邦） |
+| 新文件 | `Code/Debug/RealmName.cs`：`Derive(bool 改朝, string 都城, string 国名, string 族姓)`、`FromName`、`FromSurname`、`Strip`（最多两轮、绝不剥空）、`IsTitleChar` |
+| 四级规则 | 开国取都城 → 同朝继位沿用 → 改朝取新君族姓（陈、齐之例）→ 全无字取「新」（王莽之例） |
+| 截两字 | 史书国号上限两字（汉/唐单字，北魏/南唐两字）；剥通名（都护府/王朝/帝国/王国/公国/汗国/联邦/自治领/伯爵领/亲王国/国/朝）后取前两字；开头「大」仅在超两字时去掉；两字里还剩通名单字则取首字（擎国邦 → 擎） |
+| 接入点 | `LineageLedger.RecordAccession`：`usurped = previous != null && pPrevId >= 0 && kinship.known && !kinship.related`，然后 `realm = 同朝 ? previous.realm : RealmName.Derive(...)`；新增 `CapitalName`（`pKingdom.capital.name`，取不到返 null）与 `ClanSurname`（`KinUtils.GetClanSurname`） |
+| 账本 | v5 → **v6**（`ReignRecord.realm`）；旧档字段缺失按空串，界面/导出显示「—」 |
+| 报告 | `LedgerRow.realm`、`LedgerSummary.realm`；导出抬头加「国号：」，本纪段按国号变化插 `── 国 玄晶 ──` 分段 |
+| 实测 | 新增 `--dump-realms`：`word_libraries` 全部国名 + 国名×后缀共 **661002** 样本 → **4458** 个国号，字数分布 一字 30647 / 两字 630355 / **三字以上 0** |
+| 用例 | `RealmNameFromNames`（18 条：剥通名、截两字、大唐保留、擎国邦→擎、族姓取首字、四级回退）+ `RealmNameFollowsDynasty`（9 条：开国取都城、父传子沿用、篡位换号、改朝从一世起、存读不丢） |
+| 坑 | ① `Kingdom` 没有 `getName()`，只能 `pKingdom.name`；`City` 同（`NanoObject.name` 是 virtual）；② 模拟器 `GameStubs.cs` 的 `Kingdom` 原先没有 `capital`，补了 `City` 桩与 `KinUtils.GetClanSurname` 夹具；③ 只截两字会把「擎国邦」截成「擎国」，故补 `IsTitleChar` 再取首字 |
+| 验证 | build 整树 0 error / 0 warning；推演 704 通过 / 0 失败；账本 29 用例 589 断言 0 失败；资源 437/42/604；架构 0 违例。**未实机，须重启游戏才重编 DLL** |
+| 下一步 | W3 本纪窗口（把国号、庙号、谥号、编年搬进整屏窗口）；W1-2 抽 UiTable 迁移传承核查页 |
+
 ## 五、代码地图
 
 | 文件 | 职责 | 挂接点 |

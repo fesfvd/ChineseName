@@ -41,6 +41,9 @@ internal sealed class ReignRecord
     // 同一人第二次在位
     public bool restored;
 
+    // ── 国号：一朝一号，改朝换号（见 RealmName）。同朝继位沿用，不随人换
+    public string realm = string.Empty;
+
     // ── 名号三件套：即位定年号与庙号，卸任定谥号（见 ReignTitling）
     public string era = string.Empty;
     public string temple = string.Empty;
@@ -114,7 +117,7 @@ internal sealed class LineageContextDto
 
 internal sealed class LedgerFileDto
 {
-    public int version = 5;
+    public int version = 6;
     public Dictionary<long, KinNodeDto> nodes = new Dictionary<long, KinNodeDto>();
     public Dictionary<long, LineageContextDto> contexts = new Dictionary<long, LineageContextDto>();
     public List<KingdomLedger> kingdoms = new List<KingdomLedger>();
@@ -525,6 +528,9 @@ internal static class LineageLedger
 
         KinshipResult kinship = KinshipRules.Describe(_graph, pPrevId, new_id);
 
+        // 改朝：有前任、谱系可证、且与前任没有共同祖先。兄终弟及与旁支入继都还在宗法之内，不算改朝
+        bool usurped = previous != null && pPrevId >= 0L && kinship.known && !kinship.related;
+
         int generation = 1;
         bool generation_known = true;
 
@@ -538,7 +544,7 @@ internal static class LineageLedger
                 generation = previous_generation;
                 generation_known = false;
             }
-            else if (!kinship.related)
+            else if (usurped)
             {
                 // 真·无共同祖先：改朝换代，重新从一世算
                 generation = 1;
@@ -550,6 +556,12 @@ internal static class LineageLedger
                 if (generation < 1) generation = 1;
             }
         }
+
+        // 国号：改朝取新君族姓（陈、齐之例），同朝继位沿用前任的国号——国号是朝代的名，不是国王的名。
+        // 首任没有前任，按开国处理：取都城名。都城也没名字时 RealmName 会一路退到国名、族姓、「新」
+        string realm = previous != null && !usurped && !string.IsNullOrEmpty(previous.realm)
+            ? previous.realm
+            : RealmName.Derive(usurped, CapitalName(pKingdom), pKingdom.name, ClanSurname(pNewKing));
 
         ReignRecord record = new ReignRecord
         {
@@ -572,6 +584,7 @@ internal static class LineageLedger
             note = kinship.note ?? string.Empty,
             dynastyGeneration = generation,
             generationKnown = generation_known,
+            realm = realm,
             restored = HasReigned(ledger, new_id),
             reignCities = SafeCityCount(pKingdom),
             reignPopulation = SafePopulation(pKingdom),
@@ -738,6 +751,36 @@ internal static class LineageLedger
         }
 
         return false;
+    }
+
+    /// <summary>都城名，开场定国号用。都城可能还没立（或刚被攻破），一律当没有，不抛异常。</summary>
+    private static string CapitalName(Kingdom pKingdom)
+    {
+        try
+        {
+            if (pKingdom == null || pKingdom.capital == null) return null;
+
+            return pKingdom.capital.name;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>族姓，改朝定国号用。没有氏族的人返回 null。</summary>
+    private static string ClanSurname(Actor pActor)
+    {
+        try
+        {
+            if (pActor == null || !pActor.hasClan() || pActor.clan == null) return null;
+
+            return KinUtils.GetClanSurname(pActor.clan);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static int SafeCityCount(Kingdom pKingdom)

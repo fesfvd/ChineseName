@@ -50,6 +50,13 @@ internal sealed class Actor
 internal sealed class Clan
 {
     public string name { get; set; } = string.Empty;
+    // Real KinUtils reads the surname out of clan custom data; fixtures set it directly.
+    public string surname { get; set; } = string.Empty;
+}
+
+internal sealed class City
+{
+    public string name { get; set; } = string.Empty;
 }
 
 internal sealed class KingdomData
@@ -84,6 +91,7 @@ internal sealed class Kingdom
 {
     public KingdomData data { get; set; } = new KingdomData();
     public string name { get; set; } = string.Empty;
+    public City capital { get; set; }
     public int Cities { get; set; }
     public int Population { get; set; }
     public List<War> Wars { get; set; } = new List<War>();
@@ -150,6 +158,7 @@ namespace Chinese_Name.utils
         public static long GetFatherId(Actor actor) { return actor.FatherId; }
         public static long GetMotherId(Actor actor) { return actor.MotherId; }
         public static int GetStoredBirthOrder(Actor actor) { return actor.BirthOrder; }
+        public static string GetClanSurname(Clan clan) { return clan == null ? string.Empty : clan.surname ?? string.Empty; }
     }
 }
 

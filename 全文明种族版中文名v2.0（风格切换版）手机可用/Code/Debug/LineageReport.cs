@@ -30,6 +30,7 @@ internal sealed class LedgerRow
     public bool restored;       // 同一人第二次在位
     public string title = string.Empty;   // 年号 · 谥号（旧版列）
     public string regnal = string.Empty;  // 庙号 + 谥号 + 王，如「太祖昭襄王」
+    public string realm = string.Empty;   // 国号：一朝一号，改朝换号（见 RealmName）
     public string era = string.Empty;     // 年号
     public string posthumousReason = string.Empty;  // 谥法判据，与谥号一起落盘
     public List<ReignEvent> events = new List<ReignEvent>();  // 编年，文本在发生时写定
@@ -107,6 +108,7 @@ internal sealed class LedgerSummary
     public int spans = 1;          // 王朝内最高世
     public bool hasTitles;         // 是否已经有年号/谥号可显示
     public string currentKing = string.Empty;
+    public string realm = string.Empty;   // 当今这一朝的国号
 
     /// <summary>一行装得下的概括，给原版统计行用。</summary>
     public string ShortText()
@@ -208,6 +210,7 @@ internal static class LineageReport
                     restored = record.restored,
                     title = record.Title,
                     regnal = record.Regnal,
+                    realm = record.realm,
                     era = record.era,
                     posthumousReason = record.posthumousReason,
                     events = record.events ?? new List<ReignEvent>(),
@@ -270,6 +273,7 @@ internal static class LineageReport
             pSummary.recorded++;
             if (row.generationKnown && row.generation > pSummary.spans) pSummary.spans = row.generation;
             if (!string.IsNullOrEmpty(row.title)) pSummary.hasTitles = true;
+            if (!string.IsNullOrEmpty(row.realm)) pSummary.realm = row.realm;
             if (row.isFirst) continue;      // 首任不参与亲等统计
 
             switch (row.degree)
@@ -352,6 +356,7 @@ internal static class LineageReport
             text.AppendLine("生成于：\t第 " + year + " 年");
             text.AppendLine("现任国王：\t" + summary.currentKing);
             text.AppendLine("皇家氏族：\t" + RoyalClanName(pKingdom));
+            text.AppendLine("国号：\t" + (string.IsNullOrEmpty(summary.realm) ? "—" : summary.realm));
             text.AppendLine("统计：\t" + summary.Text());
             text.AppendLine("体例：\t「关系」是继任者相对前任的称谓。");
             text.AppendLine("\t直系＝子/女/孙；同辈＝兄终弟及；旁支＝侄/堂/族；入继＝同族但无血缘；改朝＝换族。");
@@ -419,8 +424,18 @@ internal static class LineageReport
                 text.AppendLine("\t编年只记当时写下的文本，事后再算不出当时的数字。");
                 text.AppendLine();
 
+                // 换国号就是换了朝代：分段处单起一行，不要把两朝的本纪连成一段
+                string last_realm = string.Empty;
+
                 foreach (LedgerRow row in chronicle)
                 {
+                    if (!string.IsNullOrEmpty(row.realm) && row.realm != last_realm)
+                    {
+                        last_realm = row.realm;
+                        text.AppendLine("── 国 " + last_realm + " ──");
+                        text.AppendLine();
+                    }
+
                     string head = "[" + row.index + "] " + row.ReignText + "　" + row.KingText;
                     if (!string.IsNullOrEmpty(row.era)) head += "　年号 " + row.era;
                     if (!string.IsNullOrEmpty(row.regnal)) head += "　" + row.regnal;

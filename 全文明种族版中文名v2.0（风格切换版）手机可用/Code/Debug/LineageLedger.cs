@@ -71,7 +71,7 @@ internal sealed class ReignRecord
         get { return KingTitles.Compose(era, posthumous); }
     }
 
-    /// <summary>「太祖武皇帝」这种读法。年号单独成牌，不挤在正名里。</summary>
+    /// <summary>「太祖昭襄王」这种读法（双谥 + 王）。年号单独成牌，不挤在正名里。</summary>
     public string Regnal
     {
         get { return ReignTitling.Regnal(this); }

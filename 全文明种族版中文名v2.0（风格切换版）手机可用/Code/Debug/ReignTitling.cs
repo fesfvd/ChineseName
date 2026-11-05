@@ -123,8 +123,9 @@ internal static class ReignTitling
 
         ReignVerdict verdict = ReignScore.Evaluate(pRecord, pEndYear);
         string phrase;
-        string word = ReignScore.Pick(verdict, out phrase);
-        pReason = ReignScore.Explain(verdict, phrase);
+        string source;
+        string word = ReignScore.Pick(verdict, out phrase, out source);
+        pReason = ReignScore.Explain(verdict, phrase, source);
         return word;
     }
 
@@ -179,7 +180,11 @@ internal static class ReignTitling
         pRecord.events.Add(new ReignEvent(pYear, ReignEvent.WAR, text));
     }
 
-    /// <summary>「太祖武皇帝」这种读法；没有庙号与谥号时返回空串，界面据此整列隐藏。</summary>
+    /// <summary>
+    /// 「太祖昭襄王」这种读法；没有庙号与谥号时返回空串，界面据此整列隐藏。
+    /// 本作里各国君主是诸侯王而非皇帝（游戏机制上都是 king），所以收尾用「王」，
+    /// 谥为双谥时整读如「昭襄王」，为单谥时如「武王」。改元不做，一任一号。
+    /// </summary>
     internal static string Regnal(ReignRecord pRecord)
     {
         if (pRecord == null) return string.Empty;
@@ -187,6 +192,6 @@ internal static class ReignTitling
         string posthumous = (pRecord.posthumous ?? string.Empty).Trim();
         if (temple.Length == 0 && posthumous.Length == 0) return string.Empty;
         if (posthumous.Length == 0) return temple;
-        return temple + posthumous + "皇帝";
+        return temple + posthumous + "王";
     }
 }

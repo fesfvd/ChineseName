@@ -29,7 +29,7 @@ internal sealed class LedgerRow
 
     public bool restored;       // 同一人第二次在位
     public string title = string.Empty;   // 年号 · 谥号（旧版列）
-    public string regnal = string.Empty;  // 庙号 + 谥号 + 皇帝，如「太祖武皇帝」
+    public string regnal = string.Empty;  // 庙号 + 谥号 + 王，如「太祖昭襄王」
     public string era = string.Empty;     // 年号
     public string posthumousReason = string.Empty;  // 谥法判据，与谥号一起落盘
     public List<ReignEvent> events = new List<ReignEvent>();  // 编年，文本在发生时写定

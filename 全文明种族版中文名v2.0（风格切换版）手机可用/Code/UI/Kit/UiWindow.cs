@@ -29,6 +29,9 @@ namespace Chinese_Name.ui.kit
         private Canvas _canvas;
         private ScrollWindow _owner;
 
+        /// <summary>纸纹贴图：四扇浮层共用一张，不随窗口销毁。</summary>
+        private static Texture2D _paper;
+
         /// <summary>固定尺寸（&gt; 0 时生效）；0 表示铺满画布。</summary>
         private float _fixedWidth;
         private float _fixedHeight;
@@ -148,6 +151,11 @@ namespace Chinese_Name.ui.kit
                 frameImage.color = new Color(0.16f, 0.17f, 0.14f, 0.98f);
             }
 
+            // 纸面与双层金线：原版九宫格放大后中段只剩一片平色，看着像贴纸。
+            // 压一层极淡的噪点当纸纹，再收两道金线，才有「卷面」而不是「面板」。
+            AddPaper(_frame, frameWidth, frameHeight);
+            AddFrameRules(_frame, frameWidth, frameHeight);
+
             float contentWidth = frameWidth - Margin * 2f;
             float contentHeight = frameHeight - TitleHeight - Margin;
             ContentWidth = contentWidth;
@@ -180,6 +188,61 @@ namespace Chinese_Name.ui.kit
             content.transform.SetParent(frame.transform, false);
             Content = content.transform as RectTransform;
             UiKit.TopLeft(Content, Margin, TitleHeight, contentWidth, contentHeight);
+        }
+
+        private static void AddPaper(RectTransform pFrame, float pWidth, float pHeight)
+        {
+            GameObject go = new GameObject("cn_window_paper", typeof(RectTransform), typeof(RawImage));
+            go.transform.SetParent(pFrame, false);
+
+            RectTransform rect = go.transform as RectTransform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(3f, 3f);
+            rect.offsetMax = new Vector2(-3f, -3f);
+
+            RawImage paper = go.GetComponent<RawImage>();
+            paper.texture = PaperTexture();
+            paper.uvRect = new Rect(0f, 0f, Mathf.Max(1f, pWidth / 64f), Mathf.Max(1f, pHeight / 64f));
+            paper.color = new Color(1f, 1f, 1f, 0.5f);
+            paper.raycastTarget = false;
+        }
+
+        /// <summary>64×64 的静态噪点，只生成一次；循环平铺后看不出接缝。</summary>
+        private static Texture2D PaperTexture()
+        {
+            if (_paper != null) return _paper;
+
+            const int size = 64;
+            Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            texture.wrapMode = TextureWrapMode.Repeat;
+            texture.filterMode = FilterMode.Bilinear;
+            System.Random random = new System.Random(20261105);
+            Color32[] pixels = new Color32[size * size];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                byte value = (byte)random.Next(110, 175);
+                pixels[i] = new Color32(value, value, value, (byte)random.Next(6, 20));
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            _paper = texture;
+            return _paper;
+        }
+
+        /// <summary>框内四边的双线：外线 5、内线 8，四角自然叠成回纹的意思。</summary>
+        private static void AddFrameRules(RectTransform pFrame, float pWidth, float pHeight)
+        {
+            UiKit.Hairline(pFrame, 5f, 5f, pWidth - 10f, UiPalette.Rule);
+            UiKit.Hairline(pFrame, 5f, pHeight - 6f, pWidth - 10f, UiPalette.Rule);
+            UiKit.VLine(pFrame, 5f, 5f, pHeight - 10f, UiPalette.Rule);
+            UiKit.VLine(pFrame, pWidth - 6f, 5f, pHeight - 10f, UiPalette.Rule);
+
+            UiKit.Hairline(pFrame, 9f, 9f, pWidth - 18f, UiPalette.RuleDim);
+            UiKit.Hairline(pFrame, 9f, pHeight - 10f, pWidth - 18f, UiPalette.RuleDim);
+            UiKit.VLine(pFrame, 9f, 9f, pHeight - 18f, UiPalette.RuleDim);
+            UiKit.VLine(pFrame, pWidth - 10f, 9f, pHeight - 18f, UiPalette.RuleDim);
         }
 
         private Sprite FrameSprite()

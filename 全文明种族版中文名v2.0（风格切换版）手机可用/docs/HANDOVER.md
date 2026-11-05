@@ -529,6 +529,21 @@
 | 验证 | `run-checks.ps1` 退出 0：`mod-copies` OK、build 0/0、推演 784、账本 56/1434、资源 437/42/604、架构 0 违例、双语 121 |
 | 下一步 | 实机四步冒烟（`CHRONICLE_TAKEOVER` 默认 false）；灾异入账需在触发处调 `ChronicleEvents.Register` |
 
+### 4.34 家谱与浮层壳按样稿重做：世次栏、三行卡、纸纹与双层金线（D48，2026-11-05）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | 用户 m07687 看过实机图后说「你这UI有啥变化和你样稿有一点像的吗」——结构在、样式不在 |
+| 根因一 | `UiKit.AnchoredText` 的 y 是 Unity 语义（正值朝上），家谱卡写 `3/15/25` 于是整行字飘到卡片上方；截图里「子 · -17–今」就是这样 |
+| 修法 | `UiKit.TextAt`（y 向下）+ `UiKit.VLine`；`AnchoredText` 语义不动，避免改到老页面 |
+| 壳 | `UiWindow` 加 64x64 静态纸纹（`RawImage` + `uvRect` 平铺，0.5 alpha）与双层金线（5 / 9 内缩，`Rule` / `RuleDim`） |
+| 家谱版式 | 左 34 世次栏（曾祖/祖父/父/本世/子女）-> 卡 80x36 三行（名/生卒/身份·第 N 世）-> 夫妻横线、父子折线；同胞占两侧空位（<=2）、子女一行（<=3），超出进脚注 |
+| 窗高 | 由行数算 `TitleHeight + 56 + 行数 x 54 + 54 + 8`，夹 320..560（旧版固定 564，空一大片） |
+| 入口 | 「家谱」键从页签条移到 `ScrollWindow` 右下角，改名「展开家谱」——原来那枚贴着页签，像第二个「家谱」页签 |
+| 文案 | 新增 9 键：`cn_kin_open_wide`、`cn_kin_children`、`cn_kin_siblings`、`cn_kin_ancestors`、`cn_kin_no_ancestors`、`cn_kin_more_siblings`、`cn_kin_father`、`cn_kin_mother`、`cn_kin_spouse`（ch/cz 各 130 键） |
+| 验证 | build 整树 0/0；推演 784；账本 56 用例 1434 断言；资源 437/42/604；架构 0 违例。未实机，须重启游戏重编 DLL |
+| 下一步 | 世系图、大宗小宗两扇窗接新版 `UiWindow` 壳后逐项对样稿（层标签位置、卡片三行、轨道色） |
+
 ## 五、代码地图
 
 | 文件 | 职责 | 挂接点 |

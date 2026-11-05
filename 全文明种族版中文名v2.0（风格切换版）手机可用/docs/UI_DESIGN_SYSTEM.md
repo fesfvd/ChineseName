@@ -88,6 +88,7 @@
 | 漆底键 Plate | UiKit.Plate（`Code/UI/Kit/UiKit.cs`） | 高 20；底 Lacquer；底部 1px Rule；文字居中 9 号 | normal/hover 1.30 亮/pressed 0.80，fade 0.08 |
 | 发丝线 Hairline | UiKit.Hairline | 1 单位高，宽自定 | 静态 |
 | 标签 Label/AnchoredText | UiKit.Label / UiKit.AnchoredText | Wrap+Truncate 默认（W4 迁移时改 Overflow）；AnchoredText 用 (0,1) 锚点绝对摆位 | 静态 |
+| 标签（y 向下）TextAt | UiKit.TextAt | 与 AnchoredText 同实现，但 pY 按「向下」计；家谱卡片、浮层标题用它 | 静态 |
 | 滚动列表 | ClanScrollList.Create | host 高 220；viewport 带 RectMask2D；content 用 Column | 3px 指示条 |
 | 页签 | UiTabs.CreateRow/Add/Place/ApplyLook（`Code/UI/Kit/UiTabs.cs`） | 66×22，间距 6，底部 cn_tab_rule | 选中 LacquerRaised+金线+金字；未选 白 6% |
 | 两行行 | KingdomLineageTab.AddRow | 行高 30；姓名 9 号在 (20,0)；年表 8 号在 (20,-15)；右列 MiddleRight | 斑马纹 RowColor；可点整行 |

@@ -192,8 +192,11 @@
 - [done] **U40 UI 第二轮 T4–T8 + 收尾**：世系图「只看此支」（`BranchFilter` = 后代 ∪ 到始祖父链，先 Filter 再 Collapse）、横向连线改区间贪心分轨（`LaneAllocator`，间距 6，废掉 `i%3` 三档）、「兄弟姐妹」开关（`SiblingSet` + 藕荷描边 + 庶出标「庶」）；本纪独立整屏 `ChronicleWindow`（只读 `LineageReport.Build`、卷首统计、四键、逐年编年、正卷/附卷、不画印）；人物家谱 `KinWindow` 真树（上三代/本世同胞/子女三列，点卡跳整屏世系图）+ `KinRelations` 数据层 + 入口挂原版 `UnitGenealogyElement.showContent`。推演 746 → 784，双语 101 → 121 键（D45）。待实机。
 - [done] **U41 重复 mod 副本导致加载旧 DLL**：并行 worktree 落在 `Mods/wb-chronicle` 且带同 GUID 的 `mod.json`，NML 只加载一份、恰好是 worktree 那份，于是 UI 改动「毫无变化」。处置：数据层 `--no-ff` 合并、worktree 的 `mod.json` 改名 `.disabled`、新增 `Tools/scripts/check-mod-copies.ps1` 并挂为 `run-checks.ps1` 第一步、推源码 mtime 逼重编。见 D46。
 - [done] **U42 编年数据分支验收 + 编年落盘合并窗口**：验收 `feat/chronicle-data`（20 files +2836/−11、禁改路径 0 命中、账本 version 仍 6；worktree 内 ledger-sim 55/1425、架构 0 违例），确认 `FlushChronicle` 门面可接受、`ReignScore` 不读编年。发现每条播报整本重写账本（最大 7496KB / 17464 节点）→ `CHRONICLE_FLUSH_INTERVAL_MS = 1500` 合并窗口 + `_chroniclePending`，`Flush()` 落盘并清 pending，内部钩子 `ChronicleFlushPending`/`ResetChronicleFlushClock`；新用例后账本 56 用例 / 1434 断言。清掉 worktree 副本；D42 庙号口径同步为「池尽跨池借实有庙号」。见 D47。
+- [done] **U43 家谱与浮层壳按样稿重做**：`UiKit.TextAt`（y 向下）/`VLine`；`UiWindow` 加纸纹（64x64 噪点平铺）与双层金线；`KinWindow` 重排为「左 34 世次栏 + 80x36 三行卡 + 夫妻横线 + 父子折线」，窗高按行数算（旧版固定 564 空一片）；入口从页签条移到窗口右下角并改名「展开家谱」。双语 130 键（D48）。待实机。
+- 技术债：`UiKit.AnchoredText` 的正 y 朝上，新页面一律改用 `TextAt`；老页面的负号暂时别动，等 W4 换调用点时一并清。
+- 技术债：家谱的同胞上限 2、子女上限 3 是坐标算出来的硬限（卡 80 + 世次栏 34）；要更多得做卡片池与分页。
 - 技术债：家谱窗口的同胞只画 2 个、子女只画 6 个（3 列 × 2 行），再多就只剩「另有 N 人」——要翻页得先做卡片池，别直接堆 GameObject。
 - 技术债：家谱入口依赖 `actor.asset.inspect_genealogy`；没有家谱页的种族点不到这扇窗，以后要么补入口，要么在 `UnitWindow` 上另挂。
 - [paused] **U20 人物面板入口**：仿 `FamilyTree/Patch/PatchUnitWindow.cs`，在 `UnitWindow` 上克隆 `iconFavorite` 那类小按钮。用户 2026-11-04 明确「暂时不做，暂且按下不表」，不排期。
 
-最新全量（2026-11-05，D47 之后，编年数据分支验收 + 落盘合并窗口）：build 0 error / 0 warning（整树口径）；规则/亲等/图谱/焦点视野/折叠/文案/在位纪略/谱系重构/氏族立宗/世系称谓/单支/轨道/同胞/本纪体例/家谱 **784 通过 / 0 失败**；账本 **56 用例 / 1434 断言 / 0 失败**；资源 437 词库 / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 121 键。本轮未运行游戏（须重启才重编 DLL）。 另：`run-checks.ps1` 已加 `mod-copies` 守门（同 GUID 第二份即红）。
+最新全量（2026-11-05，D48 之后，家谱与浮层壳重做）：build 0 error / 0 warning（整树口径）；规则/亲等/图谱/焦点视野/折叠/文案/在位纪略/谱系重构/氏族立宗/世系称谓/单支/轨道/同胞/本纪体例/家谱 **784 通过 / 0 失败**；账本 **56 用例 / 1434 断言 / 0 失败**；资源 437 词库 / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **130** 键。本轮未运行游戏（须重启才重编 DLL）。另：`run-checks.ps1` 已加 `mod-copies` 守门（同 GUID 第二份即红）。

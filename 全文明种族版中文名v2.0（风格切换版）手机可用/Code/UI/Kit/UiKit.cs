@@ -183,6 +183,37 @@ internal static class UiKit
         pRect.sizeDelta = new Vector2(pWidth, pHeight);
     }
 
+    /// <summary>
+    /// 左上角定位的竖线。pY 向下（与 Hairline 同向），免得每个页面自己写负号。
+    /// </summary>
+    internal static Image VLine(Transform pParent, float pX, float pY, float pHeight, Color pColor)
+    {
+        GameObject go = new GameObject("cn_vrule", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(pParent, false);
+
+        Image image = go.GetComponent<Image>();
+        image.color = pColor;
+        image.raycastTarget = false;
+
+        RectTransform rect = go.transform as RectTransform;
+        AnchorTopLeft(rect);
+        rect.anchoredPosition = new Vector2(pX, -pY);
+        rect.sizeDelta = new Vector2(UiPalette.LineHeight, pHeight);
+
+        return image;
+    }
+
+    /// <summary>
+    /// 向下定位的文本：pY 是「距顶边多远」，不是 Unity 的向上偏移。
+    /// AnchoredText 沿用 Unity 语义（正 y 朝上），表格里传正数会把字丢到容器外面——
+    /// 家谱的卡名、生卒就是这么整行飘到卡上方的。新页面一律用这一个。
+    /// </summary>
+    internal static Text TextAt(Transform pParent, string pText, int pSize, TextAnchor pAnchor,
+                                Color pColor, float pX, float pY, float pWidth, float pHeight)
+    {
+        return AnchoredText(pParent, pText, pSize, pAnchor, pColor, pX, -pY, pWidth, pHeight);
+    }
+
     /// <summary>原版的年份写法：1–13 年。</summary>
     internal static string Years(int pFrom, int pTo)
     {

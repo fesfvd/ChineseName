@@ -119,5 +119,14 @@
   "cn_kin_no_clan": "此人不在任何氏族，世系圖無從展開",
   "cn_kin_gone": "此人已不在世，無法在地圖上定位",
   "cn_kin_more_children": "另有 {0} 人，見整屏世系圖",
-  "cn_window_close": "關閉"
+  "cn_window_close": "關閉",
+  "cn_kin_open_wide": "展開家譜",
+  "cn_kin_children": "子女",
+  "cn_kin_siblings": "同胞",
+  "cn_kin_ancestors": "上三代",
+  "cn_kin_no_ancestors": "上三代失載：譜系自本世起",
+  "cn_kin_more_siblings": "另有 {0} 位同胞",
+  "cn_kin_father": "父",
+  "cn_kin_mother": "母",
+  "cn_kin_spouse": "配偶"
 }

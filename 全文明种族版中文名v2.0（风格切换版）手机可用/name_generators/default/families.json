@@ -6,11 +6,11 @@
     },
     "templates": [
       {
-        "format": "$family_name$#家#",
+        "format": "$family_home$$family_name$#家#",
         "weight": 4
       },
       {
-        "format": "$family_name$#氏#",
+        "format": "$family_home$$family_name$#氏#",
         "weight": 2
       }
     ]

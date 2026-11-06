@@ -1,9 +1,9 @@
 {
-  "Modset": [
+  "命名模式": [
     {
       "Id": "name_mode.human_western",
       "Type": "SWITCH",
-      "IconPath": "ui/icons/iconCulture",
+      "IconPath": "ui/Icons/iconCulture",
       "BoolVal": false,
       "TextVal": "name_mode.human_western",
       "Tooltip": "name_mode.human_western Description",
@@ -12,11 +12,22 @@
     {
       "Id": "name_mode.other_species_assimilation",
       "Type": "SWITCH",
-      "IconPath": "ui/icons/iconCulture",
+      "IconPath": "ui/Icons/iconWarriors",
       "BoolVal": false,
       "TextVal": "name_mode.other_species_assimilation",
       "Tooltip": "name_mode.other_species_assimilation Description",
       "Callback": "Chinese_Name.NameModeSettings:SetOtherSpeciesAssimilation"
+    }
+  ],
+  "词库风格": [
+    {
+      "Id": "name_mode.word_style_realistic",
+      "Type": "SWITCH",
+      "IconPath": "ui/Icons/iconReligion",
+      "BoolVal": true,
+      "TextVal": "name_mode.word_style_realistic",
+      "Tooltip": "name_mode.word_style_realistic Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetRealisticWordLibraries"
     }
   ]
 }

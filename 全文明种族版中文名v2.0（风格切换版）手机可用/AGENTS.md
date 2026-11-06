@@ -34,7 +34,7 @@ Code/                     运行时编译的源码
   UI/ClanLineageCanvas.cs   独立画布、手势、搜索与可视头像池
 Locales/ch.json, cz.json  繁体 / 简体文本（ch=繁，cz=简）
 name_generators/          命名模板（default 必加载，W_西幻 / 中式西幻 为覆盖层）
-word_libraries/default/   词库，文件名即词库 ID
+word_libraries/default/   词库，文件名即词库 ID（<id>@<风格>.txt 是风格变体，运行期按当前风格解析）
 Tools/build/              编译校验工程
 Tools/sim/                规则、亲等、图模型与布局推演
 Tools/ledger-sim/         真实账本持久化/生命周期回归（LEDGER_SIM 隔离）
@@ -75,7 +75,7 @@ Tools/scripts/validate-assets.ps1     # 只校验资源
 Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
                  →  CN_NameGeneratorLibrary.get($"{asset.id}_name")
                  →  CN_NameTemplate（{} 词库 / <> 必填词库 / $$ 参数 / ## 原文）
-                 →  WordLibraryManager（按文件名取词）
+                 →  WordLibraryManager（按文件名取词；先试 id@当前风格，缺失回退基础 id）
 ```
 
 宗法链路：

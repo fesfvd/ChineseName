@@ -1,6 +1,6 @@
 # 词库风格分层计划：写实 / 幻想
 
-> 状态：草案，待拍板（见 §9）。本文件只描述方案与步骤，不含未落地的承诺。
+> 状态：**M0 已落地**（2026-11-06，见 §10），§9 的决策已按实施结果收口；§1–§8 保留立项时的分析。
 > 相关：`AGENTS.md`（构建与校验规矩）、`DECISIONS.md`（已定决策）、`SUCCESSION_SPEC.md` / `CLAN_SPEC.md`（宗法系统）。
 
 ---
@@ -240,7 +240,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-checks.ps1
 
 ## 8. 与宗法系统的关系
 
-宗法的「姓 / 氏 / 字辈」链路是：`human_name` 模板取 `{百家姓:family_name}` → `family_name` 模板用 `$family_name$` 参数 → `human_clan` 拼 `$founder_family_name$#氏#`。
+宗法的「姓 / 氏 / 字辈」链路是：`human_name` 模板取 `{百家姓:family_name}` → `family_name` 模板用 `$family_home$$family_name$#家/氏#` → `human_clan` 拼 `$founder_home$$founder_family_name$#氏/家#`（两处都带地望，裸「姓+氏」已删除）。
 
 也就是说**姓氏本身已经写实**（`百家姓` 887 行），宗法当前的不协调来自「国名/城名/文化/英雄是仙侠，姓氏是真实」，而不是姓氏错了。因此本期写实层的第一优先级是 §4.1 的国名/城名/文化/英雄，**不要**去动 `百家姓`；只有在 M1 完成后仍觉人名字感不对，才考虑 `实字`/`虚字` 的写实变体（§9 决策 4）。
 
@@ -254,3 +254,32 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-checks.ps1
 4. **是否引入 `@use` 别名？** 建议：引入，让 `夏人国名@写实` 直接指向 `真实国名`，避免 384 行内容复制两份、日后改一处漏一处。
 5. **「中式西幻」档怎么办？** 该档只覆盖 elf/orc/dwarf 三族姓名（`name_generators/中式西幻/` 2 个文件、12 个生成器），语义与新「同化」重叠。建议：同化开关取代它，文件保留但不再被引用（删除需你确认，可能有玩家依赖现有观感）。
 6. **亚种与怪物是否同化？** 建议默认不同化（否则会出现「张三亚种」「张三骷髅」）；映射表数据驱动，想开随时加行。
+
+---
+
+## 10. 落地状态（2026-11-06，M0 完成）
+
+M0 已落地，与本文原方案的差异与进度如下：
+
+| 项 | 计划 | 实际 |
+|---|---|---|
+| 解析层 | `GetRandomWord` 内加 `id@style` 解析 | 同；另有 `CurrentStyleTag` / `SetStyleTag` / `ResolveWordLibraryId` |
+| 开关 | 两个 SWITCH（写实 / 幻想，同开以写实为准） | **一个** `name_mode.word_style_realistic`，默认开；当前 0 个 `@幻想` 变体，第二个开关会是空操作。解析层仍支持任意 tag |
+| 配置分组 | 单一 `Modset` 分组（面板显示英文串） | `命名模式` + `词库风格` 两个中文分组；`ReadSwitch` 按分组名探测，兼容旧 `Modset` |
+| 样例变体 | 3 个 | **14 个**，1,224 词条（宗教 5 / 国名 3 / 城名文化 4 / 组合件城市 2） |
+| `@use` 别名 | 引入 | **未做**：现有变体都是独立词表，没有需要别名的重复内容 |
+| `validate-assets` 变体校验 | 新增约 40 行 | **未做**：暂由 `Test-NameQuality.ps1`（`-Style`）与人工清单兜底 |
+| 种族同化（M1.5） | 排在 M1 之后 | 已在 M0 之前落地（`NameModeSettings.SetOtherSpeciesAssimilation` → `ApplyProfile`） |
+
+写实层已有：国名（`夏人国名` / `东方国家` / `古代东方国名`）、城名（`夏人城名` / `夏人城名2` / `夏人城名后缀` / `城市根词` / `城市后缀`）、文化（`夏人文化`）、宗教（`宗教名` / `东方宗教名` / `宗教根词` / `宗教中缀` / `宗教后缀`）。
+
+未做：`夏人英雄`；西方写实（`人类国名` / `人类城名` / `人类文化`，M2）；`实字` / `虚字`；幻想层（M3）。
+
+验收口径（改词库后必跑）：
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Test-NameQuality.ps1 -Style 写实 -Generator 'human_*' -Count 500
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools/scripts/run-checks.ps1
+```
+
+注意：`@写实` 只在游戏里生效于**之后新生成**的名称，已有实体名不会回溯；实机需要在设置面板确认「命名模式」「词库风格」两个分组与三个开关。

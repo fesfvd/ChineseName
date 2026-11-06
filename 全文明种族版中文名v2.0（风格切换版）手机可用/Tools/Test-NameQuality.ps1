@@ -125,13 +125,15 @@ function Get-Word([string]$id) {
         return ''
     }
     $script:usedLibs[$id] = 1
+    $hitVariant = $false
     if ($Style -ne 'none' -and $script:libStyle.ContainsKey($Style)) {
         $variant = $script:libStyle[$Style]
         if ($variant.ContainsKey($id)) {
             $l = $variant[$id]
-            if ($l.Count -gt 0) { return $l[$script:rng.Next($l.Count)] }
+            if ($l.Count -gt 0) { $hitVariant = $true; return $l[$script:rng.Next($l.Count)] }
         }
     }
+    if (-not $hitVariant -and $Style -ne 'none' -and $script:libBase.ContainsKey($id)) { $script:fallbackUsed = $true }
     if ($script:libBase.ContainsKey($id)) {
         $l = $script:libBase[$id]
         if ($l.Count -gt 0) { return $l[$script:rng.Next($l.Count)] }
@@ -344,6 +346,7 @@ $script:paramProviders = @{
     'material' = { param($id) 'iron' }
     'city' = { param($id) Get-Word '真实城名' }
     'founder_home' = { param($id) Get-Word '真实城名' }
+    'family_home' = { param($id) Get-Word '真实城名' }
     'defender_capital' = { param($id) Get-Word '真实城名' }
     'author_city' = { param($id) Get-Word '真实城名' }
     'k1_capital' = { param($id) Get-Word '真实城名' }
@@ -488,7 +491,7 @@ function Test-Scope($scope, $genId) {
     if ($scope.StartsWith('id:')) { return ($genId -like $scope.Substring(3)) }
     return $false
 }
-function Test-NameRules($genId, $tplFmt, $name) {
+function Test-NameRules($genId, $tplFmt, $name, [bool]$fallback) {
     $hits = New-Object 'System.Collections.Generic.List[object]'
     function AddHit($rule, $level, $detail) {
         $hits.Add([pscustomobject]@{ Rule = $rule; Level = $level; Detail = $detail })
@@ -502,7 +505,15 @@ function Test-NameRules($genId, $tplFmt, $name) {
     if (-not $R.allowSpaces -and ($name -match '[ 　]')) { AddHit 'space' 'warn' '含空格' }
     foreach ($ban in $R.bans) {
         if (-not (Test-Scope $ban.scope $genId)) { continue }
-        if ([regex]::IsMatch($name, $ban.pattern)) { AddHit ([string]$ban.id) (Get-BanLevel $ban) ([string]$ban.reason) }
+        if ([regex]::IsMatch($name, $ban.pattern)) {
+            $lvl = Get-BanLevel $ban
+            $det = [string]$ban.reason
+            if ($fallback -and [string]$ban.scope -like 'style:*' -and $lvl -eq 'error') {
+                $lvl = 'info'
+                $det = $det + '（该名回退到幻想词库，写实变体尚未建立）'
+            }
+            AddHit ([string]$ban.id) $lvl $det
+        }
     }
     return $hits
 }
@@ -584,6 +595,7 @@ foreach ($asset in $targets) {
     while ($pick.Count -lt $k) { $pick[$script:rng.Next($Count)] = $true }
 
     for ($i = 0; $i -lt $Count; $i++) {
+        $script:fallbackUsed = $false
         $params = Get-Context $asset.Id $asset.Needed
         $name = Invoke-Generator $asset $params
         $totalNames++
@@ -603,8 +615,8 @@ foreach ($asset in $targets) {
             if (-not $uniq.ContainsKey($name)) { $uniq[$name] = 1 }
             $lenSum += $name.Length
             if ($name.Length -gt $lenMax) { $lenMax = $name.Length }
-            foreach ($hit in (Test-NameRules $asset.Id $script:lastTpl $name)) {
-                if ($hit.Level -eq 'error') { $errs++ } else { $warns++ }
+            foreach ($hit in (Test-NameRules $asset.Id $script:lastTpl $name $script:fallbackUsed)) {
+                if ($hit.Level -eq 'error') { $errs++ } elseif ($hit.Level -eq 'warn') { $warns++ }
                 Add-Violation $asset.Id $script:lastTpl $name $hit.Rule $hit.Level $hit.Detail
             }
         }
@@ -661,6 +673,8 @@ $md = New-Object 'System.Collections.Generic.List[string]'
 [void]$md.Add(('| 规则错误 | ' + $errTotal + ' |'))
 [void]$md.Add(('| 规则警告 | ' + $warnTotal + ' |'))
 [void]$md.Add(('| 静态错误 / 警告 | ' + $staticErr + ' / ' + $staticWarn + ' |'))
+$infoTotal = @($script:violations | Where-Object { $_.Level -eq 'info' }).Count
+if ($Style -ne 'none') { [void]$md.Add(('| 回退提示 | ' + $infoTotal + '（命中幻想词库，写实变体未建，不计错误） |')) }
 [void]$md.Add('')
 [void]$md.Add('## 生成器明细')
 [void]$md.Add('')
@@ -719,6 +733,13 @@ if ($Style -ne 'none') {
     if ($script:libStyle.ContainsKey($Style)) { $variant = $script:libStyle[$Style] }
     $noVariant = @($script:usedLibs.Keys | Where-Object { -not $variant.ContainsKey($_) })
     [void]$md.Add(('- 风格层：' + $Style + ' 变体 ' + $variant.Count + ' 个；被引用但无变体 ' + $noVariant.Count + ' 个（回退基础词库）'))
+    if ($noVariant.Count -gt 0) {
+        $gapTop = @($noVariant | Sort-Object)
+        $gapShow = @($gapTop | Select-Object -First 30)
+        $gapLine = '- 待补变体的词库：' + ($gapShow -join '、')
+        if ($gapTop.Count -gt $gapShow.Count) { $gapLine = $gapLine + ' …（共 ' + $gapTop.Count + ' 个）' }
+        [void]$md.Add($gapLine)
+    }
 }
 [void]$md.Add('')
 [IO.File]::WriteAllText($mdPath, ($md -join [string][char]10), (New-Object Text.UTF8Encoding($true)))

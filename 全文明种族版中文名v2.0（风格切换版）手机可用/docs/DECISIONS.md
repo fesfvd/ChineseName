@@ -1087,17 +1087,22 @@
 - **验证**：`dotnet build` 0 error / 0 warning CS；`run-checks.ps1` 退出 0（mod-copies OK、warnings 0、账本 60 用例 1455 断言、架构 0、all checks passed）。预览 `m3/preview2.png`（按 1.3× 设计比例绘制）。未实机。
 - 未实机（需重启游戏重编 dll）。
 
-## D61 传承核查与历代宗子退回原版栏内：只调表头、图标与语义色（2026-11-06）
+## D60 词库风格解析层：`@写实` 变体在游戏内生效（M0，2026-11-06）
 
-用户口径（m09333 原文）：「我只能说只有20%的相似之处。传承纪略还是不做独立窗口了，恢复和原来一样的原版窗口宽度，复用原版样式UI。仅做表头顺序调整，图标丰富。和文字有不同语义颜色的搭配」。随后用户在选项里选了「两扇都退回原版栏内」——传承核查与历代宗子都不再开整屏窗。
+用户要求（m01286）三件事：①扫掉全部词库尾空行 ②让 `@写实` 在游戏里真的生效（此前只在模拟器里生效）③改进模组设置面板。
 
-- **撤回 D59 的整屏窗**：删 `Code/UI/ClanChiefsWindow.cs`、`Code/UI/KingdomLedgerWindow.cs`、`Code/UI/Kit/UiSeal.cs`；`KingdomLineageTab.ConfigureTab` 的页签回调不再 `KingdomLedgerWindow.Open`，`ClanHistoryTab.SetView` 不再弹 `ClanChiefsWindow`。世系图整屏窗（`ClanLineageWindow`）保留——二维图在 268 宽栏里画不下。
-- **列序才是真问题**：旧列序「世次(30) → 年号(46) → 谥号(46) → 人名 → 与前任关系(84)」把 268 宽吃掉 122px，姓名从 128px 起排；新列序「图标 + 姓名 → 名号(58) → 与前任关系(84)」，`name_x = IconSlot + 2 = 24`。名号取 `posthumous → regnal → era` 第一个非空（`RegnalText`）。
-- **语义色三档**（`RegnalColor`）：有谥号 = `ClanPanelUi.GoldColor`；只有年号 = `(0.88,0.80,0.58)`；都没有 = `MutedColor`（显示「—」）。开国那任姓名染金。
-- **图标四级**（`RowIcon`）：开国 `ui/Icons/iconKings`、复辟 `ui/Icons/iconArrowBack`、断代或异姓夺位 `ui/Icons/iconWar`、其余空槽——四条都占同一 `IconSlot`，左缘不参差（D25 的老坑）。
-- **本地化**：栏内标签改用已有键 `cn_ledger_header_name` / `cn_ledger_header_regnal` / `cn_ledger_header_relation` / `cn_ledger_overview` / `cn_ledger_export` / `cn_ledger_export_hint` / `cn_ledger_empty`；只被整屏窗用过的 10 个键（`cn_seal_clan`、`cn_ledger_title`、`cn_ledger_head`、`cn_chiefs_*`）从 `Locales/ch.json`、`cz.json` 删除，两档各 145 键。
-- **为什么不整屏**：原版窗口宽度是玩家的既有参照，另开大窗等于另做一套版式，和「复用原版样式」正面冲突；栏内从来不是宽度不够，是列序把宽度浪费在了世次/年号/谥号三列上。
-- **验证**：`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning；`Tools/scripts/run-checks.ps1` 退出 0（推演 784、账本 60 用例 1455 断言、资源 451 词库 / 42 文件 / 604 生成器、架构 0 违例、`all checks passed`）。**未实机**。
+- **取词层单点收口**：`Code/WordLibraryManager.cs` 加常量 `StyleBase = "base"` / `StyleRealistic = "写实"` / `VariantSeparator = "@"`，静态字段 `current_style_tag`（默认 base）与 `CurrentStyleTag` / `SetStyleTag` / `ResolveWordLibraryId`。`GetRandomWord(pId)` 在 tag 非 base 时先取 `pId + "@" + tag`，命中且非空就用，否则回退基础 id，两者都没有返回空串。全仓只有四个取词调用点（`CN_NameTemplate.cs:69`、`:95`，`ReligionNamePatch.cs:36`，`FamilyNamePatch.cs:28`），都走 `GetRandomWord`，所以一层解析覆盖全部命名路径——不重载生成器、不改 42 个模板、不需要重启。
+- **变体文件为什么天然可加载**：`Code/Utils/GeneralUtils.cs:45` 的 `LoadAllFrom` 用 `Directory.GetFiles(..., AllDirectories)` 逐文件 `new TextAsset(File.ReadAllText)`，id 取 `Path.GetFileNameWithoutExtension`，因此 `宗教名@写实.txt` 的 id 就是 `宗教名@写实`；`@` 在 Windows/Android 文件名里合法。词库总数 437 → **451**（14 个变体）。
+- **只做一个开关**：原方案（`PLAN_WORD_STYLE.md` §9 决策 2）是两个 SWITCH「写实 / 幻想，同开以写实为准」。实际只加 `name_mode.word_style_realistic`：当前 0 个 `@幻想` 变体，第二个开关必然是空操作。解析层本身认任意 tag，将来补 `@幻想` 只需加文件 + 加一条开关。写实默认 **开**，玩家更新后立刻看到真实词表，想要幻想观感可关。
+- **分组改名之后必须改读取键（本轮真踩到的坑）**：设置面板的分组标题就是 `default_config.json` 的顶层键，原来只有一个 `"Modset"`，面板上直接显示这串英文。改成 `"命名模式"`（两个旧开关）与 `"词库风格"`（新开关）后，`NameModeSettings.ReadSwitch` 里写死的 `pConfig["Modset"][id]` 就取不到值；旧代码用 try/catch 兜底，缺键只会静默回落默认值——玩家之前改过的开关会被悄悄重置。现改为按 `{"命名模式","词库风格","Modset"}` 顺序探测，任一分组命中即返回，全不命中才用代码默认。
+- **文案**：简繁两份 locale 三个开关都补「只影响之后生成的名称」；同化开关描述补「跟随人类当前的西幻／写实设置」。双语各 153 → **155 键**。
+- **泄漏评估**：精灵/兽人/矮人的国名、文化、宗教各有自己的词库，不引用人类写实变体；只有 `*_city` 的 `<城市根词><城市后缀>` 槽（占该模板 2/3）会拿到写实郡望（琅琊 / 雁门），而基础 `城市根词.txt`（38 条）本就是中式地名（云 / 星 / 青 / 长安 / 苍梧 / 天河），观感差异小，接受。动物文明（`civ_*`）本就走 `{夏人国名}` 中式模板，写实档统一变真实朝代，符合预期。
+- **尾空行清扫（同批）**：加载器 `text.Replace("\r","").Split('\n')` 会把文件末尾换行拆成一个空词条，210 个词库各带 1 个，表现为偶发空名与裸后缀名（改前全档 58 空名 / 75 错误）。由队友做字节级尾部切片：451 扫描 / 210 修改（删 210 条尾空行），另剥 5 个文件的 UTF-8 BOM（`组合件/` 下三族格言、常见格言、联盟格言）；不重编码、不 trim、不改行尾。清扫后全档 6120 名 **0 空 / 0 错**，警告 87→96 为重复率类随机波动，非退化。
+- **验证**：`Test-NameQuality.ps1 -Style 写实 -Generator 'human_*' -Count 500` → 4000 名 空0/错0/警0；`-Style none` 全档 306 生成器 6120 名 0/0/96；`run-checks.ps1` 退出 0（build 0 error / 0 warning、推演 784、账本 60 用例 1455 断言、资源 **451** 词库 / 42 文件 / 604 生成器、架构 0 违例、双语各 155）。**未实机**——需重启游戏让 NML 重编 dll，并确认设置面板的两个分组与三个开关。
+
+### 附：文档状态（D60 追加）
+- `PLAN_WORD_STYLE.md` 头部状态改「M0 已落地」，新增 §10 落地状态（与计划的 6 处差异）。
+- 遗留未做：`validate-assets` 的变体校验（§5 #5）、`@use` 别名（§9 决策 4）、`夏人英雄`、西方写实（M2）。
 
 ## D61 撤回 D59：传承核查与历代宗子退回原版栏内（2026-11-06）
 
@@ -1133,7 +1138,6 @@
 
 **验证**：`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning；推演 795 通过（新增 `Tools/sim/DynasticAnchorSim.cs` 11 条）；账本 60 用例 / 1455 断言 / 0 失败；`run-checks.ps1` 退出 0；**未实机**。
 
-
 ## D63 摄理单列一段：历代宗子表不再隐藏女性摄理者（2026-11-06）
 
 ### 现象
@@ -1158,7 +1162,6 @@
 - `Tools/scripts/run-checks.ps1` 退出 0：推演 795、账本 60 用例 1455 断言、资源 451 词库、架构 0 违例、`all checks passed`。
 - 未实机（须重启游戏重编 DLL）。
 
-
 ## D64 五服别族为什么一次都没分过：世次差一 + 守卫静默跳过（2026-11-06）
 
 ### 现象
@@ -1180,7 +1183,6 @@
 - `dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning CS。
 - `Tools/scripts/run-checks.ps1` 退出 0：账本 60 用例 1455 断言、资源 451 词库、架构 0 违例、`all checks passed`。
 - 未实机：需要重启游戏重编 DLL 后看「大宗小宗」，并在 `Player.log` 里查 `[CN_Lineage] 五服别族未分宗：…` 定位残余原因。
-
 
 ## D65 家谱窗：焦点跟随、关闭不吞入口、标题牌可拖（2026-11-06）
 
@@ -1281,8 +1283,6 @@ Q10/Q16 是同一件事的两面：范围（上下两代）用户已经定死不
 
 **待裁决**（宪法 11.9.6）：(a) 平权种族（精灵）女性领主改朝时能否为太祖；(b) `SuccessionPending` 无王期间的最长容忍与重试限频。
 
-**验证**：无代码改动，不触发编译，未跑 `run-checks.ps1`。规则一致性留给 P2 的推演用例验收。
-
 ## D72 无血亲时举国择贤（四维），女性摄政退场（2026-11-06）
 
 **触发**：用户 2026-11-06 原话「我这个时候就从王国里择贤而立吧，四维属性公式。也就是战争，管理，外交，还有那个啥」。此前宪法 11.9.1(5) 的王位兜底是「全国无男才女性摄政」，与 C21 的方向相悖。
@@ -1302,6 +1302,7 @@ Q10/Q16 是同一件事的两面：范围（上下两代）用户已经定死不
 **验证**：仅文档改动，本轮未跑校验。
 
 **验证**：无代码改动，不触发编译，未跑 `run-checks.ps1`。规则一致性留给 P2 的推演用例验收。
+
 
 ## D73 宪法 v1.5：改朝前可掷群雄逐鹿（诸城自立）（2026-11-06）
 

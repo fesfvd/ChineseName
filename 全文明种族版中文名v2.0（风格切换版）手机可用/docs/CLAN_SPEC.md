@@ -52,7 +52,8 @@
 
 ## 五、命名
 
-- 本族：`$founder_home$$founder_family_name$#氏#` 等（见 `name_generators/default/clans.json`）。
+- 本族：`$founder_home$$founder_family_name$#氏#` / `#家#`（见 `name_generators/default/clans.json`）。**地望不可省**：模板不带 `$founder_home$` 的裸「姓+氏」已删除，否则别支只能拼出「晏翰野氏」，同姓不同地无法区分。
+- 家族（原版 Family）：`$family_home$$family_name$#家#` / `#氏#`（`name_generators/default/families.json`，西幻档为 `$family_home$#-#$family_name$#…`）；`family_home` 由 `Code/Patches/FamilyNamePatch.cs` 取「城名 → 国名 → 随机真实城名」兜底，保证不出现裸名。
 - 别支：以根宗族名为基，保留根干和种族后缀，拼别子名。例如「玄月台武氏」→「玄月台武翰野氏」，
   「灵霄阁路家」→「灵霄阁路子龙氏」，「绿谷家族」→「绿谷·阿斯塔妮娅家族」，「狂战部落」→「狂战·卡扎克部落」。完整规则见《宗法宪法》8.5.9。
 - 西幻、精灵、兽人、矮人的名字不再跳过；姓名含「·」/ 空格时用「·」分隔。

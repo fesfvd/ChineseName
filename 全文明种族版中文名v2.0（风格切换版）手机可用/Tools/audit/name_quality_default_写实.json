@@ -2,12 +2,12 @@
     "profile":  "default",
     "style":  "写实",
     "count":  500,
-    "sample":  12,
+    "sample":  10,
     "seed":  20251106,
     "generators":  8,
     "names":  4000,
-    "empty":  2,
-    "errors":  47,
+    "empty":  0,
+    "errors":  0,
     "warnings":  0,
     "static_errors":  0,
     "static_warnings":  0,
@@ -21,22 +21,22 @@
                       "Tpl":  4,
                       "Count":  500,
                       "Empty":  0,
-                      "Unique":  330,
-                      "DupRate":  0.34,
-                      "AvgLen":  2.59,
-                      "MaxLen":  4,
-                      "Errors":  2,
+                      "Unique":  227,
+                      "DupRate":  0.546,
+                      "AvgLen":  2.35,
+                      "MaxLen":  3,
+                      "Errors":  0,
                       "Warns":  0
                   },
                   {
                       "Id":  "human_clan",
                       "Source":  "default",
-                      "Tpl":  3,
+                      "Tpl":  2,
                       "Count":  500,
-                      "Empty":  2,
-                      "Unique":  480,
-                      "DupRate":  0.0361,
-                      "AvgLen":  3.67,
+                      "Empty":  0,
+                      "Unique":  499,
+                      "DupRate":  0.002,
+                      "AvgLen":  4.12,
                       "MaxLen":  5,
                       "Errors":  0,
                       "Warns":  0
@@ -60,11 +60,11 @@
                       "Tpl":  4,
                       "Count":  500,
                       "Empty":  0,
-                      "Unique":  306,
-                      "DupRate":  0.388,
-                      "AvgLen":  5.41,
-                      "MaxLen":  7,
-                      "Errors":  5,
+                      "Unique":  222,
+                      "DupRate":  0.556,
+                      "AvgLen":  4.06,
+                      "MaxLen":  5,
+                      "Errors":  0,
                       "Warns":  0
                   },
                   {
@@ -73,11 +73,11 @@
                       "Tpl":  3,
                       "Count":  500,
                       "Empty":  0,
-                      "Unique":  409,
-                      "DupRate":  0.182,
-                      "AvgLen":  2.93,
+                      "Unique":  238,
+                      "DupRate":  0.524,
+                      "AvgLen":  2.79,
                       "MaxLen":  5,
-                      "Errors":  4,
+                      "Errors":  0,
                       "Warns":  0
                   },
                   {
@@ -86,9 +86,9 @@
                       "Tpl":  2,
                       "Count":  500,
                       "Empty":  0,
-                      "Unique":  207,
-                      "DupRate":  0.586,
-                      "AvgLen":  2.41,
+                      "Unique":  228,
+                      "DupRate":  0.544,
+                      "AvgLen":  2.45,
                       "MaxLen":  4,
                       "Errors":  0,
                       "Warns":  0
@@ -99,11 +99,11 @@
                       "Tpl":  3,
                       "Count":  500,
                       "Empty":  0,
-                      "Unique":  454,
-                      "DupRate":  0.092,
-                      "AvgLen":  4.98,
-                      "MaxLen":  9,
-                      "Errors":  33,
+                      "Unique":  445,
+                      "DupRate":  0.11,
+                      "AvgLen":  3.5,
+                      "MaxLen":  5,
+                      "Errors":  0,
                       "Warns":  0
                   },
                   {
@@ -112,8 +112,8 @@
                       "Tpl":  1,
                       "Count":  500,
                       "Empty":  0,
-                      "Unique":  337,
-                      "DupRate":  0.326,
+                      "Unique":  345,
+                      "DupRate":  0.31,
                       "AvgLen":  4,
                       "MaxLen":  4,
                       "Errors":  0,
@@ -124,381 +124,6 @@
 
                ],
     "violations":  [
-                       {
-                           "Generator":  "human_city",
-                           "Template":  "{夏人城名2}{夏人城名后缀}",
-                           "Name":  "玄天郡",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_city",
-                           "Template":  "{夏人城名}",
-                           "Name":  "玄天仙域",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_clan",
-                           "Template":  "$founder_family_name$#氏#",
-                           "Name":  "(空)",
-                           "Rule":  "empty",
-                           "Level":  "error",
-                           "Detail":  "生成结果为空"
-                       },
-                       {
-                           "Generator":  "human_clan",
-                           "Template":  "$founder_family_name$#氏#",
-                           "Name":  "(空)",
-                           "Rule":  "empty",
-                           "Level":  "error",
-                           "Detail":  "生成结果为空"
-                       },
-                       {
-                           "Generator":  "human_clan",
-                           "Template":  "(汇总)",
-                           "Name":  "",
-                           "Rule":  "empty-rate",
-                           "Level":  "error",
-                           "Detail":  "空名率 0.4% \u003e 0%"
-                       },
-                       {
-                           "Generator":  "human_culture",
-                           "Template":  "{夏人文化}#道承#",
-                           "Name":  "玄天殿道承",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_culture",
-                           "Template":  "{夏人文化}#传承#",
-                           "Name":  "玄天殿传承",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_culture",
-                           "Template":  "{夏人文化}#之道#",
-                           "Name":  "玄天殿之道",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_culture",
-                           "Template":  "{夏人文化}#传承#",
-                           "Name":  "玄天殿传承",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_culture",
-                           "Template":  "{夏人文化}#传承#",
-                           "Name":  "玄天殿传承",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_kingdom",
-                           "Template":  "{夏人国名}",
-                           "Name":  "暮雪仙宗",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_kingdom",
-                           "Template":  "{夏人国名}",
-                           "Name":  "玄冥仙宗",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_kingdom",
-                           "Template":  "{夏人国名}",
-                           "Name":  "暗魔教",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_kingdom",
-                           "Template":  "{夏人国名}",
-                           "Name":  "碧波仙宗",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "玄天真一正法",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "法华圣教派",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "飞升无量派",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "飞升经流",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "玄天真空门",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "元婴万法观",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "飞升法堂",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "元婴真一派",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "玄天玄脉",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "元婴大悲堂",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "玄天玄元门",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教后缀\u003e",
-                           "Name":  "飞升会",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "金丹万法司",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教后缀\u003e",
-                           "Name":  "飞升脉",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "金丹大悲堂",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "{东方宗教名}",
-                           "Name":  "真武荡魔教",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教后缀\u003e",
-                           "Name":  "飞升殿",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "{东方宗教名}",
-                           "Name":  "阳神冲举飞升教",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "金丹妙灵脉",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教后缀\u003e",
-                           "Name":  "玄天府",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教后缀\u003e",
-                           "Name":  "金丹箴言",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教后缀\u003e",
-                           "Name":  "玄天殿",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教后缀\u003e",
-                           "Name":  "元婴府",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "玄天玄院",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "飞升妙有正法",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "飞升圆融院",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "{东方宗教名}",
-                           "Name":  "真武荡魔教",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "玄天圆融宫",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "飞升经宗",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "{东方宗教名}",
-                           "Name":  "九炁天尊教",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "玄天光音衣钵",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "西灵玄门",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       },
-                       {
-                           "Generator":  "human_religion",
-                           "Template":  "\u003c宗教根词\u003e\u003c宗教中缀\u003e\u003c宗教后缀\u003e",
-                           "Name":  "金丹丹教",
-                           "Rule":  "xianxia-in-realistic",
-                           "Level":  "error",
-                           "Detail":  "写实层混入仙侠词"
-                       }
+
                    ]
 }

@@ -932,3 +932,5 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - 未新算数据：宗子仍按 `past_chiefs` − `acting_chiefs`（D58）；核查仍走 `LineageReport.Build`，图标与标记色复用 `KingdomLineageTab.RowIcon/MarkerColor`（两者放宽为 `internal static`）。
 - 新增 17 个本地化键（`cn_seal_clan`、`cn_chiefs_*`、`cn_ledger_*`），双语各 153 键；`run-checks.ps1` 退出 0，build 0 error / 0 warning。
 - 未实机：重启后看 ①点「历代宗子」是否直接整屏开窗 ②行内「世次」与图钉是否对齐 ③核查行能否展开在位纪略 ④导出条是否真把文本写进存档目录。
+- 字号（同日补记）：每扇窗自带设计字号 15/12/11/10，行高 44/48，卡高 108、`HeadHeight` 96；不要再拿 `UiPalette.BodySize`（9）这类屏幕字号去排设计页——在 720 宽的页里它只有页宽的 1.4%。
+- 传承核查的卷首与表头已钉在窗根（原先建在滚动列表里，会跟着滚走且页顶空一条带子）。

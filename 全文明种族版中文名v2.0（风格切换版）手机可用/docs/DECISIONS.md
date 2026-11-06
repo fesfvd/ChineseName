@@ -1076,4 +1076,13 @@
 - `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS。
 - `Tools/scripts/run-checks.ps1` 退出 0：mod-copies OK、推演 784、账本 60 用例 1455 断言、资源 445 词库/42 文件/604 生成器、架构 0、双语各 153。
 - 版式预览（非实机）：`C:/Users/lz/AppData/Local/Temp/cnprobe/m3prev.py` 按本窗常量重绘两窗并排 → `m3/preview.png`。
+
+### D59 补记（2026-11-06 晚）：字号按设计页重排、页头钉在窗根
+
+用户问 m09216：「这个尺寸放大了，你字体安排了合理了吗」。原来的字确实没跟着放大。
+
+- **症状**：两扇窗都还是 `UiPalette.BodySize/DetailSize/NoteSize`（9/8/7）。那是给原版 268 宽右栏定的屏幕字号；搬进 720 宽的设计页以后，姓名只有页宽的 1.4%，样稿约 2.0%，整体小四成。
+- **改法**：每扇窗自带一版设计字号，不再借用 UI 套件的屏幕字号——`SizeTitle/SizeName 15`、`SizeBody 12`、`SizeSmall 11`、`SizeNote 10`（`ClanChiefsWindow` 另有 `SizeHeader` 给「世次」用）。行高随之 36→44（宗子）、42→48（核查），卡高 96→108，`HeadHeight` 82→96，页脚 24→26/28。
+- **顺带修结构**：传承核查的卷首与表头原先 `CreateLine` 进滚动列表，会跟着滚走，页顶还空出一条 `HeadHeight` 高的带子。现在两者挂在窗根（`BuildHeadLine`/`BuildHeader`），卷首文本在 `Render` 里更新，列表从 `HeadHeight` 起。
+- **验证**：`dotnet build` 0 error / 0 warning CS；`run-checks.ps1` 退出 0（mod-copies OK、warnings 0、账本 60 用例 1455 断言、架构 0、all checks passed）。预览 `m3/preview2.png`（按 1.3× 设计比例绘制）。未实机。
 - 未实机（需重启游戏重编 dll）。

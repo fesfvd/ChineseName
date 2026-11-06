@@ -25,13 +25,21 @@ namespace Chinese_Name.ui
 
         private const string ScrollName = "cn_chiefs_scroll";
 
+        // 字号按 720 宽的设计页重排。原先直接用 UI 套件的 9/8/7——那是给 268 宽的
+        // 原版右栏定的字号，搬进整屏页以后字高只有页宽的 1.4%，比样稿小四成。
+        private const int SizeTitle = 15;
+        private const int SizeName = 15;
+        private const int SizeBody = 12;
+        private const int SizeSmall = 11;
+        private const int SizeNote = 10;
+
         private const float CardTop = 58f;
-        private const float CardHeight = 96f;
-        private const float TabRowHeight = 26f;
-        private const float RowHeight = 36f;
-        private const float FooterHeight = 24f;
-        private const float GenWidth = 96f;
-        private const float PinSize = 22f;
+        private const float CardHeight = 108f;
+        private const float TabRowHeight = 30f;
+        private const float RowHeight = 44f;
+        private const float FooterHeight = 26f;
+        private const float GenWidth = 104f;
+        private const float PinSize = 24f;
         private const float SealSize = 48f;
 
         private static readonly Color CardFill = new Color(0f, 0f, 0f, 0.18f);
@@ -120,8 +128,8 @@ namespace Chinese_Name.ui
 
             _card_hint = UiKit.TextAt(root,
                 ClanLineageCanvas.L("cn_chiefs_footer", "宗祧不立女 · 摄理者不入此表"),
-                UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Hint,
-                8f, height - FooterHeight + 2f, width - 16f, FooterHeight);
+                SizeNote, TextAnchor.MiddleLeft, UiPalette.Hint,
+                8f, height - FooterHeight + 3f, width - 16f, FooterHeight - 4f);
         }
 
         private void BuildCard(Transform pRoot, float pWidth, float pTop)
@@ -149,20 +157,20 @@ namespace Chinese_Name.ui
             UiKit.VLine(card.transform, card_width - 1f, 0f, CardHeight, UiPalette.Rule);
 
             Text title = UiKit.TextAt(card.transform, ClanLineageCanvas.L("cn_lineage_chronicle", "宗谱"),
-                UiPalette.BodySize, TextAnchor.MiddleLeft, UiPalette.Gold, 12f, 6f, 140f, 14f);
+                SizeTitle, TextAnchor.MiddleLeft, UiPalette.Gold, 12f, 6f, 180f, 22f);
             title.raycastTarget = false;
 
-            _card_founder = UiKit.TextAt(card.transform, string.Empty, UiPalette.DetailSize,
-                TextAnchor.MiddleLeft, UiPalette.Text, 12f, 24f, card_width - 24f, 14f);
-            _card_followers = UiKit.TextAt(card.transform, string.Empty, UiPalette.DetailSize,
-                TextAnchor.MiddleLeft, UiPalette.Muted, 12f, 40f, card_width - 24f, 14f);
-            _card_counts = UiKit.TextAt(card.transform, string.Empty, UiPalette.DetailSize,
-                TextAnchor.MiddleLeft, UiPalette.Muted, 12f, 56f, card_width - 24f, 14f);
+            _card_founder = UiKit.TextAt(card.transform, string.Empty, SizeBody,
+                TextAnchor.MiddleLeft, UiPalette.Text, 12f, 32f, card_width - 24f, 17f);
+            _card_followers = UiKit.TextAt(card.transform, string.Empty, SizeBody,
+                TextAnchor.MiddleLeft, UiPalette.Muted, 12f, 52f, card_width - 24f, 17f);
+            _card_counts = UiKit.TextAt(card.transform, string.Empty, SizeBody,
+                TextAnchor.MiddleLeft, UiPalette.Muted, 12f, 72f, card_width - 24f, 17f);
 
             Text hint = UiKit.TextAt(card.transform,
                 ClanLineageCanvas.L("cn_lineage_chronicle_hint", "点此展卷 · 整屏宗谱"),
-                UiPalette.NoteSize, TextAnchor.MiddleRight, UiPalette.Hint,
-                card_width - 232f, 74f, 220f, 14f);
+                SizeNote, TextAnchor.MiddleRight, UiPalette.Hint,
+                card_width - 252f, 88f, 240f, 16f);
             hint.raycastTarget = false;
         }
 
@@ -186,15 +194,15 @@ namespace Chinese_Name.ui
 
             UiKit.Plate(box.transform, "cn_chiefs_tab_list",
                 ClanLineageCanvas.L("cn_clan_history_chiefs", "历代宗子"),
-                4f, 3f, 96f, TabRowHeight - 6f, Render, UiPalette.Gold, UiPalette.DetailSize);
+                4f, 3f, 96f, TabRowHeight - 6f, Render, UiPalette.Gold, SizeSmall);
 
             UiKit.Plate(box.transform, "cn_chiefs_tab_tree",
                 ClanLineageCanvas.L("cn_clan_history_tree", "世系图"),
-                106f, 3f, 96f, TabRowHeight - 6f, OpenLineage, UiPalette.Text, UiPalette.DetailSize);
+                106f, 3f, 96f, TabRowHeight - 6f, OpenLineage, UiPalette.Text, SizeSmall);
 
             Text header = UiKit.TextAt(pRoot, ClanLineageCanvas.L("cn_clan_history_generation_header", "世次"),
-                UiPalette.NoteSize, TextAnchor.MiddleRight, UiPalette.Muted,
-                pWidth - GenWidth - 30f, tab_y + 4f, GenWidth, TabRowHeight - 8f);
+                SizeSmall, TextAnchor.MiddleRight, UiPalette.Muted,
+                pWidth - GenWidth - 30f, tab_y + 6f, GenWidth, TabRowHeight - 10f);
             header.raycastTarget = false;
         }
 
@@ -282,7 +290,7 @@ namespace Chinese_Name.ui
             if (shown == 0)
             {
                 Text empty = UiKit.TextAt(_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"),
-                    UiPalette.BodySize, TextAnchor.MiddleLeft, UiPalette.Muted, 8f, 6f, width - 16f, 18f);
+                    SizeBody, TextAnchor.MiddleLeft, UiPalette.Muted, 8f, 8f, width - 16f, 22f);
                 empty.raycastTarget = false;
             }
 
@@ -353,13 +361,13 @@ namespace Chinese_Name.ui
 
             if (pDead)
             {
-                Text mark = UiKit.TextAt(rect, "†", UiPalette.NoteSize, TextAnchor.MiddleCenter,
-                    UiPalette.Muted, 8f, 3f, 12f, 16f);
+                Text mark = UiKit.TextAt(rect, "†", SizeSmall, TextAnchor.MiddleCenter,
+                    UiPalette.Muted, 8f, 4f, 14f, 19f);
                 mark.raycastTarget = false;
             }
 
-            Text name = UiKit.TextAt(rect, pName, UiPalette.BodySize + 1, TextAnchor.MiddleLeft,
-                UiPalette.Text, 24f, 3f, name_width, 16f);
+            Text name = UiKit.TextAt(rect, pName, SizeName, TextAnchor.MiddleLeft,
+                UiPalette.Text, 26f, 3f, name_width, 22f);
             name.horizontalOverflow = HorizontalWrapMode.Overflow;
 
             Button hit = name.gameObject.AddComponent<Button>();
@@ -368,12 +376,12 @@ namespace Chinese_Name.ui
             long target = pId;
             hit.onClick.AddListener(delegate { ClanHistoryTab.OpenActor(target); });
 
-            Text period = UiKit.TextAt(rect, pPeriod, UiPalette.DetailSize, TextAnchor.MiddleLeft,
-                UiPalette.Muted, 24f, 20f, Mathf.Max(40f, pWidth - 24f - 34f), 14f);
+            Text period = UiKit.TextAt(rect, pPeriod, SizeSmall, TextAnchor.MiddleLeft,
+                UiPalette.Muted, 26f, 25f, Mathf.Max(40f, pWidth - 26f - 34f), 17f);
             period.raycastTarget = false;
 
-            Text generation = UiKit.TextAt(rect, pGeneration, UiPalette.DetailSize, TextAnchor.MiddleRight,
-                UiPalette.Muted, pWidth - GenWidth - 30f, 3f, GenWidth, 16f);
+            Text generation = UiKit.TextAt(rect, pGeneration, SizeSmall, TextAnchor.MiddleRight,
+                UiPalette.Muted, pWidth - GenWidth - 32f, 4f, GenWidth, 22f);
             generation.horizontalOverflow = HorizontalWrapMode.Overflow;
             generation.raycastTarget = false;
 

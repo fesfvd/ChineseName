@@ -25,15 +25,24 @@ namespace Chinese_Name.ui
 
         private const string ScrollName = "cn_ledger_scroll";
 
-        private const float HeadHeight = 82f;
-        private const float FooterHeight = 24f;
-        private const float RowHeight = 42f;
-        private const float StatsHeight = 74f;
-        private const float IconSlot = 26f;
-        private const float IconSize = 16f;
-        private const float RelationWidth = 96f;
-        private const float RegnalWidth = 96f;
-        private const float ChevronWidth = 16f;
+        // 字号按 720 宽的设计页重排：UI 套件的 9/8/7 是 268 宽原版栏的字号，
+        // 直接搬进整屏页会小四成（字高只有页宽的 1.4%，样稿约 2%）。
+        private const int SizeHead = 12;
+        private const int SizeHeader = 11;
+        private const int SizeName = 15;
+        private const int SizeBody = 12;
+        private const int SizeSmall = 11;
+        private const int SizeNote = 10;
+
+        private const float HeadHeight = 96f;
+        private const float FooterHeight = 28f;
+        private const float RowHeight = 48f;
+        private const float StatsHeight = 86f;
+        private const float IconSlot = 28f;
+        private const float IconSize = 18f;
+        private const float RelationWidth = 104f;
+        private const float RegnalWidth = 104f;
+        private const float ChevronWidth = 18f;
         private const float SealSize = 48f;
 
         private static readonly Color RowBand = new Color(0f, 0f, 0f, 0.16f);
@@ -118,6 +127,10 @@ namespace Chinese_Name.ui
             float width = _window.ContentWidth;
             float height = _window.ContentHeight;
 
+            // 卷首与表头钉在窗根上：放进列表里会跟着滚走，顶上还会空出一条 HeadHeight 的带子。
+            BuildHeadLine(root, width);
+            BuildHeader(root, width);
+
             float list_top = HeadHeight;
             float list_height = Mathf.Max(140f, height - list_top - FooterHeight * 2f - 8f);
 
@@ -142,11 +155,11 @@ namespace Chinese_Name.ui
 
             Text overview_name = UiKit.TextAt(pRoot,
                 ClanLineageCanvas.L("cn_ledger_overview", "传承概况"),
-                UiPalette.DetailSize, TextAnchor.MiddleLeft, UiPalette.Muted, 6f, overview_y, 120f, FooterHeight);
+                SizeBody, TextAnchor.MiddleLeft, UiPalette.Muted, 6f, overview_y, 140f, FooterHeight);
             overview_name.raycastTarget = false;
 
-            _overview_value = UiKit.TextAt(pRoot, string.Empty, UiPalette.DetailSize,
-                TextAnchor.MiddleRight, UiPalette.Muted, 130f, overview_y, pWidth - 136f, FooterHeight);
+            _overview_value = UiKit.TextAt(pRoot, string.Empty, SizeBody,
+                TextAnchor.MiddleRight, UiPalette.Muted, 150f, overview_y, pWidth - 156f, FooterHeight);
             _overview_value.raycastTarget = false;
 
             GameObject export = new GameObject("cn_ledger_export", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -165,15 +178,16 @@ namespace Chinese_Name.ui
 
             Text name = UiKit.TextAt(export.transform,
                 ClanLineageCanvas.L("cn_ledger_export", "导出文本"),
-                UiPalette.DetailSize, TextAnchor.MiddleLeft, UiPalette.Gold, 6f, 0f, 140f, FooterHeight);
+                SizeBody, TextAnchor.MiddleLeft, UiPalette.Gold, 6f, 0f, 160f, FooterHeight);
             name.raycastTarget = false;
 
             Text value = UiKit.TextAt(export.transform,
                 ClanLineageCanvas.L("cn_ledger_export_hint", "写入存档目录"),
-                UiPalette.DetailSize, TextAnchor.MiddleRight, UiPalette.Gold, pWidth - 226f, 0f, 220f, FooterHeight);
+                SizeBody, TextAnchor.MiddleRight, UiPalette.Gold, pWidth - 246f, 0f, 240f, FooterHeight);
             value.raycastTarget = false;
         }
 
+        private Text _head_text;
         private Text _overview_value;
 
         internal void Render(bool pResetScroll)
@@ -203,14 +217,13 @@ namespace Chinese_Name.ui
             LedgerSummary summary;
             List<LedgerRow> rows = LineageReport.Build(kingdom, out summary);
 
-            BuildHead(width, summary, rows);
-            AddHeader(width);
+            if (_head_text != null) _head_text.text = HeadText(summary, rows);
             AddRows(width, rows);
 
             if (rows.Count == 0)
             {
                 Text empty = UiKit.TextAt(_column, ClanLineageCanvas.L("cn_ledger_empty", "尚无继位记录"),
-                    UiPalette.BodySize, TextAnchor.MiddleLeft, UiPalette.Muted, 8f, 8f, width - 16f, 20f);
+                    SizeBody, TextAnchor.MiddleLeft, UiPalette.Muted, 8f, 10f, width - 16f, 24f);
                 empty.raycastTarget = false;
             }
 
@@ -221,7 +234,46 @@ namespace Chinese_Name.ui
             if (pResetScroll && _scroll != null) _scroll.ResetToTop();
         }
 
-        private void BuildHead(float pWidth, LedgerSummary pSummary, List<LedgerRow> pRows)
+        private void BuildHeadLine(Transform pRoot, float pWidth)
+        {
+            _head_text = UiKit.TextAt(pRoot, string.Empty, SizeHead, TextAnchor.MiddleLeft,
+                UiPalette.Muted, 6f, 10f, pWidth * 0.6f, 20f);
+            _head_text.raycastTarget = false;
+        }
+
+        private void BuildHeader(Transform pRoot, float pWidth)
+        {
+            GameObject band = new GameObject("cn_ledger_header", typeof(RectTransform), typeof(Image));
+            band.transform.SetParent(pRoot, false);
+            RectTransform rect = band.GetComponent<RectTransform>();
+            UiKit.TopLeft(rect, 0f, 64f, pWidth, 26f);
+
+            Image fill = band.GetComponent<Image>();
+            fill.color = HeadBand;
+            fill.raycastTarget = false;
+
+            UiKit.Hairline(rect, 0f, 25f, pWidth, UiPalette.Rule);
+
+            Text name = UiKit.TextAt(rect,
+                ClanLineageCanvas.L("cn_ledger_header_name", "国王 · 在位"),
+                SizeHeader, TextAnchor.MiddleLeft, UiPalette.Gold, 2f, 0f, IconSlot + 140f, 26f);
+            name.raycastTarget = false;
+
+            float regnal_x = pWidth - ChevronWidth - RelationWidth - RegnalWidth;
+            Text regnal = UiKit.TextAt(rect,
+                ClanLineageCanvas.L("cn_ledger_header_regnal", "名号"),
+                SizeHeader, TextAnchor.MiddleLeft, UiPalette.Gold, regnal_x + 4f, 0f, RegnalWidth, 26f);
+            regnal.raycastTarget = false;
+
+            Text relation = UiKit.TextAt(rect,
+                ClanLineageCanvas.L("cn_ledger_header_relation", "与前任关系"),
+                SizeHeader, TextAnchor.MiddleRight, UiPalette.Gold,
+                pWidth - ChevronWidth - RelationWidth - 2f, 0f, RelationWidth, 26f);
+            relation.raycastTarget = false;
+        }
+
+        /// <summary>卷首小字：任数 / 世数 / 年数，全写汉字，与样稿「八 任 · 六 世 · 一百八十年」同调。</summary>
+        private static string HeadText(LedgerSummary pSummary, List<LedgerRow> pRows)
         {
             int years = 0;
             if (pRows != null && pRows.Count > 0)
@@ -232,42 +284,8 @@ namespace Chinese_Name.ui
                 years = Mathf.Max(0, last - first);
             }
 
-            // 卷首小字：任数 / 世数 / 年数，都写成汉字，与样稿的「八 任 · 六 世 · 一百八十年」同调。
-            string head = string.Format(ClanLineageCanvas.L("cn_ledger_head", "{0} 任 · {1} 世 · {2} 年"),
+            return string.Format(ClanLineageCanvas.L("cn_ledger_head", "{0} 任 · {1} 世 · {2} 年"),
                 Cn(pSummary.total), Cn(pSummary.spans), Cn(years));
-
-            RectTransform line = CreateLine(pWidth, 6f, 16f);
-            Text head_text = UiKit.TextAt(line, head, UiPalette.DetailSize,
-                TextAnchor.MiddleLeft, UiPalette.Muted, 6f, 0f, pWidth * 0.6f, 16f);
-            head_text.raycastTarget = false;
-        }
-
-        private void AddHeader(float pWidth)
-        {
-            RectTransform line = CreateLine(pWidth, 56f, 22f);
-
-            Image band = line.AddComponent<Image>();
-            band.color = HeadBand;
-            band.raycastTarget = false;
-
-            UiKit.Hairline(line, 0f, 21f, pWidth, UiPalette.Rule);
-
-            Text name = UiKit.TextAt(line,
-                ClanLineageCanvas.L("cn_ledger_header_name", "国王 · 在位"),
-                UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Gold, 2f, 0f, IconSlot + 120f, 22f);
-            name.raycastTarget = false;
-
-            float regnal_x = pWidth - ChevronWidth - RelationWidth - RegnalWidth;
-            Text regnal = UiKit.TextAt(line,
-                ClanLineageCanvas.L("cn_ledger_header_regnal", "名号"),
-                UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Gold, regnal_x + 4f, 0f, RegnalWidth, 22f);
-            regnal.raycastTarget = false;
-
-            Text relation = UiKit.TextAt(line,
-                ClanLineageCanvas.L("cn_ledger_header_relation", "与前任关系"),
-                UiPalette.NoteSize, TextAnchor.MiddleRight, UiPalette.Gold,
-                pWidth - ChevronWidth - RelationWidth - 2f, 0f, RelationWidth, 22f);
-            relation.raycastTarget = false;
         }
 
         private void AddRows(float pWidth, List<LedgerRow> pRows)
@@ -301,34 +319,34 @@ namespace Chinese_Name.ui
             AddIcon(rect, KingdomLineageTab.RowIcon(pRow), KingdomLineageTab.MarkerColor(pRow));
 
             Color name_color = pRow.recorded ? UiPalette.Text : UiPalette.Muted;
-            Text name = UiKit.TextAt(rect, pRow.KingText, UiPalette.BodySize + 1, TextAnchor.MiddleLeft,
-                name_color, IconSlot, 4f, name_width, 18f);
+            Text name = UiKit.TextAt(rect, pRow.KingText, SizeName, TextAnchor.MiddleLeft,
+                name_color, IconSlot, 5f, name_width, 24f);
             name.horizontalOverflow = HorizontalWrapMode.Overflow;
             name.raycastTarget = false;
 
             if (!string.IsNullOrEmpty(pRow.regnal))
             {
-                Text regnal = UiKit.TextAt(rect, pRow.regnal, UiPalette.BodySize, TextAnchor.MiddleLeft,
-                    UiPalette.Gold, regnal_x + 4f, 4f, RegnalWidth - 6f, 18f);
+                Text regnal = UiKit.TextAt(rect, pRow.regnal, SizeBody, TextAnchor.MiddleLeft,
+                    UiPalette.Gold, regnal_x + 4f, 6f, RegnalWidth - 6f, 24f);
                 regnal.horizontalOverflow = HorizontalWrapMode.Overflow;
                 regnal.raycastTarget = false;
             }
 
-            Text relation = UiKit.TextAt(rect, pRow.relation, UiPalette.BodySize, TextAnchor.MiddleRight,
+            Text relation = UiKit.TextAt(rect, pRow.relation, SizeBody, TextAnchor.MiddleRight,
                 pRow.isFirst ? UiPalette.Gold : UiPalette.Muted,
-                pWidth - ChevronWidth - RelationWidth - 2f, 4f, RelationWidth, 18f);
+                pWidth - ChevronWidth - RelationWidth - 2f, 6f, RelationWidth, 24f);
             relation.horizontalOverflow = HorizontalWrapMode.Overflow;
             relation.raycastTarget = false;
 
-            Text period = UiKit.TextAt(rect, pRow.ReignText, UiPalette.DetailSize, TextAnchor.MiddleLeft,
-                UiPalette.Muted, IconSlot, 23f, pWidth - IconSlot - 30f, 14f);
+            Text period = UiKit.TextAt(rect, pRow.ReignText, SizeSmall, TextAnchor.MiddleLeft,
+                UiPalette.Muted, IconSlot, 27f, pWidth - IconSlot - 30f, 17f);
             period.raycastTarget = false;
 
             if (pRow.recorded)
             {
-                Text chevron = UiKit.TextAt(rect, pExpanded ? "▼" : "▲", UiPalette.NoteSize,
+                Text chevron = UiKit.TextAt(rect, pExpanded ? "▼" : "▲", SizeNote,
                     TextAnchor.MiddleCenter, pRow.isFirst ? UiPalette.Gold : UiPalette.Muted,
-                    pWidth - ChevronWidth - 2f, 4f, ChevronWidth, 18f);
+                    pWidth - ChevronWidth - 2f, 5f, ChevronWidth, 24f);
                 chevron.raycastTarget = false;
 
                 Button hit = rect.gameObject.AddComponent<Button>();
@@ -357,22 +375,22 @@ namespace Chinese_Name.ui
 
             if (!pLedgerRow.hasReignStats)
             {
-                Text unknown = UiKit.TextAt(pRow, ReignStatsText.Unknown(), UiPalette.DetailSize,
-                    TextAnchor.MiddleLeft, UiPalette.Muted, x, top + 6f, w, 16f);
+                Text unknown = UiKit.TextAt(pRow, ReignStatsText.Unknown(), SizeSmall,
+                    TextAnchor.MiddleLeft, UiPalette.Muted, x, top + 8f, w, 18f);
                 unknown.raycastTarget = false;
                 return;
             }
 
-            StatLine(pRow, "疆域　" + ReignStatsText.Cities(pLedgerRow.startCities, pLedgerRow.endCities), x, top + 4f, w, UiPalette.Text);
-            StatLine(pRow, "　　　" + ReignStatsText.Population(pLedgerRow.startPopulation, pLedgerRow.endPopulation), x, top + 20f, w, UiPalette.Text);
-            StatLine(pRow, ReignStatsText.Wars(pLedgerRow.warsWon, pLedgerRow.warsLost, pLedgerRow.warsPeace, pLedgerRow.warsOngoing), x, top + 36f, w, UiPalette.Text);
-            StatLine(pRow, ReignStatsText.Losses(pLedgerRow.deadOurs, pLedgerRow.deadTheirs), x, top + 52f, w, UiPalette.Muted);
+            StatLine(pRow, "疆域　" + ReignStatsText.Cities(pLedgerRow.startCities, pLedgerRow.endCities), x, top + 6f, w, UiPalette.Text);
+            StatLine(pRow, "　　　" + ReignStatsText.Population(pLedgerRow.startPopulation, pLedgerRow.endPopulation), x, top + 24f, w, UiPalette.Text);
+            StatLine(pRow, ReignStatsText.Wars(pLedgerRow.warsWon, pLedgerRow.warsLost, pLedgerRow.warsPeace, pLedgerRow.warsOngoing), x, top + 42f, w, UiPalette.Text);
+            StatLine(pRow, ReignStatsText.Losses(pLedgerRow.deadOurs, pLedgerRow.deadTheirs), x, top + 60f, w, UiPalette.Muted);
         }
 
         private void StatLine(RectTransform pParent, string pText, float pX, float pY, float pWidth, Color pColor)
         {
-            Text text = UiKit.TextAt(pParent, pText, UiPalette.DetailSize, TextAnchor.MiddleLeft, pColor,
-                pX, pY, pWidth, 16f);
+            Text text = UiKit.TextAt(pParent, pText, SizeSmall, TextAnchor.MiddleLeft, pColor,
+                pX, pY, pWidth, 18f);
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             text.raycastTarget = false;
         }

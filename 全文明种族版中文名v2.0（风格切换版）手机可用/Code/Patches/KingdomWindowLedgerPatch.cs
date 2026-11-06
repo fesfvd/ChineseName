@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using Chinese_Name.debug;
 using Chinese_Name.ui;
 using HarmonyLib;
 using UnityEngine;
@@ -86,6 +87,8 @@ public class KingdomWindowLedgerPatch : IPatch
         MethodInfo method = ResolveShowStatRow();
         if (method == null) return;
 
+        AddEraRow(pWindow, method);
+
         object[] args =
         {
             "传承纪略",             // pLocalize = false，直接当文字用
@@ -111,6 +114,38 @@ public class KingdomWindowLedgerPatch : IPatch
             _logged_row = true;
             Debug.Log("[CN_Lineage] 统计行入口已加上");
         }
+    }
+
+    /// <summary>
+    /// 「年号」行（Q26）：插在「传承纪略」与「创立于」之间。只显示当今国王的年号。
+    /// 没有年号（新王未即位记录 / 旧档 / 无氏族）就写「—」，整行不吞（Q28）。
+    /// </summary>
+    private static void AddEraRow(KingdomWindow pWindow, MethodInfo pShowStatRow)
+    {
+        Kingdom kingdom = SelectedMetas.selected_kingdom;
+        if (kingdom == null || kingdom.data == null) return;
+
+        string era = LineageReport.CurrentEra(kingdom);
+        if (string.IsNullOrEmpty(era)) era = "—";
+
+        object[] args =
+        {
+            "年号",
+            era,
+            "#E8C87A",
+            MetaType.None,
+            -1L,
+            false,
+            "iconClock",
+            null,
+            null,
+            false
+        };
+
+        KeyValueField row = pShowStatRow.Invoke(pWindow, args) as KeyValueField;
+        if (row == null) return;
+
+        row.transform.SetSiblingIndex(1);
     }
 
     private static MethodInfo ResolveShowStatRow()

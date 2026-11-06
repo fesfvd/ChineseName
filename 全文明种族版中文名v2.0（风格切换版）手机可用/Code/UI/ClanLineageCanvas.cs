@@ -545,12 +545,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         if (_focusId < 0L || _graph == null) return string.Empty;
         if (pId == _focusId) return LineageTerms.Self;
 
-        long cursor = pId;
+        // 往上：从焦点本人沿父系边走，走到的才是长辈（Q31）。
+        // 早先从 pId 往上走、看会不会撞到焦点——那找的是「焦点是 pId 的祖先」，
+        // 即 pId 是子代，方向整个反了：儿子被写成「父」、真父亲被写成「旁支」。
+        long cursor = _focusId;
         for (int distance = 1; distance <= 32; distance++)
         {
             long parent;
             if (!_parentOf.TryGetValue(cursor, out parent)) break;
-            if (parent == _focusId) return KinshipRules.AncestorName(distance, pNode.female);
+            if (parent == pId) return KinshipRules.AncestorName(distance, pNode.female);
             cursor = parent;
         }
 
@@ -1708,7 +1711,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
     private Image _placeholder;
     private Text _name;
     private Text _years;
-    private Image _sex;
+    private Text _sex;
     private Text _state;
     private Button _button;
     private TipButton _tip;
@@ -1793,11 +1796,10 @@ internal sealed class ClanLineageNode : MonoBehaviour
             foreach (TipButton tip in node._avatar.GetComponentsInChildren<TipButton>(true)) tip.enabled = false;
         }
 
-        // 右上角性别徽记。字号小，图案比「♂」可靠——游戏字体不一定带这些符号。
-        GameObject sex = ClanLineageCanvas.Box("cn_lineage_sex", go.transform, 10f, 10f);
-        ClanLineageCanvas.Place(sex.transform as RectTransform, 67f, 42f, 10f, 10f);
-        node._sex = sex.AddComponent<Image>();
-        node._sex.preserveAspect = true;
+        // 右上角性别：直接写「男／女」（Q31）。原先用男女小图标，读者只能看出「像谁」，
+        // 关系词（父／母／子／女）又冒充不了性别，所以这里落成汉字。
+        node._sex = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 63f, 40f, 16f, 13f);
+        node._sex.alignment = TextAnchor.MiddleRight;
         node._sex.raycastTarget = false;
 
         // 三行行距 27 / 44 / 57，各留 1 单位缝：早先 29 / 45 / 57，姓名的第二行会压进生卒行。
@@ -1859,7 +1861,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _click = pClick;
         _sibling = pSibling;
         _sex.gameObject.SetActive(true);
-        _sex.sprite = SpriteTextureLoader.getSprite(pFemale ? "ui/Icons/iconFemale" : "ui/Icons/iconMale");
+        _sex.text = pFemale ? ClanLineageCanvas.L("cn_sex_female", "女") : ClanLineageCanvas.L("cn_sex_male", "男");
         _sex.color = pFemale ? new Color(0.87f, 0.62f, 0.70f, 0.95f) : new Color(0.55f, 0.73f, 0.86f, 0.95f);
         // 折叠标记把字号撑到 16，复用回普通卡片时要还原，否则姓名会溢出版心。
         _name.fontSize = 11;

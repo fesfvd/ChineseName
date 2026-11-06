@@ -1186,3 +1186,17 @@
 - `dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning CS。
 - `Tools/scripts/run-checks.ps1` 退出 0：推演 800、账本 60 用例 1455 断言、资源 451 词库、架构 0 违例、`all checks passed`。
 - 未实机：拖动与跟焦要重启游戏重编 DLL 后才能看。
+
+## D66 称谓三件套与传承核查单行版式（P1，2026-11-06）
+
+用户 m09497 投诉「怎么还是名称在前、名号在后」「庙号年号谥号到底怎么安排」，ISSUES 里因此定了 Q4/Q9/Q20/Q21/Q29。这批只动展示层，不碰记录与选人。
+
+- **称谓三件套**：`LedgerRow` 加 `temple`（庙号），并把三样拼成一个字符串 `Style` —— `庙号 + 谥号（王/帝）+（年号）+ 姓名`，无庙号时用国号起头，例「商昭襄王（光武） 梦寂言」。`Honorific` 负责单字补「王」且不叠（已带王/帝/君/后原样返回）；另留 `StyleShort` 给更窄的栏位。数据层本来就三样都有（`ReignRecord.era/temple/posthumous`），此前只是没同时排出来。
+- **列序（Q29 方案 A）**：图标 │ 序号 │ 帝系 │ 在位 │ 承继 │ ▲。`RowHeight` 38→26、`HeaderHeight` 24、正文 9 号，一条数据一行（Q24）。理由：中文称谓里姓名在名号之后（「太宗文皇帝李世民」）；关系只是解释性信息，靠右贴箭头；在位年数是全表唯一能纵向比较的量化列，放中间才扫得动。
+- **在位列**只写年数（`48 年` / `在位` / `当年` / `—`），完整区间 `第 364–412 年 · 在位 48 年` 进展开的「在位纪略」——268 宽放不下全写。
+- **表头术语（Q4）**：`帝系 / 在位 / 承继`。键 `cn_ledger_header_name` 值改「帝系」、新增 `cn_ledger_header_reign`（在位）、删 `cn_ledger_header_regnal`。
+- **王国面板年号行（Q26/Q28）**：`KingdomWindowLedgerPatch.AddEraRow` 在「传承纪略」之后插「年号」行，取 `LineageReport.CurrentEra(kingdom)`（按在位记录找现任那一任）。缺即位记录、旧档、无氏族一律返回空串，界面写「—」，不抛异常、不吞整行。
+- **性别（Q31）**：世系图卡片右上角由男女小图标改成汉字「男／女」（`cn_sex_male`/`cn_sex_female`，8 号右对齐）——关系词冒充不了性别，图标也只够「像谁」。
+- **方向错（Q31 根因）**：`ClanLineageCanvas.RelationTerm` 原来从 pId 往上走、看会不会撞到焦点——那判的是「焦点是 pId 的祖先」，也就是 pId 是子代，于是儿子被写成「父」、真父亲反而落到「旁支」。改成从焦点往上走找长辈，向下 BFS 找子代。
+- **代价**：26 高一行后，`Style` 在 268 宽里约 13 个汉字，长名会轻微越界（列宽走 `Overflow`，沿用 D30 的取舍）；再窄只能退 `StyleShort`。凡一行放不下的信息一律进展开块，不往同一行里压（Q24）。
+- **验证**：`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning CS；`Tools/scripts/run-checks.ps1` 退出 0（推演 800、账本 60 用例 / 1455 断言、资源 451 词库 / 42 文件 / 604 生成器、架构 0 违例、双语 ch+cz 各 **149** 键）。**未实机**（须重启游戏重编 DLL）。

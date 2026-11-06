@@ -975,3 +975,16 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - `KinWindow.Update()` 跟随 `SelectedUnit`：换人就 `Rebind`，不是关窗（面板池化时 `showContent` 后置可能早于换人，旧写法会把窗留在上一个人的谱上）。
 - 拖动在 `Code/UI/Kit/UiDrag.cs`，由 `UiWindow` 把标题牌当把手挂上；新增浮层不用另写拖动。
 - 家谱卡片点击＝换焦点（`FocusOn`），整屏世系图入口在页脚。
+
+## 24. 称谓三件套与传承核查单行版式（D66，2026-11-06）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | 用户 m09497：「怎么还是名称在前，名号在后」「庙号，年号，谥号，你怎么给我安排的」。ISSUES 的 Q4/Q9/Q20/Q21/Q29 定下规则。 |
+| 称谓 | `LedgerRow.temple` 新增；`Honorific`（谥号补「王」、不叠）、`Style`（庙号+谥号+（年号）+姓名，无庙号用国号）、`StyleShort`（去年号括注）。 |
+| 列序 | 图标 │ 序号 │ 帝系 │ 在位 │ 承继 │ ▲；`RowHeight 26`、`HeaderHeight 24`、9 号；`ReignShort` 只写年数，全区间进展开纪略。 |
+| 表头 | 「帝系 / 在位 / 承继」；新增键 `cn_ledger_header_reign`，删 `cn_ledger_header_regnal`。 |
+| 王国面板 | `AddEraRow` 在「传承纪略」后插「年号」行；`LineageReport.CurrentEra` 取现任年号，取不到写「—」。 |
+| 性别 | 世系图卡片右上角改汉字「男／女」（`cn_sex_male/cn_sex_female`）。 |
+| 方向修正 | `RelationTerm` 的祖先判定从「pId 往上找焦点」改成「焦点往上找 pId」，子代不再被叫成父/母。 |
+| 验证 | build 0/0；`run-checks.ps1` 退出 0：推演 800、账本 60/1455、资源 451、架构 0、双语各 149。**未实机**。 |

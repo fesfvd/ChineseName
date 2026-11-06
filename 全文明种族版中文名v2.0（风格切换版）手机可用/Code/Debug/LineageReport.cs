@@ -33,6 +33,7 @@ internal sealed class LedgerRow
     public string realm = string.Empty;   // 国号：一朝一号，改朝换号（见 RealmName）
     public string era = string.Empty;     // 年号
     public string posthumous = string.Empty;  // 谥号：即位时定年号，卸任时定谥（与 era 分列显示）
+    public string temple = string.Empty;      // 庙号（太祖、太宗…）：与谥号、年号三者并列显示（D66/Q20）
     public string posthumousReason = string.Empty;  // 谥法判据，与谥号一起落盘
     public List<ReignEvent> events = new List<ReignEvent>();  // 编年，文本在发生时写定
 
@@ -95,6 +96,49 @@ internal sealed class LedgerRow
     {
         get { return restored ? toName + "（复辟）" : toName; }
     }
+
+    /// <summary>谥号全称：单字补「王」，已带王/帝/君/后的不再叠。没有谥号返回空串。</summary>
+    public string Honorific
+    {
+        get
+        {
+            string word = (posthumous ?? string.Empty).Trim();
+            if (word.Length == 0) return string.Empty;
+            char last = word[word.Length - 1];
+            if (last == '王' || last == '帝' || last == '君' || last == '后') return word;
+            return word + "王";
+        }
+    }
+
+    /// <summary>
+    /// 古制称谓（Q21）：庙号 + 谥号（王/帝）+ 姓名，如「太宗文皇帝 李世民」。
+    /// 没有庙号就用国号起头，如「秦孝文王 嬴柱」；两样都没有就只剩姓名。
+    /// 年号、庙号、谥号要同时可见（Q20），所以年号写成括注：太宗昭襄王（光武） 梦寂言。
+    /// </summary>
+    public string Style
+    {
+        get
+        {
+            string honorific = Honorific;
+            if (honorific.Length == 0) return KingText;
+
+            string head = !string.IsNullOrEmpty(temple) ? temple : (realm ?? string.Empty).Trim();
+            string era_part = string.IsNullOrEmpty(era) ? string.Empty : "（" + era + "）";
+            return head + honorific + era_part + "　" + KingText;
+        }
+    }
+
+    /// <summary>称谓里不含年号的那一段，供窄栏使用（268 宽放不下括注时退回这个）。</summary>
+    public string StyleShort
+    {
+        get
+        {
+            string honorific = Honorific;
+            if (honorific.Length == 0) return KingText;
+            string head = !string.IsNullOrEmpty(temple) ? temple : (realm ?? string.Empty).Trim();
+            return head + honorific + "　" + KingText;
+        }
+    }
 }
 
 internal sealed class LedgerSummary
@@ -145,6 +189,29 @@ internal sealed class LedgerSummary
 /// </summary>
 internal static class LineageReport
 {
+    /// <summary>
+    /// 当今国王的年号（Q26/Q28）。按在位记录取最后一条属于现任的记录；
+    /// 旧档没有即位记录、或国王不是记过位的人，返回空串——调用方写「—」，不要抛。
+    /// </summary>
+    public static string CurrentEra(Kingdom pKingdom)
+    {
+        KingdomLedger ledger;
+        if (pKingdom == null || !LineageLedger.TryGet(pKingdom.getID(), out ledger)) return string.Empty;
+
+        long king_id = pKingdom.hasKing() && pKingdom.king != null && pKingdom.king.data != null
+            ? pKingdom.king.data.id
+            : -1L;
+
+        for (int i = ledger.records.Count - 1; i >= 0; i--)
+        {
+            ReignRecord record = ledger.records[i];
+            if (record == null) continue;
+            if (king_id >= 0L && record.toId == king_id) return record.era ?? string.Empty;
+        }
+
+        return string.Empty;
+    }
+
     public static List<LedgerRow> Build(Kingdom pKingdom, out LedgerSummary pSummary)
     {
         pSummary = new LedgerSummary();
@@ -214,6 +281,7 @@ internal static class LineageReport
                     realm = record.realm,
                     era = record.era,
                     posthumous = record.posthumous,
+                    temple = record.temple,
                     posthumousReason = record.posthumousReason,
                     events = record.events ?? new List<ReignEvent>(),
                     toId = record.toId,

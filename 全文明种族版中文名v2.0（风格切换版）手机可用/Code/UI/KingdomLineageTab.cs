@@ -509,13 +509,16 @@ internal static class KingdomLineageTab
     // 上一版把年表拼进姓名那一行，9pt 折行后被 17px 的行高截掉，「在位 48 年」整段看不见。
     // 字号与行高按 1180×880 设计稿的读数定：姓名 11、其余 9，一行 38 高。
     // 上一版 9/8 号配 30 高，在整屏窗里偏小偏挤（用户 m08345）。
-    private const float RowHeight = 38f;
-    private const float HeaderHeight = 26f;
+    // D66（Q24）：一条数据占一行。原版 KeyValueField 是一行 26 高、9 号字，
+    // 我们之前 38 高、11 号字、一行塞两段，读起来比原版挤也比原版大。
+    private const float RowHeight = 26f;
+    private const float HeaderHeight = 24f;
     private const float FooterHeight = 26f;
-    private const float RelationWidth = 84f;
-    // 名号列：谥号 / 庙号谥号 / 年号三选一，挤在一列里，宽度按 268 栏算。
-    // 旧档没有名号时整列不占位，姓名自动变宽。
-    private const float RegnalWidth = 58f;
+    private const float RelationWidth = 54f;
+    // 在位列：只写年数（「48 年」），完整区间进展开的纪略，一间一行才放得下。
+    private const float ReignWidth = 42f;
+    // 序号列：第几任。铺在图标右边，灰色小字。
+    private const float IndexWidth = 13f;
     private const float IconSize = 16f;    // 行首图标
     private const float IconSlot = 22f;    // 图标槽：2px 左内边距 + 16px 图标 + 4px 间隙，无图标的行也占这一格
     // 行尾的展开箭头（▲ 收起 / ▼ 展开）。每一行都留这条窄列，关系列与名号列右缘跟着内移，
@@ -565,18 +568,17 @@ internal static class KingdomLineageTab
         LedgerSummary summary;
         List<LedgerRow> rows = LineageReport.Build(kingdom, out summary);
 
-        // 列头照样稿的列序：「国王 · 在位」→「名号」→「与前任关系」。
-        // 名号列只在账本里真有谥号/年号时占位；旧档只有姓名，就退回两列。
+        // 列头（Q4/Q29）：帝系 → 在位 → 承继。序号的槽位留空，让表头与行文字左缘对齐。
         // 底下压一根金色细线，和下面的行分开。
-        AddHeader(width, summary.hasTitles,
-            ClanLineageCanvas.L("cn_ledger_header_name", "国王 · 在位"),
-            ClanLineageCanvas.L("cn_ledger_header_relation", "与前任关系"));
+        AddHeader(width,
+            ClanLineageCanvas.L("cn_ledger_header_name", "帝系"),
+            ClanLineageCanvas.L("cn_ledger_header_relation", "承继"));
 
         if (rows.Count == 0)
         {
             RectTransform empty = NewRow(width, RowHeight, RowBandColor, null);
             ClanPanelUi.AnchoredText(empty, ClanLineageCanvas.L("cn_ledger_empty", "尚无继位记录"), 11, TextAnchor.MiddleLeft,
-                ClanPanelUi.MutedColor, IconSlot, 0f, width - IconSlot - 4f, 19f);
+                ClanPanelUi.MutedColor, IconSlot, 0f, width - IconSlot - 4f, RowHeight);
         }
 
         foreach (LedgerRow row in rows)
@@ -649,19 +651,33 @@ internal static class KingdomLineageTab
         return null;
     }
 
-    /// <summary>名号列只放一个：谥号最像样稿里的「宣王」，其次庙号+谥号，最后才退到年号。</summary>
-    private static string RegnalText(LedgerRow pRow)
+    /// <summary>
+    /// 帝系列（Q21/Q20）：庙号 + 谥号 + 姓名，年号作括注，如「太宗昭襄王（光武） 梦寂言」。
+    /// 旧档三者都没有，就只剩姓名——不硬造名号。
+    /// </summary>
+    private static string StyleText(LedgerRow pRow)
     {
-        if (!string.IsNullOrEmpty(pRow.posthumous)) return pRow.posthumous;
-        if (!string.IsNullOrEmpty(pRow.regnal)) return pRow.regnal;
-        return pRow.era ?? string.Empty;
+        return pRow == null ? string.Empty : pRow.Style;
     }
 
-    /// <summary>名号按来源分色：谥号金，只有年号时淡金，没有名号留灰。</summary>
-    private static Color RegnalColor(LedgerRow pRow)
+    /// <summary>在位列：现任写「在位」；其余只写年数，避免 268 宽里折行。</summary>
+    private static string ReignShort(LedgerRow pRow)
     {
+        if (pRow == null) return string.Empty;
+        if (!pRow.recorded) return "—";
+        if (pRow.reigning) return "在位";
+        int years = pRow.reignUntil - pRow.year;
+        if (years <= 0) return "当年";
+        return years + " 年";
+    }
+
+    /// <summary>帝系按来源分色：有谥号（成王号）金，只有年号淡金，都没有留灰。</summary>
+    private static Color StyleColor(LedgerRow pRow)
+    {
+        if (pRow == null) return ClanPanelUi.MutedColor;
         if (!string.IsNullOrEmpty(pRow.posthumous)) return ClanPanelUi.GoldColor;
-        if (!string.IsNullOrEmpty(pRow.era)) return new Color(0.88f, 0.80f, 0.58f, 1f);
+        if (!string.IsNullOrEmpty(pRow.era) || !string.IsNullOrEmpty(pRow.temple))
+            return new Color(0.88f, 0.80f, 0.58f, 1f);
         return ClanPanelUi.MutedColor;
     }
 
@@ -686,16 +702,15 @@ internal static class KingdomLineageTab
         RectTransform rect = NewRow(pWidth, RowHeight, band,
             foldable ? new UnityAction(delegate { Toggle(pRow); }) : null);
 
-        string detail = pRow.ReignText;
-        if (!pRow.recorded) detail += "　（补录）";
+        // 列序（Q29 方案 A）：图标 │ 序号 │ 帝系（年号·庙号·谥号+姓名）│ 在位 │ 承继 │ ▲
+        // 一行只写一条（Q24）。在位年数放中间，是整张表唯一能纵向比较的量化列。
+        float relation_width = Mathf.Min(RelationWidth, pWidth * 0.30f);
+        float reign_width = Mathf.Min(ReignWidth, pWidth * 0.20f);
+        float index_width = IndexWidth;
+        float tail = ChevronWidth + relation_width + reign_width;
 
-        float relation_width = Mathf.Min(RelationWidth, pWidth * 0.35f);
-        float regnal_width = pColumns ? Mathf.Min(RegnalWidth, pWidth * 0.24f) : 0f;
-
-        // 列序照样稿：国王 · 在位 → 名号 → 与前任关系。姓名紧跟图标槽起排，
-        // 名号与关系靠右；旧档没有名号时这一列不占位，姓名自动变宽。
-        float name_x = IconSlot + 2f;
-        float name_width = Mathf.Max(40f, pWidth - ChevronWidth - relation_width - regnal_width - name_x - 6f);
+        float style_x = IconSlot + index_width;
+        float style_width = Mathf.Max(48f, pWidth - tail - style_x - 4f);
 
         if (!string.IsNullOrEmpty(pIcon))
         {
@@ -718,42 +733,38 @@ internal static class KingdomLineageTab
             }
         }
 
-        // 姓名：开国的一任染金，其余中性；复辟由 KingText 自带的「（复辟）」说明。
-        Text name_text = ClanPanelUi.AnchoredText(rect, pRow.KingText, 11, TextAnchor.MiddleLeft,
-            pRow.isFirst ? ClanPanelUi.GoldColor : ClanPanelUi.TextColor, name_x, 1f, name_width, 19f);
+        // 序号：第几任。补录的行没有席位号，留空。
+        Text index_text = ClanPanelUi.AnchoredText(rect, pRow.recorded ? pRow.index.ToString() : string.Empty,
+            9, TextAnchor.MiddleCenter, ClanPanelUi.MutedColor, IconSlot, 0f, index_width, RowHeight);
 
-        // 名号：谥号 > 庙号谥号 > 年号，哪个有就用哪个，颜色跟着来源走。
-        Text regnal_text = null;
-        if (pColumns)
-        {
-            regnal_text = ClanPanelUi.AnchoredText(rect, RegnalText(pRow), 9, TextAnchor.MiddleCenter,
-                RegnalColor(pRow), pWidth - ChevronWidth - relation_width - regnal_width - 2f, 1f,
-                regnal_width, 19f);
-            regnal_text.horizontalOverflow = HorizontalWrapMode.Overflow;
-        }
+        // 帝系：庙号 + 谥号 + 姓名，年号在括号里；开国的一任整段染金，其余按名号来源分色。
+        Text style_text = ClanPanelUi.AnchoredText(rect, StyleText(pRow), 9, TextAnchor.MiddleLeft,
+            pRow.isFirst ? ClanPanelUi.GoldColor : StyleColor(pRow), style_x, 0f, style_width, RowHeight);
+        style_text.horizontalOverflow = HorizontalWrapMode.Overflow;
 
-        Text detail_text = ClanPanelUi.AnchoredText(rect, detail, 9, TextAnchor.MiddleLeft,
-            ClanPanelUi.MutedColor, IconSlot, -19f,
-            Mathf.Max(40f, pWidth - IconSlot - 4f - ChevronWidth), 16f);
+        // 在位：只写年数，完整区间在展开的纪略里。
+        Text reign_text = ClanPanelUi.AnchoredText(rect, ReignShort(pRow), 9, TextAnchor.MiddleRight,
+            ClanPanelUi.MutedColor, pWidth - tail, 0f, reign_width, RowHeight);
+        reign_text.horizontalOverflow = HorizontalWrapMode.Overflow;
 
         // 关系是固定词表（首任 / 长子 / 五服外族亲 / 再从表伯叔祖…），宁可轻微越界也不要折行
         Text relation_text = ClanPanelUi.AnchoredText(rect, pRow.relation, 9, TextAnchor.MiddleRight,
-            MarkerColor(pRow), pWidth - ChevronWidth - relation_width - 2f, 1f, relation_width, 19f);
+            MarkerColor(pRow), pWidth - ChevronWidth - relation_width, 0f, relation_width, RowHeight);
         relation_text.horizontalOverflow = HorizontalWrapMode.Overflow;
 
         if (!foldable) return;
 
         // 箭头只是提示；点击由整行的 Button 接住，所以所有文字都不吃 raycast
-        name_text.raycastTarget = false;
-        detail_text.raycastTarget = false;
+        index_text.raycastTarget = false;
+        style_text.raycastTarget = false;
+        reign_text.raycastTarget = false;
         relation_text.raycastTarget = false;
-        if (regnal_text != null) regnal_text.raycastTarget = false;
 
         // 用 ▲/▼ 而不是 ▸/▾：后者（U+25B8/U+25BE）不在中文字体里，会渲染成豆腐块；
         // ▲/▼（U+25B2/25BC）在 GB2312 与 Liberation Sans 里都有，CJK 字体缺字时也有兜底。
         Text chevron = ClanPanelUi.AnchoredText(rect, expanded ? "▼" : "▲", 9, TextAnchor.MiddleCenter,
             expanded ? ClanPanelUi.GoldColor : ClanPanelUi.MutedColor,
-            pWidth - ChevronWidth, 0f, ChevronWidth - 2f, 19f);
+            pWidth - ChevronWidth, 0f, ChevronWidth - 2f, RowHeight);
         chevron.raycastTarget = false;
     }
 
@@ -810,32 +821,30 @@ internal static class KingdomLineageTab
 
     /// <summary>
     /// 列头：一条深色横带压在金色细线上，列序与行一致——国王·在位 / 名号 / 与前任关系。
-    /// 各列的 x 与行内文字用同一套坐标（IconSlot、RegnalWidth、RelationWidth），列头才不会错位。
+    /// 各列的 x 与行内文字用同一套坐标（IconSlot、IndexWidth、ReignWidth、RelationWidth），列头才不会错位。
     /// </summary>
-    private static void AddHeader(float pWidth, bool pColumns, string pName, string pRight)
+    private static void AddHeader(float pWidth, string pName, string pRight)
     {
         RectTransform rect = NewRow(pWidth, HeaderHeight, HeaderBandColor, null);
 
-        float relation_width = Mathf.Min(RelationWidth, pWidth * 0.35f);
-        float regnal_width = pColumns ? Mathf.Min(RegnalWidth, pWidth * 0.24f) : 0f;
-        float name_x = IconSlot + 2f;
-        float name_width = Mathf.Max(40f, pWidth - ChevronWidth - relation_width - regnal_width - name_x - 6f);
+        float relation_width = Mathf.Min(RelationWidth, pWidth * 0.30f);
+        float reign_width = Mathf.Min(ReignWidth, pWidth * 0.20f);
+        float tail = ChevronWidth + relation_width + reign_width;
+        float style_x = IconSlot + IndexWidth;
+        float style_width = Mathf.Max(48f, pWidth - tail - style_x - 4f);
 
+        // 表头用史书术语（Q4）：帝系（含年号/庙号/谥号与姓名）、在位（年数）、承继（与前任关系）。
         Text left = ClanPanelUi.AnchoredText(rect, pName, 9, TextAnchor.MiddleLeft,
-            ClanPanelUi.GoldColor, name_x, -1f, name_width, 20f);
+            ClanPanelUi.GoldColor, style_x, 0f, style_width, HeaderHeight);
         left.horizontalOverflow = HorizontalWrapMode.Overflow;
 
-        if (pColumns)
-        {
-            Text regnal_head = ClanPanelUi.AnchoredText(rect,
-                ClanLineageCanvas.L("cn_ledger_header_regnal", "名号"), 9, TextAnchor.MiddleCenter,
-                ClanPanelUi.MutedColor, pWidth - ChevronWidth - relation_width - regnal_width - 2f, -1f,
-                regnal_width, 20f);
-            regnal_head.horizontalOverflow = HorizontalWrapMode.Overflow;
-        }
+        Text reign_head = ClanPanelUi.AnchoredText(rect,
+            ClanLineageCanvas.L("cn_ledger_header_reign", "在位"), 9, TextAnchor.MiddleRight,
+            ClanPanelUi.MutedColor, pWidth - tail, 0f, reign_width, HeaderHeight);
+        reign_head.horizontalOverflow = HorizontalWrapMode.Overflow;
 
         Text right = ClanPanelUi.AnchoredText(rect, pRight, 9, TextAnchor.MiddleRight,
-            ClanPanelUi.MutedColor, pWidth - ChevronWidth - relation_width - 2f, -1f, relation_width, 20f);
+            ClanPanelUi.MutedColor, pWidth - ChevronWidth - relation_width, 0f, relation_width, HeaderHeight);
         right.horizontalOverflow = HorizontalWrapMode.Overflow;
 
         Line(rect, 0f, HeaderHeight - 1f, pWidth, new Color(1f, 0.84f, 0.42f, 0.45f));

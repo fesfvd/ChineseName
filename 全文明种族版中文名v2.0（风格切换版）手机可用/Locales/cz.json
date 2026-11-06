@@ -139,11 +139,13 @@
   "cn_lineage_legend_major": "大宗",
   "cn_lineage_legend_minor": "小宗",
   "cn_lineage_legend_fold": "折叠",
-  "cn_ledger_header_name": "国王 · 在位",
-  "cn_ledger_header_regnal": "名号",
-  "cn_ledger_header_relation": "与前任关系",
+  "cn_ledger_header_name": "帝系",
+  "cn_ledger_header_relation": "承继",
   "cn_ledger_overview": "传承概况",
   "cn_ledger_export": "导出文本",
   "cn_ledger_export_hint": "写入存档目录",
-  "cn_ledger_empty": "尚无继位记录"
+  "cn_ledger_empty": "尚无继位记录",
+  "cn_ledger_header_reign": "在位",
+  "cn_sex_male": "男",
+  "cn_sex_female": "女"
 }

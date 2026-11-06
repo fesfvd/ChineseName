@@ -54,11 +54,17 @@ namespace Chinese_Name.ui
         /// <summary>同一人物重复触发（页签重绘）时只刷新，不再叠一扇窗。</summary>
         private static long _dismissedId = -1L;
 
+        /// <summary>上一帧的人物面板选中的是谁；换了人就清掉「不再自动弹」的标记。</summary>
+        private static long _last_selected = -1L;
+
         internal static void Open(Actor pActor, Transform pAnchor)
         {
             if (pActor == null || pActor.data == null || pAnchor == null) return;
             if (_instance != null)
             {
+                // 同一个人重开（页签切回来）只刷新；换人则连锚点一起换，
+                // 否则窗还挂在上一张人物面板上，关掉时把旧面板一起带走。
+                _instance._owner = pAnchor.GetComponentInParent<ScrollWindow>();
                 _instance.Rebind(pActor);
                 return;
             }
@@ -81,12 +87,18 @@ namespace Chinese_Name.ui
             shell.Render();
         }
 
-        internal static void Close()
+        /// <summary>
+        /// 关窗。pRemember 决定要不要记「这个人别再自动弹」：
+        /// 只有用户自己关（X／Esc／面板被关掉）才该记；我们为了进世系图、定位而主动关的
+        /// 不能记，否则同一个人再点族谱就被这个标记挡住了（Q12）。
+        /// </summary>
+        internal static void Close(bool pRemember)
         {
             KinWindow shell = _instance;
             _instance = null;
             if (shell == null) return;
-            if (shell._actor != null && shell._actor.data != null) _dismissedId = shell._actor.data.id;
+            if (pRemember && shell._actor != null && shell._actor.data != null)
+                _dismissedId = shell._actor.data.id;
             if (shell._window != null) shell._window.Close();
             else Destroy(shell.gameObject);
         }
@@ -443,8 +455,10 @@ namespace Chinese_Name.ui
                 identity = string.IsNullOrEmpty(identity) ? generation : identity + " · " + generation;
             }
 
+            // 点卡片＝把焦點换成这个人（重画家谱），不再直接跳整屏世系图（Q14：
+            // 想看兄弟的父母子女，一点就被甩进大谱里，回不来）。整屏入口留在页脚。
             node.Bind(pPerson.id, ClanLineageCanvas.Live(pPerson.id), pPerson.name, KinRelations.Years(pPerson),
-                identity, pPerson.female, OpenLineage, pSibling);
+                identity, pPerson.female, FocusOn, pSibling);
             node.Position(new Vector2(pX + CardWidth * 0.5f, pY + CardHeight * 0.5f), 1f, pFocus);
         }
 
@@ -469,6 +483,26 @@ namespace Chinese_Name.ui
             UiKit.TopLeft(go.transform as RectTransform, pX, pY, Mathf.Max(1f, pWidth), Mathf.Max(1f, pHeight));
         }
 
+        /// <summary>把家谱的焦点换成 pId（卡片点击）。亡者无法成为焦点，只在页脚提示。</summary>
+        private void FocusOn(long pId)
+        {
+            if (_actor != null && _actor.data != null && _actor.data.id == pId)
+            {
+                Say(string.Empty);
+                return;
+            }
+
+            Actor actor = ClanLineageCanvas.Live(pId);
+            if (actor == null || actor.data == null)
+            {
+                Say(L("cn_kin_gone", "此人已不在世，无法在地图上定位"));
+                return;
+            }
+
+            Say(string.Empty);
+            Rebind(actor);
+        }
+
         private void OpenLineage(long pId)
         {
             Actor actor = ClanLineageCanvas.Live(pId);
@@ -480,7 +514,7 @@ namespace Chinese_Name.ui
             }
 
             Transform anchor = _owner != null ? _owner.transform : transform;
-            Close();
+            Close(false);
             ClanLineageWindow.Open(clan, anchor, OpenActor, pId);
         }
 
@@ -492,7 +526,7 @@ namespace Chinese_Name.ui
                 return;
             }
 
-            Close();
+            Close(false);
             OpenActor(pId);
         }
 
@@ -512,9 +546,35 @@ namespace Chinese_Name.ui
             _note.text = pText ?? string.Empty;
         }
 
+        /// <summary>
+        /// 跟随人物面板的选中项。
+        ///
+        /// 以前是「选中项一变就关窗」：原版人物面板是池化的，showContent 有可能在
+        /// SelectedUnit 换人之前就跑到我们的后置，于是 TakeOver 拿到的还是上一个人，
+        /// 窗就停在上一个人的家谱上（Q11）。现在改成换人即重绑，两条时序都能收敛。
+        /// </summary>
         private void Update()
         {
-            if (_actor == null || _actor.data == null || SelectedUnit.unit != _actor) Close();
+            Actor selected = SelectedUnit.unit;
+            long selected_id = selected == null || selected.data == null ? -1L : selected.data.id;
+
+            if (selected_id != _last_selected)
+            {
+                // 换了人，「别再自动弹」的标记就失效：回到旧人时应当能再打开。
+                _last_selected = selected_id;
+                _dismissedId = -1L;
+            }
+
+            if (selected == null || selected.data == null)
+            {
+                Close(false);
+                return;
+            }
+
+            if (selected == _actor) return;
+
+            // 人物面板在同一扇窗里换了人：把这扇家谱换成新人的。
+            Rebind(selected);
         }
 
         private static string L(string pKey, string pFallback)

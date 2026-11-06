@@ -967,3 +967,11 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - 守卫：`ClanBranchSplitPatch.on_chief_set` 已删 `getChief() != pActor` 早退（setChief 的 postfix 里 data.chief 未必就位，会导致分宗整段静默跳过）。别再把它加回来。
 - 零分宗现在会写日志：`[CN_Lineage] 五服别族未分宗：<原因>（族=…，始祖=…，成员=…）`，每族一次。排障先看这行。
 - 推演 800（新增 5 条世次断言）；`run-checks.ps1` 退出 0。未实机。
+
+
+## 23. 家谱窗的焦点、关闭与拖动（D65，2026-11-06）
+
+- `KinWindow.Close(bool pRemember)`：只有用户自己关才记 `_dismissedId`；`OpenLineage`／`Locate` 必须传 `false`，否则进过一次世系图，同一个人再点家谱永远不弹（Q12）。
+- `KinWindow.Update()` 跟随 `SelectedUnit`：换人就 `Rebind`，不是关窗（面板池化时 `showContent` 后置可能早于换人，旧写法会把窗留在上一个人的谱上）。
+- 拖动在 `Code/UI/Kit/UiDrag.cs`，由 `UiWindow` 把标题牌当把手挂上；新增浮层不用另写拖动。
+- 家谱卡片点击＝换焦点（`FocusOn`），整屏世系图入口在页脚。

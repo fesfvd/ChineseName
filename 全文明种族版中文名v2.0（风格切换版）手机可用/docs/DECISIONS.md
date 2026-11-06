@@ -1168,3 +1168,21 @@
 - `dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning CS。
 - `Tools/scripts/run-checks.ps1` 退出 0：账本 60 用例 1455 断言、资源 451 词库、架构 0 违例、`all checks passed`。
 - 未实机：需要重启游戏重编 DLL 后看「大宗小宗」，并在 `Player.log` 里查 `[CN_Lineage] 五服别族未分宗：…` 定位残余原因。
+
+
+## D65 家谱窗：焦点跟随、关闭不吞入口、标题牌可拖（2026-11-06）
+
+### 三个问题的真因
+1. **Q11 焦点不刷新**：`KinWindow.Update` 原写「选中项一变就关窗」。原版人物面板是池化的，`UnitGenealogyElement.showContent` 的后置有可能早于 `SelectedUnit` 换人，于是 `TakeOver` 拿到的还是上一个人，窗就停在上一个人的谱上。
+2. **Q12 从世系图回来后打不开**：`OpenLineage` 里调 `Close()`，而 `Close()` 会把当前人物写进 `_dismissedId`（「这个人别再自动弹」）。进过一次世系图就被自己挡住了，同一个人再点家谱永远不弹。
+3. **Q13 家谱不能拖**：`Code/UI/Kit` 里没有任何拖拽实现，标题牌 `raycastTarget = false`，UGUI 根本不会把拖拽事件发过来。
+
+### 改动
+- `Code/UI/KinWindow.cs`：`Close()` 改签名为 `Close(bool pRemember)`，只有用户自己关才记 `_dismissedId`；`OpenLineage`／`Locate` 用 `Close(false)`。`Update()` 改成跟随选中项——空选中就 `Close(false)`，换了人就 `Rebind(selected)`，两条时序都能收敛；换人时清掉 `_dismissedId`，回到旧人还能重开。`Open` 的复用分支同时替换 `_owner`（换人后窗要挂在新的那张面板上）。卡片点击改为 `FocusOn(id)`：把家谱焦点换成这个人；亡者只在页脚提示，不再一点就被甩进整屏世系图（Q14）。
+- 新增 `Code/UI/Kit/UiDrag.cs`：`MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler`，`Attach(Graphic pHandle, RectTransform pTarget)` 打开 `raycastTarget` 并挂上；拖动量按 `eventData.position` 差除以 `canvas.scaleFactor` 累计，边上留 96 参考单位的可见量，避免把窗推到屏幕外。
+- `Code/UI/Kit/UiWindow.cs`：标题牌建好后 `UiDrag.Attach(plateImage, _frame)`，四扇浮层（世系图、大宗小宗、家谱、本纪）一起获得拖动。
+
+### 验证
+- `dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning CS。
+- `Tools/scripts/run-checks.ps1` 退出 0：推演 800、账本 60 用例 1455 断言、资源 451 词库、架构 0 违例、`all checks passed`。
+- 未实机：拖动与跟焦要重启游戏重编 DLL 后才能看。

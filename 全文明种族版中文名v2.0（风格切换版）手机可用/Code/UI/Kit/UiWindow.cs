@@ -248,7 +248,8 @@ namespace Chinese_Name.ui.kit
             UiKit.TopLeft(plateRect, plateX, 5f, plateWidth, 22f);
             Image plateImage = plate.GetComponent<Image>();
             plateImage.color = new Color(0.10f, 0.09f, 0.07f, 0.96f);
-            plateImage.raycastTarget = false;
+            // 标题牌兼作拖动把手（Q13）：Attach 会把 raycastTarget 打开，否则收不到拖拽事件。
+            UiDrag.Attach(plateImage, _frame);
             UiKit.Hairline(plate.transform, 0f, 0f, plateWidth, UiPalette.Rule);
             UiKit.Hairline(plate.transform, 0f, 21f, plateWidth, UiPalette.Rule);
 

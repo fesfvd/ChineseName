@@ -1336,7 +1336,7 @@ Path.Length = UpDepth + DownDepth + 1
 
 11.8.4 **边界**：软门只作用于 `ExtinctionFinder` 的城主层，不作用于血亲层（血亲层是硬门）；软门收窄后为空必须原样返回，不得返回空集。
 
-11.8.5 **施行状态**：✅ 已实现——`全文明种族版中文名v2.0（风格切换版）手机可用/Code/Utils/ExtinctionFinder.cs` 第 34 行 `cityIds = PreferLawfulSex(cityIds, pKingdom, pGender);`，`private static List<long> PreferLawfulSex(...)` 在同文件 96 行起。测试见 `Tools/sim/DynasticAnchorSim.cs` 的 `RunDynasticAnchor()`。
+11.8.5 **施行状态**：✅ 已实现——`Code/Utils/ExtinctionFinder.cs` 第 34 行 `cityIds = PreferLawfulSex(cityIds, pKingdom, pGender);`，`private static List<long> PreferLawfulSex(...)` 在同文件 96 行起。测试见 `Tools/sim/DynasticAnchorSim.cs` 的 `RunDynasticAnchor()`。
 
 
 ## 11.9 版本 1.3 修订：国除改为改朝，嫡庶与幼主定谳

@@ -145,14 +145,14 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 5. `docs/SUCCESSION_SPEC.md` / `docs/CLAN_SPEC.md`：改规则前先对齐规格。
 6. `docs/README.md`：docs 索引与各层分工；`docs/archive/` 是历史，**不要据此实现**。
 
-- 外层仓库/命令工作区：`E:/Game/WorldBox.God.Simulator/Mods/全文明种族版中文名v2.0（风格切换版）手机可用/`。
-- 实际模组根：外层下同名的 `全文明种族版中文名v2.0（风格切换版）手机可用/`。本文件位于内层，`Code/`、`Tools/`、`docs/` 均相对内层。
+- 仓库/命令工作区（=模组根，已单层化）：`E:/Game/WorldBox.God.Simulator/Mods/all-civ-cn-names/`。`Code/`、`Tools/`、`docs/` 均相对本根。
+- 模组的中文显示名由 `mod.json` 承载（GUID `一米_中文名`），目录名用英文不影响游戏内显示。
 - 游戏根：`E:/Game/WorldBox.God.Simulator/`。
 - 反编译源码：`E:/Game/源码/Assembly-CSharp/`；工程 `E:/Game/源码/Assembly-CSharp.sln`，说明 `E:/Game/源码/CLAUDE.md`。
 
 ## 十、工具调用与开发效率
 
-- 首次读写目标前用 `pwd`、`realpath` 或 `rg --files` 确认路径；双层同名目录不能混用，不反复猜路径。
+- 首次读写目标前用 `pwd`、`realpath` 或 `rg --files` 确认路径；2026-11-07 起仓库根与模组根合一（双层同名目录已拆除），不反复猜路径。
 - 修改前读完整目标文件和相关接口，按“数据模型 → 纯逻辑测试 → 游戏挂接 → UI → 文档”分阶段成批编辑，避免边读边反复改同一小段。
 - 同阶段完成连贯修改后运行一次针对性校验；结构变更及时跑 build/sim。通过后仅在新改动、失败或未解问题需要时重跑。
 - Bash 调 Windows PowerShell 使用已确认存在的 `powershell -NoProfile -ExecutionPolicy Bypass`，不使用本环境不存在的 `pwsh`。已验证绝对路径可用 `-File`；中文路径跨 shell 乱码时在 PowerShell 内定位入口再调用，不重复失败参数。

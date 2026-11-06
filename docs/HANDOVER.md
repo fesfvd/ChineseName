@@ -28,7 +28,7 @@
 
 | 用途 | 路径 |
 |---|---|
-| 模组根目录 | `E:/Game/WorldBox.God.Simulator/Mods/全文明种族版中文名v2.0（风格切换版）手机可用/全文明种族版中文名v2.0（风格切换版）手机可用/` |
+| 模组根目录 | `E:/Game/WorldBox.God.Simulator/Mods/all-civ-cn-names/` |
 | 游戏根目录 | `E:/Game/WorldBox.God.Simulator/` |
 | 游戏源码（反编译） | `E:/Game/源码/Assembly-CSharp/` |
 | 源码工程 / 说明 | `E:/Game/源码/Assembly-CSharp.sln`、`E:/Game/源码/CLAUDE.md` |

@@ -39,6 +39,10 @@ public class ClanBranchSplitPatch : IPatch
         // 只处理「就任」，不处理 setChief(null) 的离任
         if (__instance.getChief() != pActor) return;
 
+        // 摄理不分宗（D58）：五服的世数与直系证明只对合法宗子成立，
+        // 女性摄理者就任不该把族拆开。
+        if (pActor.data.sex == ActorSex.Female) return;
+
         PatriarchalSystem.TrySplitBranches(__instance);
     }
 }

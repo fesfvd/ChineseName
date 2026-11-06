@@ -283,4 +283,68 @@ namespace Chinese_Name.lineage
         public ClanSplitDecisionKind Kind;
         public string Reason = string.Empty;
     }
+
+    /// <summary>
+    /// 摄理者流水（DataS.acting_chiefs，格式 "id;id;..."）。
+    ///
+    /// 宗祧不立女：合法线断了以后由原版 getNextChief 选族内尊长摄理，选出的人可能
+    /// 是女性。她照旧执掌族务，却不是合法宗子，所以不写宗子流水，只在氏族数据里
+    /// 记一条；「历代宗子」表按这份流水把她们排除。
+    ///
+    /// 纯字符串逻辑，与 Tools/ledger-sim 共用同一份实现，脱开游戏程序集也能推演。
+    /// </summary>
+    public static class ActingChiefs
+    {
+        /// <summary>与原版 past_chiefs 的 30 条上限对齐，最早的先丢。</summary>
+        public const int Capacity = 30;
+
+        public static string Append(string pRaw, long pId)
+        {
+            List<string> parts = new List<string>();
+            string target = pId.ToString();
+
+            if (!string.IsNullOrEmpty(pRaw))
+            {
+                string[] split = pRaw.Split(';');
+                for (int i = 0; i < split.Length; i++)
+                {
+                    string item = split[i].Trim();
+                    if (item.Length == 0) continue;
+                    // 同一人重复就任（读档补设、复位）只留一条，别把流水撑满
+                    if (item == target) continue;
+                    parts.Add(item);
+                }
+            }
+
+            parts.Add(target);
+            if (parts.Count > Capacity) parts.RemoveRange(0, parts.Count - Capacity);
+            return string.Join(";", parts.ToArray());
+        }
+
+        public static bool Contains(string pRaw, long pId)
+        {
+            if (string.IsNullOrEmpty(pRaw) || pId <= 0L) return false;
+
+            string target = pId.ToString();
+            string[] split = pRaw.Split(';');
+            for (int i = 0; i < split.Length; i++)
+            {
+                if (split[i].Trim() == target) return true;
+            }
+            return false;
+        }
+
+        public static int Count(string pRaw)
+        {
+            if (string.IsNullOrEmpty(pRaw)) return 0;
+
+            int count = 0;
+            string[] split = pRaw.Split(';');
+            for (int i = 0; i < split.Length; i++)
+            {
+                if (split[i].Trim().Length > 0) count++;
+            }
+            return count;
+        }
+    }
 }

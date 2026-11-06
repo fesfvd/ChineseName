@@ -35,6 +35,15 @@ public class ClanSuccessionPatch : IPatch
         if (__instance == null || __instance.data == null) return;
         if (pActor == null || pActor.isRekt() || pActor.data == null) return;
 
+        // 宗祧不立女（C21/D58）：合法线断了由原版 getNextChief 选出族内尊长摄理，
+        // 选出的人可能是女性。她照旧执掌族务，但不是合法宗子——不写宗子流水，
+        // 只记一条摄理，历代表据此把她排除，下一任仍从最近一位合法宗子起算。
+        if (pActor.data.sex == ActorSex.Female)
+        {
+            NoteActingChief(__instance, pActor);
+            return;
+        }
+
         // 前任 id 必须在覆盖之前读：写入后只剩现任，关系词就再也算不出来了。
         __instance.data.get(DataS.last_chief_id, out long previous_id, -1L);
         // 原版 addChief 已把现任追加进 past_chiefs，只有一条记录才算真正的首任。
@@ -49,6 +58,19 @@ public class ClanSuccessionPatch : IPatch
         __instance.data.set(DataS.last_chief_generation, pActor.data.generation);
         RecordChiefGeneration(__instance, pActor);
         RecordChiefRelation(__instance, previous_id, first_chief, pActor);
+    }
+
+    /// <summary>
+    /// 记一条摄理。只写 acting_chiefs，不动 last_chief_*：
+    /// 宗祧锚点仍停在最近一位合法宗子上，摄理者不参与宗祧推演。
+    /// </summary>
+    private static void NoteActingChief(Clan pClan, Actor pActor)
+    {
+        if (pClan == null || pClan.data == null) return;
+        if (pActor == null || pActor.data == null) return;
+
+        pClan.data.get(DataS.acting_chiefs, out string raw, string.Empty);
+        pClan.data.set(DataS.acting_chiefs, ActingChiefs.Append(raw, pActor.data.id));
     }
 
     /// <summary>

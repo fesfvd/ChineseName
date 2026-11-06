@@ -44,6 +44,10 @@ public static class DataS
     // 关系在交接那一刻算好并存下：前任 Actor 销毁后补算不出来，只能靠这里的流水。
     public const string chief_relations = "chinese_chief_relations";
 
+    // 宗法：摄理者流水，格式 "id;id"。宗祧不立女，原版回退选出的女性照旧执掌族务，
+    // 但不是合法宗子：不写 last_chief_* 与宗子流水，只在这里记一条，历代表据此排除。
+    public const string acting_chiefs = "chinese_acting_chiefs";
+
     // 宗法：立族。origin=出生时本宗；ever=是否曾入过族（被逐出者不再自动立族）；
     // branch=本宗最近开出的别支，用于「归宗优先、避免一次开一堆族」
     public const string origin_clan = "chinese_origin_clan";

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using NeoModLoader.General.UI.Prefabs;
@@ -634,10 +635,16 @@ internal static class ClanHistoryTab
         int founder_generation = GetFounderGeneration(pClan);
         int previous_rank = -1;
 
+        // 宗祧不立女（D58）：女性只在合法线断绝时由原版选出摄理，原版 past_chiefs
+        // 照旧记她一笔。历代表不列摄理者，序号按剩下的合法宗子重排。
+        pClan.data.get(DataS.acting_chiefs, out string acting_raw, string.Empty);
+        int shown = 0;
+
         for (int i = 0; i < chiefs.Count; i++)
         {
             LeaderEntry entry = chiefs[i];
             if (entry == null) continue;
+            if (ActingChiefs.Contains(acting_raw, entry.id)) continue;
 
             string name = entry.name;
             Actor actor = ClanLineageCanvas.Live(entry.id);
@@ -675,7 +682,8 @@ internal static class ClanHistoryTab
                 period += " · " + ClanLineageCanvas.L("cn_clan_history_same_generation", "同代继任");
             }
 
-            string left = (i + 1) + ". " + (dead ? "† " : string.Empty) + name;
+            // 序号按表里实际列出的合法宗子数走：摄理者不占号，否则会出现「跳号」。
+            string left = (shown + 1) + ". " + (dead ? "† " : string.Empty) + name;
 
             // 关系词在交接那一刻存进 DataS；旧档没有这条流水，第一行的语义仍然是「首任」。
             // 但 past_chiefs 满 30 条会丢掉最早一条，那时第一行已不是首任，不能硬标。
@@ -687,7 +695,15 @@ internal static class ClanHistoryTab
                     : UnknownRelation();
             }
 
-            AddChiefRow(width, i, entry.id, left, relation_text, generation_text, period);
+            AddChiefRow(width, shown, entry.id, left, relation_text, generation_text, period);
+            shown++;
+        }
+
+        // 整族只出过摄理者时表里一行也不该有：照旧给空态，别留一张只有表头的空表。
+        if (shown == 0)
+        {
+            ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"), 9,
+                TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 18f);
         }
 
         if (_list_scroll != null) _list_scroll.ResetToTop();

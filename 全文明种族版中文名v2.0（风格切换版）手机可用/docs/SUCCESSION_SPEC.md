@@ -51,6 +51,13 @@
 
 无合格宗子时门面返回 false，交回原版 `Clan.getNextChief` 摄理；不得拿「全局 generation 最近」或「族内最年长」冒充宗子。
 
+摄理与宗子分开记（D58）：
+
+- 摄理者照旧执掌族务（原版 `Clan.setChief` 已生效），但**不写宗子流水**：不覆盖 `last_chief_*`、不写 `chief_generations`／`chief_relations`。
+- 女性由原版回退选出时，只在 `acting_chiefs` 里记一条（`id;id`，上限 30，与 `past_chiefs` 对齐），「历代宗子」表按这份流水把她们排除，序号按剩下的合法宗子重排；整族只有摄理者时表给空态。
+- 摄理者就任不触发五服别族（`ClanBranchSplitPatch` 遇女性直接返回）：世数与直系证明只对合法宗子成立。
+- 宗祧锚点因此停在最近一位合法宗子上；下一任仍按那一任的血缘推演，摄理者不参与 `SelectSuccessor` 的排序。
+
 皇家氏族：`RoyalChiefIsKing` 为真时宗主即国王。门面只在「国王属于本族且 `fitToRule`」时返回国王，否则返回 false（不另立宗主）。
 
 ## 四、证据裁判（C7 证据不足不得猜直系）
@@ -105,6 +112,7 @@
 | `Tools/sim/ClanLineageSim.cs` | 立族门禁（女性归宗/不得立族）、收族合法单线、宗祧证明深度、五服分宗与人数上限，共 17 条 |
 | `Tools/sim/GenealogyRepositorySim.cs` | 谱系证明（Direct/Collateral/Unknown、路径完整性、旧档保守） |
 | `Tools/sim/LineageTermsSim.cs` | 称谓与「第 N 世」文案（尔雅九族） |
+| `Tools/ledger-sim/ActingChiefCases.cs` | 摄理者流水：追加／去重／30 条上限／按 id 精确命中，共 4 条 |
 | `Tools/sim/ReignStatsSim.cs` | 在位纪略的疆域/战争/战损摘要 |
 | `Tools/sim/Program.cs`（历史部分） | 旧 `LineageRuleCore` 排序用例。**只作为回归基线，不代表现行规则**；对应规则已被 D36 废止 |
 

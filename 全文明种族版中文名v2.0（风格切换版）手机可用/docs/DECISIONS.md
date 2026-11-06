@@ -1042,3 +1042,21 @@
 - `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS。
 - `Tools/scripts/run-checks.ps1` 退出 0：mod-copies OK、推演 784、账本 56 用例 1438 断言、资源 442/42/604、架构 0、双语 136。
 - 未实机（需重启游戏重编 dll）。
+## D58 摄理与宗子分开记：女性摄理不进「历代宗子」表（2026-11-06）
+
+用户要求（m08407，BACKLOG U52）：「宗子表排除女性」。截图里出现「邵玄诏（妹）」「邵长离（姐）」被当成宗子列入历代表。
+
+- **选人层本来就不立女**：`PatriarchalSystem.TrySelectClanChief` 一直用 `request.AllowOppositeSex = false`（第 577 行），宗祧只从合法男性线里挑；选不出人时返回 false，交回原版 `Clan.getNextChief` 由族内尊长摄理。
+- **错在记录层**：`ClanSuccessionPatch.on_chief_set` 把每一次 `Clan.setChief` 都当宗子交接，覆盖 `last_chief_*`、写 `chief_generations`／`chief_relations`。原版回退选出的女性摄理者因此也被记成宗子，历代表照 `past_chiefs` 全量列出她。
+- **改法（记录与展示分开）**：`on_chief_set` 见 `pActor.data.sex == ActorSex.Female` 就只写 `DataS.acting_chiefs`（`ActingChiefs.Append`，`id;id`，上限 30 与 `past_chiefs` 对齐）然后返回——`last_chief_*` 一律不动，宗祧锚点因此停在最近一位合法宗子上。
+- **展示**：`ClanHistoryTab.RenderList` 先取 `acting_chiefs`，命中就跳过该行，序号按剩下的合法宗子重排（`shown` 计数）；整族只有摄理者时给「尚无宗子记录」空态，不留一张只有表头的空表。
+- **连带**：`ClanBranchSplitPatch` 遇女性直接返回——五服的世数与直系证明只对合法宗子成立，摄理者就任不该拆族。
+- **为什么不在选人层加一道「女性一律不选」**：那会让 `getNextChief` 返回 null，族内彻底无人执掌（原版会卡在无族长状态）。摄理是原版既有的兜底，保留它、只把「名分」改对，才是 C21「不立女」的原意。
+- **纯逻辑可推演**：`ActingChiefs`（`Code/Lineage/PatriarchalTypes.cs`）只做字符串流水，已链进 `Tools/ledger-sim`，新增 4 条用例（追加/去重/30 条上限/id 精确匹配）。
+
+### 验证（D58）
+
+- `SUCCESSION_SPEC.md` 第三节补「摄理与宗子分开记」四条，用例对照表加一行。
+- `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS。
+- `dotnet run --project Tools/ledger-sim/LedgerSim.csproj`：`RESULT 60 cases, 1455 assertions, 0 failures`。
+- 未实机（需重启游戏重编 dll）。

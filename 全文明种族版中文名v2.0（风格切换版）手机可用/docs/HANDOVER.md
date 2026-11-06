@@ -918,3 +918,10 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - 新入口 `UiWindow.OpenCardDesign(anchor, title, w, h, onClose)`：定尺窗也能按 1180×880 的设计单位排版并整体等比缩放。
 - 原版「家谱」页被接管：`KinWindowPatch` 在 `UnitGenealogyElement.showContent` 后置里调 `KinWindow.TakeOver`，关窗后同一人不再自动弹（`_dismissedId`）。上一版的「展开家谱」角上按钮已删。
 - 未实机：重启游戏后看 ①点人物→家谱页是否直接出窗 ②卡片是否与世系图同款 ③窄窗是否整体缩小而不裁行。
+
+## 16. 摄理与宗子分开记（D58，2026-11-06）
+
+- 宗祧选人本来就不立女（`TrySelectClanChief` 的 `AllowOppositeSex=false`）；问题在记录层：`ClanSuccessionPatch.on_chief_set` 把原版回退选出的女性摄理者也当宗子写进 `last_chief_*` 与宗子流水。
+- 现在 `on_chief_set` 见女性只写 `DataS.acting_chiefs`（`ActingChiefs.Append`，30 条上限）就返回，宗祧锚点停在最近一位合法宗子；`ClanHistoryTab` 按这份流水跳过该行并重排序号，只有摄理者时给空态；`ClanBranchSplitPatch` 遇女性不分宗。
+- 推演：`ActingChiefs` 在 `Code/Lineage/PatriarchalTypes.cs`（已链进 ledger-sim），新增 4 条用例；账本 **60 用例 / 1455 断言**。
+- 未实机：重启游戏后看「历代宗子」表里是否不再出现「妹 / 姐」这类摄理者，且序号连续。

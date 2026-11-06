@@ -934,3 +934,12 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - 未实机：重启后看 ①点「历代宗子」是否直接整屏开窗 ②行内「世次」与图钉是否对齐 ③核查行能否展开在位纪略 ④导出条是否真把文本写进存档目录。
 - 字号（同日补记）：每扇窗自带设计字号 15/12/11/10，行高 44/48，卡高 108、`HeadHeight` 96；不要再拿 `UiPalette.BodySize`（9）这类屏幕字号去排设计页——在 720 宽的页里它只有页宽的 1.4%。
 - 传承核查的卷首与表头已钉在窗根（原先建在滚动列表里，会跟着滚走且页顶空一条带子）。
+
+## 19. 传承核查与历代宗子退回原版栏内（D61，2026-11-06）
+
+- 用户判 D59 整屏窗「只有 20% 相似」（m09333），要求恢复原版窗口宽度、复用原版样式，只调表头顺序、图标、语义色。
+- 已删 `Code/UI/ClanChiefsWindow.cs`、`Code/UI/KingdomLedgerWindow.cs`、`Code/UI/Kit/UiSeal.cs`；`KingdomLineageTab` 页签回调不再开窗，`ClanHistoryTab.SetView` 不再换成整屏宗子表。世系图整屏窗保留。
+- `Code/UI/KingdomLineageTab.cs` 新列序：图标 + 姓名（`name_x = IconSlot + 2`）→ 名号（`RegnalWidth = 58`，`RegnalText` 依次取谥号/庙号/年号）→ 与前任关系（84）。`RegnalColor` 谥号金、年号 `(0.88,0.80,0.58)`、其余 muted。
+- `RowIcon` 四级：`iconKings`（开国）/ `iconArrowBack`（复辟）/ `iconWar`（断代、异姓夺位）/ 空槽。
+- 本地化两档各 145 键（删掉 10 个只服务整屏窗的键），栏内标签走 `cn_ledger_*`。
+- 校验：build 0/0；`run-checks.ps1` 退出 0。**未实机**：重启游戏后看「传承核查」列序、图标、名号颜色，以及「历代宗子」是否仍在原版右栏滚动。

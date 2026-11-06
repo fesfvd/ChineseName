@@ -593,14 +593,8 @@ internal static class ClanHistoryTab
         if (_tree_column != null) _tree_column.gameObject.SetActive(pTree);
         Refresh();
         // 点「世系图」就是要看那张图：直接弹整屏窗口，而不是让人先看见一栏缩略。
+        // 「历代宗子」不再另开窗：宗谱卡 + 页签 + 列表就在这一栏里排（D60）。
         if (pTree && !ClanLineageWindow.IsOpen) OpenTreeWindow(-1L);
-
-        // 「历代宗子」同理：样稿那种宗谱卡 + 页签 + 整幅列表的卷面，在这 268 宽的栏里排不出来。
-        if (!pTree && !ClanChiefsWindow.IsOpen && _content != null)
-        {
-            Clan clan = SelectedMetas.selected_clan;
-            if (clan != null && clan.data != null) ClanChiefsWindow.Open(clan, _content.transform);
-        }
     }
 
     // ------------------------------------------------------------ 数据

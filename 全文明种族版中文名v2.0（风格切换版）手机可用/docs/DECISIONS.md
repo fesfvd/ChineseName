@@ -1086,3 +1086,15 @@
 - **顺带修结构**：传承核查的卷首与表头原先 `CreateLine` 进滚动列表，会跟着滚走，页顶还空出一条 `HeadHeight` 高的带子。现在两者挂在窗根（`BuildHeadLine`/`BuildHeader`），卷首文本在 `Render` 里更新，列表从 `HeadHeight` 起。
 - **验证**：`dotnet build` 0 error / 0 warning CS；`run-checks.ps1` 退出 0（mod-copies OK、warnings 0、账本 60 用例 1455 断言、架构 0、all checks passed）。预览 `m3/preview2.png`（按 1.3× 设计比例绘制）。未实机。
 - 未实机（需重启游戏重编 dll）。
+
+## D61 传承核查与历代宗子退回原版栏内：只调表头、图标与语义色（2026-11-06）
+
+用户口径（m09333 原文）：「我只能说只有20%的相似之处。传承纪略还是不做独立窗口了，恢复和原来一样的原版窗口宽度，复用原版样式UI。仅做表头顺序调整，图标丰富。和文字有不同语义颜色的搭配」。随后用户在选项里选了「两扇都退回原版栏内」——传承核查与历代宗子都不再开整屏窗。
+
+- **撤回 D59 的整屏窗**：删 `Code/UI/ClanChiefsWindow.cs`、`Code/UI/KingdomLedgerWindow.cs`、`Code/UI/Kit/UiSeal.cs`；`KingdomLineageTab.ConfigureTab` 的页签回调不再 `KingdomLedgerWindow.Open`，`ClanHistoryTab.SetView` 不再弹 `ClanChiefsWindow`。世系图整屏窗（`ClanLineageWindow`）保留——二维图在 268 宽栏里画不下。
+- **列序才是真问题**：旧列序「世次(30) → 年号(46) → 谥号(46) → 人名 → 与前任关系(84)」把 268 宽吃掉 122px，姓名从 128px 起排；新列序「图标 + 姓名 → 名号(58) → 与前任关系(84)」，`name_x = IconSlot + 2 = 24`。名号取 `posthumous → regnal → era` 第一个非空（`RegnalText`）。
+- **语义色三档**（`RegnalColor`）：有谥号 = `ClanPanelUi.GoldColor`；只有年号 = `(0.88,0.80,0.58)`；都没有 = `MutedColor`（显示「—」）。开国那任姓名染金。
+- **图标四级**（`RowIcon`）：开国 `ui/Icons/iconKings`、复辟 `ui/Icons/iconArrowBack`、断代或异姓夺位 `ui/Icons/iconWar`、其余空槽——四条都占同一 `IconSlot`，左缘不参差（D25 的老坑）。
+- **本地化**：栏内标签改用已有键 `cn_ledger_header_name` / `cn_ledger_header_regnal` / `cn_ledger_header_relation` / `cn_ledger_overview` / `cn_ledger_export` / `cn_ledger_export_hint` / `cn_ledger_empty`；只被整屏窗用过的 10 个键（`cn_seal_clan`、`cn_ledger_title`、`cn_ledger_head`、`cn_chiefs_*`）从 `Locales/ch.json`、`cz.json` 删除，两档各 145 键。
+- **为什么不整屏**：原版窗口宽度是玩家的既有参照，另开大窗等于另做一套版式，和「复用原版样式」正面冲突；栏内从来不是宽度不够，是列序把宽度浪费在了世次/年号/谥号三列上。
+- **验证**：`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning；`Tools/scripts/run-checks.ps1` 退出 0（推演 784、账本 60 用例 1455 断言、资源 451 词库 / 42 文件 / 604 生成器、架构 0 违例、`all checks passed`）。**未实机**。

@@ -631,7 +631,8 @@ namespace Chinese_Name.lineage
         {
             pNewChief = null;
             Actor ignored;
-            return TrySplitBranchAt(pClan, pCandidate, 0, out ignored);
+            string ignored_reason;
+            return TrySplitBranchAt(pClan, pCandidate, 0, out ignored, out ignored_reason);
         }
 
         /// <summary>
@@ -644,25 +645,69 @@ namespace Chinese_Name.lineage
             if (!IsUsableClan(pClan) || pClan.data == null) return 0;
 
             int splits = 0;
+            string reason = string.Empty;
             while (splits < Config.MaxBranchSplitPerChief)
             {
                 Actor new_chief;
-                if (!TrySplitBranchAt(pClan, null, splits, out new_chief)) break;
+                if (!TrySplitBranchAt(pClan, null, splits, out new_chief, out reason)) break;
                 splits++;
             }
+
+            // 零分宗是最难自查的静默失败（Q1）：上千人、传了十几代，一支都没分出去，
+            // 而界面上只说「没有分宗」。每个氏族只报一次原因，免得每次宗子更替刷一行。
+            if (splits == 0) ReportNoSplit(pClan, reason);
 
             return splits;
         }
 
+        private static readonly HashSet<long> no_split_reported = new HashSet<long>();
+
+        /// <summary>
+        /// 零分宗时补一条日志，写明卡在哪一步（始祖缺记录／无合格候选／未满五服…）。
+        /// 同一氏族只报一次；只用于排障，不改任何游戏状态。
+        /// </summary>
+        private static void ReportNoSplit(Clan pClan, string pReason)
+        {
+            if (pClan == null || !no_split_reported.Add(pClan.getID())) return;
+
+            int members = pClan.units == null ? 0 : pClan.units.Count;
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 五服别族未分宗：" +
+                (string.IsNullOrEmpty(pReason) ? "未命中任何分宗条件" : pReason) +
+                "（族=" + (pClan.data == null ? "?" : pClan.data.name) +
+                "，始祖=" + (pClan.data == null ? 0L : pClan.data.founder_actor_id) +
+                "，成员=" + members + "）");
+        }
+
         private static bool TrySplitBranchAt(Clan pClan, Actor pCandidate, int pSplitsUsed,
-            out Actor pNewChief)
+            out Actor pNewChief, out string pReason)
         {
             pNewChief = null;
-            if (!Config.EnableBranchSplit) return false;
-            if (!IsUsableClan(pClan) || pClan.data == null) return false;
+            pReason = string.Empty;
+
+            if (!Config.EnableBranchSplit)
+            {
+                pReason = "五服别族已关闭";
+                return false;
+            }
+
+            if (!IsUsableClan(pClan) || pClan.data == null)
+            {
+                pReason = "氏族不可用";
+                return false;
+            }
 
             long founder_id = pClan.data.founder_actor_id;
-            if (founder_id <= 0L || !GenealogyArchive.ContainsNode(founder_id)) return false;
+            if (founder_id <= 0L)
+            {
+                pReason = "氏族没有始祖记录";
+                return false;
+            }
+
+            if (!GenealogyArchive.ContainsNode(founder_id))
+            {
+                pReason = "始祖不在谱系快照里（旧档常见）";
+                return false;
+            }
 
             Actor chief = pClan.getChief();
             GenderLaw gender;
@@ -673,20 +718,35 @@ namespace Chinese_Name.lineage
             if (candidate == null)
             {
                 candidate = FindBranchCandidate(pClan, chief, founder_id, descent, pSplitsUsed);
-                if (candidate == null) return false;
+                if (candidate == null)
+                {
+                    pReason = "没有满五服的合法男性旁支";
+                    return false;
+                }
             }
 
             ClanSplitRequest request;
             if (!BuildSplitRequest(pClan, chief, candidate, founder_id, descent, pSplitsUsed,
                     out request))
             {
+                pReason = "候选人不合分宗条件（成年/在族/男性/谱系证明）";
                 return false;
             }
 
             ClanSplitDecision decision = PatriarchalConstitution.DecideClanSplit(request);
-            if (decision.Kind != ClanSplitDecisionKind.Split) return false;
+            if (decision.Kind != ClanSplitDecisionKind.Split)
+            {
+                pReason = string.IsNullOrEmpty(decision.Reason) ? "判定不分宗" : decision.Reason;
+                return false;
+            }
 
-            return Split(pClan, candidate, descent, out pNewChief);
+            if (!Split(pClan, candidate, descent, out pNewChief))
+            {
+                pReason = "建小宗失败";
+                return false;
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -731,7 +791,9 @@ namespace Chinese_Name.lineage
             request.ChiefId = pChief != null && pChief.data != null ? pChief.data.id : -1L;
             request.FounderId = pFounderId;
             request.CandidateRootId = pCandidate.data.id;
-            request.GenerationFromFounder = proof.DownDepth;
+            // 宪法 8.5.1 的世次是 1 基（始祖 = 第一世），谱系证明的 DownDepth 是 0 基：
+            // 直接相减会把「满五世」读成「满六世」，一族传十代也分不出宗（Q1）。
+            request.GenerationFromFounder = LineageRuleCore.GenerationRank(proof.DownDepth);
             request.Threshold = Config.BranchSplitGeneration;
             request.SplitsUsed = pSplitsUsed;
             request.MaxSplits = Config.MaxBranchSplitPerChief;

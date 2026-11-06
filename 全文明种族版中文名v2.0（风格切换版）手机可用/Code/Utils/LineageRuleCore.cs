@@ -426,6 +426,19 @@ public static class LineageRuleCore
     /// pGenerationsFromFounder 从始祖算起：始祖本人 = 1，其子 = 2。
     /// pIsChiefLine：该人是宗子本人或宗子的直系后代——大宗不迁。
     /// </summary>
+    /// <summary>
+    /// 把谱系证明的深度换成宪法 8.5.1 的世次。
+    ///
+    /// `GenealogyProof.DownDepth` 是 0 基（始祖往下第一步 = 1），而 8.5.1 明写
+    /// 「距始祖满五世（始祖为第一世）」——两者差一。生产代码一律走这里换算，
+    /// 别再把 DownDepth 直接当世次传给 `DecideClanSplit`，否则「满五世」会变成
+    /// 「满六世」，一族传了七八代也分不出宗（Q1）。
+    /// </summary>
+    public static int GenerationRank(int pDownDepth)
+    {
+        return pDownDepth < 0 ? 0 : pDownDepth + 1;
+    }
+
     [System.Obsolete("宗法宪法（D26）已接管继承判定；此方法只为旧推演用例保留，生产路径禁止调用。")]
     public static bool ShouldSplitBranch(bool pEnabled, bool pAdult, bool pHasClan,
                                          bool pIsChiefLine, int pGenerationsFromFounder, int pThreshold)

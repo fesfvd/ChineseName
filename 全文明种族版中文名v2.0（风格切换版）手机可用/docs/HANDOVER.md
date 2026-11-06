@@ -959,3 +959,11 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - 本地化：`cn_clan_history_acting`、`cn_clan_history_acting_note` 两键，ch/cz 各 **147** 键。
 - `docs/PATRIARCHAL_CONSTITUTION.md` 升 **1.2**：11.7.4.1 的「城主层不设性别门」作废，改按 11.8「法度性别优先、收窄为空则回退」（用户裁决保留软门）。以后改继承相关代码前先读 11.8，别按 1.1 原文撤门。
 - 校验：build 0/0；`run-checks.ps1` 退出 0（推演 795、账本 60/1455、词库 451、架构 0）。未实机。
+
+
+## 22. 五服别族零分宗的两个病根（D64，2026-11-06）
+
+- 世次差一：`GenealogyProof.DownDepth` 是 0 基，宪法 8.5.1 的世次是 1 基。`PatriarchalSystem.BuildSplitRequest` 必须写 `LineageRuleCore.GenerationRank(proof.DownDepth)`，直接写 DownDepth 就等于要求「满六世」。
+- 守卫：`ClanBranchSplitPatch.on_chief_set` 已删 `getChief() != pActor` 早退（setChief 的 postfix 里 data.chief 未必就位，会导致分宗整段静默跳过）。别再把它加回来。
+- 零分宗现在会写日志：`[CN_Lineage] 五服别族未分宗：<原因>（族=…，始祖=…，成员=…）`，每族一次。排障先看这行。
+- 推演 800（新增 5 条世次断言）；`run-checks.ps1` 退出 0。未实机。

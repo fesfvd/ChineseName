@@ -1145,3 +1145,26 @@
 - `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS（只剩既有 MSB3277）。
 - `Tools/scripts/run-checks.ps1` 退出 0：推演 795、账本 60 用例 1455 断言、资源 451 词库、架构 0 违例、`all checks passed`。
 - 未实机（须重启游戏重编 DLL）。
+
+
+## D64 五服别族为什么一次都没分过：世次差一 + 守卫静默跳过（2026-11-06）
+
+### 现象
+`docs/ISSUES_2026-11-06.md` Q1：氏族传了十几代、世系图记了一千多人，「大宗小宗」页一支都没有（m09490、m09491）。
+
+### 两个真原因
+1. **世次差一**：`GenealogyProof.DownDepth` 是 0 基（始祖往下第一步 = 1），宪法 8.5.1 的世次是 1 基（始祖 = 第一世）。`PatriarchalSystem.BuildSplitRequest` 把 `proof.DownDepth` 直接写进 `ClanSplitRequest.GenerationFromFounder`，`DecideClanSplit` 再拿它跟 `BRANCH_SPLIT_GENERATION = 5` 比 —— 实际要求的是「满六世」。
+2. **守卫静默跳过**：`ClanBranchSplitPatch.on_chief_set` 里有一句 `if (__instance.getChief() != pActor) return;`。`Clan.setChief` 的 postfix 跑完之前 `data.chief` 未必已指向新宗子，这条守卫一旦不成立，分宗整段被跳过，而且没有任何日志。
+
+### 改动
+- `Code/Utils/LineageRuleCore.cs`：新增 `public static int GenerationRank(int pDownDepth)`（0 基 → 1 基，负数归 0），附注释说明为什么生产代码必须过这一层。
+- `Code/Lineage/PatriarchalSystem.cs`：`BuildSplitRequest` 改 `request.GenerationFromFounder = LineageRuleCore.GenerationRank(proof.DownDepth);`。
+- `Code/Patches/ClanBranchSplitPatch.cs`：删掉 `getChief() != pActor` 守卫（postfix 入参就是新宗子，离任由前面的空值检查挡）；摄理不分宗（D58）保留。
+- `Code/Lineage/PatriarchalSystem.cs`：`TrySplitBranchAt` 增 `out string pReason`，每条 `return false` 都写明原因；`TrySplitBranches` 零分宗时调 `ReportNoSplit`，用 `HashSet<long> no_split_reported` 保证每个氏族只报一次，日志含族名、始祖 id、成员数。
+- `docs/PATRIARCHAL_CONSTITUTION.md`：补 8.5.10（世次换算）、8.5.11（触发守卫）、8.5.12（零分宗可观测）三条施行注，并按 1.2.1 的顺序落文档。
+
+### 验证
+- `Tools/sim/Program.cs` 的五服场景新增 5 条断言（`GenerationRank(0)=1`、`(4)=5`、负数归 0、深度 4 段可分、深度 3 段不分），推演 **795 → 800 通过 / 0 失败**。
+- `dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning CS。
+- `Tools/scripts/run-checks.ps1` 退出 0：账本 60 用例 1455 断言、资源 451 词库、架构 0 违例、`all checks passed`。
+- 未实机：需要重启游戏重编 DLL 后看「大宗小宗」，并在 `Player.log` 里查 `[CN_Lineage] 五服别族未分宗：…` 定位残余原因。

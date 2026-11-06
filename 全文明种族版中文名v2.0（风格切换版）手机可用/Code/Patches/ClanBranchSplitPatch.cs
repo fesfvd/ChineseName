@@ -36,8 +36,11 @@ public class ClanBranchSplitPatch : IPatch
         if (__instance == null || __instance.data == null) return;
         if (pActor == null || pActor.isRekt() || pActor.data == null) return;
 
-        // 只处理「就任」，不处理 setChief(null) 的离任
-        if (__instance.getChief() != pActor) return;
+        // 这里**不能**再用 __instance.getChief() != pActor 做守卫。
+        // setChief 的 postfix 跑完之前，Clan.data.chief 未必已经指到新宗子（原版内部
+        // 还会走一段选中逻辑），守卫一旦不成立就整段静默跳过——Q1「上千人的大族
+        // 一支都没分出去」正是这么来的。postfix 的 pActor 参数本身就是新任宗子，
+        // 离任（setChief(null)）在上面的空值检查里已经挡掉了。
 
         // 摄理不分宗（D58）：五服的世数与直系证明只对合法宗子成立，
         // 女性摄理者就任不该把族拆开。

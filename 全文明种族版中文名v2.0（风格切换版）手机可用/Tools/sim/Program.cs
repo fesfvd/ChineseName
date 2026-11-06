@@ -285,6 +285,18 @@ namespace SuccessionSim
         {
             const int threshold = 5;
 
+            // 世次换算（Q1 的实锤）：谱系证明的 DownDepth 是 0 基，宪法 8.5.1 的世次是 1 基。
+            // 以前把 DownDepth 直接当世次传，等于要求「满六世」，这才是零分宗的一半原因。
+            Check("世次：始祖本人 = 第一世", LineageRuleCore.GenerationRank(0) == 1);
+            Check("世次：谱系深度 4 段 = 第五世", LineageRuleCore.GenerationRank(4) == 5);
+            Check("世次：负数按 0 处理", LineageRuleCore.GenerationRank(-1) == 0);
+            Check("五服：谱系深度 4 段（第五世）即可分出",
+                LineageRuleCore.ShouldSplitBranch(true, true, true, false,
+                    LineageRuleCore.GenerationRank(4), threshold));
+            Check("五服：谱系深度 3 段（第四世）不分",
+                !LineageRuleCore.ShouldSplitBranch(true, true, true, false,
+                    LineageRuleCore.GenerationRank(3), threshold));
+
             Check("五服：距始祖四世不分",
                 !LineageRuleCore.ShouldSplitBranch(true, true, true, false, 4, threshold));
             Check("五服：距始祖五世分出",

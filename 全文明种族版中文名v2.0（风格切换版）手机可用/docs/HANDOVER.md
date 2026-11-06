@@ -1000,3 +1000,14 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 | 编年 | 一年一行 20 高，左列纪年 44 宽、右列记事；谥法注独立一行。 |
 | 字号 | 正文 9（`BodySize`）、辅助 8、标签 7、卷名 11；不再出现「一行塞两条」。 |
 | 验证 | build 0/0；`run-checks.ps1` 退出 0（账本 60/1455、资源 451、架构 0、双语 149）。**未实机**。 |
+
+## 26. 斑马纹、悬停、图例分行（D68，2026-11-06）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | Q5 字位与原版脱节、Q17 以原版 `ui/KeyValueFieldStats` 为视觉基准、Q27 斑马纹缺深色、Q32 图例压住手势提示。 |
+| 斑马纹 | `UiPalette.Row = 0.28` + 新增 `UiPalette.RowAlt = 0.12`；`KingdomLineageTab` 的 `RowBandColor/RowBandAltColor` 同步，偶数行不再透明。 |
+| 插行条纹 | `KingdomWindowLedgerPatch.MatchStripes`：取第三、四行原色重涂最前两行（后面整体挪 2 位、奇偶不变）。 |
+| 悬停 | 新增 `Code/UI/Kit/UiHover.cs`，`Image.color` 向淡金插值 0.75；挂核查页可点行与历代宗子行。 |
+| 图例 | `ClanLineageCanvas.LegendHeight = 16f` 计入 `TotalHeight`；图例移到视口下方独立一行，状态行再下移一行；文字左内边距 6 让开四角刻线。 |
+| 验证 | build 0/0；`run-checks.ps1` 退出 0（账本 60/1455、资源 451、架构 0、双语 149）。**未实机**。 |

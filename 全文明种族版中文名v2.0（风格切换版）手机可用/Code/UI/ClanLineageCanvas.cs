@@ -171,12 +171,18 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     /// <summary>工具栏总高：搜索行 / 五个按钮 / 三个按钮 / 焦点行，四行各 20 + 4 间距。</summary>
     internal const float ChromeHeight = 92f;
 
-    /// <summary>视口下方一行状态文字（手势提示、搜索结果、关系缺失说明）。</summary>
+    /// <summary>
+    /// 视口下方第一行：五色图例（Q32 之前它压在视口下沿，与手势提示同一 y，两条字互相压）。
+    /// 现在单独占一行，图例与提示各归各行。
+    /// </summary>
+    internal const float LegendHeight = 16f;
+
+    /// <summary>视口下方第二行状态文字（手势提示、搜索结果、关系缺失说明）。</summary>
     internal const float StatusHeight = 18f;
 
     internal static float TotalHeight(float pViewportHeight)
     {
-        return pViewportHeight + ChromeHeight + StatusHeight;
+        return pViewportHeight + ChromeHeight + LegendHeight + StatusHeight;
     }
 
     /// <summary>工具区+视口+状态行的整体根。调用方要挪动这块画布（例如放进大窗的标题条下面），
@@ -210,15 +216,18 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     }
 
     /// <summary>
-    /// 视口左下角的图例：宗法四档 + 折叠标记。样稿里它是压在画面下沿的一条，
-    /// 不占布局高度，也不需要滚动；窗窄（手机竖屏）时不画，免得盖住卡片。
+    /// 视口下方独占一行的图例：宗法四档 + 折叠标记（Q32）。
+    ///
+    /// 上一版把它画在视口内部的下沿（<c>pHeight - 16</c>），而手势提示画在视口外面同一条 y 上，
+    /// 视口一缩放两行就压在一起；现在图例是根上独立的一行，高度算进 <see cref="TotalHeight"/>，
+    /// 与状态行各占一行、永不相交。窗窄（手机竖屏）时仍不画，但要占位，免得状态行跟着跳。
     /// </summary>
-    private void BuildLegend(RectTransform pViewport, float pWidth, float pHeight)
+    private void BuildLegend(Transform pHost, float pWidth, float pHeight)
     {
         if (pWidth < 420f) return;
 
-        GameObject strip = Box("cn_lineage_legend", pViewport, pWidth, 16f);
-        Place(strip.transform as RectTransform, 0f, pHeight - 16f, pWidth, 16f);
+        GameObject strip = Box("cn_lineage_legend", pHost, pWidth, LegendHeight);
+        Place(strip.transform as RectTransform, 0f, ChromeHeight + pHeight, pWidth, LegendHeight);
         Image background = strip.AddComponent<Image>();
         background.color = new Color(0.05f, 0.05f, 0.04f, 0.55f);
         background.raycastTarget = false;
@@ -314,18 +323,21 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         _resultLabel.alignment = TextAnchor.MiddleRight;
         _resultLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
 
-        // 状态行放在视口下面、大窗的底部：手势提示与「关系资料不完整」这类短消息都走这里。
+        // 状态行放在图例行下面、大窗的底部：手势提示与「关系资料不完整」这类短消息都走这里。
+        // 左内边距 6：窗框四角的刻线从离角 13 起画，文字从 6 起排会压到刻线（Q32）。
+        float statusY = ChromeHeight + pHeight + LegendHeight;
         _details = Label(pHost, L("cn_lineage_gestures", "中键或单指拖动 · 滚轮/双指缩放 · 单击换焦点 · 双击查看"),
-            8, 0f, ChromeHeight + pHeight, Mathf.Max(80f, pWidth - 150f), StatusHeight - 2f);
+            8, 6f, statusY, Mathf.Max(80f, pWidth - 156f), StatusHeight - 2f);
         _details.verticalOverflow = VerticalWrapMode.Truncate;
 
         // 状态行右端的「第 N 世 · 共 N 人」：样稿用来告诉你现在站在哪一代。
-        _countLabel = Label(pHost, string.Empty, 8, Mathf.Max(0f, pWidth - 148f), ChromeHeight + pHeight, 146f, StatusHeight - 2f);
+        _countLabel = Label(pHost, string.Empty, 8, Mathf.Max(0f, pWidth - 148f), statusY, 142f, StatusHeight - 2f);
         _countLabel.alignment = TextAnchor.MiddleRight;
         _countLabel.color = ClanPanelUi.MutedColor;
 
-        if (pWindowButton) return;
-        BuildLegend(_viewport, pWidth, pHeight);
+        BuildLegend(pHost, pWidth, pHeight);
+
+        if (!pWindowButton) return;
     }
 
     internal void Show(Clan pClan)

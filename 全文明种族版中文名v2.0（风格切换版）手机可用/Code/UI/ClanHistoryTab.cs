@@ -804,8 +804,11 @@ internal static class ClanHistoryTab
         rect.sizeDelta = new Vector2(pWidth, ChiefRowHeight);
 
         Image background = row.GetComponent<Image>();
-        background.color = pIndex % 2 == 0 ? UiPalette.Row : Color.clear;
-        background.raycastTarget = false;
+        // 深浅两档都可见（Q27）：浅档若用 transparent，整张表就是一块平底。
+        background.color = pIndex % 2 == 0 ? UiPalette.Row : UiPalette.RowAlt;
+        // 底色要接悬停（Q17），但行里没有整行按钮，所以只挂反馈不挂点击。
+        background.raycastTarget = true;
+        UiHover.Attach(background, background.color);
 
         LayoutElement layout = row.GetComponent<LayoutElement>();
         layout.preferredWidth = pWidth;

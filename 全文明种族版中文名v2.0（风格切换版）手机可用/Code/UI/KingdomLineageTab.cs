@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using Chinese_Name.debug;
+using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using UnityEngine;
 using UnityEngine.Events;
@@ -528,7 +529,10 @@ internal static class KingdomLineageTab
     private const float StatsLineHeight = 18f;
     private const float StatsPadding = 6f;
 
-    private static readonly Color RowBandColor = new Color(0f, 0f, 0f, 0.16f);
+    // 斑马纹（Q27）：原版 KeyValueField 是「一深一浅」两档**都可见**的底，
+    // 我们上一版只有深/全透明两档，浅的那一档等于没有，整张表看上去是一块平底。
+    private static readonly Color RowBandColor = new Color(0f, 0f, 0f, 0.28f);
+    private static readonly Color RowBandAltColor = new Color(0f, 0f, 0f, 0.12f);
     private static readonly Color HeaderBandColor = new Color(0f, 0f, 0f, 0.42f);
     private static readonly Color FooterBandColor = new Color(0f, 0f, 0f, 0.24f);
     private static readonly Color HairLineColor = new Color(1f, 1f, 1f, 0.12f);
@@ -696,7 +700,7 @@ internal static class KingdomLineageTab
         bool foldable = pRow.recorded;
         bool expanded = foldable && _expanded.Contains(RowKey(pRow));
 
-        Color band = _row_index % 2 == 0 ? RowBandColor : new Color(0f, 0f, 0f, 0f);
+        Color band = _row_index % 2 == 0 ? RowBandColor : RowBandAltColor;
         _row_index++;
 
         RectTransform rect = NewRow(pWidth, RowHeight, band,
@@ -895,6 +899,10 @@ internal static class KingdomLineageTab
         Image background = row.GetComponent<Image>();
         background.color = pColor;
         background.raycastTarget = pOnClick != null;
+
+        // 悬停反馈（Q17）：原版的统计行鼠标一过就提亮一档。只有能点的行才给，
+        // 否则一页里几十行都在闪，反而不知道哪行能点。
+        if (pOnClick != null) UiHover.Attach(background, pColor);
 
         LayoutElement layout = row.GetComponent<LayoutElement>();
         layout.preferredWidth = pWidth;

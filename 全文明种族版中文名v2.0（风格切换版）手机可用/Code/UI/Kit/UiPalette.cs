@@ -26,8 +26,14 @@ internal static class UiPalette
     /// <summary>普通分隔线。</summary>
     internal static readonly Color Line = new Color(1f, 1f, 1f, 0.20f);
 
-    /// <summary>斑马纹底色。</summary>
-    internal static readonly Color Row = new Color(0f, 0f, 0f, 0.16f);
+    /// <summary>斑马纹深档（奇数行）。</summary>
+    internal static readonly Color Row = new Color(0f, 0f, 0f, 0.28f);
+
+    /// <summary>
+    /// 斑马纹浅档（偶数行）。原版 KeyValueField 是深浅两档**都可见**的底；
+    /// 之前浅档直接用 transparent，整张表看上去是一块平底（Q27）。
+    /// </summary>
+    internal static readonly Color RowAlt = new Color(0f, 0f, 0f, 0.12f);
 
     /// <summary>漆底：按钮、卡片、页签的常态。</summary>
     internal static readonly Color Lacquer = new Color(0.13f, 0.115f, 0.09f, 0.92f);

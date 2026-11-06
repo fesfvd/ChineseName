@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Chinese_Name.debug;
 using Chinese_Name.ui;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Chinese_Name;
 
@@ -109,6 +111,11 @@ public class KingdomWindowLedgerPatch : IPatch
         row.transform.SetSiblingIndex(0);
         row.on_click_value = delegate { KingdomLineageTab.Activate(); };
 
+        // 斑马纹（Q27）：原版是建行时按当时的序号定深/浅的。我们把两行从末尾挪到最前，
+        // 创建时的序号与挪过去后的序号不再同奇偶，这两行就会和上/下邻居同档，看上去「没有深色」。
+        // 后面那些原版行整体挪了 2 位，奇偶不变，不用动；只要把最前两行照着第三、第四行重新上色。
+        MatchStripes(pWindow);
+
         if (!_logged_row)
         {
             _logged_row = true;
@@ -146,6 +153,57 @@ public class KingdomWindowLedgerPatch : IPatch
         if (row == null) return;
 
         row.transform.SetSiblingIndex(1);
+    }
+
+    /// <summary>
+    /// 让最前两行（我们插的「传承纪略」「年号」）与下面的原版行深浅交替（Q27）。
+    /// 取第三、第四行的原色当基准：它们一定是原版按正确序号建的行。
+    /// row 根上没有 Image 的版本（纯文字行）直接跳过，不猜颜色。
+    /// </summary>
+    private static void MatchStripes(KingdomWindow pWindow)
+    {
+        KeyValueField[] found = pWindow.GetComponentsInChildren<KeyValueField>(true);
+        if (found == null || found.Length < 4) return;
+
+        Transform parent = null;
+        List<KeyValueField> rows = new List<KeyValueField>(found.Length);
+        foreach (KeyValueField row in found)
+        {
+            if (row == null || row.transform.parent == null) continue;
+            if (parent == null) parent = row.transform.parent;
+            if (row.transform.parent != parent) continue;
+            rows.Add(row);
+        }
+
+        if (rows.Count < 4) return;
+
+        rows.Sort(delegate (KeyValueField pLeft, KeyValueField pRight)
+        {
+            return pLeft.transform.GetSiblingIndex().CompareTo(pRight.transform.GetSiblingIndex());
+        });
+
+        Color first;
+        Color second;
+        if (!TryTint(rows[2], out first) || !TryTint(rows[3], out second)) return;
+        if (first == second) return;
+
+        Paint(rows[0], first);
+        Paint(rows[1], second);
+    }
+
+    private static bool TryTint(KeyValueField pRow, out Color pColor)
+    {
+        pColor = Color.clear;
+        Image image = pRow == null ? null : pRow.GetComponent<Image>();
+        if (image == null) return false;
+        pColor = image.color;
+        return true;
+    }
+
+    private static void Paint(KeyValueField pRow, Color pColor)
+    {
+        Image image = pRow == null ? null : pRow.GetComponent<Image>();
+        if (image != null) image.color = pColor;
     }
 
     private static MethodInfo ResolveShowStatRow()

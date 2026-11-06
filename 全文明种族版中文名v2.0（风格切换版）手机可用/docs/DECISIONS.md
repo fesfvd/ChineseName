@@ -1359,3 +1359,24 @@ Q10/Q16 是同一件事的两面：范围（上下两代）用户已经定死不
 **没做的**：方案 3.2 里的 `living_by_kingdom` / `male_living_by_kingdom` / `leaders_by_kingdom` / `clan_members_by_provenance` / `descendants_by_root` 五个索引还没建——前四个要 `Actor` / `Kingdom` / `Clan` 这类游戏类型，进不了纯 C# 白名单，等 P2/P4 真正用到时在边界层建，避免先造一堆没人读的索引；`descendants_by_root` 依赖「距离表」而不是「闭包」，与 P4 分宗一起做。
 
 **验证**：`Tools/sim/KinIndexSim.cs` 新增 41 条断言（缓存与版本、合法线、出生序、证据分级、epoch、闭包失效、路径校验、Repository 复用）；推演 800 → **841 通过 / 0 失败**；账本 64 用例 / 1468 断言不变；整树 build 0 error / 0 warning CS；`run-checks.ps1` 退出 0。**未实机**（纯数据层，行为应与 D74 一致）。
+
+## D76 P2 纯规则内核：王位 1–7 档、嫡庶与房秩、改朝四步、宗祧只纵向（2026-11-07）
+
+**做了什么**：新增 `Code/Lineage/SuccessionKernelTypes.cs`（请求/候选/决策 DTO）与 `Code/Lineage/SuccessionKernel.cs`（684 行纯函数）：`SelectKing`、`SelectChief`、`TransitionPolity`、`SexAllowed`、`SageScore`。规则只读宪法 v1.5，不接 Harmony、不改生产调用点。
+
+**为什么另起一套而不是改 `PatriarchalConstitution`**：旧类有三个结构性偏差——①有 `TierOppositeSex = 8`（宪法 5.1.5 明令禁止的第 8 档）；②档内只按出生序/距离/id，没有嫡庶三条件，也没有房秩（承重）；③没有改朝阶梯（群雄逐鹿 / 领主 / 择贤 / Pending）。这三样都要改排序主键，在旧类上打补丁会把「旧行为」与「新规则」混在同一条比较链里，无法对拍。新内核独立成类，旧类留到 P3 接管时一次删除；两套并存期间生产行为完全不变。
+
+**关键设计**：
+- **档位是真实亲疏，不许再编第 8 档**：`KingTier` 由 `GenealogyProof` 的 `Kind/UpDepth/DownDepth` 直接映射——Direct + Up0/Down1 → 1（嫡）/2（其余），Down>=2 → 3，Collateral Up1Down1 → 4、Up1Down2 → 5、Up2Down2 → 6，其余 Down>=1 → 7。`Usable` 额外要求 `Path[0] == PreviousId`，防止适配层递错根。
+- **嫡庶由调用方给，内核不猜**：`KingdomCandidate.PathConsort[]` / `PathBirthOrder[]` 与 `Proof.Path` 等长，值 1 嫡 / 2 庶 / 0 未知。内核只在这些数组上比较；任一侧为 0 就跳过该层（宪法 4.5「证据不足 → 同秩继续下一层」），绝不按姓氏、氏族、同城去补。三条嫡庶条件（父/母是前任、另一亲长是 `primary_partner_id`、出生时仍是首位）由边界层判定后写入数组，判定逻辑落在 P3。
+- **房秩沿证明路径逐层比**：`CompareHouse` 从 i=1 到 len-2 依次比「该层祖先的嫡庶 → 出生序 → id」，第一个不同层决定胜负；路径完全相同才比候选人自己。这样长房 6 岁承重孙压过次房 30 岁次子，且不需要给孙辈造新档。
+- **幼主只作平票键，不作过滤**：`Adult` 放在档内主键之后、距离之前做降序，所以嫡子/庶子档里成年与否只在同嫡庶同出生序时起作用；绝不出现「先过滤掉未成年人再排序」。
+- **`reigned_ids` 一生一次**：候选硬条件含「不在 `ReignedIds`」与「非前任本人」；改朝的新君 `ConsumesReign = true`，裂国与 Pending 不消耗（`Schism` 不设王，`Pending` 留待下一 tick）。
+- **改朝四步顺序不可换**：血亲为空 → `CanSchism`（非读档、≥2 城、非首都至少一城有活城主、`SchismRoll < SchismChance`）→ `PickLord`（城数降序、id 升序）→ `PickSage`（四维加权，平票总和→年龄小→id 小）→ `Pending`。roll 由边界层传入（`SchismRoll`），内核只比较、不掷骰，`SchismChance<=0` 时回退 `LineageRules.SCHISM_CHANCE`。
+- **宗祧只纵向**：`ChiefTier` 只认 Direct（1/2/3）与 Collateral Up1Down2（4）、Up1Down>=3（5）；兄弟（Up1Down1）与堂亲一律 0，即「宗祧不认兄终弟及」。没有合法男性时，取 `ActingCandidates` 第一个返回 `Acting`（只是记录，不是宗子），否则 `Vacant`——女性永远不进 `Chief` 分支。
+- **法统迁移不追认太祖**：`TransitionPolity` 对 `Heir` 只在当前 `Authority == None` 时把新君立为太祖，否则沿用 `current.DynastyFounderId`；缺失就留 -1。改朝（领主/择贤）才是新朝太祖；裂国与 Pending 保持原法统。
+- **性别法度是唯一开关**：`SexAllowed` 三态（`MaleOnly` 收男、`FemaleOnly` 收女、`Equal` 全收）。平权种族女性走正常档、可为太祖（宪法 11.10 附录 C），男系种族女性在 Pending 之前没有任何入口。
+
+**没做的（P3 起）**：适配层（`Actor`/`Kingdom`/`Clan` → DTO、嫡庶三条件、`primary_partner_id` 快照、城数/城主统计、`reigned_ids` 落盘）、四入口接管与 `setKing` 闸门、`DecideBranchSplit` / `DecideFounding` 收口、`SuccessionPending` 重试限频、旧 `PatriarchalConstitution` 删除。本轮刻意不碰生产路径，回滚只需不引用新文件。
+
+**验证**：`Tools/sim/SuccessionKernelSim.cs` 24 组用例（嫡次压庶长、幼主压堂兄、承重孙压次房、兄弟先于侄、兄先于弟、堂亲压远亲、女性不进男系档、平权女性可继、一生一次、前任不入选、血亲不掷群雄、无血亲裂国、roll 边界、读档不掷、单城不裂、无城主不裂、领主城数再 id、择贤 1000 分与平票、无合格男性 Pending、法统迁移、宗祧不认兄终弟及、女性只摄理、宗祧直系优先于侄、无摄理空悬）；推演 841 → **880 通过 / 0 失败**；整树 build 0 error / 0 warning CS；`run-checks.ps1` 退出 0。**未实机**（纯规则层，生产行为不变）。

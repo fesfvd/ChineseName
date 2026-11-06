@@ -233,5 +233,6 @@
 - [ ] **U67 继承内核实现（P1–P6）**：KinIndex 与证据层 → 纯规则 Kernel → 王位接管 → 宗祧与分宗 → Ledger/ViewModel → UI/性能。最高风险是 P3 接管 `KingdomBehCheckKing.execute`（无王分支），可先留总开关。
 
 - [x] **U71 P1 KinIndex 与证据层（D75）**：新增 `Code/Lineage/KinIndex.cs`（纯 C#）——children 邻接（父系只 `father`、母系只 `mother`、平权并集）、出生序 1 基、证据四级（`Conflicted` / `Unknown` / `Confirmed` / `Estimated`）、`parent_epoch` / `alive_epoch`、上溯闭包（FIFO 64）；`KinGraph` 加 `Revision`（`Set` 比 `SameNode`，同内容重写不推版本），`KinIndex.For` 按版本缓存、`GenealogyArchive.Repository` 不再每次 new；`GenealogyRepository` 重写为走索引 + `Normalize` 逐段校验路径。新增 `Tools/sim/KinIndexSim.cs` 41 条断言，推演 800 → 841；架构白名单加入 `KinIndex.cs`。规则与接管点未动，回滚只需把 `Repository` 改回 `new`。待实机。
+- [x] **U72 P2 纯规则内核（D76）**：新增 `Code/Lineage/SuccessionKernelTypes.cs`（请求/候选/决策 DTO，含 `PathConsort`/`PathBirthOrder` 与 `NextPolity`）与 `Code/Lineage/SuccessionKernel.cs`（684 行纯函数）——`SelectKing`（王位 1–7 档严格映射、嫡庶与房秩沿路径逐层比、幼主只作平票键、`reigned_ids` 一生一次、血亲为空后群雄逐鹿→领主→择贤→Pending 四步不可换）、`SelectChief`（只纵向、不认兄终弟及、女性只 Acting/Vacant）、`TransitionPolity`（不追认太祖）、`SexAllowed`、`SageScore`。24 组推演用例，推演 841→**880**；架构白名单与 `SuccessionSim.csproj` 已接线。**未接 Harmony、生产行为不变**。待 P3 接管。
 
-最新全量（2026-11-07，D75）：build 0 error / 0 warning（整树口径）；推演 **841 通过 / 0 失败**；账本 **64 用例 / 1468 断言 / 0 失败**；资源 **451 词库** / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **149** 键。D75 只动谱系数据层，规则与接管点未改；未运行游戏（须重启才重编 DLL）。
+最新全量（2026-11-07，D76）：build 0 error / 0 warning（整树口径）；推演 **880 通过 / 0 失败**；账本 **64 用例 / 1468 断言 / 0 失败**；资源 **451 词库** / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **149** 键。D76 只加纯规则层与推演，接管点与生产行为未改；未运行游戏（须重启才重编 DLL）。

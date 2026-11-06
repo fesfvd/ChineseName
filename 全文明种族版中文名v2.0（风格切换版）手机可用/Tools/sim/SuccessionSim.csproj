@@ -20,6 +20,8 @@
     <Compile Include="..\..\Code\Lineage\PatriarchalConfig.cs" Link="Linked\PatriarchalConfig.cs" />
     <Compile Include="..\..\Code\Lineage\PatriarchalConstitution.cs" Link="Linked\PatriarchalConstitution.cs" />
     <Compile Include="..\..\Code\Lineage\KinIndex.cs" Link="Linked\KinIndex.cs" />
+    <Compile Include="..\..\Code\Lineage\SuccessionKernelTypes.cs" Link="Linked\SuccessionKernelTypes.cs" />
+    <Compile Include="..\..\Code\Lineage\SuccessionKernel.cs" Link="Linked\SuccessionKernel.cs" />
     <Compile Include="..\..\Code\Lineage\GenealogyRepository.cs" Link="Linked\GenealogyRepository.cs" />
     <Compile Include="..\..\Code\Lineage\LineageCulturePolicy.cs" Link="Linked\LineageCulturePolicy.cs" />
     <Compile Include="..\..\Code\Lineage\PolityStateMachine.cs" Link="Linked\PolityStateMachine.cs" />

@@ -67,6 +67,7 @@ namespace SuccessionSim
             RunPatriarchalConstitution();
             RunGenealogyRepository();
             RunKinIndex();
+            RunSuccessionKernel();
             RunLineageCulturePolicy();
             RunPolityStateMachine();
             RunDynasticAnchor();

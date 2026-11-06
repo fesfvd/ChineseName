@@ -88,6 +88,8 @@ $pureFiles = @(
     'Code\Lineage\PatriarchalConfig.cs',
     'Code\Lineage\PatriarchalConstitution.cs',
     'Code\Lineage\KinIndex.cs',
+    'Code\Lineage\SuccessionKernelTypes.cs',
+    'Code\Lineage\SuccessionKernel.cs',
     'Code\Lineage\GenealogyRepository.cs',
     'Code\Lineage\LineageCulturePolicy.cs',
     'Code\Lineage\LineageExtinctionSearch.cs',

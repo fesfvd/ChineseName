@@ -1,0 +1,500 @@
+using System;
+using System.Collections.Generic;
+using Chinese_Name.lineage;
+
+namespace SuccessionSim
+{
+    /// <summary>
+    /// P2 内核推演：档位、嫡庶、房秩、幼主、一生一次、改朝阶梯、群雄逐鹿、宗祧纵向。
+    /// 只测纯函数，不碰游戏对象。
+    /// </summary>
+    internal static partial class Program
+    {
+        private static void RunSuccessionKernel()
+        {
+            Kernel_嫡次子压庶长子();
+            Kernel_幼主压成年堂兄();
+            Kernel_承重孙压次房成年孙();
+            Kernel_兄弟先于侄();
+            Kernel_兄弟档先兄后弟();
+            Kernel_堂亲与其他宗亲();
+            Kernel_女性不进男系正常档();
+            Kernel_平权法度女性可继();
+            Kernel_一生一次即位();
+            Kernel_前任本人不入选();
+            Kernel_血亲存在时不掷群雄();
+            Kernel_无血亲命中群雄();
+            Kernel_掷骰边界不命中();
+            Kernel_读档不掷();
+            Kernel_城数不足不裂();
+            Kernel_无城主不裂();
+            Kernel_领主按城数再按id();
+            Kernel_择贤公式与平票();
+            Kernel_无人可立进Pending();
+            Kernel_法统迁移();
+            Kernel_宗祧不认兄终弟及();
+            Kernel_宗祧女性只摄理();
+            Kernel_宗祧直系优先于侄();
+            Kernel_宗祧无摄理则空悬();
+        }
+
+        private static void Kernel_嫡次子压庶长子()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            KingdomCandidate eldest = King(10L, Child(1L, 10L), 2, 1, true);
+            KingdomCandidate second = King(11L, Child(1L, 11L), 1, 2, true);
+            request.Candidates = new List<KingdomCandidate> { eldest, second };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·嫡次子压庶长子", decision.KingId, 11L);
+            Expect("内核·嫡次子档位", decision.Tier, SuccessionKernel.TierPrimaryChild);
+        }
+
+        private static void Kernel_幼主压成年堂兄()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            KingdomCandidate child = King(10L, Child(1L, 10L), 1, 1, false);
+            KingdomCandidate cousin = King(20L, Cousin(1L, 2L, 9L, 3L, 20L), 1, 1, true);
+            request.Candidates = new List<KingdomCandidate> { cousin, child };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·幼主压成年堂兄", decision.KingId, 10L);
+            Check("内核·幼主未被成年规则过滤", decision.Outcome == KingdomOutcome.Heir);
+        }
+
+        private static void Kernel_承重孙压次房成年孙()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            KingdomCandidate long_house = King(12L, Grandchild(1L, 10L, 12L), 2, 1, false);
+            KingdomCandidate second_house = King(13L, Grandchild(1L, 11L, 13L), 2, 1, true);
+            request.Candidates = new List<KingdomCandidate> { second_house, long_house };
+
+            // 房秩看 path[1]：长房 10 先于次房 11，长房幼孙因此压过次房成年孙。
+            long_house.PathConsort = new[] { 0, 2, 2 };
+            long_house.PathBirthOrder = new[] { 0, 1, 1 };
+            second_house.PathConsort = new[] { 0, 2, 2 };
+            second_house.PathBirthOrder = new[] { 0, 2, 1 };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·承重孙压次房成年孙", decision.KingId, 12L);
+            Expect("内核·承重孙档位", decision.Tier, SuccessionKernel.TierDescendant);
+        }
+
+        private static void Kernel_兄弟先于侄()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            KingdomCandidate brother = King(30L, Sibling(1L, 2L, 30L), 2, 1, true);
+            KingdomCandidate nephew = King(31L, Nephew(1L, 2L, 30L, 31L), 2, 1, true);
+            request.Candidates = new List<KingdomCandidate> { nephew, brother };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·兄弟先于侄", decision.KingId, 30L);
+            Expect("内核·兄弟档位", decision.Tier, SuccessionKernel.TierSibling);
+        }
+
+        private static void Kernel_兄弟档先兄后弟()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            KingdomCandidate younger = King(41L, Sibling(1L, 2L, 41L), 2, 2, true);
+            KingdomCandidate elder = King(40L, Sibling(1L, 2L, 40L), 2, 1, true);
+            request.Candidates = new List<KingdomCandidate> { younger, elder };
+
+            Expect("内核·兄弟档先兄后弟", SuccessionKernel.SelectKing(request).KingId, 40L);
+        }
+
+        private static void Kernel_堂亲与其他宗亲()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            KingdomCandidate cousin = King(50L, Cousin(1L, 2L, 9L, 3L, 50L), 2, 1, true);
+            KingdomCandidate uncle = King(51L, Collateral(1L, 3, 1, new long[] { 1L, 2L, 9L, 4L, 51L }), 2, 1, true);
+            request.Candidates = new List<KingdomCandidate> { uncle, cousin };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·堂亲压更远宗亲", decision.KingId, 50L);
+            Expect("内核·堂亲档位", decision.Tier, SuccessionKernel.TierCousin);
+        }
+
+        private static void Kernel_女性不进男系正常档()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.Candidates = new List<KingdomCandidate>
+            {
+                King(60L, Child(1L, 60L), 1, 1, true, true)
+            };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·男系法度不立女", (long)decision.Outcome, (long)KingdomOutcome.Pending);
+        }
+
+        private static void Kernel_平权法度女性可继()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.Gender = GenderLaw.Equal;
+            request.Candidates = new List<KingdomCandidate>
+            {
+                King(61L, Child(1L, 61L), 2, 1, true, false),
+                King(62L, Child(1L, 62L), 1, 2, true, true)
+            };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·平权法度女性可继", decision.KingId, 62L);
+        }
+
+        private static void Kernel_一生一次即位()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.ReignedIds = new List<long> { 70L };
+            request.Candidates = new List<KingdomCandidate>
+            {
+                King(70L, Child(1L, 70L), 1, 1, true),
+                King(71L, Child(1L, 71L), 2, 2, true)
+            };
+
+            Expect("内核·已即位者不再入选", SuccessionKernel.SelectKing(request).KingId, 71L);
+        }
+
+        private static void Kernel_前任本人不入选()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.Candidates = new List<KingdomCandidate>
+            {
+                King(1L, Child(1L, 1L), 1, 1, true),
+                King(72L, Child(1L, 72L), 2, 2, true)
+            };
+
+            Expect("内核·前任本人不入选", SuccessionKernel.SelectKing(request).KingId, 72L);
+        }
+
+        private static void Kernel_血亲存在时不掷群雄()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.CityCount = 5;
+            request.NonCapitalCitiesWithLeader = 3;
+            request.SchismRoll = 0.01f;
+            request.Candidates = new List<KingdomCandidate> { King(80L, Child(1L, 80L), 1, 1, true) };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·血亲不掷群雄", (long)decision.Outcome, (long)KingdomOutcome.Heir);
+        }
+
+        private static void Kernel_无血亲命中群雄()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.CityCount = 5;
+            request.NonCapitalCitiesWithLeader = 3;
+            request.SchismRoll = 0.1f;
+            request.Lords = new List<LordCandidate> { Lord(90L, 3) };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·无血亲掷中群雄", (long)decision.Outcome, (long)KingdomOutcome.Schism);
+            Check("内核·群雄不立君", !decision.HasKing);
+            Check("内核·群雄不消耗即位", !decision.ConsumesReign);
+        }
+
+        private static void Kernel_掷骰边界不命中()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.CityCount = 5;
+            request.NonCapitalCitiesWithLeader = 3;
+            request.SchismRoll = 0.25f;
+            request.SchismChance = 0.25f;
+            request.Lords = new List<LordCandidate> { Lord(91L, 4) };
+
+            Expect("内核·roll 等于概率不命中", (long)SuccessionKernel.SelectKing(request).Outcome,
+                (long)KingdomOutcome.LordReform);
+        }
+
+        private static void Kernel_读档不掷()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.CityCount = 5;
+            request.NonCapitalCitiesWithLeader = 3;
+            request.FromLoad = true;
+            request.SchismRoll = 0f;
+            request.Lords = new List<LordCandidate> { Lord(92L, 2) };
+
+            Expect("内核·读档不掷群雄", (long)SuccessionKernel.SelectKing(request).Outcome,
+                (long)KingdomOutcome.LordReform);
+        }
+
+        private static void Kernel_城数不足不裂()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.CityCount = 1;
+            request.NonCapitalCitiesWithLeader = 0;
+            request.SchismRoll = 0f;
+            request.Lords = new List<LordCandidate> { Lord(93L, 1) };
+
+            Expect("内核·单城不裂", (long)SuccessionKernel.SelectKing(request).Outcome,
+                (long)KingdomOutcome.LordReform);
+        }
+
+        private static void Kernel_无城主不裂()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.CityCount = 4;
+            request.NonCapitalCitiesWithLeader = 0;
+            request.SchismRoll = 0f;
+            request.Lords = new List<LordCandidate> { Lord(94L, 2) };
+
+            Expect("内核·非首都无城主不裂", (long)SuccessionKernel.SelectKing(request).Outcome,
+                (long)KingdomOutcome.LordReform);
+        }
+
+        private static void Kernel_领主按城数再按id()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.CityCount = 6;
+            request.NonCapitalCitiesWithLeader = 0;
+            request.Lords = new List<LordCandidate>
+            {
+                Lord(95L, 2), Lord(96L, 5), Lord(94L, 5)
+            };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·领主先比城数", decision.KingId, 94L);
+            Check("内核·领主改朝", decision.RealmChanges && decision.ConsumesReign);
+            Expect("内核·改朝新太祖", decision.FounderId, 94L);
+        }
+
+        private static void Kernel_择贤公式与平票()
+        {
+            SageCandidate sample = Sage(100L, 10, 10, 10, 10, 30);
+            Expect("内核·四维公式", SuccessionKernel.SageScore(sample), 1000L);
+
+            KingdomSuccessionRequest request = Request(1L);
+            request.CityCount = 3;
+            request.NonCapitalCitiesWithLeader = 0;
+            request.Sages = new List<SageCandidate>
+            {
+                Sage(101L, 10, 10, 10, 10, 40),
+                Sage(102L, 10, 10, 10, 10, 30),
+                Sage(103L, 10, 10, 10, 10, 30)
+            };
+
+            // 同分同总和：年龄小者先，再 id 小者。
+            Expect("内核·择贤平票取年少", SuccessionKernel.SelectKing(request).KingId, 102L);
+        }
+
+        private static void Kernel_无人可立进Pending()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.CityCount = 3;
+            request.NonCapitalCitiesWithLeader = 0;
+            request.Lords = new List<LordCandidate> { Lord(110L, 2, true) };
+            request.Sages = new List<SageCandidate> { Sage(111L, 5, 5, 5, 5, 30, true) };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·无合格男性进 Pending", (long)decision.Outcome, (long)KingdomOutcome.Pending);
+            Check("内核·Pending 不立君", !decision.HasKing);
+        }
+
+        private static void Kernel_法统迁移()
+        {
+            KingdomDecision heir = KingdomDecision.Of(KingdomOutcome.Heir, "HEIR");
+            heir.KingId = 120L;
+
+            Expect("内核·无朝首君即太祖",
+                SuccessionKernel.TransitionPolity(PolityState.None, heir).DynastyFounderId, 120L);
+            Expect("内核·继位不改太祖",
+                SuccessionKernel.TransitionPolity(PolityState.Dynastic(5L), heir).DynastyFounderId, 5L);
+
+            KingdomDecision reform = KingdomDecision.Of(KingdomOutcome.LordReform, "LORD_REFORM");
+            reform.KingId = 121L;
+            Expect("内核·改朝换太祖",
+                SuccessionKernel.TransitionPolity(PolityState.Dynastic(5L), reform).DynastyFounderId, 121L);
+        }
+
+        private static void Kernel_宗祧不认兄终弟及()
+        {
+            ChiefRequest request = ChiefRequestOf(1L);
+            request.Candidates = new List<ChiefCandidate>
+            {
+                Chief(130L, Sibling(1L, 2L, 130L), 2, 1, true),
+                Chief(131L, Nephew(1L, 2L, 130L, 131L), 2, 1, true)
+            };
+
+            ChiefDecision decision = SuccessionKernel.SelectChief(request);
+            Expect("内核·宗祧不认兄终弟及", decision.ChiefId, 131L);
+            Expect("内核·宗祧侄档", decision.Tier, SuccessionKernel.ChiefTierNephew);
+        }
+
+        private static void Kernel_宗祧女性只摄理()
+        {
+            ChiefRequest request = ChiefRequestOf(1L);
+            request.Candidates = new List<ChiefCandidate>
+            {
+                Chief(140L, Child(1L, 140L), 1, 1, true, true)
+            };
+            request.ActingCandidates = new List<long> { 141L };
+
+            ChiefDecision decision = SuccessionKernel.SelectChief(request);
+            Expect("内核·女性不为宗子", (long)decision.Outcome, (long)ChiefOutcome.Acting);
+            Expect("内核·摄理人选", decision.ActingId, 141L);
+        }
+
+        private static void Kernel_宗祧直系优先于侄()
+        {
+            ChiefRequest request = ChiefRequestOf(1L);
+            request.Candidates = new List<ChiefCandidate>
+            {
+                Chief(150L, Grandchild(1L, 10L, 150L), 2, 1, true),
+                Chief(151L, Nephew(1L, 2L, 130L, 151L), 2, 1, true)
+            };
+
+            Expect("内核·宗祧直系优先于侄", SuccessionKernel.SelectChief(request).ChiefId, 150L);
+        }
+
+        private static void Kernel_宗祧无摄理则空悬()
+        {
+            ChiefRequest request = ChiefRequestOf(1L);
+            request.Candidates = new List<ChiefCandidate>
+            {
+                Chief(160L, Sibling(1L, 2L, 160L), 2, 1, true)
+            };
+
+            Expect("内核·宗祧无摄理空悬", (long)SuccessionKernel.SelectChief(request).Outcome,
+                (long)ChiefOutcome.Vacant);
+        }
+
+        // ── 构造器 ──────────────────────────────────────────────────
+
+        private static KingdomSuccessionRequest Request(long pPreviousId)
+        {
+            KingdomSuccessionRequest request = new KingdomSuccessionRequest();
+            request.PreviousId = pPreviousId;
+            request.Gender = GenderLaw.MaleOnly;
+            request.Descent = DescentLaw.Patrilineal;
+            request.Polity = PolityState.None;
+            request.Candidates = new List<KingdomCandidate>();
+            request.Lords = new List<LordCandidate>();
+            request.Sages = new List<SageCandidate>();
+            request.ReignedIds = new List<long>();
+            request.SchismRoll = 1f;
+            return request;
+        }
+
+        private static ChiefRequest ChiefRequestOf(long pPreviousId)
+        {
+            ChiefRequest request = new ChiefRequest();
+            request.PreviousId = pPreviousId;
+            request.Gender = GenderLaw.MaleOnly;
+            request.Descent = DescentLaw.Patrilineal;
+            request.Candidates = new List<ChiefCandidate>();
+            request.ActingCandidates = new List<long>();
+            return request;
+        }
+
+        private static KingdomCandidate King(long pId, GenealogyProof pProof, int pConsort,
+            int pBirth, bool pAdult, bool pFemale = false)
+        {
+            KingdomCandidate candidate = new KingdomCandidate();
+            candidate.Id = pId;
+            candidate.Proof = pProof;
+            candidate.ConsortClass = pConsort;
+            candidate.BirthOrder = pBirth;
+            candidate.Adult = pAdult;
+            candidate.Alive = true;
+            candidate.Eligible = true;
+            candidate.InKingdom = true;
+            candidate.Female = pFemale;
+            candidate.PathConsort = new int[pProof.Path.Length];
+            candidate.PathBirthOrder = new int[pProof.Path.Length];
+            if (pProof.Path.Length > 1)
+            {
+                candidate.PathConsort[pProof.Path.Length - 1] = pConsort;
+                candidate.PathBirthOrder[pProof.Path.Length - 1] = pBirth;
+            }
+
+            return candidate;
+        }
+
+        private static ChiefCandidate Chief(long pId, GenealogyProof pProof, int pConsort,
+            int pBirth, bool pAdult, bool pFemale = false)
+        {
+            ChiefCandidate candidate = new ChiefCandidate();
+            candidate.Id = pId;
+            candidate.Proof = pProof;
+            candidate.ConsortClass = pConsort;
+            candidate.BirthOrder = pBirth;
+            candidate.Adult = pAdult;
+            candidate.Alive = true;
+            candidate.InClan = true;
+            candidate.Female = pFemale;
+            candidate.PathConsort = new int[pProof.Path.Length];
+            candidate.PathBirthOrder = new int[pProof.Path.Length];
+            if (pProof.Path.Length > 1)
+            {
+                candidate.PathConsort[pProof.Path.Length - 1] = pConsort;
+                candidate.PathBirthOrder[pProof.Path.Length - 1] = pBirth;
+            }
+
+            return candidate;
+        }
+
+        private static LordCandidate Lord(long pId, int pCities, bool pFemale = false)
+        {
+            LordCandidate lord = new LordCandidate();
+            lord.Id = pId;
+            lord.CityCount = pCities;
+            lord.Adult = true;
+            lord.Alive = true;
+            lord.Female = pFemale;
+            return lord;
+        }
+
+        private static SageCandidate Sage(long pId, int pWar, int pStew, int pDip, int pInt,
+            int pAge, bool pFemale = false)
+        {
+            SageCandidate sage = new SageCandidate();
+            sage.Id = pId;
+            sage.Warfare = pWar;
+            sage.Stewardship = pStew;
+            sage.Diplomacy = pDip;
+            sage.Intelligence = pInt;
+            sage.Age = pAge;
+            sage.Adult = true;
+            sage.Alive = true;
+            sage.InKingdom = true;
+            sage.Female = pFemale;
+            return sage;
+        }
+
+        private static GenealogyProof Child(long pRoot, long pChild)
+        {
+            return new GenealogyProof(RelationKind.Direct, pRoot, pRoot, 0, 1,
+                new[] { pRoot, pChild }, -1L);
+        }
+
+        private static GenealogyProof Grandchild(long pRoot, long pChild, long pGrandchild)
+        {
+            return new GenealogyProof(RelationKind.Direct, pRoot, pRoot, 0, 2,
+                new[] { pRoot, pChild, pGrandchild }, -1L);
+        }
+
+        private static GenealogyProof Sibling(long pRoot, long pParent, long pSibling)
+        {
+            return new GenealogyProof(RelationKind.Collateral, pRoot, pParent, 1, 1,
+                new[] { pRoot, pParent, pSibling }, -1L);
+        }
+
+        private static GenealogyProof Nephew(long pRoot, long pParent, long pSibling, long pNephew)
+        {
+            return new GenealogyProof(RelationKind.Collateral, pRoot, pParent, 1, 2,
+                new[] { pRoot, pParent, pSibling, pNephew }, -1L);
+        }
+
+        private static GenealogyProof Cousin(long pRoot, long pParent, long pGrandparent,
+            long pUncle, long pCousin)
+        {
+            return new GenealogyProof(RelationKind.Collateral, pRoot, pGrandparent, 2, 2,
+                new[] { pRoot, pParent, pGrandparent, pUncle, pCousin }, -1L);
+        }
+
+        private static GenealogyProof Collateral(long pRoot, int pUp, int pDown, long[] pPath)
+        {
+            return new GenealogyProof(RelationKind.Collateral, pRoot,
+                pPath[Math.Min(pUp, pPath.Length - 1)], pUp, pDown, pPath, -1L);
+        }
+    }
+}

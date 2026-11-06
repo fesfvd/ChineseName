@@ -246,6 +246,12 @@ internal static class KingdomLineageTab
         {
             pContainer.showTab(current);
             Refresh();
+
+            // 核查页按样稿重排成整屏卷面：原版右栏 268 宽放不下两行式行 + 三列右对齐，
+            // 所以选中这个页签就弹窗，栏里那份紧凑表留着当兜底。
+            Kingdom kingdom = SelectedMetas.selected_kingdom;
+            if (kingdom == null || KingdomLedgerWindow.IsOpen) return;
+            KingdomLedgerWindow.Open(kingdom, _content != null ? _content.transform : pTab.transform);
         });
 
         pTab.tab_elements.Clear();
@@ -616,7 +622,7 @@ internal static class KingdomLineageTab
         if (column_rect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(column_rect);
     }
 
-    private static Color MarkerColor(LedgerRow pRow)
+    internal static Color MarkerColor(LedgerRow pRow)
     {
         if (!pRow.recorded) return ClanPanelUi.MutedColor;
         if (pRow.isFirst) return ClanPanelUi.GoldColor;
@@ -633,7 +639,7 @@ internal static class KingdomLineageTab
     }
 
     /// <summary>开国给王冠、断代/改朝给战争图标，其余行空着——但每一行都占同一格图标槽。</summary>
-    private static string RowIcon(LedgerRow pRow)
+    internal static string RowIcon(LedgerRow pRow)
     {
         if (pRow == null || !pRow.recorded) return null;
         if (pRow.isFirst) return "ui/Icons/iconKings";

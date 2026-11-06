@@ -211,5 +211,6 @@
 - [x] **U51 家谱改族谱同款并覆盖原版入口**：`KinWindow` 已改用 `ClanLineageNode` 卡片（80×104）、左栏竖排世次、`UiWindow.OpenCardDesign` 设计单位定尺；原版家谱页由 `KinWindow.TakeOver` 接管（D57）。
 - [x] **U52 宗子表排除女性**：`SUCCESSION_SPEC.md` 第三节补「摄理与宗子分开记」；女性由原版回退选出时只写 `DataS.acting_chiefs`（不碰 `last_chief_*` 与宗子流水），历代表排除并重排序号，摄理不触发五服别族（D58）；推演 4 条（`Tools/ledger-sim/ActingChiefCases.cs`）。
 - [ ] **U53 原版事件接管排查**：截图里 `安全模式` 开着，先查是没触发还是触发了没入账。
+- [done] **U54 历代宗子 / 传承核查整屏化（D59）**：两页从原版 268 宽右栏搬到 720×840 设计单位整屏窗（`ClanChiefsWindow`、`KingdomLedgerWindow`、`UiSeal` 朱印），页签一点即开；数据仍走 `past_chiefs`−`acting_chiefs` 与 `LineageReport`，新增 17 个本地化键。待实机。
 
-最新全量（2026-11-06，D58 之后）：build 0 error / 0 warning（整树口径）；推演 **784 通过 / 0 失败**；账本 **60 用例 / 1455 断言 / 0 失败**；资源 437 词库 / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **136** 键。本轮未运行游戏（须重启才重编 DLL）。
+最新全量（2026-11-06，D59 之后）：build 0 error / 0 warning（整树口径）；推演 **784 通过 / 0 失败**；账本 **60 用例 / 1455 断言 / 0 失败**；资源 445 词库 / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **153** 键。本轮未运行游戏（须重启才重编 DLL）。

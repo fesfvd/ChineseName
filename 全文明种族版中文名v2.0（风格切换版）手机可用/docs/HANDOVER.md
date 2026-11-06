@@ -925,3 +925,10 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - 现在 `on_chief_set` 见女性只写 `DataS.acting_chiefs`（`ActingChiefs.Append`，30 条上限）就返回，宗祧锚点停在最近一位合法宗子；`ClanHistoryTab` 按这份流水跳过该行并重排序号，只有摄理者时给空态；`ClanBranchSplitPatch` 遇女性不分宗。
 - 推演：`ActingChiefs` 在 `Code/Lineage/PatriarchalTypes.cs`（已链进 ledger-sim），新增 4 条用例；账本 **60 用例 / 1455 断言**。
 - 未实机：重启游戏后看「历代宗子」表里是否不再出现「妹 / 姐」这类摄理者，且序号连续。
+## 17. 历代宗子 / 传承核查改成整屏窗（D59，2026-11-06）
+
+- 两页都从「原版窗口 268 宽右栏」搬到独立的 720×840 设计单位整屏窗（`UiWindow.OpenCardDesign`，等比缩放），页签一点就开，关掉后页签栏里仍留入口。
+- 新增 `Code/UI/ClanChiefsWindow.cs`（宗谱卡 + 页签行 + 世次右列 + 定位图钉）、`Code/UI/KingdomLedgerWindow.cs`（卷首汉字统计 + 三名列表头 + 两行式行可展开在位纪略 + 金底导出条）、`Code/UI/Kit/UiSeal.cs`（朱印「宗正之印」，2×2 字序右列先读）。
+- 未新算数据：宗子仍按 `past_chiefs` − `acting_chiefs`（D58）；核查仍走 `LineageReport.Build`，图标与标记色复用 `KingdomLineageTab.RowIcon/MarkerColor`（两者放宽为 `internal static`）。
+- 新增 17 个本地化键（`cn_seal_clan`、`cn_chiefs_*`、`cn_ledger_*`），双语各 153 键；`run-checks.ps1` 退出 0，build 0 error / 0 warning。
+- 未实机：重启后看 ①点「历代宗子」是否直接整屏开窗 ②行内「世次」与图钉是否对齐 ③核查行能否展开在位纪略 ④导出条是否真把文本写进存档目录。

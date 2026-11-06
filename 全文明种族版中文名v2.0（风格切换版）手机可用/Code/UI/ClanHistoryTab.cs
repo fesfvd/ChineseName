@@ -594,6 +594,13 @@ internal static class ClanHistoryTab
         Refresh();
         // 点「世系图」就是要看那张图：直接弹整屏窗口，而不是让人先看见一栏缩略。
         if (pTree && !ClanLineageWindow.IsOpen) OpenTreeWindow(-1L);
+
+        // 「历代宗子」同理：样稿那种宗谱卡 + 页签 + 整幅列表的卷面，在这 268 宽的栏里排不出来。
+        if (!pTree && !ClanChiefsWindow.IsOpen && _content != null)
+        {
+            Clan clan = SelectedMetas.selected_clan;
+            if (clan != null && clan.data != null) ClanChiefsWindow.Open(clan, _content.transform);
+        }
     }
 
     // ------------------------------------------------------------ 数据
@@ -872,7 +879,7 @@ internal static class ClanHistoryTab
         button.targetGraphic = icon;
     }
 
-    private static void OpenActor(long pId)
+    internal static void OpenActor(long pId)
     {
         Actor actor = ClanLineageCanvas.Live(pId);
         if (actor == null) return;
@@ -882,7 +889,7 @@ internal static class ClanHistoryTab
         ScrollWindow.showWindow("unit");
     }
 
-    private static int GetFounderGeneration(Clan pClan)
+    internal static int GetFounderGeneration(Clan pClan)
     {
         pClan.data.get(DataS.founder_generation, out int generation, 0);
         if (generation > 0) return generation;
@@ -892,7 +899,7 @@ internal static class ClanHistoryTab
             ? founder.generation : 0;
     }
 
-    private static int LookupGeneration(Clan pClan, long pId, Actor pActor)
+    internal static int LookupGeneration(Clan pClan, long pId, Actor pActor)
     {
         pClan.data.get(DataS.chief_generations, out string raw, string.Empty);
         if (!string.IsNullOrEmpty(raw))
@@ -917,7 +924,7 @@ internal static class ClanHistoryTab
     /// 从宗子关系流水里取「这位宗子与前一位的关系」。查不到就返回空串，由调用方
     /// 换成破折号——不猜、也不拿现任的关系去顶替：人一旦销毁，关系就补算不出来了。
     /// </summary>
-    private static string LookupRelation(Clan pClan, long pId)
+    internal static string LookupRelation(Clan pClan, long pId)
     {
         if (pClan == null || pClan.data == null) return string.Empty;
 
@@ -940,7 +947,7 @@ internal static class ClanHistoryTab
     }
 
     /// <summary>关系未记录时的占位：破折号，比「未知」更像「这里本该有字」。</summary>
-    private static string UnknownRelation()
+    internal static string UnknownRelation()
     {
         return ClanLineageCanvas.L("cn_clan_history_relation_unknown", "—");
     }
@@ -1023,7 +1030,7 @@ internal static class ClanHistoryTab
     }
 
     /// <summary>相对本族始祖的世数，只描述代际，不把历任宗子一律称作祖先。</summary>
-    private static string GenerationTitle(int pGeneration)
+    internal static string GenerationTitle(int pGeneration)
     {
         if (pGeneration <= 0) return string.Empty;
         if (pGeneration == 1) return ClanLineageCanvas.L("cn_clan_history_founder", "始祖");

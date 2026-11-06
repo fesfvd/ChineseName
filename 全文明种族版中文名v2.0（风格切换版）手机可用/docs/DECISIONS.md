@@ -1060,3 +1060,20 @@
 - `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS。
 - `dotnet run --project Tools/ledger-sim/LedgerSim.csproj`：`RESULT 60 cases, 1455 assertions, 0 failures`。
 - 未实机（需重启游戏重编 dll）。
+## D59 「历代宗子」「传承核查」改为设计单位整屏窗（2026-11-06）
+
+用户要求（m08948）：「继续复刻这两个页面的UI」。样稿 m08947 并排两张 1162×596：左「历代宗子」、右「琉璃甸国 · 传承核查」。
+
+- **为什么另开窗**：这两页原来挤在原版窗口右栏（宽约 268），样稿的版式是整屏卷面——金框「宗谱」卡在上、页签行横排、行内左姓名右世次、卷首一行统计横跨整页。栏宽里无论怎么排都到不了样稿，所以照 D57 的 `KinWindow` 与 `Code/UI/ChronicleWindow.cs` 的既有范式，改用 `UiWindow.OpenCardDesign(anchor, title, 720f, 840f, onClose)`：720×840 设计单位、等比缩放、页签点击即开、关掉后页签栏里仍留入口按钮。
+- **设计单位而不是屏幕单位**：`OpenCardDesign` 把内容区 `localScale = designScale`，内饰一律按样稿坐标写死；`ClanScrollList.Create(..., reserved: 列表顶部 + 页脚高 + 4)` 再 `UiKit.TopLeft` 定高——不传 `reserved` 它会按 source 高度铺满，页脚就会被顶开。
+- **朱印**：新增 `Code/UI/Kit/UiSeal.cs`，双线方框 + 2×2 朱字（字序 `row = i % 2`、`col = 1 - i / 2`，右列自上而下再左列），「宗正之印」读作右上→右下→左上→左下。
+- **数据不新算**：历代宗子仍读 `clan.data.past_chiefs` 减去 `DataS.acting_chiefs`（D58 的口径），世代称谓沿用 `ClanHistoryTab.GenerationTitle/LookupGeneration/LookupRelation`；传承核查仍走 `LineageReport.Build` 的 `LedgerRow`，图标与标记色复用 `KingdomLineageTab.RowIcon/MarkerColor`。为此把两处 `private static` 放宽成 `internal static`，不改逻辑。
+- **行内交互沿用旧页**：宗子行点姓名 → `ClanHistoryTab.OpenActor(id)`；核查行点整行 → 展开在位纪略（`ReignStatsText` 四行），`HashSet<string>` 键 `toId|year|index`，重绘时 `Render(false)` 不重置滚动。
+- **不新增数据键**：页签/页脚文案走 17 个新本地化键（`cn_seal_clan`、`cn_chiefs_*`、`cn_ledger_*`），双语各 153 键、键集合一致。
+
+### 验证（D59）
+
+- `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS。
+- `Tools/scripts/run-checks.ps1` 退出 0：mod-copies OK、推演 784、账本 60 用例 1455 断言、资源 445 词库/42 文件/604 生成器、架构 0、双语各 153。
+- 版式预览（非实机）：`C:/Users/lz/AppData/Local/Temp/cnprobe/m3prev.py` 按本窗常量重绘两窗并排 → `m3/preview.png`。
+- 未实机（需重启游戏重编 dll）。

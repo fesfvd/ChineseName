@@ -134,5 +134,22 @@
   "cn_lineage_legend_royal": "君統",
   "cn_lineage_legend_major": "大宗",
   "cn_lineage_legend_minor": "小宗",
-  "cn_lineage_legend_fold": "折疊"
+  "cn_lineage_legend_fold": "折疊",
+  "cn_seal_clan": "宗正之印",
+  "cn_chiefs_title": "歷代宗子",
+  "cn_chiefs_footer": "宗祧不立女 · 攝理者不入此表",
+  "cn_chiefs_card_founder": "始祖 · {0}",
+  "cn_chiefs_card_followers": "已記錄 {0} 人 · 傳 {1} 世 · 現任宗子 {2}",
+  "cn_chiefs_card_counts": "宗子 {0} 任 · 攝理 {1} 任",
+  "cn_chiefs_unknown_founder": "未記錄",
+  "cn_chiefs_vacant": "虛位",
+  "cn_ledger_title": "傳承核查",
+  "cn_ledger_head": "{0} 任 · {1} 世 · {2} 年",
+  "cn_ledger_header_name": "國王 · 在位",
+  "cn_ledger_header_regnal": "名號",
+  "cn_ledger_header_relation": "與前任關係",
+  "cn_ledger_overview": "傳承概況",
+  "cn_ledger_export": "匯出文字",
+  "cn_ledger_export_hint": "寫入存檔目錄",
+  "cn_ledger_empty": "尚無繼位記錄"
 }

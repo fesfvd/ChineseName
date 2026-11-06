@@ -9,25 +9,31 @@ using UnityEngine.UI;
 namespace Chinese_Name.ui
 {
     /// <summary>
-    /// 本纪：整屏卷轴，一任一卷，卷内按年编次。
+    /// 本纪：卷轴，一任一卷，卷内按年编次。
     ///
     /// 与「传承核查」同源（都读 LineageReport.Build），但定位不同：那一页是核对用的简表，
     /// 这里是可以读的史传——卷首有国号、世系、总数，卷内是逐年记事，附卷收权领与无记录者。
     /// 不画朱印（用户 m06845 明确不要），卷面只靠标题、金线与留白分层。
     ///
-    /// 复用 UiWindow 的壳与 ClanScrollList 的滚动结构，本文件只做三件事：
-    /// 卷首统计、卷次排版、展开/收起/标注/导出四个开关。
+    /// 版式按 D66/D67（Q6/Q7/Q8/Q24/Q25）：定尺 960×880 设计单位、等比缩放，不再铺满画布；
+    /// 一任的标题行必须是「庙号+谥号+年号+姓名」；共祖/谱系注文各占一行，与编年行分道；
+    /// 一行只写一条，正文字号不超过原版 9 号。
     /// </summary>
     internal sealed class ChronicleWindow : MonoBehaviour
     {
-        private const float HeadHeight = 64f;
+        // ── 设计单位（960×880 母本，见 docs/demo 的卷面尺寸）
+        private const float DesignWidth = 960f;
+        private const float DesignHeight = 880f;
+
+        private const float HeadHeight = 82f;
         private const float ToolsHeight = 20f;
         private const float SectionHeight = 22f;
-        private const float VolumeHeight = 26f;
-        private const float SummaryHeight = 16f;
-        private const float EventHeight = 16f;
-        private const float AnnotHeight = 18f;
+        private const float VolumeHeight = 24f;
+        private const float DetailLineHeight = 16f;
+        private const float EventHeight = 20f;
+        private const float AnnotHeight = 16f;
         private const float Indent = 30f;
+        private const float ReignWidth = 190f;
 
         private static readonly Color BandColor = new Color(0f, 0f, 0f, 0.14f);
         private static readonly Color EventColor = new Color(0.90f, 0.87f, 0.78f, 1f);
@@ -58,7 +64,9 @@ namespace Chinese_Name.ui
                 Close();
             }
 
-            UiWindow window = UiWindow.Open(pAnchor, Title(pKingdom), delegate { _instance = null; });
+            // 定尺窗：设计单位 960×880，按画布等比缩放（Q6）。原先铺满画布，字被拉得极小。
+            UiWindow window = UiWindow.OpenCardDesign(pAnchor, Title(pKingdom), DesignWidth, DesignHeight,
+                delegate { _instance = null; });
             if (window == null) return;
 
             ChronicleWindow shell = window.gameObject.AddComponent<ChronicleWindow>();
@@ -89,41 +97,40 @@ namespace Chinese_Name.ui
         {
             float width = _window.ContentWidth;
 
-            // 卷首：大字国号与「本纪」，右上角卷数，下面一行统计。
-            Text head = UiKit.AnchoredText(_window.Content, string.Empty, UiPalette.TitleSize + 3,
-                TextAnchor.MiddleLeft, UiPalette.Gold, 2f, 0f, width - 90f, 26f);
+            Text head = UiKit.AnchoredText(_window.Content, string.Empty, UiPalette.TitleSize,
+                TextAnchor.MiddleLeft, UiPalette.Gold, 2f, -6f, width - 90f, 20f);
             head.name = "cn_chronicle_head";
 
             Text extent = UiKit.AnchoredText(_window.Content, string.Empty, UiPalette.DetailSize,
-                TextAnchor.MiddleRight, UiPalette.Muted, 0f, 2f, width, 20f);
+                TextAnchor.MiddleRight, UiPalette.Muted, 0f, -6f, width, 20f);
             extent.name = "cn_chronicle_extent";
 
             Text stats = UiKit.AnchoredText(_window.Content, string.Empty, UiPalette.DetailSize,
-                TextAnchor.MiddleLeft, UiPalette.Muted, 2f, 26f, width - 4f, UiPalette.DetailLine);
+                TextAnchor.MiddleLeft, UiPalette.Muted, 2f, -28f, width - 4f, DetailLineHeight);
             stats.name = "cn_chronicle_stats";
 
-            UiKit.Hairline(_window.Content, 2f, 43f, width - 4f, UiPalette.Rule);
-
-            // 四个开关贴右：展开全卷 / 收起 / 标注 / 导出本纪。
+            // 四个开关贴右，与统计行同一带；底线在 60，列表从 82 起。
             float exportWidth = 66f;
             float annotateWidth = 50f;
             float collapseWidth = 46f;
             float expandWidth = 62f;
             float x = width - exportWidth;
             UiKit.Plate(_window.Content, "cn_chronicle_export", L("cn_chronicle_export", "导出本纪"),
-                x, 45f, exportWidth, ToolsHeight, Export, UiPalette.Gold, UiPalette.DetailSize);
+                x, 44f, exportWidth, ToolsHeight, Export, UiPalette.Gold, UiPalette.DetailSize);
 
             x -= annotateWidth + 4f;
             UiKit.Plate(_window.Content, "cn_chronicle_annotate", L("cn_chronicle_annotate", "标注"),
-                x, 45f, annotateWidth, ToolsHeight, ToggleAnnotate, UiPalette.Text, UiPalette.DetailSize);
+                x, 44f, annotateWidth, ToolsHeight, ToggleAnnotate, UiPalette.Text, UiPalette.DetailSize);
 
             x -= collapseWidth + 4f;
             UiKit.Plate(_window.Content, "cn_chronicle_collapse", L("cn_chronicle_collapse", "收起"),
-                x, 45f, collapseWidth, ToolsHeight, CollapseAll, UiPalette.Text, UiPalette.DetailSize);
+                x, 44f, collapseWidth, ToolsHeight, CollapseAll, UiPalette.Text, UiPalette.DetailSize);
 
             x -= expandWidth + 4f;
             UiKit.Plate(_window.Content, "cn_chronicle_expand", L("cn_chronicle_expand", "展开全卷"),
-                x, 45f, expandWidth, ToolsHeight, ExpandAll, UiPalette.Text, UiPalette.DetailSize);
+                x, 44f, expandWidth, ToolsHeight, ExpandAll, UiPalette.Text, UiPalette.DetailSize);
+
+            UiKit.Hairline(_window.Content, 2f, 68f, width - 4f, UiPalette.Rule);
 
             _scroll = ClanScrollList.Create(_window.Content, _window.Content, width, HeadHeight, 1f,
                 "cn_chronicle_scroll");
@@ -225,60 +232,89 @@ namespace Chinese_Name.ui
             UiKit.Hairline(row, 2f, SectionHeight - 1f, pWidth - 4f, UiPalette.RuleDim);
         }
 
+        /// <summary>
+        /// 一任。版面自上而下四段，谁也不压谁（Q8）：
+        /// ① 卷次 + 古制称谓 + 在位区间（一行一条）；
+        /// ② 谱系注文（共祖、前任一线、继任一线）各占一行；
+        /// ③ 编年（展开时）逐年一行；
+        /// ④ 谥法注（标注开关打开时）单独一行。
+        /// </summary>
         private void AddVolume(Transform pParent, float pWidth, LedgerRow pRow, bool pAnnex)
         {
-            bool open = _expand_all || (pRow.recorded && _open.Contains(Key(pRow)));
+            string key = Key(pRow);
+            bool open = _expand_all || (pRow.recorded && _open.Contains(key));
+
+            string[] notes = DetailLines(pRow);
             int events = open && pRow.events != null ? pRow.events.Count : 0;
             bool has_annot = _annotate && !string.IsNullOrEmpty(pRow.posthumousReason);
 
-            float height = VolumeHeight + SummaryHeight + events * EventHeight + (has_annot ? AnnotHeight : 0f);
-            string key = Key(pRow);
+            float height = VolumeHeight + notes.Length * DetailLineHeight + events * EventHeight
+                           + (has_annot ? AnnotHeight : 0f);
 
             RectTransform row = Row(pParent, pWidth, height, BandColor, pRow.recorded
                 ? (UnityAction)delegate { Toggle(key); }
                 : null);
 
-            // 卷次（竖排的「一世」）+ 名号 + 在位年，右端是继位关系。
+            // ① 卷次 + 称谓 + 在位：称谓必带姓名（Q7），年号、庙号、谥号同时可见（Q20）。
             UiKit.AnchoredText(row, ChronicleText.Volume(pRow.generationKnown ? pRow.generation : 0),
                 UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Muted, 2f, 0f, 24f, VolumeHeight);
 
-            Text regnal = UiKit.AnchoredText(row, string.IsNullOrEmpty(pRow.regnal) ? pRow.toName : pRow.regnal,
-                UiPalette.BodySize, TextAnchor.MiddleLeft,
-                pRow.reigning ? UiPalette.Gold : UiPalette.Text, 28f, 0f, pWidth - 200f, VolumeHeight);
-            regnal.horizontalOverflow = HorizontalWrapMode.Overflow;
+            Text style = UiKit.AnchoredText(row, pRow.Style, UiPalette.BodySize, TextAnchor.MiddleLeft,
+                pRow.reigning ? UiPalette.Gold : UiPalette.Text, 28f, 0f, pWidth - ReignWidth - 34f, VolumeHeight);
+            style.horizontalOverflow = HorizontalWrapMode.Overflow;
 
             Text reign = UiKit.AnchoredText(row, pRow.ReignText, UiPalette.DetailSize, TextAnchor.MiddleRight,
-                UiPalette.Muted, pWidth - 156f, 0f, 154f, VolumeHeight);
+                UiPalette.Muted, pWidth - ReignWidth - 4f, 0f, ReignWidth, VolumeHeight);
             reign.horizontalOverflow = HorizontalWrapMode.Overflow;
 
-            string summary = string.IsNullOrEmpty(pRow.detail) ? pRow.brief : pRow.detail;
-            UiKit.AnchoredText(row, summary ?? string.Empty, UiPalette.DetailSize, TextAnchor.MiddleLeft,
-                UiPalette.Muted, Indent, VolumeHeight - 2f, pWidth - Indent - 8f, SummaryHeight);
+            float y = VolumeHeight;
 
-            if (events > 0)
+            // ② 谱系注文：一行一条（旧版把整段多行文本塞进 16 高，压到编年行上）。
+            for (int i = 0; i < notes.Length; i++)
             {
-                for (int i = 0; i < pRow.events.Count; i++)
-                {
-                    ReignEvent entry = pRow.events[i];
-                    string label = ChronicleText.YearLabel(entry.year, pRow.year);
-                    RectTransform line = Row(row, pWidth - Indent - 4f, EventHeight, Color.clear, null);
-                    RectTransform lineRect = line;
-                    UiKit.TopLeft(lineRect, Indent, VolumeHeight + SummaryHeight + i * EventHeight,
-                        pWidth - Indent - 4f, EventHeight);
-
-                    UiKit.AnchoredText(line, label, UiPalette.NoteSize, TextAnchor.MiddleLeft,
-                        UiPalette.Hint, 2f, 0f, 44f, EventHeight);
-                    UiKit.AnchoredText(line, entry.text, UiPalette.DetailSize, TextAnchor.MiddleLeft,
-                        EventColor, 50f, 0f, pWidth - Indent - 58f, EventHeight);
-                }
+                UiKit.AnchoredText(row, notes[i], UiPalette.DetailSize, TextAnchor.MiddleLeft,
+                    UiPalette.Muted, Indent, -y, pWidth - Indent - 8f, DetailLineHeight);
+                y += DetailLineHeight;
             }
 
+            // ③ 编年：左列纪年、右列记事，一年一行。
+            for (int i = 0; i < events; i++)
+            {
+                ReignEvent entry = pRow.events[i];
+                RectTransform line = Row(row, pWidth - Indent - 4f, EventHeight, Color.clear, null);
+                UiKit.TopLeft(line, Indent, y, pWidth - Indent - 4f, EventHeight);
+
+                UiKit.AnchoredText(line, ChronicleText.YearLabel(entry.year, pRow.year), UiPalette.NoteSize,
+                    TextAnchor.MiddleLeft, UiPalette.Hint, 2f, 0f, 44f, EventHeight);
+                UiKit.AnchoredText(line, entry.text, UiPalette.BodySize, TextAnchor.MiddleLeft,
+                    EventColor, 50f, 0f, pWidth - Indent - 58f, EventHeight);
+
+                y += EventHeight;
+            }
+
+            // ④ 谥法注。
             if (has_annot)
             {
-                float y = VolumeHeight + SummaryHeight + events * EventHeight;
                 UiKit.AnchoredText(row, ChronicleText.Posthumous(pRow.posthumousReason), UiPalette.NoteSize,
-                    TextAnchor.MiddleLeft, UiPalette.Hint, Indent, y, pWidth - Indent - 8f, AnnotHeight);
+                    TextAnchor.MiddleLeft, UiPalette.Hint, Indent, -y, pWidth - Indent - 8f, AnnotHeight);
             }
+        }
+
+        /// <summary>谱系注文拆行：detail 里用「\n」分了共祖、前任一线、继任一线三段。</summary>
+        private static string[] DetailLines(LedgerRow pRow)
+        {
+            string text = string.IsNullOrEmpty(pRow.detail) ? pRow.brief : pRow.detail;
+            if (string.IsNullOrEmpty(text)) return new string[0];
+
+            string[] raw = text.Split('\n');
+            List<string> lines = new List<string>(raw.Length);
+            for (int i = 0; i < raw.Length; i++)
+            {
+                string line = raw[i].Trim();
+                if (line.Length > 0) lines.Add(line);
+            }
+
+            return lines.ToArray();
         }
 
         private void Toggle(string pKey)

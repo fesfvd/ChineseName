@@ -227,6 +227,7 @@
 - [x] **U65 单行文本按列宽降级（D70）**：新增 `Code/UI/Kit/UiTextFit.cs`（`Estimate`/`Fit`/`Truncate`，CJK 1 字宽、ASCII 0.55，不用 `Text.preferredWidth`）；核查页帝系走 `Fit(StyleText, StyleShort, style_width, BodySize)`、承继列与页脚概况右值同改、三处 `Overflow`→`Wrap`；历代宗子姓名列同改（摄理行前面的「摄理 · 」也算进宽度）；摄理提示语改图例口径（`cn_clan_history_acting_note`「「摄理」＝摄政 · 不占宗子序号」，简繁各一）。新增 `Tools/ledger-sim/TextFitCases.cs` 四条用例并链进 LedgerSim。待实机。
 
 - [x] **U66 宪法 v1.3 封版（D71）**：国除改为改朝（本国男性领主继统 + 改国号）、嫡庶定谳（首位正式伴侣，三条同时满足）、幼主优先、王位与宗祧分离、全国无男才女性摄政、分宗改事件驱动；5.4.3 / 7.7.3 / 9.4.4 三条「可以灭亡」作废，新增 `## 11.9`。`AGENTS.md` 不变量 5/9 与 `SUCCESSION_SPEC.md` 候选池同步。
+- [x] **U68 宪法 v1.4：无血亲举国择贤（D72）**：11.9.1(5) 改为「血亲 → 男性领主改朝 → 举国择贤（四维）改朝 → `SuccessionPending`」，女性摄政不再作王位兜底；新增 11.10（`score = 30×战争 + 30×管理 + 25×外交 + 15×智略`，平票 总和→年龄小→id 小）；平权法度女性可为太祖；`AGENTS.md` 三处同步。待实现（P2 的 L8 档）。
 - [ ] **U67 继承内核实现（P1–P6）**：KinIndex 与证据层 → 纯规则 Kernel → 王位接管 → 宗祧与分宗 → Ledger/ViewModel → UI/性能。最高风险是 P3 接管 `KingdomBehCheckKing.execute`（无王分支），可先留总开关。
 
 最新全量（2026-11-06，D71）：build 0 error / 0 warning（整树口径）；推演 **800 通过 / 0 失败**；账本 **64 用例 / 1468 断言 / 0 失败**；资源 **451 词库** / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **149** 键。D71 只改规则文档、无代码改动；本轮未运行游戏（须重启才重编 DLL）。

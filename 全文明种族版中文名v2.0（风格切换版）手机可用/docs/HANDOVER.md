@@ -1059,3 +1059,16 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 | 未做 | 一行代码没动；宪法 11.9.5 标 ⬜，实现按 `docs/DESIGN_LINEAGE_KERNEL.md` P1–P6。 |
 | 待裁决 | 精灵女性改朝能否为太祖；`SuccessionPending` 重试限频。 |
 | 验证 | 仅文档；无代码改动，未跑 run-checks。 |
+
+## 31. 无血亲时举国择贤（D72，2026-11-06）
+
+| 项 | 内容 |
+| --- | --- |
+| 触发 | 用户裁决「从王国里择贤而立，四维属性公式」；原「全国无男才女性摄政」退场。 |
+| 宪法 | 1.3 → 1.4；11.9.1(5) 重写为「血亲 → 男性领主改朝 → 举国择贤改朝 → Pending」；新增 11.10；5.4.3 / 9.4.4 残留改择贤；附录 B、C 同步。 |
+| 公式 | `30×warfare + 30×stewardship + 25×diplomacy + 15×intelligence`，取 `Actor.stats`，整数无骰；平票 总和→年龄小→id 小。 |
+| 候选池 | 举国存活成年男性文明成员，排除前任本人与 `reigned_ids`；`GenderLaw.Equal` 不限性别。 |
+| 原版对照 | `ActorTool.attributeDice` 只加三维且掷两次随机（`ai/ActorTool.cs:331`），故不复用。 |
+| Provisional | 王位路径不再产生；旧档遗留按 9.4 转 Dynastic。 |
+| 未做 | 一行代码没动；11.10.7 ⬜，落点 P2 `SelectKing` 的 L8 档。 |
+| 验证 | 仅文档；无代码改动，未跑 run-checks。 |

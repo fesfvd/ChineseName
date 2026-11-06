@@ -87,7 +87,7 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 立族     ClanFoundingPatch 成年无族：归宗 → 入别支 → 别子立族（原版只处理统治者）
 继承     KingdomSuccessionPatch / ClanSuccessionPatch
          → LineageRanker → LineageRuleCore（纯规则）
-绝嗣     若无血亲 → 本国男性领主改朝（改国号）→ 全国无男才女性摄政 → SuccessionPending
+绝嗣     若无血亲 → 本国男性领主改朝（改国号）→ 无合格男性领主则举国择贤（四维）改朝 → SuccessionPending
          不允许再回退原版「诸城自立」，也不允许国除销毁（宪法 11.9）
 规模     ClanSizePatch     24 / 48 / 96，无特质兜底 48
 ```
@@ -98,11 +98,11 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 2. **同族同姓**：任何 `setClan` 到有族姓的氏族，姓氏必须被族姓覆盖。
 3. **族姓由始祖定**：只能从 `founder_actor_id` / 宗子 / 成员顺序推导一次，之后写死在 `chinese_clan_surname`。**禁止**再按「列表第一个成员」实时取。
 4. **继承共用核心、区分用途**：两边都走 `LineageRuleCore`，按 D22 区分君统（`Kingship`）与宗祧（`ClanHeadship`），不得误改为完全相同档位；皇家氏族同步例外按 D21。合格子女不得被成年远亲越过，详细档位以规则代码与规格为准。
-5. **继承由内核决定，不回退原版**：`getKingFromRoyalClan` / `getNextChief` 的 prefix 在候选为 null 时**不得**返回 `true` 让原版兜底（原版会跳过全部 patch 直接 `setKing`）。必须交给内核按宪法 11.9 出决定：无血亲 → 男性领主改朝 → 全国无男才女性摄政 → `SuccessionPending`（保王国、不裂国、不国除）。
+5. **继承由内核决定，不回退原版**：`getKingFromRoyalClan` / `getNextChief` 的 prefix 在候选为 null 时**不得**返回 `true` 让原版兜底（原版会跳过全部 patch 直接 `setKing`）。必须交给内核按宪法 11.9 出决定：无血亲 → 男性领主改朝 → 举国择贤（四维：战争/管理/外交/智略）改朝 → `SuccessionPending`（保王国、不裂国、不国除）。
 6. **数据键只能来自 `DataS`**：拼字符串迟早拼错，而且没法全局搜。
 7. **补丁必须幂等**：`Initialize()` 可能被重复调用（Reload），不要在里面叠加状态。
 8. **族属按种族**：父系随父、母系随母；只有平权种族（精灵）按法理层级选边。出生与一岁结算必须共用 `ResolveLineParent`。
-9. **绝嗣不裂国、不国除**：族内无人时不得返回 null 让原版诸城自立，也不得销毁王国。由内核按宪法 11.9 处理（血亲 → 男性领主改朝 → 全国无男才女性摄政 → `SuccessionPending`）。`ExtinctionFinder` 只作证据来源（女系后代、城主池），不再作生产决定者。
+9. **绝嗣不裂国、不国除**：族内无人时不得返回 null 让原版诸城自立，也不得销毁王国。由内核按宪法 11.9 处理（血亲 → 男性领主改朝 → 举国择贤改朝 → `SuccessionPending`）。`ExtinctionFinder` 只作证据来源（女系后代、城主池），不再作生产决定者。
 
 ## 六、Harmony 约定
 

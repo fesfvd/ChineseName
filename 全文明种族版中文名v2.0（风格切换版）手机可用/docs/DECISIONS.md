@@ -1336,3 +1336,26 @@ Q10/Q16 是同一件事的两面：范围（上下两代）用户已经定死不
 **保留在根目录的**：`BACKLOG.md`（进度）、`ISSUES_2026-11-06.md`（缺陷台账）、`CHECKLIST_INGAME.md`（实机清单）、`SUCCESSION_SPEC.md` / `CLAN_SPEC.md`（规格，仍被 AGENTS 引用）、`CHRONICLE_DATA.md`、`UI_DESIGN_SYSTEM.md`、`WorldBox「一米_中文名」宗法  继承内核重写方案.md`（实现主线）、`PLAN_WORD_STYLE.md`（他人 WIP）。新增 `docs/README.md` 作索引。
 
 **验证**：文档改动，未跑校验。
+
+## D75 P1：KinIndex 索引与证据层（2026-11-07）
+
+**做了什么**：新增 `Code/Lineage/KinIndex.cs`（纯 C#，545 行），把「谁是某人的合法子女」「这个孩子排行第几」「这条亲子关系有多可信」「父槽与生死什么时候变的」「从某人上溯到根的最短路径」五件事一次建好、按版本缓存；`GenealogyRepository` 的 `Prove` / `LegalChildren` 改走索引，并新增 `Normalize` 做完整路径校验。规则、接管点、账本格式一行没改。
+
+**为什么先做它（而不是先写 Elector）**：继位与分宗每次判定都要反复回答上面五个问题，旧实现的代价是——`KinshipCore.TryGetChildIds` 线性扫全图（O(N)）、`GenealogyRepository.Prove` 对每个候选跑两遍祖先 BFS、`PatriarchalSystem.AddCandidate` 再对每个候选调 `Prove`，整体 O(N²)；N=2000 时单次继位约需四百万次字典操作，而且每次都重新分配路径数组。内核要写成纯函数、还要被属性测试反复调用，就必须先把这些问答变成查表。
+
+**关键设计**：
+- **版本号在图上，不在索引上**：`KinGraph.Revision` 由 `Set` / `Clear` 推进；`Set` 先比 `SameNode`（id/father/mother/female/birth/generation/alive/deathYear/parent1/parent2/name 全等则直接返回），所以「同内容重写」不推版本，索引也不白重建。`KinIndex.For(graph)` 用 `ConditionalWeakTable` 挂在图上，同版本返回同一实例——`GenealogyArchive.Repository` 从「每次访问都 new」变成「同版本共用一份」。
+- **证据分级只分级、不补全**：`parent1/parent2` 与 `father/mother` 不一致 → `Conflicted`；父母同 id → `Conflicted`；槽位指向图外 → `Unknown`；双亲都有节点 → `Confirmed`；只有一边 → `Estimated`。缺证据时绝不拿姓氏、氏族、同城去凑血统（方案 3.1 的硬约束）。
+- **出生序 1 基**：已知出生年在前、同年按 id、未知垫底；`BirthOrder` 取父母两边较早的一个。0 专留给 `UnknownOrder`，与宪法「世次 1 基」对齐，避免重演 D64 那种 0 基/1 基差一。
+- **epoch 单调递增**：`ParentEpoch` 只在父槽四个字段变化时 +1，`AliveEpoch` 只在 `alive/deathYear` 变化时 +1，新节点从 1 起。留给 P5 的账本增量与 P6 的视图缓存，不必再做全量比对。
+- **上溯闭包 FIFO 上限 64**：一次继位要问几十个候选的祖先链，全缓存会随游戏时长无限涨；上限 64 条、按插入序淘汰，命中率够用而内存有界。
+
+**`Normalize` 为什么必须有**：`Prove` 会按共祖拼出一条 `Path`，旧代码只在 `IsValid` 里比长度与端点。现在 `Normalize` 逐段校验边的方向（`i < up` 时子→父，`i >= up` 时父→子）与法度（父系只认 `father`），并要求 `Path[last]` 就是候选本人；任何一段不成立即降为 `Unknown`。这是给 P2 内核的输入护栏：纯函数不该信任调用方递进来的路径。
+
+**工程接线**：`Tools/sim/SuccessionSim.csproj` 显式 Link `KinIndex.cs`；`Tools/scripts/check-lineage-architecture.ps1` 的纯规则白名单加入它（禁 `UnityEngine` / `Actor` / `Kingdom` / `Clan` / `DataS.`），由架构检查与推演共同守住这条边界。
+
+**回滚方式**：把 `GenealogyArchive.Repository` 改回 `new GenealogyRepository(LineageLedger.Graph)`（`KinIndex` 不再被引用即可），行为与 D74 完全一致——`Prove` 的选路、共祖、`LivingIntermediary` 判定都没动。索引数据本身无副作用，不必清理。
+
+**没做的**：方案 3.2 里的 `living_by_kingdom` / `male_living_by_kingdom` / `leaders_by_kingdom` / `clan_members_by_provenance` / `descendants_by_root` 五个索引还没建——前四个要 `Actor` / `Kingdom` / `Clan` 这类游戏类型，进不了纯 C# 白名单，等 P2/P4 真正用到时在边界层建，避免先造一堆没人读的索引；`descendants_by_root` 依赖「距离表」而不是「闭包」，与 P4 分宗一起做。
+
+**验证**：`Tools/sim/KinIndexSim.cs` 新增 41 条断言（缓存与版本、合法线、出生序、证据分级、epoch、闭包失效、路径校验、Repository 复用）；推演 800 → **841 通过 / 0 失败**；账本 64 用例 / 1468 断言不变；整树 build 0 error / 0 warning CS；`run-checks.ps1` 退出 0。**未实机**（纯数据层，行为应与 D74 一致）。

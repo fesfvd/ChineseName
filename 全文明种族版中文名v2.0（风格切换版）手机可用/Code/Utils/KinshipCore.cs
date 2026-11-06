@@ -84,13 +84,35 @@ public struct KinshipResult
 public sealed class KinGraph
 {
     private readonly Dictionary<long, KinNode> _nodes = new Dictionary<long, KinNode>();
+    private int _revision;
 
     public int Count { get { return _nodes.Count; } }
+
+    /// <summary>
+    /// 图内容版本号。任何真正改变内容的 Set / Clear 都会 +1，供派生索引（KinIndex）
+    /// 判断缓存是否还能用。重复写入同一份节点不会推高版本，避免无谓重建。
+    /// </summary>
+    public int Revision { get { return _revision; } }
 
     public void Set(KinNode pNode)
     {
         if (pNode.id < 0L) return;
+
+        KinNode existing;
+        if (_nodes.TryGetValue(pNode.id, out existing) && SameNode(existing, pNode)) return;
+
         _nodes[pNode.id] = pNode;
+        _revision++;
+    }
+
+    private static bool SameNode(KinNode pLeft, KinNode pRight)
+    {
+        return pLeft.id == pRight.id && pLeft.father == pRight.father &&
+               pLeft.mother == pRight.mother && pLeft.female == pRight.female &&
+               pLeft.birth == pRight.birth && pLeft.generation == pRight.generation &&
+               pLeft.alive == pRight.alive && pLeft.deathYear == pRight.deathYear &&
+               pLeft.parent1 == pRight.parent1 && pLeft.parent2 == pRight.parent2 &&
+               string.Equals(pLeft.name, pRight.name, StringComparison.Ordinal);
     }
 
     public bool TryGet(long pId, out KinNode pNode)
@@ -105,7 +127,9 @@ public sealed class KinGraph
 
     public void Clear()
     {
+        if (_nodes.Count == 0) return;
         _nodes.Clear();
+        _revision++;
     }
 
     public IEnumerable<KinNode> All()

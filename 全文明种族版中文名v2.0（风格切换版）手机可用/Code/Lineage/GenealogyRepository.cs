@@ -21,21 +21,32 @@ namespace Chinese_Name.lineage
     ///      它不是可继承的旁支，由宪法 DownDepth >= 1 自然排除。
     ///   8. LivingIntermediaryId 只作诊断：取 candidate 上行到共同祖先这一段中，
     ///      除两端外最近的存活节点；没有则 -1，不参与排序。
+    ///
+    /// 从 P1 起，向上 BFS、子嗣邻接与出生序都走 KinIndex（按 KinGraph.Revision 缓存）。
+    /// 本类仍持有同一套判断口径，索引只是把「每次都扫全图」换成一次建表。
     /// </summary>
     public sealed class GenealogyRepository
     {
         private readonly KinGraph _graph;
-
-        private struct UpStep
-        {
-            public int Distance;
-            public long[] Path;
-        }
+        private readonly KinIndex _index;
 
         public GenealogyRepository(KinGraph pGraph)
+            : this(pGraph, null)
+        {
+        }
+
+        /// <param name="pIndex">调用方已建好的索引；与 pGraph 不匹配时忽略并重建。</param>
+        public GenealogyRepository(KinGraph pGraph, KinIndex pIndex)
         {
             _graph = pGraph ?? new KinGraph();
+            _index = pIndex != null && ReferenceEquals(pIndex.Graph, _graph)
+                ? pIndex
+                : KinIndex.For(_graph);
         }
+
+        public KinGraph Graph { get { return _graph; } }
+
+        public KinIndex Index { get { return _index; } }
 
         public GenealogyProof Prove(long pRootId, long pCandidateId, DescentLaw pDescent)
         {
@@ -44,27 +55,21 @@ namespace Chinese_Name.lineage
             if (!_graph.Contains(pRootId) || !_graph.Contains(pCandidateId))
                 return GenealogyProof.Unknown(pRootId);
 
-            bool root_complete;
-            bool root_cycle;
-            Dictionary<long, UpStep> root_up = BuildUp(pRootId, pDescent, out root_complete, out root_cycle);
-
-            bool candidate_complete;
-            bool candidate_cycle;
-            Dictionary<long, UpStep> candidate_up =
-                BuildUp(pCandidateId, pDescent, out candidate_complete, out candidate_cycle);
+            KinIndex.UpClosure root_up = _index.Upward(pRootId, pDescent);
+            KinIndex.UpClosure candidate_up = _index.Upward(pCandidateId, pDescent);
 
             // 环意味着这份谱系不可信；即使找到了看似连通的路径也不能当证明。
-            if (root_cycle || candidate_cycle) return GenealogyProof.Unknown(pRootId);
+            if (root_up.Cycle || candidate_up.Cycle) return GenealogyProof.Unknown(pRootId);
 
             // root 是 candidate 的祖先：直系。
-            UpStep direct;
-            if (candidate_up.TryGetValue(pRootId, out direct))
+            KinIndex.UpStep direct;
+            if (candidate_up.Steps.TryGetValue(pRootId, out direct))
             {
                 long[] direct_path = Reverse(direct.Path);
-                GenealogyProof proof = new GenealogyProof(
+                GenealogyProof direct_proof = new GenealogyProof(
                     RelationKind.Direct, pRootId, pRootId, 0, direct.Distance,
                     direct_path, LivingIntermediary(direct.Path));
-                return IsValid(proof, pRootId, pCandidateId) ? proof : GenealogyProof.Unknown(pRootId);
+                return Accept(direct_proof, pCandidateId, pDescent);
             }
 
             // 找共同祖先。距离和最小者优先，同分取 id 较小者，保证确定性。
@@ -73,10 +78,10 @@ namespace Chinese_Name.lineage
             int root_distance = 0;
             int candidate_distance = 0;
 
-            foreach (KeyValuePair<long, UpStep> pair in root_up)
+            foreach (KeyValuePair<long, KinIndex.UpStep> pair in root_up.Steps)
             {
-                UpStep candidate_step;
-                if (!candidate_up.TryGetValue(pair.Key, out candidate_step)) continue;
+                KinIndex.UpStep candidate_step;
+                if (!candidate_up.Steps.TryGetValue(pair.Key, out candidate_step)) continue;
 
                 int sum = pair.Value.Distance + candidate_step.Distance;
                 if (sum < best_sum || (sum == best_sum && (lca < 0L || pair.Key < lca)))
@@ -90,27 +95,27 @@ namespace Chinese_Name.lineage
 
             if (lca >= 0L)
             {
-                long[] root_path = root_up[lca].Path;          // root → lca
-                long[] candidate_path = candidate_up[lca].Path; // candidate → lca
-                long[] down_path = Reverse(candidate_path);     // lca → candidate
+                long[] root_path = root_up.Steps[lca].Path;             // root → lca
+                long[] candidate_path = candidate_up.Steps[lca].Path;   // candidate → lca
+                long[] down_path = Reverse(candidate_path);             // lca → candidate
 
                 long[] path = new long[root_path.Length + down_path.Length - 1];
                 Array.Copy(root_path, 0, path, 0, root_path.Length);
                 if (down_path.Length > 1)
                     Array.Copy(down_path, 1, path, root_path.Length, down_path.Length - 1);
 
-                GenealogyProof proof = new GenealogyProof(
+                GenealogyProof collateral = new GenealogyProof(
                     RelationKind.Collateral, pRootId, lca, root_distance, candidate_distance,
                     path, LivingIntermediary(candidate_path));
-                return IsValid(proof, pRootId, pCandidateId) ? proof : GenealogyProof.Unknown(pRootId);
+                return Accept(collateral, pCandidateId, pDescent);
             }
 
             // 没找到共同祖先：只有两侧闭包都完整，才敢说无血缘。
-            if (!root_complete || !candidate_complete) return GenealogyProof.Unknown(pRootId);
+            if (!root_up.Complete || !candidate_up.Complete) return GenealogyProof.Unknown(pRootId);
 
             // 合法单线没连上，但 parent1/parent2 或另一条父/母槽能连上：
             // 这是“已知有血亲、但不在合法继承线上”，不能谎报 Unrelated。
-            if (HasBiologyOnlyBridge(root_up, candidate_up)) return GenealogyProof.Unknown(pRootId);
+            if (HasBiologyOnlyBridge(root_up.Steps, candidate_up.Steps)) return GenealogyProof.Unknown(pRootId);
 
             return new GenealogyProof(RelationKind.Unrelated, pRootId, -1L, 0, 0, Array.Empty<long>());
         }
@@ -123,20 +128,10 @@ namespace Chinese_Name.lineage
 
         public IReadOnlyList<long> LegalChildren(long pParentId, DescentLaw pDescent)
         {
-            List<long> result = new List<long>();
-            if (pParentId < 0L || _graph == null) return result;
-
-            List<long> raw;
-            if (!_graph.TryGetChildIds(pParentId, out raw)) return result;
-            raw.Sort();
-
-            foreach (long child_id in raw)
-            {
-                GenealogyProof proof = Prove(pParentId, child_id, pDescent);
-                if (proof.Kind == RelationKind.Direct && proof.DownDepth == 1) result.Add(child_id);
-            }
-
-            return result;
+            IReadOnlyList<long> children;
+            return _index.TryGetChildren(pParentId, pDescent, out children)
+                ? children
+                : Array.Empty<long>();
         }
 
         public IReadOnlyList<long> LegalDescendants(long pRootId, DescentLaw pDescent, int pMaxDepth)
@@ -171,105 +166,73 @@ namespace Chinese_Name.lineage
             return result;
         }
 
-        // ------------------------------------------------------------ 图遍历
-
-        private Dictionary<long, UpStep> BuildUp(long pStartId, DescentLaw pDescent,
-            out bool pComplete, out bool pCycle)
+        /// <summary>
+        /// 规范证明：只信可逐步复核的路径。端点、共祖位置、每一段父子边、深度与
+        /// Kind 只要有一处对不上，就降级为 Unknown，绝不把坏路径带进判断。
+        /// P2 的决断层可以拿它复核从存档或计划里反序列化出来的证明。
+        /// </summary>
+        public GenealogyProof Normalize(GenealogyProof pProof, DescentLaw pDescent)
         {
-            pComplete = true;
-            pCycle = false;
-            Dictionary<long, UpStep> result = new Dictionary<long, UpStep>();
+            if (pProof.Kind != RelationKind.Direct && pProof.Kind != RelationKind.Collateral)
+                return GenealogyProof.Unknown(pProof.RootId);
 
-            KinNode start;
-            if (!_graph.TryGet(pStartId, out start))
+            long[] path = pProof.Path;
+            if (path == null || path.Length < 2) return GenealogyProof.Unknown(pProof.RootId);
+            if (path[0] != pProof.RootId) return GenealogyProof.Unknown(pProof.RootId);
+            if (pProof.CommonAncestorId < 0L) return GenealogyProof.Unknown(pProof.RootId);
+
+            int up = -1;
+            for (int i = 0; i < path.Length; i++)
             {
-                pComplete = false;
-                return result;
+                if (path[i] != pProof.CommonAncestorId) continue;
+                if (up >= 0) return GenealogyProof.Unknown(pProof.RootId); // 共祖出现两次：环
+                up = i;
             }
 
-            result[pStartId] = new UpStep { Distance = 0, Path = new long[] { pStartId } };
-            Queue<long> queue = new Queue<long>();
-            queue.Enqueue(pStartId);
+            if (up < 0) return GenealogyProof.Unknown(pProof.RootId);
 
-            int guard = 0;
-            int limit = _graph.Count + 1;
+            int down = path.Length - 1 - up;
 
-            while (queue.Count > 0)
+            // 共祖之前（i < up）是 root 向上爬，边方向是「子=path[i]、父=path[i+1]」；
+            // 共祖之后是向下走，边方向是「父=path[i]、子=path[i+1]」。
+            // 候选人恰是 root 祖先时 down == 0，整条路径都是向上爬。
+            for (int i = 0; i + 1 < path.Length; i++)
             {
-                if (++guard > limit)
-                {
-                    pComplete = false;
-                    break;
-                }
-
-                long current_id = queue.Dequeue();
-                UpStep step = result[current_id];
-
-                KinNode node;
-                if (!_graph.TryGet(current_id, out node))
-                {
-                    pComplete = false;
-                    continue;
-                }
-
-                foreach (long parent_id in LegalParents(node, pDescent))
-                {
-                    if (parent_id < 0L) continue;
-
-                    if (!_graph.Contains(parent_id))
-                    {
-                        // 槽位写了一个 id，却没有对应节点：这份谱系在这里断了。
-                        pComplete = false;
-                        continue;
-                    }
-
-                    if (Contains(step.Path, parent_id))
-                    {
-                        pCycle = true;
-                        pComplete = false;
-                        continue;
-                    }
-
-                    if (result.ContainsKey(parent_id)) continue;
-
-                    long[] path = new long[step.Path.Length + 1];
-                    Array.Copy(step.Path, 0, path, 0, step.Path.Length);
-                    path[path.Length - 1] = parent_id;
-                    result[parent_id] = new UpStep { Distance = step.Distance + 1, Path = path };
-                    queue.Enqueue(parent_id);
-                }
+                long child = i < up ? path[i] : path[i + 1];
+                long parent = i < up ? path[i + 1] : path[i];
+                if (!IsLegalParentEdge(child, parent, pDescent))
+                    return GenealogyProof.Unknown(pProof.RootId);
             }
 
-            return result;
+            if (up == 0 && down < 1) return GenealogyProof.Unknown(pProof.RootId); // 自己或祖先冒充直系
+
+            RelationKind kind = up == 0 ? RelationKind.Direct : RelationKind.Collateral;
+            if (pProof.Kind != kind) return GenealogyProof.Unknown(pProof.RootId);
+
+            return new GenealogyProof(kind, pProof.RootId, pProof.CommonAncestorId, up, down,
+                path, pProof.LivingIntermediaryId);
         }
 
-        private static IEnumerable<long> LegalParents(KinNode pNode, DescentLaw pDescent)
+        /// <summary>pChild 的父/母槽里，是否正好有 pParent。</summary>
+        public bool IsLegalParentEdge(long pChildId, long pParentId, DescentLaw pDescent)
         {
-            if (pDescent == DescentLaw.Patrilineal)
-            {
-                yield return pNode.father;
-                yield break;
-            }
+            KinNode child;
+            if (!_graph.TryGet(pChildId, out child)) return false;
 
-            if (pDescent == DescentLaw.Matrilineal)
-            {
-                yield return pNode.mother;
-                yield break;
-            }
-
-            yield return pNode.father;
-            if (pNode.mother != pNode.father) yield return pNode.mother;
+            if (pDescent == DescentLaw.Patrilineal) return child.father == pParentId;
+            if (pDescent == DescentLaw.Matrilineal) return child.mother == pParentId;
+            return child.father == pParentId || child.mother == pParentId;
         }
 
-        private static bool Contains(long[] pPath, long pId)
-        {
-            if (pPath == null) return false;
-            for (int i = 0; i < pPath.Length; i++)
-            {
-                if (pPath[i] == pId) return true;
-            }
+        // ------------------------------------------------------------ 内部
 
-            return false;
+        private GenealogyProof Accept(GenealogyProof pProof, long pCandidateId, DescentLaw pDescent)
+        {
+            GenealogyProof normalized = Normalize(pProof, pDescent);
+            if (normalized.Kind == RelationKind.Unknown) return GenealogyProof.Unknown(pProof.RootId);
+            if (normalized.Path[normalized.Path.Length - 1] != pCandidateId)
+                return GenealogyProof.Unknown(pProof.RootId);
+            return normalized;
         }
 
         private static long[] Reverse(long[] pPath)
@@ -295,8 +258,8 @@ namespace Chinese_Name.lineage
             return -1L;
         }
 
-        private bool HasBiologyOnlyBridge(Dictionary<long, UpStep> pRootUp,
-            Dictionary<long, UpStep> pCandidateUp)
+        private bool HasBiologyOnlyBridge(Dictionary<long, KinIndex.UpStep> pRootUp,
+            Dictionary<long, KinIndex.UpStep> pCandidateUp)
         {
             foreach (long id in pRootUp.Keys)
             {
@@ -311,7 +274,7 @@ namespace Chinese_Name.lineage
             return false;
         }
 
-        private bool HasBridgeTo(long pId, Dictionary<long, UpStep> pOtherClosure)
+        private bool HasBridgeTo(long pId, Dictionary<long, KinIndex.UpStep> pOtherClosure)
         {
             KinNode node;
             if (!_graph.TryGet(pId, out node)) return false;
@@ -321,32 +284,6 @@ namespace Chinese_Name.lineage
             if (node.parent1 >= 0L && pOtherClosure.ContainsKey(node.parent1)) return true;
             if (node.parent2 >= 0L && pOtherClosure.ContainsKey(node.parent2)) return true;
             return false;
-        }
-
-        // ------------------------------------------------------------ 证明校验
-
-        private static bool IsValid(GenealogyProof pProof, long pRootId, long pCandidateId)
-        {
-            if (pProof.Kind != RelationKind.Direct && pProof.Kind != RelationKind.Collateral) return false;
-            if (pProof.UpDepth < 0 || pProof.DownDepth < 0) return false;
-            if (pProof.Path == null || pProof.Path.Length != pProof.UpDepth + pProof.DownDepth + 1) return false;
-            if (pProof.Path.Length == 0) return false;
-            if (pProof.Path[0] != pRootId) return false;
-            if (pProof.Path[pProof.Path.Length - 1] != pCandidateId) return false;
-            if (pProof.UpDepth >= pProof.Path.Length) return false;
-            if (pProof.Path[pProof.UpDepth] != pProof.CommonAncestorId) return false;
-            if (pProof.Kind == RelationKind.Direct)
-            {
-                if (pProof.UpDepth != 0) return false;
-                if (pProof.CommonAncestorId != pRootId) return false;
-                if (pProof.DownDepth < 1) return false;
-            }
-            else
-            {
-                if (pProof.UpDepth < 1 && pProof.DownDepth < 1) return false;
-            }
-
-            return true;
         }
     }
 }

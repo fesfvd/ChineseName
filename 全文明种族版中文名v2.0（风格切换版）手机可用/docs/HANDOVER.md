@@ -12,12 +12,12 @@
 | 游戏 / 加载器 | WorldBox 0.51.2；NeoModLoader 1.2.1.1（BepInEx + Harmony） |
 | 模组形态 | 无预编译 DLL；NML 运行时编译模组目录全部 `.cs`（含 `Tools/`，本地工具须条件编译隔离） |
 | **规则版本** | `docs/PATRIARCHAL_CONSTITUTION.md` **v1.5**（11.9 改朝 / 11.10 择贤 / 11.11 群雄逐鹿） |
-| 已实现（代码） | 姓氏、氏族、规模、宗祧、王位继承、绝嗣立后、五服别族、三窗 UI（世系图 / 家谱 / 本纪）、传承核查与历代宗子（原版栏内） |
+| 已实现（代码） | 姓氏、氏族、规模、宗祧、王位继承、绝嗣立后、五服别族、三窗 UI（世系图 / 家谱 / 本纪）、传承核查与历代宗子（原版栏内）、KinIndex 索引与证据层（P1） |
 | 已封版但**未实现** | 宪法 11.9–11.11 的内核重写：单一 Elector、改朝、择贤（四维）、群雄逐鹿、`SuccessionPending`。生产仍走旧 `LineageRuleCore` + 四入口 patch |
-| 静态校验 | 2026-11-06 全绿：整树编译 0 error / 0 warning CS、推演 800、账本 64 用例 / 1468 断言、资源 451 词库 / 42 文件 / 604 生成器、架构 0 违例、双语各 149 键 |
+| 静态校验 | 2026-11-07 全绿：整树编译 0 error / 0 warning CS、推演 841、账本 64 用例 / 1468 断言、资源 451 词库 / 42 文件 / 604 生成器、架构 0 违例、双语各 149 键 |
 | 实机验证 | **大面积未验收**。仍复现：女性继承（Q41）、家谱不能拖 / 不跟随焦点（Q37/Q38）、本纪右列被裁（Q39）、分宗 0 次（Q1）、宗子表只剩始祖（Q2）。台账见 `docs/ISSUES_2026-11-06.md` |
 
-当前主线：**继承内核重写**（P0 规则封版已完成 → P1 KinIndex / 证据层 → P2 纯规则内核 → P3 王位接管 → P4 宗祧与分宗 → P5 账本与视图 → P6 UI 与性能）。
+当前主线：**继承内核重写**（P0 规则封版已完成 → P1 KinIndex / 证据层 **已完成（D75）** → P2 纯规则内核 → P3 王位接管 → P4 宗祧与分宗 → P5 账本与视图 → P6 UI 与性能）。
 验收口径见 `docs/WorldBox「一米_中文名」宗法  继承内核重写方案.md` 第 9 节。D62–D72 是旧内核上的止血，**不是**新内核。
 
 历史环境排障（NML「所有模组消失」＝目录里的 Windows 保留名 `nul`；启动崩溃＝`Tools/` 桩类型压过游戏类型）已修，细节见 `docs/archive/HANDOVER_LOG_2026-11.md`。
@@ -48,7 +48,7 @@
 | 2 | `AGENTS.md` | 工程不变量、整树编译、效率流程与谱系约定 |
 | 3 | `docs/PATRIARCHAL_CONSTITUTION.md` | **宗法唯一规范源**（v1.5）：继承、改朝、择贤、群雄逐鹿、宗祧、开国、立族、分宗 |
 | 4 | `docs/WorldBox「一米_中文名」宗法  继承内核重写方案.md` | **实现主线**：内核分层、数据模型、接管点、旧档迁移、分期与验收 |
-| 5 | `docs/DECISIONS.md` | D1–D74 取舍与理由 |
+| 5 | `docs/DECISIONS.md` | D1–D75 取舍与理由 |
 | 6 | `docs/BACKLOG.md` | 进度板、技术债 |
 | 7 | `docs/ISSUES_2026-11-06.md` | 实机问题台账（Q1–Q41，含仍复现项） |
 | 8 | `docs/CHECKLIST_INGAME.md` | 进游戏逐项验收清单 |
@@ -60,7 +60,7 @@
 
 
 
-## 四、近期变更索引（D50–D74）
+## 四、近期变更索引（D50–D75）
 
 逐次实施细节已归档到 `docs/archive/HANDOVER_LOG_2026-11.md`；**取舍与理由以 `docs/DECISIONS.md` 为准**，本表只做导航。
 
@@ -89,6 +89,7 @@
 | D72 | 宪法 v1.4：无血亲时举国择贤（四维） | 规则，未实现 |
 | D73 | 宪法 v1.5：改朝前可掷群雄逐鹿（诸城自立） | 规则，未实现 |
 | D74 | 文档分层：宪法为准、DECISIONS 记决策、HANDOVER 只留现状 | 本次清理 |
+| D75 | P1 KinIndex：索引与证据层，证明层改走索引 | 纯数据层，规则未动 |
 
 
 
@@ -125,6 +126,7 @@
 | `Utils/ClanLineageGraph.cs` / `ClanLineageLayout.cs` | 始祖完整后代 DAG 与稳定分层布局 | — |
 | `Utils/ClanLineageScope.cs` | 焦点 ±N 代诱导子图与折叠边界计数（纯逻辑） | — |
 | `Utils/KinshipCore.cs` | 亲等判定纯逻辑：谱系图、共同祖先、称谓表 | — |
+| `Lineage/KinIndex.cs` | 索引与证据层：children 邻接、出生序、证据分级、epoch、上溯闭包 | 被 `GenealogyRepository` 与 `GenealogyArchive` 复用 |
 | `Debug/LineageLedger.cs` | 谱系节点表 + 每国继位流水 + JSON 落盘 | — |
 | `Debug/LineageReport.cs` | 账本转表格行 + 导出 txt | — |
 | `Patches/LineageLedgerPatch.cs` | 交接、最终快照、存档与世界隔离 | `setKing`、`destroyObject`、`loadData`、`saveWorldToDirectory`、`generateNewMap`、`finishMakingWorld` |
@@ -194,12 +196,12 @@ Tools/scripts/run-checks.ps1 -Verbose   # 打印每条用例
 
 通过标准：编译 0 error 0 warning CS；推演 0 失败；账本 0 失败；资源 OK；架构 0 违例；双语键对齐。
 
-最近一次（2026-11-06，D72 之后）：
+最近一次（2026-11-07，D75 之后）：
 
 | 步骤 | 结果 |
 |---|---|
 | build | 0 error / 0 warning CS（仅剩既有 MSB3277 版本冲突） |
-| succession-sim | 推演 **800 通过 / 0 失败** |
+| succession-sim | 推演 **841 通过 / 0 失败** |
 | ledger-sim | **64 用例 / 1468 断言 / 0 失败** |
 | assets | 451 词库、42 命名文件、604 生成器、双语各 **149** 键 |
 | architecture | 0 违例 |
@@ -243,7 +245,7 @@ Tools/scripts/run-checks.ps1 -Verbose   # 打印每条用例
 
 ### 结构债
 
-- `KinIndex` 未建：`KinshipCore.TryGetChildIds` 每次全图线性扫，`GenealogyRepository.Prove` 每候选两遍祖先 BFS，`AddCandidate` 逐人调用 → O(N²)。
+- `KinIndex` 已建（D75）：children 邻接与出生序改查表，`Prove` 走上溯闭包（每候选一次，仍不是距离表）。剩下：`living_by_kingdom` / `male_living_by_kingdom` / `leaders_by_kingdom` / `clan_members_by_provenance` / `descendants_by_root` 未建（前者要游戏类型、后者要距离表，留 P2/P4）；`PatriarchalSystem.AddCandidate` 仍逐人调 `Prove`，等 P2 的 Elector 改成「一次取候选集、一次排序」。
 - `GenealogyArchive.Repository` 每次访问都 new；`Clan.units` 被当候选池。
 - 文档曾分叉（HANDOVER 与 DECISIONS 各记一份、D59 整屏窗残留描述），D74 起分层：宪法=规则、DECISIONS=取舍、HANDOVER=现状、archive=历史。
 
@@ -251,7 +253,7 @@ Tools/scripts/run-checks.ps1 -Verbose   # 打印每条用例
 
 ## 十一、交接与建议接手顺序
 
-1. **P1 KinIndex / 证据层**：一次 BFS 建 `children_by_father` / `children_by_mother` / `legal_children` / `living_by_kingdom` / `male_living_by_kingdom`，带 `parent_epoch` / `alive_epoch` 失效；对旧实现做对拍。
+1. **P1 KinIndex / 证据层**（已完成，D75）：children 邻接、出生序、证据分级、`parent_epoch` / `alive_epoch`、上溯闭包（FIFO 64）、`Normalize` 路径校验；推演 841 条守住。剩余索引见第十节结构债。
 2. **P2 纯规则 Kernel**：`SelectKing` / `SelectChief` / `DecideBranchSplit` / `DecideFounding` / `TransitionPolity`；补 11.9–11.11 全部规则与单测（含择贤四维、群雄逐鹿 roll 边界）。
 3. **P3 王位接管**：`KingdomBehCheckKing.execute` 无王分支 + 两工具适配器 + `setKing` 闸门 + `trySetRoyalClan` 受控；带总开关，可一键回退。
 4. **P4 宗祧与分宗**：候选池改 KinIndex；事件驱动脏集 + 每年处理 + 每 20 年维护。

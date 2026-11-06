@@ -232,4 +232,6 @@
 - [x] **U70 文档分层与归档（D74）**：`HANDOVER.md` 117 KB → 18.9 KB（只留现状 + D50–D74 索引 + 规则摘要 + 43 键 + 校验 + 缺陷 + 接手顺序 + 检查表）；历史日志移到 `docs/archive/HANDOVER_LOG_2026-11.md`；8 份一次性文档 `git mv` 进 `docs/archive/` 并加「已归档」横幅；补 `docs/DECISIONS.md` 的 D61、D73、D74；新增 `docs/README.md` 作索引。
 - [ ] **U67 继承内核实现（P1–P6）**：KinIndex 与证据层 → 纯规则 Kernel → 王位接管 → 宗祧与分宗 → Ledger/ViewModel → UI/性能。最高风险是 P3 接管 `KingdomBehCheckKing.execute`（无王分支），可先留总开关。
 
-最新全量（2026-11-06，D74）：build 0 error / 0 warning（整树口径）；推演 **800 通过 / 0 失败**；账本 **64 用例 / 1468 断言 / 0 失败**；资源 **451 词库** / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **149** 键。D73/D74 只改规则文档、归档文档与一个常量（`SCHISM_CHANCE`），用例数不变；未运行游戏（须重启才重编 DLL）。
+- [x] **U71 P1 KinIndex 与证据层（D75）**：新增 `Code/Lineage/KinIndex.cs`（纯 C#）——children 邻接（父系只 `father`、母系只 `mother`、平权并集）、出生序 1 基、证据四级（`Conflicted` / `Unknown` / `Confirmed` / `Estimated`）、`parent_epoch` / `alive_epoch`、上溯闭包（FIFO 64）；`KinGraph` 加 `Revision`（`Set` 比 `SameNode`，同内容重写不推版本），`KinIndex.For` 按版本缓存、`GenealogyArchive.Repository` 不再每次 new；`GenealogyRepository` 重写为走索引 + `Normalize` 逐段校验路径。新增 `Tools/sim/KinIndexSim.cs` 41 条断言，推演 800 → 841；架构白名单加入 `KinIndex.cs`。规则与接管点未动，回滚只需把 `Repository` 改回 `new`。待实机。
+
+最新全量（2026-11-07，D75）：build 0 error / 0 warning（整树口径）；推演 **841 通过 / 0 失败**；账本 **64 用例 / 1468 断言 / 0 失败**；资源 **451 词库** / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **149** 键。D75 只动谱系数据层，规则与接管点未改；未运行游戏（须重启才重编 DLL）。

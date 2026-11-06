@@ -18,8 +18,11 @@ namespace Chinese_Name.lineage
     {
         public static KinGraph Graph { get { return LineageLedger.Graph; } }
 
-        /// <summary>证明层只持有图引用，不缓存派生结果；换图后重新取即可。</summary>
-        public static GenealogyRepository Repository { get { return new GenealogyRepository(LineageLedger.Graph); } }
+        /// <summary>当前图的谱系索引（邻接、出生序、证据等级、世代号）。按图版本缓存。</summary>
+        public static KinIndex Index { get { return KinIndex.For(LineageLedger.Graph); } }
+
+        /// <summary>证明层与索引共用同一份实例；图一变，索引自动重建。</summary>
+        public static GenealogyRepository Repository { get { return Index.Repository; } }
 
         public static void Reset()
         {

@@ -43,8 +43,9 @@ internal static partial class Program
         Check(markdown.Contains("### 第二任"), "second reign heading");
         Check(markdown.Contains("### 第三任"), "third reign heading");
         Check(markdown.Contains("名讳：继业"), "reign paragraph names the king");
-        Check(markdown.Contains("名号：承武 · 孝武王"), "reign paragraph carries era and posthumous name");
-        Check(markdown.Contains("庙谥：太祖孝武王"), "reign paragraph carries the temple name");
+        Check(markdown.Contains("名号：承武 · 承孝武王"), "reign paragraph carries era and realm-aware royal title");
+        Check(markdown.Contains("庙号：太祖"), "reign paragraph carries the temple name");
+        Check(markdown.Contains("王号：承孝武王"), "royal title reads realm + posthumous + 王");
         Check(markdown.Contains("在位：28 年"), "reign length runs to the next accession");
 
         // 事件行必须按文言纪年起头：「二十三年，宗室作乱，讨平之。」
@@ -216,7 +217,8 @@ internal static partial class Program
         Check(markdown.Contains("疆域：失载"), "missing snapshots read 失载, not a row of zeros");
         Check(markdown.Contains("战事：失载"), "missing war tallies read 失载");
         Check(markdown.Contains("名号：名号失载"), "missing titles read 失载");
-        Check(markdown.Contains("庙谥：庙谥未定"), "a king who has not stepped down has no posthumous name");
+        Check(markdown.Contains("庙号：无庙号"), "a king without a temple name says so");
+        Check(markdown.Contains("王号：王号未定"), "a king who has not stepped down has no royal title");
         Check(markdown.Contains("是年无大事。"), "a reign without events says so");
         Check(markdown.Contains("终域：疆域失载"), "preamble also refuses to invent a territory");
         Check(markdown.Contains("起讫：第 5 年"), "span still opens at the only accession");

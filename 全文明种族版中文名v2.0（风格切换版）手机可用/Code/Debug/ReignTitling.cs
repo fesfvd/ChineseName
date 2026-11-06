@@ -305,17 +305,19 @@ internal static class ReignTitling
     }
 
     /// <summary>
-    /// 「太祖昭襄王」这种读法；没有庙号与谥号时返回空串，界面据此整列隐藏。
+    /// 王号全称：国号 + 谥号 + 王（楚武王、秦昭襄王）。没有谥号时返回空串，界面据此整列隐藏。
     /// 本作里各国君主是诸侯王而非皇帝（游戏机制上都是 king），所以收尾用「王」，
-    /// 谥为双谥时整读如「昭襄王」，为单谥时如「武王」。改元不做，一任一号。
+    /// 谥为双谥时整读如「秦昭襄王」，为单谥时如「楚武王」。改元不做，一任一号。
+    /// 庙号是另一件事（太祖、太宗），不进王号，单独成列。
     /// </summary>
     internal static string Regnal(ReignRecord pRecord)
     {
         if (pRecord == null) return string.Empty;
-        string temple = (pRecord.temple ?? string.Empty).Trim();
+        string realm = (pRecord.realm ?? string.Empty).Trim();
         string posthumous = (pRecord.posthumous ?? string.Empty).Trim();
-        if (temple.Length == 0 && posthumous.Length == 0) return string.Empty;
-        if (posthumous.Length == 0) return temple;
-        return temple + posthumous + "王";
+        if (posthumous.Length == 0) return string.Empty;
+        char last = posthumous[posthumous.Length - 1];
+        string title = last == '王' || last == '帝' || last == '君' || last == '后' ? posthumous : posthumous + "王";
+        return realm.Length == 0 ? title : realm + title;
     }
 }

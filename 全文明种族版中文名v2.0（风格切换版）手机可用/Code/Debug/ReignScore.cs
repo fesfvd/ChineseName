@@ -610,62 +610,18 @@ internal static class ReignScore
         if (pVerdict == null) return "平";
 
         float[] x = Vector(pVerdict.metrics);
-
-        if (pVerdict.grade != Lower)
-        {
-            int bestPair = -1;
-            float bestPairFit = float.NegativeInfinity;
-            for (int i = 0; i < Pairs.Length; i++)
-            {
-                PosthumousPair pair = Pairs[i];
-                if (pair.Grade != pVerdict.grade) continue;
-                if (pVerdict.family != 0 && pair.Family != pVerdict.family && HasFamily(pVerdict.grade, pVerdict.family)) continue;
-                if (!Gate(pair.Text, pVerdict.metrics)) continue;
-                if (pUsed != null && pUsed.Contains(pair.Text)) continue;
-
-                float fit = Dot(pair.Weights, x);
-                if (fit > bestPairFit + 0.0005f)
-                {
-                    bestPairFit = fit;
-                    bestPair = i;
-                }
-            }
-            if (bestPair >= 0)
-            {
-                pPhrase = Pairs[bestPair].Phrase;
-                pSource = Pairs[bestPair].Source;
-                return Pairs[bestPair].Text;
-            }
-        }
-
         int[] ranked = RankedWords(pVerdict, x);
 
-        // 派生双谥：主评字不变，只换一个还没用过的前缀（昭武、明武、宣武……）
-        // 三遍：① 主评字这一朝没用过 ② 允许重复主评 ③ 才轮到不合事功的灾异字（孝湣、孝哀）
-        if (pVerdict.grade != Lower)
+        // 谥法长短按功德分层，不是一律双字：
+        //   下谥、中谥一律单字（周厉王、隋炀帝、周平王、周桓王）；
+        //   上谥平常也单字（楚武王），只有功德极盛（84 分以上）才加一字（秦昭襄王、赵武灵王）。
+        // 双谥是殊荣，不是默认；一朝的君主该有长有短，正如史书里的国别差异。
+        bool premium = IsPremium(pVerdict);
+
+        if (premium)
         {
-            for (int pass = 0; pass < 3; pass++)
-            {
-                // 第二遍主评字都建过了：按「这个主评用过几次」轮着来，别一朝全是「…安王」
-                int[] order = pass == 1 ? OrderBySuffixCount(ranked, pUsed) : ranked;
-                for (int r = 0; r < order.Length; r++)
-                {
-                    PosthumousWord word = Words[order[r]];
-                    if (pass == 0 && UsedSuffix(pUsed, word.Word)) continue;
-                    if (pass < 2 && !Eligible(word, pVerdict.metrics)) continue;
-                    string[] prefixes = PrefixesFor(word.Word, word.Grade);
-                    if (prefixes == null) continue;
-                    for (int i = 0; i < prefixes.Length; i++)
-                    {
-                        if (prefixes[i] == word.Word) continue;
-                        string name = prefixes[i] + word.Word;
-                        if (pUsed != null && pUsed.Contains(name)) continue;
-                        pPhrase = PhraseOf(prefixes[i]) + "；" + word.Phrase;
-                        pSource = string.Empty;
-                        return name;
-                    }
-                }
-            }
+            string doubled = PickDouble(pVerdict, x, ranked, pUsed, out pPhrase, out pSource);
+            if (doubled != null) return doubled;
         }
 
         for (int r = 0; r < ranked.Length; r++)
@@ -674,6 +630,13 @@ internal static class ReignScore
             if (pUsed != null && pUsed.Contains(single)) continue;
             pPhrase = Words[ranked[r]].Phrase;
             return single;
+        }
+
+        // 单字用尽（一朝几十位君主）才升格双谥：宁可加长，也不重号。
+        if (!premium)
+        {
+            string doubled = PickDouble(pVerdict, x, ranked, pUsed, out pPhrase, out pSource);
+            if (doubled != null) return doubled;
         }
 
         // 一个王朝上百位君主才会走到这里：宁可重名，也不让谥号空着
@@ -703,6 +666,81 @@ internal static class ReignScore
     {
         string source;
         return Pick(pVerdict, null, out pPhrase, out source);
+    }
+
+    /// <summary>
+    /// 谥法长短的分层线：功德 84 分以上才配双谥。史书里双谥是殊荣——
+    /// 秦昭襄王、赵武灵王之外，同代诸侯多是单字的楚武王、燕文公。
+    /// </summary>
+    internal const float DoubleThreshold = 84f;
+
+    /// <summary>这一任配不配双谥：只有上谥且功德极盛才算。</summary>
+    internal static bool IsPremium(ReignVerdict pVerdict)
+    {
+        return pVerdict != null && pVerdict.grade == Upper && pVerdict.merit >= DoubleThreshold;
+    }
+
+    /// <summary>
+    /// 双谥：先取有典的（孝武、昭襄、武成），用尽再按构词表派生（昭武、明武、宣武）。
+    /// 下谥不参与；一路都不成返回 null，交给单谥。
+    /// </summary>
+    private static string PickDouble(ReignVerdict pVerdict, float[] pVector, int[] pRanked,
+                                     HashSet<string> pUsed, out string pPhrase, out string pSource)
+    {
+        pPhrase = string.Empty;
+        pSource = string.Empty;
+        if (pVerdict.grade == Lower) return null;
+
+        int bestPair = -1;
+        float bestPairFit = float.NegativeInfinity;
+        for (int i = 0; i < Pairs.Length; i++)
+        {
+            PosthumousPair pair = Pairs[i];
+            if (pair.Grade != pVerdict.grade) continue;
+            if (pVerdict.family != 0 && pair.Family != pVerdict.family && HasFamily(pVerdict.grade, pVerdict.family)) continue;
+            if (!Gate(pair.Text, pVerdict.metrics)) continue;
+            if (pUsed != null && pUsed.Contains(pair.Text)) continue;
+
+            float fit = Dot(pair.Weights, pVector);
+            if (fit > bestPairFit + 0.0005f)
+            {
+                bestPairFit = fit;
+                bestPair = i;
+            }
+        }
+        if (bestPair >= 0)
+        {
+            pPhrase = Pairs[bestPair].Phrase;
+            pSource = Pairs[bestPair].Source;
+            return Pairs[bestPair].Text;
+        }
+
+        // 派生双谥：主评字不变，只换一个还没用过的前缀（昭武、明武、宣武……）
+        // 三遍：① 主评字这一朝没用过 ② 允许重复主评 ③ 才轮到不合事功的灾异字（孝湣、孝哀）
+        for (int pass = 0; pass < 3; pass++)
+        {
+            // 第二遍主评字都建过了：按「这个主评用过几次」轮着来，别一朝全是「…安王」
+            int[] order = pass == 1 ? OrderBySuffixCount(pRanked, pUsed) : pRanked;
+            for (int r = 0; r < order.Length; r++)
+            {
+                PosthumousWord word = Words[order[r]];
+                if (pass == 0 && UsedSuffix(pUsed, word.Word)) continue;
+                if (pass < 2 && !Eligible(word, pVerdict.metrics)) continue;
+                string[] prefixes = PrefixesFor(word.Word, word.Grade);
+                if (prefixes == null) continue;
+                for (int i = 0; i < prefixes.Length; i++)
+                {
+                    if (prefixes[i] == word.Word) continue;
+                    string name = prefixes[i] + word.Word;
+                    if (pUsed != null && pUsed.Contains(name)) continue;
+                    pPhrase = PhraseOf(prefixes[i]) + "；" + word.Phrase;
+                    pSource = string.Empty;
+                    return name;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>灾异字（湣愍哀悼隐冲声绍殇怀）：只有真遭了灾、短折或得位不正才配得上。</summary>

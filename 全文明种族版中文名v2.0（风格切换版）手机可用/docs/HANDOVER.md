@@ -903,3 +903,12 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - **D54 表头拆列**：`LedgerRow.posthumous` 新增（落盘格式未变，`ReignRecord` 本就分开存 `era`/`posthumous`）；列序 世次 → 年号 → 谥号 → 人名 → 关系；旧档 `hasTitles=false` 时省掉年号谥号两列。
 - **D55 字号与行距**：姓名 11、其余 9；`RowHeight 38`、列头/页脚 26、纪略行 18；`GenerationWidth 30`，世次写「一世/二世」（`ChronicleText.Volume`）。
 - 实机验证清单未动：仍需重启游戏重编 dll，再逐项看三窗。
+
+## 14. 谥号分层与王号（D56，2026-11-06）
+
+- 谥号不再清一色两字：`ReignScore.IsPremium`（上谥 + merit ≥ 84）才配双谥，其余（含所有中谥、下谥）一律单字。分界线 `DoubleThreshold = 84f`。
+- 王号 = 国号 + 谥号 + 王（`ReignTitling.Regnal`），例「楚武王」「秦昭襄王」；庙号单独成列，不进王号。谥号未定时王号整列为空。
+- `KingTitles.Compose(era, realm, posthumous)` / `WithHonorific(realm, posthumous)` 是唯一拼接口，旧两参重载留给老调用点。
+- 导出的「庙谥」一行拆成「庙号」「王号」两行。
+- 账本用例随之改：56 用例 / 1438 断言 / 0 失败；build 0 error / 0 warning。未实机。
+- 尚未做：U51 家谱改族谱同款并接管原版入口、U52 宗子表排除女性。

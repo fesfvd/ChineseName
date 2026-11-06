@@ -172,7 +172,8 @@ internal static class ChronicleExport
             AppendHeading(pText, pMarkdown, 3, "第" + ChronicleEvents.CountText(ordinal) + "任　" + NameOf(record.toName));
             AppendItem(pText, pMarkdown, "名讳：" + NameOf(record.toName));
             AppendItem(pText, pMarkdown, "名号：" + OrFallback(record.Title, "名号失载"));
-            AppendItem(pText, pMarkdown, "庙谥：" + OrFallback(record.Regnal, "庙谥未定"));
+            AppendItem(pText, pMarkdown, "庙号：" + OrFallback(record.temple, "无庙号"));
+            AppendItem(pText, pMarkdown, "王号：" + OrFallback(record.Regnal, "王号未定"));
             AppendItem(pText, pMarkdown, "在位：" + ReignYears(records, i));
             AppendItem(pText, pMarkdown, "疆域：" + TerritoryText(record));
             AppendItem(pText, pMarkdown, "战事：" + WarText(record));

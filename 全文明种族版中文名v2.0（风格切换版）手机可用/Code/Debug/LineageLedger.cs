@@ -68,10 +68,10 @@ internal sealed class ReignRecord
     public int deadOurs;
     public int deadTheirs;
 
-    /// <summary>名号：年号 · 谥号。拼法见 KingTitles；两个都空时返回空串。</summary>
+    /// <summary>名号：年号 · 国号+谥号+王。拼法见 KingTitles；年号与王号都空时返回空串。</summary>
     public string Title
     {
-        get { return KingTitles.Compose(era, posthumous); }
+        get { return KingTitles.Compose(era, realm, posthumous); }
     }
 
     /// <summary>「太祖昭襄王」这种读法（双谥 + 王）。年号单独成牌，不挤在正名里。</summary>

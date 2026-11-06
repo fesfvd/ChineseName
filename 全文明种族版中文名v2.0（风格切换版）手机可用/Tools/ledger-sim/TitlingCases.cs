@@ -59,19 +59,22 @@ internal static partial class Program
     {
         string reason;
 
-        // 战功最著：五战四胜、开疆两城 —— 武功上谥，取有典的双谥（汉武帝「孝武」）
+        // 战功最著：五战四胜、开疆两城 —— 武功上谥，功德 83 分未过双谥线，读作单谥「武」。
         ReignRecord martial = Known(cities: 10, endCities: 12, pop: 100, endPop: 150,
             won: 4, lost: 1, peace: 0, startYear: 100);
-        Equal("孝武", ReignTitling.Posthumous(martial, 130, out reason), "conquest reads 孝武");
+        Equal("武", ReignTitling.Posthumous(martial, 130, out reason), "conquest reads a single word 武");
         Check(reason.Contains("刚强直理"), "reason quotes the 谥法 entry: " + reason);
-        Check(reason.Contains("汉武帝"), "double posthumous quotes its source: " + reason);
         Check(reason.Contains("战 0.55"), "reason quotes the war metric: " + reason);
+        Check(!ReignScore.IsPremium(ReignScore.Evaluate(martial, 130)),
+            "an 83-point reign stays at one word");
 
         // 三城全取 —— 辟地有德曰襄
         ReignRecord annex = Known(cities: 10, endCities: 13, pop: 100, endPop: 150,
             won: 4, lost: 1, peace: 0, startYear: 100);
         Equal("昭襄", ReignTitling.Posthumous(annex, 130, out reason), "annexation is 昭襄");
         Check(reason.Contains("秦昭襄王"), "annexation cites 秦昭襄王: " + reason);
+        Check(ReignScore.IsPremium(ReignScore.Evaluate(annex, 130)),
+            "a 87-point reign earns the second word");
 
         // 无战而拓地四城，仍以辟地称
         ReignRecord expansion = Known(cities: 10, endCities: 14, pop: 100, endPop: 160,
@@ -95,13 +98,13 @@ internal static partial class Program
         // 户口增长而无战：文治上谥
         ReignRecord growth = Known(cities: 10, endCities: 10, pop: 100, endPop: 140,
             won: 0, lost: 0, peace: 0, startYear: 100);
-        Equal("孝文", ReignTitling.Posthumous(growth, 150, out reason), "growth without war is 孝文");
+        Equal("文", ReignTitling.Posthumous(growth, 150, out reason), "growth without war is the single word 文");
 
         // 无功无过、在位长久：守成中谥；在位一年：殇
         ReignRecord idle = Known(cities: 10, endCities: 10, pop: 100, endPop: 100,
             won: 0, lost: 0, peace: 0, startYear: 100);
-        // 汉制帝谥多冠「孝」字（汉和帝即孝和皇帝），所以守成中谥也读作双谥
-        Equal("孝和", ReignTitling.Posthumous(idle, 140, out reason), "long idle reign reads 孝和");
+        // 中谥一律单字：周平王、周桓王这一路，守成之君不靠加字抬高
+        Equal("和", ReignTitling.Posthumous(idle, 140, out reason), "long idle reign reads the single word 和");
         Equal("殇", ReignTitling.Posthumous(idle, 101, out reason), "short idle reign is 殇");
 
         ReignRecord unknown = new ReignRecord { year = 100, statsKnown = false };
@@ -172,12 +175,14 @@ internal static partial class Program
         Check(ReignScore.CombinationCount >= 800,
             "name bank expands well past the attested pairs: " + ReignScore.CombinationCount);
 
-        ReignRecord martial = Known(cities: 10, endCities: 12, pop: 100, endPop: 150,
+        // 只有功德过线的上谥才走双谥：开疆三城（87 分）这一路
+        ReignRecord annex = Known(cities: 10, endCities: 13, pop: 100, endPop: 150,
             won: 4, lost: 1, peace: 0, startYear: 100);
-        ReignVerdict verdict = ReignScore.Evaluate(martial, 130);
+        ReignVerdict verdict = ReignScore.Evaluate(annex, 130);
+        Check(ReignScore.IsPremium(verdict), "derived pairs only start from a premium verdict");
 
-        // 这条事功本来会命中「孝武」「昭襄」「武灵」「威烈」「昭烈」「庄襄」，先把它们占掉
-        HashSet<string> used = new HashSet<string> { "孝武", "昭襄", "武灵", "威烈", "昭烈", "庄襄" };
+        // 这条事功本来会命中「孝武」「昭襄」「庄襄」「宣武」「武烈」，先把它们占掉
+        HashSet<string> used = new HashSet<string> { "孝武", "昭襄", "庄襄", "宣武", "武烈", "武灵", "威烈", "昭烈" };
 
         string phrase;
         string source;
@@ -209,10 +214,15 @@ internal static partial class Program
         ledger.records.Add(second);
         ReignTitling.Grant(ledger, second, first, 130);
 
-        Equal("孝武", first.posthumous, "outgoing king is judged at handover");
+        Equal("武", first.posthumous, "outgoing king is judged at handover");
         Check(!string.IsNullOrEmpty(first.posthumousReason), "posthumous reason is stored with the title");
-        Equal("太祖" + "孝武" + "王", first.Regnal, "regnal name reads 太祖孝武王");
+        Equal("武王", first.Regnal, "regnal name reads 武王 when the realm is unknown");
         Check(first.Regnal.EndsWith("王"), "kings are 王, not 帝: " + first.Regnal);
+
+        // 国号在案时王号带国名：楚武王、秦昭襄王这一路
+        first.realm = "楚";
+        Equal("楚武王", first.Regnal, "regnal name reads 国号 + 谥号 + 王");
+        first.realm = string.Empty;
         Check(first.events.Exists(e => e.kind == ReignEvent.TERRITORY), "territory change becomes an event");
         Check(second.events.Exists(e => e.kind == ReignEvent.ACCESSION), "accession becomes an event");
         Check(second.events[0].text.Contains(second.era), "accession event quotes the era");

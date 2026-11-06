@@ -189,12 +189,11 @@ internal static partial class Program
         Check(phrase.Contains("民无能名"), "神 quotes 民无能名: " + phrase);
         Check(string.IsNullOrEmpty(source), "single words do not claim a historical source");
 
-        // 守成中谥：汉和帝这条新典要真的接住旧用例里的那一手定谥
+        // 守成中谥：一律单字，周平王、周桓王就是这个路子
         ReignRecord idle = Known(cities: 10, endCities: 10, pop: 100, endPop: 100,
             won: 0, lost: 0, peace: 0, startYear: 100);
         string reason;
-        Equal("孝和", ReignTitling.Posthumous(idle, 140, out reason), "the attested pair 孝和 keeps the handover title");
-        Check(reason.Contains("汉和帝"), "孝和 cites 汉和帝: " + reason);
+        Equal("和", ReignTitling.Posthumous(idle, 140, out reason), "a middling reign takes one word, like 周平王");
 
         // 旧库合计一千一百六十五个组合；补了五个单字、十三条双谥后到一千一百八十三
         Check(ReignScore.CombinationCount >= 1180,

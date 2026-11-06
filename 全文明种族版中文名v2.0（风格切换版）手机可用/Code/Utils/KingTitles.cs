@@ -16,22 +16,37 @@ public static class KingTitles
 
     public static string Compose(string pEra, string pPosthumous)
     {
+        return Compose(pEra, string.Empty, pPosthumous);
+    }
+
+    /// <summary>
+    /// 名号 = 年号 · 王号全称。王号全称按史书读法是「国号 + 谥号 + 王」：
+    /// 楚武王、秦惠文王、赵武灵王——国号在前，谥号居中，收尾尊号。
+    /// 国号失载（旧档、开局第一任）时退回「谥号 + 王」，不硬造国号。
+    /// </summary>
+    public static string Compose(string pEra, string pRealm, string pPosthumous)
+    {
         string era = (pEra ?? string.Empty).Trim();
-        string posthumous = WithHonorific((pPosthumous ?? string.Empty).Trim());
+        string posthumous = WithHonorific((pRealm ?? string.Empty).Trim(), (pPosthumous ?? string.Empty).Trim());
 
         if (era.Length > 0 && posthumous.Length > 0) return era + Separator + posthumous;
         if (era.Length > 0) return era;
         return posthumous;
     }
 
-    /// <summary>单字谥补「王」；「宣王」「武帝」「孝文后」这类已带尊号的保持原样。</summary>
-    private static string WithHonorific(string pPosthumous)
+    /// <summary>
+    /// 王号全称。单字谥补「王」；已带「王」「帝」「君」「后」的不再叠。
+    /// 国号只加在真正的王号前面——谥号为空时什么都不写，界面据此整列隐藏。
+    /// </summary>
+    private static string WithHonorific(string pRealm, string pPosthumous)
     {
         if (pPosthumous.Length == 0) return pPosthumous;
 
+        string title;
         char last = pPosthumous[pPosthumous.Length - 1];
-        if (last == '王' || last == '帝' || last == '君' || last == '后') return pPosthumous;
+        if (last == '王' || last == '帝' || last == '君' || last == '后') title = pPosthumous;
+        else title = pPosthumous + "王";
 
-        return pPosthumous + "王";
+        return pRealm.Length == 0 ? title : pRealm + title;
     }
 }

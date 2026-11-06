@@ -999,3 +999,29 @@
 - `run-checks.ps1` 退出 0：mod-copies OK、build 警告 0、推演 784、账本 56 用例 1434 断言、资源 437/42/604、架构 0、双语 136。
 - 未实机（需重启游戏重编 dll）。
 
+
+## D56 谥号长度分层：单字为常、双谥为殊荣；王号补国号（2026-11-06）
+
+用户要求（m08407）：「谥号长度分层、王号带国号」。本条只做这两件，家谱与宗子表另开（U51 / U52）。
+
+- **分层规则**：`ReignScore.IsPremium(verdict)` = `grade == Upper && merit >= DoubleThreshold`，`DoubleThreshold = 84f`。
+  - 上谥且功德 84 分以上：优先双谥（秦昭襄王、赵武灵王这一路）。
+  - 上谥但不到 84：单字（楚武王、燕文公）。
+  - 中谥、下谥：**一律单字**，不再拼「孝和」「孝文」。
+- **`Pick` 新顺序**：`RankedWords` → `IsPremium` → premium 先试 `PickDouble` → 一律先试单字 → 单字用尽且非 premium 时再 `PickDouble` → 原重名兜底。原先「先双谥后单谥」的顺序反了，所以每个王都是两字。
+- **为什么卡 84**：同一套 `Evaluate` 里，武功极盛（`won` 多、`lost` 0）实测 merit≈83.2，而拓地兼胜的 annex 型≈87.2。84 这条线正好把「打了一辈子胜仗」的单谥和「开疆又全胜」的双谥分开，和史书里双谥极少的分布对得上。
+- **王号**：`ReignTitling.Regnal(record)` 改为「国号 + 谥号 + 王」（楚武王 / 秦昭襄王），庙号不再进王号；`posthumous` 为空返回空串，界面据此整列隐藏。收尾字若已是 王/帝/君/后 则不叠字。
+- **`KingTitles`**：新增 `Compose(era, realm, posthumous)` 与 `WithHonorific(realm, posthumous)`，旧两参重载转调，调用点不用全改。
+- **导出**：`ChronicleExport` 原来一行「庙谥：…」拆成「庙号：…」+「王号：…」，两者各自可缺（「无庙号」/「王号未定」）。
+
+### 用例连带
+
+- `Tools/ledger-sim/TitlingCases.cs`：conquest 由 `孝武`→`武`（并断言 `!IsPremium`）、annex 仍 `昭襄`（断言 `IsPremium`）、growth `孝文`→`文`、idle `孝和`→`和`；派生双谥用例改挂 annex 的 verdict。
+- `Tools/ledger-sim/TitlingPoolCases.cs`：守成用例改断言单字「和」。
+- `Tools/ledger-sim/ChronicleExportCases.cs`：「庙号：太祖」「王号：承孝武王」，旧档断言「无庙号」「王号未定」。
+
+### 验证
+
+- `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS。
+- `Tools/scripts/run-checks.ps1` 退出 0：推演 784、账本 **56 用例 / 1438 断言 / 0 失败**、资源 437/42/604、架构 0、双语 136。
+- 未实机（需重启游戏重编 dll）。

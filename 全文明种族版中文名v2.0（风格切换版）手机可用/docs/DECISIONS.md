@@ -1223,3 +1223,15 @@
 - **图例与提示分行（Q32）**：`ClanLineageCanvas` 新增 `LegendHeight = 16f` 并算进 `TotalHeight`，图例从「视口内部下沿」搬到「视口下方独立一行」，状态行（手势提示、「第 N 世 · 共 N 人」）再往下挪一行；两行左内边距 6，让开窗框四角离角 13 起的刻线。窗宽 < 420 只画图例的判据不变，但仍占位，状态行不会上下跳。
 - **没做的**：字号仍是 9（`UiPalette.BodySize`），字体仍是游戏自带字体——这两项由引擎与既有基准决定，不在本轮范围。列的 x 坐标沿用 D66 的一套（`IconSlot 22 + IndexWidth 13`），只改底色与反馈，不动版式骨架。
 - **验证**：`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning CS（只余 MSB3277 版本冲突）；`Tools/scripts/run-checks.ps1` 退出 0（账本 60 用例 / 1455 断言、资源 451 词库 / 42 文件 / 604 生成器、架构 0 违例、双语各 149、`all checks passed`）。**未实机**。
+
+## D69 家谱缩卡与相对称谓、世系图层栏归位（P4，2026-11-06）
+
+Q10/Q16 是同一件事的两面：范围（上下两代）用户已经定死不改，那就只能动尺寸；Q15/Q18 是卡片只写姓名生卒、看不出这人跟焦点是什么关系；Q19/Q30 是世系图的层栏竖字压在卡片上。三件事都在 UI 层，数据层没动。
+
+- **卡片缩到 0.85（Q16/Q22）**：`KinWindow` 新增 `NodeScale = 0.85f`，`CardWidth = 80f * NodeScale`（68）、`CardHeight = 104f * NodeScale`（88.4），`RowStride 150→118`、`RailWidth 44→40`、`HeaderHeight 86→76`、`FooterHeight 66→60`；`Card()` 里 `node.Position(centre, NodeScale, pFocus)`——`ClanLineageNode.Position` 本来就接缩放参数，整张卡（含头像框、三条色带、性别徽记）等比缩，不用改节点自己的版式。
+- **窗高回到基准内（Q10）**：`Measure()` 原先上限 900，比 880 的设计基准还高，`OpenCardDesign` 用 880 算缩放系数就会溢出屏幕。改成 `Clamp(height, 460f, 860f)`；行距夹取区间 `130..170 → 104..150`。五代人（三代＋本世＋子女）算下来 76 + 5×118 + 60 + 8 = 734，留得下。
+- **相对称谓（Q18）**：祖先配偶这一格以前是空串，只有姓名生卒。新增 `AncestorSpouse(delta)`：父的配偶写「母」，祖父的是「祖母」，再往上「曾祖母」——即 `LineageTerms.Relative(delta) + "母"`，只有 delta = −1 特判成「母」。本人配偶写「配偶」，同胞与子女沿用各自 rank。
+- **同胞带序次（Q15）**：`SiblingSet` 新增 `Term(SiblingEntry, int pOrder)`，`KinTermText` 新增 `SiblingOrdinal`（1 → 长、2 → 二、3 → 三……与子女排行的「次」区分，用户的例子是「二兄」）。序次**同性别各自数、且本人占一个号**：本人是男的，他的弟弟排「二弟」而不是「长弟」；本人是女的，则姊妹从「长姊」数起。庶出仍打「庶」在最前（庶长姊、庶二兄）。
+- **层栏归位（Q19/Q30）**：`ClanLineageCanvas` 新增 `LayerGutter = 26f`，`Fit()` 的可用宽改成 `size.x - LayerGutter - 8`，`_pan.x` 从沟右侧起算——不给标签留这条沟，铺满宽度时标签必然压在卡片上或者被裁掉。`RenderLayerLabels()` 的 x 改成 `pan.x + (层最左节点 x - NodeWidth/2) * zoom - 4`，即贴在该层最左卡片的**左外缘之外**，并把字号随缩放夹在 8..13（缩到 0.25 倍时 9 号字比整张卡还大）。
+- **没改的**：范围仍是「上两代／下两代」（Q22 口径）；族谱（世系图）卡片尺寸不动，只动家谱这扇窗。
+- **验证**：`Tools/sim/KinRelationsSim.cs` 的同胞断言按新口径改成「庶长姊」「二弟」，并加一条「同胞序次按性别分开数」。`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning CS；`Tools/scripts/run-checks.ps1` 退出 0（推演全通过、账本 60 用例 / 1455 断言、资源 451 词库、架构 0 违例、双语各 149、`all checks passed`）。**未实机**。

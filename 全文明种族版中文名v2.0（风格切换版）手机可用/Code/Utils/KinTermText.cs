@@ -57,6 +57,22 @@ public static class KinTermText
     }
 
     /// <summary>
+    /// 同胞的序次：1 → 长、2 → 二、3 → 三 …、11 → 十一。
+    /// 与子女排行不同——子女用「次子」，同胞按汉语习惯说「二兄」「三姊」（Q15/Q18）。
+    /// </summary>
+    public static string SiblingOrdinal(int pIndex)
+    {
+        if (pIndex < 1 || pIndex > 99) return string.Empty;
+        if (pIndex == 1) return "长";
+        if (pIndex < 10) return Digits[pIndex];
+
+        int tens = pIndex / 10;
+        int ones = pIndex % 10;
+        string head = tens == 1 ? "十" : Digits[tens] + "十";
+        return ones == 0 ? head : head + Digits[ones];
+    }
+
+    /// <summary>
     /// 1 → 长、2 → 次、3 → 三 …、10 → 十、21 → 二十一。
     /// 长与次只用在排行一二，三以上直接用数字，这是汉语的习惯。
     /// 100 以上不猜，返回空串让调用方退回流水号。

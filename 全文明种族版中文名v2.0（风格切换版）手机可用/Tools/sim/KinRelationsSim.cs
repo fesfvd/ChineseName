@@ -46,9 +46,12 @@ namespace SuccessionSim
                   tree.line[0].main.id == 1L && tree.line[1].main.id == 3L && tree.line[2].main.id == 5L);
             Check("家谱·每代带配偶", tree.line[0].spouse.id == 2L && tree.line[1].spouse.id == 4L &&
                   tree.line[2].spouse.id == 6L && tree.line[2].spouse.alive);
-            // 9 生于 98（比本人早，同父异母 → 庶姊），8 生于 103（同父同母 → 弟）；按出生年排。
+            // 9 生于 98（比本人早，同父异母），8 生于 103（同父同母）；按出生年排。
+            // 序次按同性别各自数，长只给该性别头一个（Q15/Q18）：女 9 是头一个 → 庶长姊，
+            // 男 7 在前、8 是第二个 → 二弟。
             Check("家谱·同胞四个方向", tree.siblings.Count == 2 &&
-                  tree.siblings[0].rank == "庶姊" && tree.siblings[1].rank == "弟");
+                  tree.siblings[0].rank == "庶长姊" && tree.siblings[1].rank == "二弟");   // 女 9 是第一女，男 8 排在本人之后 → 二
+            Check("家谱·同胞序次按性别分开数", tree.siblings[0].rank != tree.siblings[1].rank);
             Check("家谱·子女排行按出生年", tree.children.Count == 3 &&
                   tree.children[0].rank == "长子" && tree.children[1].rank == "次女" &&
                   tree.children[2].rank == "三女");

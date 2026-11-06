@@ -24,6 +24,12 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     // 才够画「父 → 横线 → 子」的三段肘线；早先 108 只剩 20，所有横线挤在同一条缝里。
     private const float LayerGap = 172f;
     private const float DetailZoom = 0.65f;
+
+    /// <summary>
+    /// 视口左侧留给层栏标签的宽度（屏幕像素）。层标签画在整层卡片的外侧左缘之外（Q19/Q30），
+    /// 不留这条沟，铺满宽度时标签会被视口边缘裁掉一半、或者反过来压在卡片上。
+    /// </summary>
+    private const float LayerGutter = 26f;
     private RectTransform _host;
     private RectTransform _viewport;
     private Transform _nodeHost;
@@ -935,10 +941,12 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     {
         if (_layout == null || _layout.positions.Count == 0) return;
         Vector2 size = _viewport.rect.size;
-        _zoom = Mathf.Min(1f, Mathf.Min((size.x - 16f) / Mathf.Max(NodeWidth, _layout.width),
+        _zoom = Mathf.Min(1f, Mathf.Min((size.x - LayerGutter - 8f) / Mathf.Max(NodeWidth, _layout.width),
             (size.y - 16f) / Mathf.Max(NodeHeight, _layout.height)));
         _zoom = Mathf.Max(0.000001f, _zoom);
-        _pan = (size - new Vector2(_layout.width, _layout.height) * _zoom) * 0.5f;
+        // 水平居中在「沟右侧的可用区」里，层栏标签才有地方站。
+        _pan = new Vector2(LayerGutter + (size.x - LayerGutter - _layout.width * _zoom) * 0.5f,
+            (size.y - _layout.height * _zoom) * 0.5f);
         _fitPending = false;
         _dirty = true;
     }
@@ -1427,9 +1435,13 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             // 竖排：样稿左栏是一列竖字，横排会横穿最左一列卡片。
             label.text = Stack(LineageTerms.LayerSpan(delta));
             label.color = delta == 0 ? ClanPanelUi.GoldColor : ClanPanelUi.MutedColor;
+            // 贴在该层最左卡片的**左外缘**之外（卡片半宽 + 4 像素缝），而不是压在卡上（Q19/Q30）。
+            float labelX = _pan.x + (pair.Value.x - NodeWidth * 0.5f) * _zoom - 4f;
             label.rectTransform.anchoredPosition = new Vector2(
-                _pan.x + (pair.Value.x - 26f) * _zoom,
+                Mathf.Max(2f, labelX),
                 -(_pan.y + (pair.Value.y + pair.Value.z) * 0.5f * _zoom));
+            // 字号跟着缩放走一档，否则缩到 0.25 倍时这几个字比整张卡还大。
+            label.fontSize = Mathf.Clamp(Mathf.RoundToInt(9f * Mathf.Clamp(_zoom, 0.75f, 1.5f)), 8, 13);
             // 层标签最后画：早先它被节点盖住过，「下 3 代」只剩半截。
             label.transform.SetAsLastSibling();
             label.gameObject.SetActive(true);

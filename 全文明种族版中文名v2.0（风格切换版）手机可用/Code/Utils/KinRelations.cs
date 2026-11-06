@@ -65,13 +65,38 @@ public static class KinRelations
         tree.children = Children(pGraph, self);
         tree.spouse = Spouse(pGraph, self, pLoverId);
 
-        foreach (SiblingEntry entry in SiblingSet.Of(pGraph, pId))
+        // 序次按同性别分开数，且本人也占一个号：本人是男的，他的弟弟就排「二」而不是「长」（Q15/Q18）。
+        // 与汉语习惯一致——一家兄弟里老大是长兄，老二既可称二兄也可称二弟，取决于是不是比本人早生。
+        List<SiblingEntry> siblings = SiblingSet.Of(pGraph, pId);
+        List<SiblingEntry> ranking = new List<SiblingEntry>(siblings);
+        ranking.Add(new SiblingEntry { id = self.id, birth = self.birth, female = self.female });
+        ranking.Sort(CompareOrder);
+
+        foreach (SiblingEntry entry in siblings)
         {
-            KinPerson person = Person(pGraph, entry.id, SiblingSet.Term(entry));
+            int order = 0;
+            foreach (SiblingEntry other in ranking)
+            {
+                if (other.female != entry.female) continue;
+                order++;
+                if (other.id == entry.id) break;
+            }
+
+            KinPerson person = Person(pGraph, entry.id, SiblingSet.Term(entry, order));
             if (person.known) tree.siblings.Add(person);
         }
 
         return tree;
+    }
+
+    /// <summary>同胞序次用的排序：先出生年（未知的按 id 垫底），同龄再比 id。</summary>
+    private static int CompareOrder(SiblingEntry pA, SiblingEntry pB)
+    {
+        bool knownA = pA.birth != KinNode.UNKNOWN_BIRTH;
+        bool knownB = pB.birth != KinNode.UNKNOWN_BIRTH;
+        if (knownA && knownB && pA.birth != pB.birth) return pA.birth.CompareTo(pB.birth);
+        if (knownA != knownB) return knownA ? -1 : 1;
+        return pA.id.CompareTo(pB.id);
     }
 
     /// <summary>上三代夫妻，按由远及近排；缺哪代就少几段（不补空位，UI 自己按数量让位）。</summary>

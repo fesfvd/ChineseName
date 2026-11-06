@@ -74,9 +74,24 @@ public static class SiblingSet
     /// <summary>兄 / 弟 / 姊 / 妹，庶出加「庶」。</summary>
     public static string Term(SiblingEntry pEntry)
     {
-        string term = pEntry.female
-            ? (pEntry.older ? "姊" : "妹")
-            : (pEntry.older ? "兄" : "弟");
-        return pEntry.half ? "庶" + term : term;
+        return pEntry.half ? "庶" + Base(pEntry) : Base(pEntry);
+    }
+
+    /// <summary>
+    /// 同胞称谓带序次：长兄 / 二兄 / 三弟 / 长姊（Q15/Q18）。
+    /// 序次按同性别各自计数——兄与姊不共用一个序号，否则「二姊」会排到兄弟后面去。
+    /// 庶出仍把「庶」打在最前，序次跟在后面（庶二兄）。
+    /// </summary>
+    public static string Term(SiblingEntry pEntry, int pOrder)
+    {
+        string baseTerm = Base(pEntry);
+        string ordinal = KinTermText.SiblingOrdinal(pOrder);
+        string text = ordinal.Length > 0 ? ordinal + baseTerm : baseTerm;
+        return pEntry.half ? "庶" + text : text;
+    }
+
+    private static string Base(SiblingEntry pEntry)
+    {
+        return pEntry.female ? (pEntry.older ? "姊" : "妹") : (pEntry.older ? "兄" : "弟");
     }
 }

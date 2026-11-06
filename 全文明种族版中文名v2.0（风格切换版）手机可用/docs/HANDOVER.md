@@ -1011,3 +1011,15 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 | 悬停 | 新增 `Code/UI/Kit/UiHover.cs`，`Image.color` 向淡金插值 0.75；挂核查页可点行与历代宗子行。 |
 | 图例 | `ClanLineageCanvas.LegendHeight = 16f` 计入 `TotalHeight`；图例移到视口下方独立一行，状态行再下移一行；文字左内边距 6 让开四角刻线。 |
 | 验证 | build 0/0；`run-checks.ps1` 退出 0（账本 60/1455、资源 451、架构 0、双语 149）。**未实机**。 |
+
+## 27. 家谱缩卡与相对称谓、世系图层栏归位（D69，2026-11-06）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | Q10 家谱溢出屏幕、Q16 卡片过大、Q15/Q18 卡片不写关系、Q19/Q30 层栏竖字压卡片。Q22 口径：范围不改。 |
+| 卡片 | `KinWindow.NodeScale = 0.85f`，卡 68×88.4；行距 118、栏宽 40、卷首 76、页脚 60。 |
+| 窗高 | `Measure()` 上限 900→860（必须 ≤ 880 基准，否则缩放系数算大、整窗溢屏）。 |
+| 称谓 | 新增 `AncestorSpouse(delta)`：母／祖母／曾祖母；本人配偶写「配偶」；同胞走 `SiblingSet.Term(entry, order)`。 |
+| 序次 | `KinTermText.SiblingOrdinal`（长/二/三…），同性别各自数、本人占号，庶在前（庶长姊、二弟）。 |
+| 层栏 | `ClanLineageCanvas.LayerGutter = 26f`；`Fit()` 宽扣掉沟；标签锚在层最左卡片左外缘 −4，字号随 zoom 夹 8..13。 |
+| 验证 | 整树 0/0；`run-checks.ps1` 退出 0（推演通过、账本 60/1455、451 词库、架构 0、双语 149）。**未实机**。 |

@@ -23,14 +23,20 @@ namespace Chinese_Name.ui
         /// <summary>设计宽：720 是样稿里这扇窗的宽度，留出 5 张卡片并排（本世 + 配偶 + 两侧同胞）。</summary>
         private const float DesignWidth = 720f;
 
-        private const float CardWidth = 80f;
-        private const float CardHeight = 104f;
-        private const float CardGap = 14f;
-        private const float CoupleGap = 16f;
-        private const float RowStride = 150f;
-        private const float RailWidth = 44f;
-        private const float HeaderHeight = 86f;
-        private const float FooterHeight = 66f;
+        /// <summary>
+        /// 卡片整体缩到 0.85（Q16/Q22）：范围是「上下两代」不能砍，能动的只有尺寸。
+        /// ClanLineageNode 原生 80×104，按 0.85 缩放后 68×88.4，五排也塞得进 880 高。
+        /// </summary>
+        private const float NodeScale = 0.85f;
+
+        private const float CardWidth = 80f * NodeScale;
+        private const float CardHeight = 104f * NodeScale;
+        private const float CardGap = 12f;
+        private const float CoupleGap = 14f;
+        private const float RowStride = 118f;
+        private const float RailWidth = 40f;
+        private const float HeaderHeight = 76f;
+        private const float FooterHeight = 60f;
         private const int MaxChildren = 4;
         private const int MaxSiblings = 4;
 
@@ -137,8 +143,9 @@ namespace Chinese_Name.ui
                 if (pTree.children != null && pTree.children.Count > 0) rows += 1;
             }
 
-            float height = HeaderHeight + rows * RowStride + FooterHeight + 10f;
-            return Mathf.Clamp(height, 560f, 900f);
+            // 上限必须 ≤ 880 的设计基准：量出来比基准还高，OpenCardDesign 的缩放就会溢出屏幕（Q10）。
+            float height = HeaderHeight + rows * RowStride + FooterHeight + 8f;
+            return Mathf.Clamp(height, 460f, 860f);
         }
 
         private static string Title(Actor pActor)
@@ -188,7 +195,7 @@ namespace Chinese_Name.ui
             // 行距不是常量：窗高由内容定、可用的设计高度又随缩放变（标题条是屏幕像素），
             // 所以把行距摊满剩余高度，卡片 104 高、行距夹在 130..170 之间。
             int rows = Mathf.Max(1, n) + 1 + (kidCount > 0 ? 1 : 0);
-            float stride = Mathf.Clamp((_height - HeaderHeight - FooterHeight) / rows, 130f, 170f);
+            float stride = Mathf.Clamp((_height - HeaderHeight - FooterHeight) / rows, 104f, 150f);
 
             float cur = HeaderHeight;
             float[] ancY = new float[Mathf.Max(1, n)];
@@ -301,7 +308,8 @@ namespace Chinese_Name.ui
                 float mainX = line[i].spouse.known ? cx - CoupleGap * 0.5f - CardWidth : cx - CardWidth * 0.5f;
                 Card(line[i].main, mainX, ancY[i], false, LineageTerms.Relative(-(n - i)), false);
                 if (line[i].spouse.known)
-                    Card(line[i].spouse, mainX + CardWidth + CoupleGap, ancY[i], false, string.Empty, false);
+                    Card(line[i].spouse, mainX + CardWidth + CoupleGap, ancY[i], false,
+                        AncestorSpouse(-(n - i)), false);
             }
 
             for (int i = 0; i < sibX.Count; i++)
@@ -312,7 +320,7 @@ namespace Chinese_Name.ui
             }
 
             Card(tree.self, selfX, selfY, true, LineageTerms.Self, false);
-            if (spouse) Card(tree.spouse, spouseX, selfY, false, string.Empty, false);
+            if (spouse) Card(tree.spouse, spouseX, selfY, false, L("cn_kin_spouse", "配偶"), false);
 
             if (kidCount > 0)
             {
@@ -387,6 +395,17 @@ namespace Chinese_Name.ui
             return string.Join(" · ", parts.ToArray());
         }
 
+        /// <summary>
+        /// 祖先配偶的称谓：父的配偶是「母」，祖父的是「祖母」，再往上「曾祖母」……
+        /// 以前这一格是空的，卡片只有姓名生卒，看不出是谁（Q18）。
+        /// </summary>
+        private static string AncestorSpouse(int pDelta)
+        {
+            if (pDelta == -1) return L("cn_kin_mother", "母");
+            string term = LineageTerms.Relative(pDelta);
+            return term.Length == 0 ? L("cn_kin_spouse", "配偶") : term + "母";
+        }
+
         /// <summary>左栏竖排世次：中文竖排不能靠旋转，逐字插换行。</summary>
         private void RowLabel(string pText, float pY)
         {
@@ -459,7 +478,7 @@ namespace Chinese_Name.ui
             // 想看兄弟的父母子女，一点就被甩进大谱里，回不来）。整屏入口留在页脚。
             node.Bind(pPerson.id, ClanLineageCanvas.Live(pPerson.id), pPerson.name, KinRelations.Years(pPerson),
                 identity, pPerson.female, FocusOn, pSibling);
-            node.Position(new Vector2(pX + CardWidth * 0.5f, pY + CardHeight * 0.5f), 1f, pFocus);
+            node.Position(new Vector2(pX + CardWidth * 0.5f, pY + CardHeight * 0.5f), NodeScale, pFocus);
         }
 
         private static UiUnitAvatarElement AvatarPrefab()

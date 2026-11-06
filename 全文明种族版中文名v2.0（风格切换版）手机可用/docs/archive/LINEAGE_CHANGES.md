@@ -1,5 +1,7 @@
 # 宗法改造总览（本轮全部增改）
 
+> **[已归档 2026-11-06]** 本文件不再维护，仅作历史记录。现行规则见 `docs/PATRIARCHAL_CONSTITUTION.md`，当前状态见 `docs/HANDOVER.md`，实现主线见 `docs/WorldBox「一米_中文名」宗法  继承内核重写方案.md`。
+
 记录 2026-11-03 这一轮改造的完整范围。目的：任何人接手时，能从这一份看到「改了什么、为什么、动到哪些文件、还有哪些没做」，不必翻会话记录。
 
 规则规格见 `SUCCESSION_SPEC.md`（继承）与 `CLAN_SPEC.md`（氏族）；取舍理由见 `DECISIONS.md`；进度见 `BACKLOG.md`。

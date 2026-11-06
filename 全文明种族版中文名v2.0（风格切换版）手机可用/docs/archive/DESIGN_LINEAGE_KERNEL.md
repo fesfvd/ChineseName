@@ -1,5 +1,7 @@
 # 宗法内核（顶层设计）· v2 · 2026-11-06
 
+> **[已归档 2026-11-06]** 本文件不再维护，仅作历史记录。现行规则见 `docs/PATRIARCHAL_CONSTITUTION.md`，当前状态见 `docs/HANDOVER.md`，实现主线见 `docs/WorldBox「一米_中文名」宗法  继承内核重写方案.md`。
+
 > 一内核 + 四适配器。现有四套选人逻辑（宪法七档 / ExtinctionFinder 五阶段 / 原版 SuccessionTool 两入口 / 我加的 veto 与摄理）收成一套：
 > `KinIndex → SuccessionKernel（纯函数）→ Effects（唯一写世界）→ Ledger → ViewModel → 五窗`。
 > 不再新增第五套规则，也不再把原版当成最终决定者。

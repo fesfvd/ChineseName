@@ -1099,6 +1099,18 @@
 - **为什么不整屏**：原版窗口宽度是玩家的既有参照，另开大窗等于另做一套版式，和「复用原版样式」正面冲突；栏内从来不是宽度不够，是列序把宽度浪费在了世次/年号/谥号三列上。
 - **验证**：`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning；`Tools/scripts/run-checks.ps1` 退出 0（推演 784、账本 60 用例 1455 断言、资源 451 词库 / 42 文件 / 604 生成器、架构 0 违例、`all checks passed`）。**未实机**。
 
+## D61 撤回 D59：传承核查与历代宗子退回原版栏内（2026-11-06）
+
+**背景**：D59 把「历代宗子」与「传承核查」做成 720×840 的设计单位整屏窗。实机后用户判定「只有 20% 相似」，并要求「传承纪略还是不做独立窗口了，恢复和原来一样的原版窗口宽度，复用原版样式 UI。仅做表头顺序调整，图标丰富。和文字有不同语义颜色的搭配」。
+
+**决定**：删除 `Code/UI/ClanChiefsWindow.cs`、`Code/UI/KingdomLedgerWindow.cs`、`Code/UI/Kit/UiSeal.cs`；两页回到原版右栏（约 268 宽）；只做三件事——表头列序（图标+姓名 → 名号 → 与前任关系）、行首图标四级（开国 / 复辟 / 断代改朝 / 空槽）、文字语义色（谥号金、年号淡金、其余 muted）。世系图整屏窗保留（那是二维画布，栏内放不下）。
+
+**为什么不保留整屏窗**：这两页的数据是纵向序列，原版栏宽 + 原版 `KeyValueFieldStats` 的行高节奏就是玩家熟悉的形状；改成整屏窗后每行信息密度反而下降，且与人物/氏族面板的切换路径断开。
+
+**后果**：D59 的 `docs/DECISIONS.md` 段与 `docs/HANDOVER.md` 第 17 节描述已作废（历史原文见 `docs/archive/HANDOVER_LOG_2026-11.md`）；`docs/BACKLOG.md` 的 U54 标 `[撤回]`、U55 标 `[x]`。
+
+**验证**：随 `c524d0d` 提交，`run-checks.ps1` 退出 0（推演 784、账本 60/1455、资源 451、双语各 145——当时删了 10 个整屏窗专用键）。
+
 ## D62 君统不立女：宗祧锚点与城主性别门（2026-11-06）
 
 **症状**：商王朝连传六个女性（女 / 女 / 女 / 妹 / 女 / 孙女），单朝 96 年、78 年、40 年。
@@ -1290,3 +1302,37 @@ Q10/Q16 是同一件事的两面：范围（上下两代）用户已经定死不
 **验证**：仅文档改动，本轮未跑校验。
 
 **验证**：无代码改动，不触发编译，未跑 `run-checks.ps1`。规则一致性留给 P2 的推演用例验收。
+
+## D73 宪法 v1.5：改朝前可掷群雄逐鹿（诸城自立）（2026-11-06）
+
+**决定来源**：用户原话「到了这些继承的极端情况，比如领主继承或者最后的择贤继承，好像这也算不上继承了，就是改朝换代，应该给另外一个情况就是有几率所有城市除首都之外自立为新国家，采用原版起义，群雄逐鹿」。
+
+**决定**：血亲档位为空、且满足「≥2 城、非首都至少 1 城有活城主、非读档」时，先掷一次群雄逐鹿（`LineageRules.SCHISM_CHANCE`，默认 `0.25f`）。命中则非首都诸城各自立国（`City.makeOwnKingdom(leader,false,true)`），旧国只余首都，下一 tick 再对首都走「男性领主改朝 → 举国择贤改朝 → `SuccessionPending`」。未命中则直接进改朝阶梯。
+
+**为什么放在择贤之前**：用户把「领主继承 / 择贤继承」都视为改朝换代，而群雄逐鹿是同一结局的另一种形态（旧朝崩解、诸城自立）。把它排在改朝阶梯最前，意味着「有几率连改朝都做不到」——这正是原版 `KingdomBehCheckKing` 在无王且多城时的实际行为，只是原版是被动触发、我们改成显式掷骰并记账。
+
+**为什么血亲永不掷**：血亲继承是法统连续，掷骰会让「有合法继承人却亡国」变成随机事件，违反宪法 5.x 的连续性要求。
+
+**实现约束**：内核纯函数只接收 `SuccessionRequest.SchismRoll`（0..1，由边界层掷），自己只做比较，账本记 roll 值，便于回放与对拍；读档（`pFromLoad`）不掷，避免同一存档反复加载出现不同历史。
+
+**落点**：宪法 `## 11.11`（11.11.1–11.11.9）；`Code/Constants/LineageRules.cs` 的 `public static readonly float SCHISM_CHANCE = 0.25f;`；P2 `SelectKing` 返回 `Schism` 决策 + P3 `SuccessionEffects` 执行；`AGENTS.md` 宗法链路与不变量 5/9 同步。
+
+**验证**：本轮只改文档与一个常量，未实现、未实机；单测五项（不掷的条件、命中后城数、roll 边界 0/1、读档不掷、账本记录）留给 P2。
+
+**遗留**：`AGENTS.md` 仍有一处「不允许再回退原版诸城自立」，语义上要改成「不允许把决定权交回原版（内核可显式决定诸城自立）」，待下一批文档改动一并处理。
+
+## D74 文档分层：宪法为准、DECISIONS 记决策、HANDOVER 只留现状（2026-11-06）
+
+**问题**：`docs/` 下 20 份文档互相抄写规则，HANDOVER 涨到 117 KB 且第 12–31 节与 DECISIONS 大量重复；其中 D59 的整屏窗描述早已被 D61 撤回却仍在正文里，接手的人会照着已删除的类写代码。另有 8 份一次性文档（交接稿、给设计 agent 的提示词、旧计划）留在根目录，看起来仍像现行规范。
+
+**决定**：四层分工——
+1. `docs/PATRIARCHAL_CONSTITUTION.md`：**唯一**规则来源（v1.5）。
+2. `docs/DECISIONS.md`：取舍与理由（D1–D74），不改规则本身。
+3. `docs/HANDOVER.md`：只写现状——当前状态、近期变更索引、规则摘要、数据契约、校验数字、实机清单、已知缺陷、接手顺序、交接检查表；历史日志移到 `docs/archive/HANDOVER_LOG_2026-11.md`。
+4. `docs/archive/`：历史记录，每份文件头加「已归档，不再维护」横幅；**不要据此实现**。
+
+**归档清单**：`HANDOFF_LINEAGE_REWRITE.md`、`PROMPT_FOR_DESIGN_AGENT.md`、`DESIGN_LINEAGE_KERNEL.md`、`KINGDOM_LINEAGE_PLAN.md`、`CHRONICLE_DATA_BRIEF.md`、`SAVE_AUDIT.md`、`PLAN_ISSUES_PHASES.md`、`LINEAGE_CHANGES.md`（`git mv`，历史保留）。
+
+**保留在根目录的**：`BACKLOG.md`（进度）、`ISSUES_2026-11-06.md`（缺陷台账）、`CHECKLIST_INGAME.md`（实机清单）、`SUCCESSION_SPEC.md` / `CLAN_SPEC.md`（规格，仍被 AGENTS 引用）、`CHRONICLE_DATA.md`、`UI_DESIGN_SYSTEM.md`、`WorldBox「一米_中文名」宗法  继承内核重写方案.md`（实现主线）、`PLAN_WORD_STYLE.md`（他人 WIP）。新增 `docs/README.md` 作索引。
+
+**验证**：文档改动，未跑校验。

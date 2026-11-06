@@ -40,7 +40,7 @@ Tools/sim/                规则、亲等、图模型与布局推演
 Tools/ledger-sim/         真实账本持久化/生命周期回归（LEDGER_SIM 隔离）
 scripts/verify-ledger.ps1 独立账本回归入口
 Tools/scripts/            校验脚本
-docs/                     决策、待办、规则规格、本轮增改总览（LINEAGE_CHANGES.md）
+docs/                     规则（宪法）、决策、现状、待办、缺陷、实机清单；索引见 docs/README.md，历史在 docs/archive/
 ```
 
 ## 三、构建与校验
@@ -87,8 +87,8 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 立族     ClanFoundingPatch 成年无族：归宗 → 入别支 → 别子立族（原版只处理统治者）
 继承     KingdomSuccessionPatch / ClanSuccessionPatch
          → LineageRanker → LineageRuleCore（纯规则）
-绝嗣     若无血亲 → 本国男性领主改朝（改国号）→ 无合格男性领主则举国择贤（四维）改朝 → SuccessionPending
-         不允许再回退原版「诸城自立」，也不允许国除销毁（宪法 11.9）
+绝嗣     若无血亲 → 先掷群雄逐鹿（11.11，命中则诸城自立）→ 本国男性领主改朝（改国号）→ 无合格男性领主则举国择贤（四维）改朝 → SuccessionPending
+         判「是否让诸城自立」是内核的显式决策（11.11），不是回退原版；也不允许国除销毁（宪法 11.9）
 规模     ClanSizePatch     24 / 48 / 96，无特质兜底 48
 ```
 
@@ -98,11 +98,11 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 2. **同族同姓**：任何 `setClan` 到有族姓的氏族，姓氏必须被族姓覆盖。
 3. **族姓由始祖定**：只能从 `founder_actor_id` / 宗子 / 成员顺序推导一次，之后写死在 `chinese_clan_surname`。**禁止**再按「列表第一个成员」实时取。
 4. **继承共用核心、区分用途**：两边都走 `LineageRuleCore`，按 D22 区分君统（`Kingship`）与宗祧（`ClanHeadship`），不得误改为完全相同档位；皇家氏族同步例外按 D21。合格子女不得被成年远亲越过，详细档位以规则代码与规格为准。
-5. **继承由内核决定，不回退原版**：`getKingFromRoyalClan` / `getNextChief` 的 prefix 在候选为 null 时**不得**返回 `true` 让原版兜底（原版会跳过全部 patch 直接 `setKing`）。必须交给内核按宪法 11.9 出决定：无血亲 → 男性领主改朝 → 举国择贤（四维：战争/管理/外交/智略）改朝 → `SuccessionPending`（保王国、不裂国、不国除）。
+5. **继承由内核决定，不回退原版**：`getKingFromRoyalClan` / `getNextChief` 的 prefix 在候选为 null 时**不得**返回 `true` 让原版兜底（原版会跳过全部 patch 直接 `setKing`）。必须交给内核按宪法 11.9/11.11 出决定：无血亲 → 先掷群雄逐鹿（命中则非首都诸城按原版起义各自立国，旧国只余首都）→ 男性领主改朝 → 举国择贤（四维：战争/管理/外交/智略）改朝 → `SuccessionPending`（保王国、不裂国、不国除）。
 6. **数据键只能来自 `DataS`**：拼字符串迟早拼错，而且没法全局搜。
 7. **补丁必须幂等**：`Initialize()` 可能被重复调用（Reload），不要在里面叠加状态。
 8. **族属按种族**：父系随父、母系随母；只有平权种族（精灵）按法理层级选边。出生与一岁结算必须共用 `ResolveLineParent`。
-9. **绝嗣不裂国、不国除**：族内无人时不得返回 null 让原版诸城自立，也不得销毁王国。由内核按宪法 11.9 处理（血亲 → 男性领主改朝 → 举国择贤改朝 → `SuccessionPending`）。`ExtinctionFinder` 只作证据来源（女系后代、城主池），不再作生产决定者。
+9. **绝嗣不交原版、不国除**：族内无人时不得返回 null 让原版自行处置，也不得销毁王国。由内核按宪法 11.9/11.11 出决定（血亲 → 掷群雄逐鹿 → 男性领主改朝 → 举国择贤改朝 → `SuccessionPending`）。诸城自立只能来自内核的显式 `Schism` 决策（11.11），不是把 null 交回原版。`ExtinctionFinder` 只作证据来源（女系后代、城主池），不再作生产决定者。
 
 ## 六、Harmony 约定
 
@@ -143,7 +143,7 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 3. `docs/DECISIONS.md`：已定取舍与理由，不重复推翻。
 4. `docs/BACKLOG.md`：当前进度与下一步。
 5. `docs/SUCCESSION_SPEC.md` / `docs/CLAN_SPEC.md`：改规则前先对齐规格。
-6. `docs/LINEAGE_CHANGES.md`：数据键、挂接点、行为变化与残留。
+6. `docs/README.md`：docs 索引与各层分工；`docs/archive/` 是历史，**不要据此实现**。
 
 - 外层仓库/命令工作区：`E:/Game/WorldBox.God.Simulator/Mods/全文明种族版中文名v2.0（风格切换版）手机可用/`。
 - 实际模组根：外层下同名的 `全文明种族版中文名v2.0（风格切换版）手机可用/`。本文件位于内层，`Code/`、`Tools/`、`docs/` 均相对内层。

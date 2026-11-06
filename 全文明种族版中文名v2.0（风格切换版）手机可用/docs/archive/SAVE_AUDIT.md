@@ -1,5 +1,7 @@
 # 存档继承审计
 
+> **[已归档 2026-11-06]** 本文件不再维护，仅作历史记录。现行规则见 `docs/PATRIARCHAL_CONSTITUTION.md`，当前状态见 `docs/HANDOVER.md`，实现主线见 `docs/WorldBox「一米_中文名」宗法  继承内核重写方案.md`。
+
 只读审计一张 WorldBox 存档的继位流水与谱系，判断哪些继位可能违反《宗法宪法》。
 数据来自存档目录里的两个文件：`cn_lineage_ledger.json`（模组账本，v3/v4）与
 `map_stats.s3db`（游戏事件史）。不写存档、不改游戏状态。

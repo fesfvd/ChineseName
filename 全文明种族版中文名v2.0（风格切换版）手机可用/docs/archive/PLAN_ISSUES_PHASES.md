@@ -1,5 +1,7 @@
 # 32 个问题的分阶段执行计划（2026-11-06 定）
 
+> **[已归档 2026-11-06]** 本文件不再维护，仅作历史记录。现行规则见 `docs/PATRIARCHAL_CONSTITUTION.md`，当前状态见 `docs/HANDOVER.md`，实现主线见 `docs/WorldBox「一米_中文名」宗法  继承内核重写方案.md`。
+
 基准文件：`docs/ISSUES_2026-11-06.md`（Q1–Q32 全文与截图 ref）。
 纪律：一阶段一提交；每阶段 `dotnet build Tools/build/ModBuildCheck.csproj` 必须 0 error / 0 warning CS，
 `Tools/scripts/run-checks.ps1` 退出 0；阶段结束写 DECISIONS（新编号）、HANDOVER 一节、BACKLOG 条目、memory 一条。

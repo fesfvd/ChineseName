@@ -129,6 +129,12 @@ public static class LineageRules
     /// <summary>五服别族总开关。</summary>
     public static readonly bool ENABLE_BRANCH_SPLIT = true;
 
+    // ── 改朝：群雄逐鹿（宪法 11.11）────────────────────────────
+    // 血亲档位为空、要靠领主或择贤改朝时，先掷一次；命中则非首都诸城按原版
+    // checkKingdomChaos 各自立国，旧国只余首都。这不是继承档位，是改朝的分支。
+    /// <summary>群雄逐鹿概率。单一常量，暂不按国势/城数修正。</summary>
+    public static readonly float SCHISM_CHANCE = 0.25f;
+
     /// <summary>每次宗子更替最多分出几支，防止一次炸出十几个小族。</summary>
     public static readonly int MAX_BRANCH_SPLIT_PER_CHIEF = 1;
 }

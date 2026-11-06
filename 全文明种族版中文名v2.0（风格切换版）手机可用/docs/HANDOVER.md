@@ -1034,3 +1034,28 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 | 核对清单 | 新增 `docs/CHECKLIST_INGAME.md`：0 准备（必须重启重编 DLL、旧档既成事实不倒退）→ 1 王国面板 → 2 传承核查 → 3 本纪 → 4 家谱 → 5 世系图 → 6 氏族（历代宗子／大宗小宗）→ 7 `Player.log` 检索行 → 8 已知不做/限制。 |
 | 代码改动 | 无。P5 只做定性、同步与交付清单。 |
 | 验证 | 沿用 D69 的全绿结果：整树 build 0 error / 0 warning；`run-checks.ps1` 退出 0（推演 800、账本 60 用例 1455 断言、资源 451 词库 / 42 文件 / 604 生成器、架构 0 违例、双语各 149 键）。**未实机**。 |
+
+## 29. 单行文本按列宽降级（D70，2026-11-06）
+
+| 项 | 内容 |
+| --- | --- |
+| 起因 | 用户截图 m10754：夏王朝核查页第 1 行帝系与「在位」叠成「8伊」。 |
+| 根因 | KingdomLineageTab.AddRow 三列都 horizontalOverflow = Overflow；帝系列在 268 宽栏里只有约 95 像素，古制称谓约 117 像素，向右溢出。 |
+| 新增 | Code/UI/Kit/UiTextFit.cs：Estimate（CJK 1、ASCII 0.55×字号）、Fit（原文→简写→截断加省略号）、Truncate（至少留一字）。不依赖 Text.preferredWidth（建面板时 font 常为 null）。 |
+| 落点 | 核查页帝系（先退 StyleShort 去掉年号括注）、承继列、页脚概况右值；历代宗子姓名列。三处 Overflow 改回 Wrap。 |
+| 文案 | 摄理提示改为图例口径：「「摄理」＝摄政 · 不占宗子序号」（简繁各一）；行序仍按年代，摄理与宗子混排是设计。 |
+| 测试 | Tools/ledger-sim/TextFitCases.cs 四条用例；链 Code/UI/Kit/UiTextFit.cs 进 LedgerSim。账本 64 用例 / 1468 断言。 |
+| 验证 | build 0/0；run-checks.ps1 退出 0（推演 800、账本 64/1468、资源 451、架构 0、双语各 149）。未实机。 |
+
+## 30. 宪法 v1.3 封版：国除改为改朝（D71，2026-11-06）
+
+| 项 | 内容 |
+| --- | --- |
+| 触发 | 用户裁决国除改为改朝；外部设计方案要求先封版规则、再改代码。 |
+| 宪法 | 1.2 → 1.3；5.4.3 / 7.7.3 / 9.4.4 标 `[v1.3 已废止]`；9.5.1 补注；新增 11.9（六条硬线）。 |
+| 六条硬线 | ①国除废止：无血亲 → 本国男性领主继统并改国号；②嫡庶＝首位正式伴侣，三条同时满足才判嫡；③幼主顺位永远高于旁支成年人；④王位与宗祧可分离；⑤全国无男才女性摄政，仍无 → `SuccessionPending`；⑥分宗改事件驱动、每游戏年处理、每族每次 1 支、20 年兜底。 |
+| AGENTS | 不变量 5 改「继承由内核决定，不回退原版」；不变量 9 改「绝嗣不裂国、不国除」；宗法链路绝嗣行同步。 |
+| SPEC | `docs/SUCCESSION_SPEC.md` 候选池 `Clan.units` → KinIndex。 |
+| 未做 | 一行代码没动；宪法 11.9.5 标 ⬜，实现按 `docs/DESIGN_LINEAGE_KERNEL.md` P1–P6。 |
+| 待裁决 | 精灵女性改朝能否为太祖；`SuccessionPending` 重试限频。 |
+| 验证 | 仅文档；无代码改动，未跑 run-checks。 |

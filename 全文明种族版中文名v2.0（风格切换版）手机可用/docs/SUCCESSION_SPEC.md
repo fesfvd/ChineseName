@@ -17,7 +17,7 @@
 | `Descent` | 出生固化 `line_descent_law` | 父系 / 母系 / 双系 |
 | `Gender` | 出生固化 `line_mode` | 男系 / 女系 / 平权 |
 | `Scope` | 君统 `Kingship` / 宗祧 `ClanHeadship` | 两套档位不同 |
-| `Candidates` | `Clan.units` 里的活人，`LineageRanker.ToSuccessionCandidate` 翻译 | 只含存活、非 rekt、属于本族/本国者 |
+| `Candidates` | KinIndex 中按合法单线（父系沿父／母系沿母／平权双亲）与法度性别筛出的活人 | `Clan.units` 只是引擎缓存，不作候选池；只含存活、非 rekt、属于本族/本国者（宪法 11.9） |
 
 候选池不再预先按年龄或性别裁剪：能不能进、进第几档全部由宪法判（C5）。
 

@@ -1235,3 +1235,38 @@ Q10/Q16 是同一件事的两面：范围（上下两代）用户已经定死不
 - **层栏归位（Q19/Q30）**：`ClanLineageCanvas` 新增 `LayerGutter = 26f`，`Fit()` 的可用宽改成 `size.x - LayerGutter - 8`，`_pan.x` 从沟右侧起算——不给标签留这条沟，铺满宽度时标签必然压在卡片上或者被裁掉。`RenderLayerLabels()` 的 x 改成 `pan.x + (层最左节点 x - NodeWidth/2) * zoom - 4`，即贴在该层最左卡片的**左外缘之外**，并把字号随缩放夹在 8..13（缩到 0.25 倍时 9 号字比整张卡还大）。
 - **没改的**：范围仍是「上两代／下两代」（Q22 口径）；族谱（世系图）卡片尺寸不动，只动家谱这扇窗。
 - **验证**：`Tools/sim/KinRelationsSim.cs` 的同胞断言按新口径改成「庶长姊」「二弟」，并加一条「同胞序次按性别分开数」。`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning CS；`Tools/scripts/run-checks.ps1` 退出 0（推演全通过、账本 60 用例 / 1455 断言、资源 451 词库、架构 0 违例、双语各 149、`all checks passed`）。**未实机**。
+
+## D70 单行文本按列宽降级：帝系不再压到在位列（2026-11-06）
+
+**现象**：夏王朝传承核查页第 1 行「太祖武成王（安庆）」后面，83 年与伊宰同叠在同一基线上，实机读成「8伊」；第 2–4 行的在位列看起来像人名。
+
+**根因**：Code/UI/KingdomLineageTab.AddRow 给帝系、在位、承继三个 Text 都设了 horizontalOverflow = Overflow。帝系列在 268 宽栏里算下来只有约 95 像素（style_width = Max(48, pWidth - tail - style_x - 4)，tail = ChevronWidth 16 + relation 54 + reign 42、style_x = IconSlot 26 + IndexWidth 13），而古制称谓「庙号＋谥号＋姓名」在 9 号字下约 117 像素，于是向右溢出压到右对齐的「在位」上。
+
+**为什么不用 Text.preferredWidth 量宽**：它依赖 font 已经赋值；面板刚建好时 LocalizedTextManager.current_font 常常还是 null，量出来是 0，「宽了就截断」永远不触发。
+
+**改法**：
+- 新增 Code/UI/Kit/UiTextFit.cs：Estimate(string, float) 按「CJK 1 字宽、ASCII 0.55 字宽 × 字号」估算像素宽；Fit(full, short, width, size) 三级降级（原文 → 简写 → 截断加省略号）；Truncate 至少保留一个字。纯字符串逻辑、无 Unity 依赖，链进 Tools/ledger-sim。
+- KingdomLineageTab.AddRow：帝系走 UiTextFit.Fit(StyleText(row), row.StyleShort, style_width, UiPalette.BodySize)，Overflow 改 Wrap；承继列同样 Fit；AddFooter 的右值（8 任 · 6 世 · 旁支 1）也 Fit。
+- ClanHistoryTab.AddChiefRow：姓名列（摄理行前面多「摄理 · 」五格）走 Fit，不再顶到关系列。
+- 摄理提示语改成图例口径（Q34）：cn_clan_history_acting_note 简中「「摄理」＝摄政 · 不占宗子序号」、繁中对应；因为行序仍按 past_chiefs 年代排，摄理与宗子必然交错，「以下…」会被读成分段。
+
+**验证**：新增 Tools/ledger-sim/TextFitCases.cs 四条用例——放得下保原文、放不下优先退简写（不直接截断）、再放不下才截断且估算宽度不超列宽、CJK 与 ASCII 宽度不同（0.55f * 9 在单精度下是 9.900001，断言用容差而非等号）。账本 64 用例 / 1468 断言 / 0 失败；整树 build 0 error / 0 warning；run-checks.ps1 退出 0。**未实机**。
+
+## D71 宪法 v1.3 封版：国除改为改朝，嫡庶与幼主定谳（2026-11-06）
+
+**决定来源**：用户 2026-11-06 裁决（原话见宪法 11.9.2）：国除不许直接销毁，「形式上应该是国家直接改个名字，变为领主继承国家了」；嫡庶＝国王娶的第一个妻子，设为正妻；幼主顺位永远高于旁支成年人；国王与宗子不是同一人时不强制同步；分宗不要按 5 年全量扫。
+
+**为什么现在做**：外部设计方案的落地顺序是「先封版规则、再夺回控制权」，而现宪法 5.4.3 / 7.7.3 / 9.4.4 仍写着「可以灭亡」，`AGENTS.md` 不变量 5 仍写着「选不出人必须回退原版」——这两条正是 301 次「否决原版人选」空转的规则来源。规则不先改，代码改了也是违背宪法。
+
+**改了什么（只改规则文档，不动代码）**：
+- `docs/PATRIARCHAL_CONSTITUTION.md` 升 1.3：头部版本行、11.6 变更记录加 1.3 行、5.4.3 / 7.7.3 / 9.4.4 标 `[v1.3 已废止]`、9.5.1 补注「灭亡只指外部原因」，新增 `## 11.9`（11.9.1 六条硬线、11.9.2 决定来源、11.9.3 理由、11.9.4 与 C21 / 11.8 的关系、11.9.5 施行状态 ⬜、11.9.6 待裁决两条）；附录 A 王位行、附录 C「太祖」注同步。
+- `AGENTS.md` 不变量 5 改为「继承由内核决定，不回退原版」，不变量 9 改为「绝嗣不裂国、不国除」，宗法链路的绝嗣行同步。
+- `docs/SUCCESSION_SPEC.md` 候选池由 `Clan.units` 改为 KinIndex（`Clan.units` 只作引擎缓存）。
+
+**没改什么**：C21（君统不立女）仍有效；11.8 的城主层性别软门保留，但它只是「同池先挑男城主」的排序偏好，不再作为女性继位通道；一行代码没动，运行行为与 D70 提交时完全一致。
+
+**未实现**：宪法 11.9.5 标 ⬜。实现按 `docs/DESIGN_LINEAGE_KERNEL.md` 的 P1–P6 走。
+
+**待裁决**（宪法 11.9.6）：(a) 平权种族（精灵）女性领主改朝时能否为太祖；(b) `SuccessionPending` 无王期间的最长容忍与重试限频。
+
+**验证**：无代码改动，不触发编译，未跑 `run-checks.ps1`。规则一致性留给 P2 的推演用例验收。

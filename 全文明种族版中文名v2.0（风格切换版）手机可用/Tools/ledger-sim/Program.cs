@@ -25,6 +25,7 @@ internal static partial class Program
         all.AddRange(ChronicleFeedCases());
         all.AddRange(TitlingPoolCases());
         all.AddRange(ActingChiefCases());
+        all.AddRange(TextFitCases());
         all.AddRange(ChronicleExportCases());
         return all.ToArray();
     }

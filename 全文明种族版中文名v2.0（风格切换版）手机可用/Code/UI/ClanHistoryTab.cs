@@ -648,12 +648,13 @@ internal static class ClanHistoryTab
             if (entry == null) continue;
 
             // 摄理者也要列出来：原版 past_chiefs 记着她，若整段都是摄理，
-            // 「历代宗子」只剩始祖一条就会被误读成记录丢了（Q2）。摄理单开一段、
-            // 不占宗子序号、名字压暗，既不冒充宗子，也不让人以为数据缺失。
+            // 「历代宗子」只剩始祖一条就会被误读成记录丢了（Q2）。摄理不占宗子序号、
+            // 名字压暗、名前标「摄理」。摄理与合法宗子按年代混排（不重排时间线），
+            // 所以提示语是「图例」而不是「以下」——它只解释标记，不划分段落。
             bool acting = ActingChiefs.Contains(acting_raw, entry.id);
             if (acting && acting_shown == 0)
             {
-                ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_acting_note", "以下为摄理 · 不列宗子"),
+                ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_acting_note", "「摄理」＝摄政 · 不占宗子序号"),
                     8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 16f);
             }
 
@@ -819,8 +820,11 @@ internal static class ClanHistoryTab
         ColumnLayout(pWidth, out text_right, out name_width, out relation_x, out relation_width,
             out generation_x, out generation_width);
 
-        Text name_text = ClanPanelUi.AnchoredText(row.transform, pLeft, 9, TextAnchor.MiddleLeft,
-            pActing ? ClanPanelUi.MutedColor : ClanPanelUi.TextColor, 2f, -1f, name_width, 14f);
+        // 摄理行前面多了「摄理 · 」五格，长名字会顶到关系列：按列宽截断，绝不横向溢出。
+        Text name_text = ClanPanelUi.AnchoredText(row.transform,
+            UiTextFit.Fit(pLeft, pLeft, name_width, UiPalette.BodySize), UiPalette.BodySize,
+            TextAnchor.MiddleLeft, pActing ? ClanPanelUi.MutedColor : ClanPanelUi.TextColor,
+            2f, -1f, name_width, 14f);
         // 关系词居中对齐：两三个字的词靠左会显得跟姓名黏在一起
         ClanPanelUi.AnchoredText(row.transform, pRelation, 8, TextAnchor.MiddleCenter, ClanPanelUi.MutedColor,
             relation_x, -1f, relation_width, 14f);

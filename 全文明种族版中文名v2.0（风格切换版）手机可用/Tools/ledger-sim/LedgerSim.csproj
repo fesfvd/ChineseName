@@ -30,6 +30,8 @@
     <Compile Include="..\..\Code\Lineage\LineageCulturePolicy.cs" Link="Linked\LineageCulturePolicy.cs" />
     <Compile Include="..\..\Code\Utils\KinshipCore.cs" Link="Linked\KinshipCore.cs" />
     <Compile Include="..\..\Code\Utils\KinTermText.cs" Link="Linked\KinTermText.cs" />
+    <!-- 单行文本宽度估算与降级（D70）：纯字符串逻辑，进推演防止「帝系压到在位列」复发。 -->
+    <Compile Include="..\..\Code\UI\Kit\UiTextFit.cs" Link="Linked\UiTextFit.cs" />
     <Compile Include="..\..\Code\Utils\KingTitles.cs" Link="Linked\KingTitles.cs" />
     <Compile Include="..\..\Code\Utils\ClanLineageGraph.cs" Link="Linked\ClanLineageGraph.cs"
              Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Utils\ClanLineageGraph.cs')" />

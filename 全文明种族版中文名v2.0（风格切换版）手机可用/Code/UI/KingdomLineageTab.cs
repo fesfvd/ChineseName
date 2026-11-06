@@ -742,19 +742,24 @@ internal static class KingdomLineageTab
             9, TextAnchor.MiddleCenter, ClanPanelUi.MutedColor, IconSlot, 0f, index_width, RowHeight);
 
         // 帝系：庙号 + 谥号 + 姓名，年号在括号里；开国的一任整段染金，其余按名号来源分色。
-        Text style_text = ClanPanelUi.AnchoredText(rect, StyleText(pRow), 9, TextAnchor.MiddleLeft,
+        // 这一列在 268 宽栏里只有 100 出头，古制称谓又长：先退回不带年号的简写，
+        // 再放不下才截断。绝不能 Overflow——溢出到下一列会和右对齐的「在位」叠成「8伊」。
+        string style_value = UiTextFit.Fit(StyleText(pRow), pRow.StyleShort, style_width, UiPalette.BodySize);
+        Text style_text = ClanPanelUi.AnchoredText(rect, style_value, UiPalette.BodySize, TextAnchor.MiddleLeft,
             pRow.isFirst ? ClanPanelUi.GoldColor : StyleColor(pRow), style_x, 0f, style_width, RowHeight);
-        style_text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        style_text.horizontalOverflow = HorizontalWrapMode.Wrap;
 
         // 在位：只写年数，完整区间在展开的纪略里。
         Text reign_text = ClanPanelUi.AnchoredText(rect, ReignShort(pRow), 9, TextAnchor.MiddleRight,
             ClanPanelUi.MutedColor, pWidth - tail, 0f, reign_width, RowHeight);
         reign_text.horizontalOverflow = HorizontalWrapMode.Overflow;
 
-        // 关系是固定词表（首任 / 长子 / 五服外族亲 / 再从表伯叔祖…），宁可轻微越界也不要折行
-        Text relation_text = ClanPanelUi.AnchoredText(rect, pRow.relation, 9, TextAnchor.MiddleRight,
+        // 关系是固定词表（首任 / 长子 / 五服外族亲 / 再从表伯叔祖…）。最长六个字，
+        // 关系列按 0.30 收窄后放不下就截断，不让它压到箭头或「在位」。
+        string relation_value = UiTextFit.Fit(pRow.relation, pRow.relation, relation_width, UiPalette.BodySize);
+        Text relation_text = ClanPanelUi.AnchoredText(rect, relation_value, UiPalette.BodySize, TextAnchor.MiddleRight,
             MarkerColor(pRow), pWidth - ChevronWidth - relation_width, 0f, relation_width, RowHeight);
-        relation_text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        relation_text.horizontalOverflow = HorizontalWrapMode.Wrap;
 
         if (!foldable) return;
 
@@ -873,8 +878,10 @@ internal static class KingdomLineageTab
 
         Text name_text = ClanPanelUi.AnchoredText(rect, pName, 9, TextAnchor.MiddleLeft,
             clickable ? ClanPanelUi.GoldColor : ClanPanelUi.MutedColor, 6f, -1f, half - 6f, 20f);
-        Text value_text = ClanPanelUi.AnchoredText(rect, pValue, 9, TextAnchor.MiddleRight,
-            pValueColor, half, -1f, half - 8f, 20f);
+        // 概况那句会随任数/世数变长（8 任 · 6 世 · 旁支 1），右半边放不下就截断。
+        Text value_text = ClanPanelUi.AnchoredText(rect,
+            UiTextFit.Fit(pValue, pValue, half - 8f, UiPalette.BodySize), UiPalette.BodySize,
+            TextAnchor.MiddleRight, pValueColor, half, -1f, half - 8f, 20f);
 
         if (!clickable) return;
 

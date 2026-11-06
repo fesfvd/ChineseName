@@ -75,4 +75,12 @@ public static class DataS
     public const string last_king_mother = "chinese_last_king_mother";
     public const string last_king_partner = "chinese_last_king_partner";
     public const string last_king_generation = "chinese_last_king_generation";
+
+    // 宗法（D62）：宗祧锚点。只由「合于法度的在位者」更新，临时摄理者不写，
+    // 所以临时法统下继承仍从上一个合法君主起算，不会顺着摄理者的血亲续出女王朝。
+    public const string last_dynastic_king = "chinese_last_dynastic_king";
+    public const string last_dynastic_father = "chinese_last_dynastic_father";
+    public const string last_dynastic_mother = "chinese_last_dynastic_mother";
+    public const string last_dynastic_partner = "chinese_last_dynastic_partner";
+    public const string last_dynastic_generation = "chinese_last_dynastic_generation";
 }

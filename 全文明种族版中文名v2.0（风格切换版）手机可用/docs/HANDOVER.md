@@ -943,3 +943,11 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - `RowIcon` 四级：`iconKings`（开国）/ `iconArrowBack`（复辟）/ `iconWar`（断代、异姓夺位）/ 空槽。
 - 本地化两档各 145 键（删掉 10 个只服务整屏窗的键），栏内标签走 `cn_ledger_*`。
 - 校验：build 0/0；`run-checks.ps1` 退出 0。**未实机**：重启游戏后看「传承核查」列序、图标、名号颜色，以及「历代宗子」是否仍在原版右栏滚动。
+
+## 20. 君统不立女：宗祧锚点与城主性别门（D62，2026-11-06）
+
+- 判读：连续女王朝不是「门没关」，是 `on_set_king` 把摄政者写成血亲锚点后自我续期；`DISABLE_SHATTERED_CROWN`、`EXTINCTION_FALLBACK` 都开着，无男时必须有摄政。
+- 改动：`Code/Lineage/DynasticAnchor.cs`（新）、`DataS` 五个 `last_dynastic_*` 键、`PatriarchalSystem`（`ChooseAnchor` / `ReadAnchor` / `SeedPrevious` 签名 / `TryPickSeniorClanMember` 性别门）、`KingdomSuccessionPatch`（只在合于法度且非临时时写锚）、`ExtinctionFinder.PreferLawfulSex`。
+- 推演：`Tools/sim/DynasticAnchorSim.cs` 的 `RunDynasticAnchor()`，`SuccessionSim.csproj` 加 Link，`Program.cs` 注册；现在 **795** 条。
+- 边界：`PreferLawfulSex` 收窄为空会回退全域候选，所以「完全没有男性可继」时仍可能出现女性摄政——这是设计允许的兜底，不是回归。
+- 待办：记录层仍把摄政者当国王（`LineageReport` 会给他生成一行「与前任关系」），随 P2 处理；实机未验。

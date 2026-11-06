@@ -1098,3 +1098,25 @@
 - **本地化**：栏内标签改用已有键 `cn_ledger_header_name` / `cn_ledger_header_regnal` / `cn_ledger_header_relation` / `cn_ledger_overview` / `cn_ledger_export` / `cn_ledger_export_hint` / `cn_ledger_empty`；只被整屏窗用过的 10 个键（`cn_seal_clan`、`cn_ledger_title`、`cn_ledger_head`、`cn_chiefs_*`）从 `Locales/ch.json`、`cz.json` 删除，两档各 145 键。
 - **为什么不整屏**：原版窗口宽度是玩家的既有参照，另开大窗等于另做一套版式，和「复用原版样式」正面冲突；栏内从来不是宽度不够，是列序把宽度浪费在了世次/年号/谥号三列上。
 - **验证**：`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning；`Tools/scripts/run-checks.ps1` 退出 0（推演 784、账本 60 用例 1455 断言、资源 451 词库 / 42 文件 / 604 生成器、架构 0 违例、`all checks passed`）。**未实机**。
+
+## D62 君统不立女：宗祧锚点与城主性别门（2026-11-06）
+
+**症状**：商王朝连传六个女性（女 / 女 / 女 / 妹 / 女 / 孙女），单朝 96 年、78 年、40 年。
+
+**根因三条**（按重要性）
+1. **锚点被摄政者污染**：`Code/Patches/KingdomSuccessionPatch.cs` 的 `on_set_king` 无条件写 `DataS.last_king_id/father/mother/partner/generation`。女性摄政一登位，父系 `Prove` 从她算不出任何男嗣 → 血亲池空 → 走城主层 → 再出女性，自我续期。
+2. **城主 / 摄政层没有性别门**：`Code/Utils/ExtinctionFinder.cs` 的 `CollectCityCandidateIds` 不调 `IsEligible`（含 `SexMatchesLaw` 的那道门只在血亲层生效）；`KingdomSuccessionPatch.cs:93-96` 的注释也写明「城主层是临时执政，男女不限」。
+3. **旧档兜底不看性别**：`PatriarchalSystem.TryPickSeniorClanMember` 遍历 `royal.units` 只筛 alive/rekt/king/fitToRule。
+
+前提事实：`Code/Constants/LineageRules.cs` 的 `DISABLE_SHATTERED_CROWN = true`、`EXTINCTION_FALLBACK = true`——模组故意保留国家，无男可继时必须有人摄政，所以第 2 条会把偶发变成常态。另核：`matriarchy` trait 在游戏与资源里零命中，`EQUAL_SUCCESSION_SPECIES` 只有 elf，人类法度恒为男系，不是文化/种族配置错。
+
+**决定**
+- 新增 `Code/Lineage/DynasticAnchor.cs`：`Id/Father/Mother/Partner/Generation`、`IsUsable => Id > 0L`、`Choose(provisional, lastKing, lastDynastic)`——临时法统优先用「上一任合于法度的国王」当血亲锚点。
+- `DataS` 新增 `last_dynastic_king/father/mother/partner/generation`（存储键 `chinese_last_dynastic_*`）。
+- `PatriarchalSystem`：新增 `ChooseAnchor(Kingdom)` / `ReadAnchor(Kingdom, bool)`；`TrySelectKing`、`TrySelectFromLeaders`、`FindExtinctionHeir` 在算出 `previous_id` 后换锚；`SeedPrevious` 增 `use_anchor` 分支；`TryPickSeniorClanMember` 补 `SexMatchesLaw(gender, female)`。
+- `KingdomSuccessionPatch.on_set_king`：只有「非 Provisional 且登位者合于法度」才更新 `last_dynastic_*`，摄政者永不写锚。
+- `ExtinctionFinder.Pick`：`PreferLawfulSex` 先按法度收窄城主候选，**收窄后为空则原样返回**——宁可让异性临时执政，也不让国家无人。取舍是「宁可错在还在传女，不可错在国家停摆」。
+
+**不做**：不在 `veto_female_king` 里硬塞人（原版会崩），不打开裂国（`DISABLE_SHATTERED_CROWN` 是模组既定设计）。
+
+**验证**：`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning；推演 795 通过（新增 `Tools/sim/DynasticAnchorSim.cs` 11 条）；账本 60 用例 / 1455 断言 / 0 失败；`run-checks.ps1` 退出 0；**未实机**。

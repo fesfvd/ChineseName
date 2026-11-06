@@ -161,6 +161,15 @@ namespace Chinese_Name.lineage
                 ? previous.data.id
                 : ReadLong(pKingdom, DataS.last_king_id);
 
+            // D62：临时摄理者只保住王座，不改变宗祧。锚点仍是上一个合法在位者，
+            // 否则「女王在位 → 按她的血亲与城主再挑女王」会无限续期。
+            DynasticAnchor anchor = ChooseAnchor(pKingdom);
+            if (anchor.IsUsable && anchor.Id != previous_id)
+            {
+                previous = null;
+                previous_id = anchor.Id;
+            }
+
             if (previous_id <= 0L)
             {
                 // 旧档/新国没有前任可锚定：只能从皇家氏族里按宗法长幼取，
@@ -172,9 +181,10 @@ namespace Chinese_Name.lineage
             DescentLaw descent;
             ResolveLaws(pKingdom, previous, out gender, out descent);
 
-            SeedPrevious(previous_id, previous, pKingdom);
+            SeedPrevious(previous_id, previous, pKingdom, anchor);
 
             long partner = previous != null ? KinUtils.GetPrimaryPartnerId(previous) : -1L;
+            if (partner < 0L && anchor.IsUsable) partner = anchor.Partner;
             if (partner < 0L) partner = ReadLong(pKingdom, DataS.last_king_partner);
 
             List<SuccessionCandidate> candidates =
@@ -189,14 +199,14 @@ namespace Chinese_Name.lineage
             request.PreviousId = previous_id;
             request.PreviousFatherId = previous != null
                 ? KinUtils.GetFatherId(previous)
-                : ReadLong(pKingdom, DataS.last_king_father);
+                : (anchor.IsUsable ? anchor.Father : ReadLong(pKingdom, DataS.last_king_father));
             request.PreviousMotherId = previous != null
                 ? KinUtils.GetMotherId(previous)
-                : ReadLong(pKingdom, DataS.last_king_mother);
+                : (anchor.IsUsable ? anchor.Mother : ReadLong(pKingdom, DataS.last_king_mother));
             request.PreviousPartnerId = partner;
             request.PreviousGeneration = previous != null && previous.data != null
                 ? previous.data.generation
-                : (int)ReadLong(pKingdom, DataS.last_king_generation);
+                : (anchor.IsUsable ? anchor.Generation : (int)ReadLong(pKingdom, DataS.last_king_generation));
             request.Gender = gender;
             request.Descent = descent;
             request.Scope = SuccessionScope.Kingship;
@@ -239,6 +249,13 @@ namespace Chinese_Name.lineage
                 ? previous.data.id
                 : ReadLong(pKingdom, DataS.last_king_id);
 
+            DynasticAnchor anchor = ChooseAnchor(pKingdom);
+            if (anchor.IsUsable && anchor.Id != previous_id)
+            {
+                previous = null;
+                previous_id = anchor.Id;
+            }
+
             if (previous_id <= 0L) return false;
 
             GenderLaw gender;
@@ -258,13 +275,20 @@ namespace Chinese_Name.lineage
                 ? previous.data.id
                 : ReadLong(pKingdom, DataS.last_king_id);
 
+            DynasticAnchor anchor = ChooseAnchor(pKingdom);
+            if (anchor.IsUsable && anchor.Id != previous_id)
+            {
+                previous = null;
+                previous_id = anchor.Id;
+            }
+
             if (previous_id <= 0L) return null;
 
             GenderLaw gender;
             DescentLaw descent;
             ResolveLaws(pKingdom, previous, out gender, out descent);
 
-            SeedPrevious(previous_id, previous, pKingdom);
+            SeedPrevious(previous_id, previous, pKingdom, anchor);
 
             Actor pick;
             if (TryExtinction(pKingdom, previous, previous_id, gender, descent, out pick))
@@ -419,6 +443,11 @@ namespace Chinese_Name.lineage
             Clan royal = GetRoyalClan(pKingdom);
             if (royal == null || royal.units == null) return false;
 
+            // D62：这条旧档兜底路径过去完全不看法度性别，是「君统不立女」的另一个后门。
+            GenderLaw gender;
+            DescentLaw descent;
+            ResolveLaws(pKingdom, null, out gender, out descent);
+
             List<Actor> candidates = new List<Actor>();
             foreach (Actor member in royal.units)
             {
@@ -427,6 +456,7 @@ namespace Chinese_Name.lineage
                 if (!member.isAlive() || member.isRekt()) continue;
                 if (member.isKing()) continue;
                 if (!member.isUnitFitToRule()) continue;
+                if (!SexMatchesLaw(gender, member.data.sex == ActorSex.Female)) continue;
                 candidates.Add(member);
             }
 
@@ -999,9 +1029,43 @@ namespace Chinese_Name.lineage
         }
 
         /// <summary>旧档可能只有 DataS 里的 last_king_*，没有图谱节点；补一个死者占位。</summary>
-        private static void SeedPrevious(long pPreviousId, Actor pPrevious, Kingdom pKingdom)
+        /// <summary>
+        /// D62：临时法统下返回朝代锚点；非临时法统返回 None，让原路径继续用现任国王。
+        /// </summary>
+        private static DynasticAnchor ChooseAnchor(Kingdom pKingdom)
+        {
+            if (pKingdom == null || pKingdom.data == null) return DynasticAnchor.None;
+            if (!PolityStateStore.Read(pKingdom).IsProvisional) return DynasticAnchor.None;
+
+            return DynasticAnchor.Choose(true, ReadAnchor(pKingdom, false), ReadAnchor(pKingdom, true));
+        }
+
+        private static DynasticAnchor ReadAnchor(Kingdom pKingdom, bool pDynastic)
+        {
+            if (pDynastic)
+            {
+                return new DynasticAnchor(
+                    ReadLong(pKingdom, DataS.last_dynastic_king),
+                    ReadLong(pKingdom, DataS.last_dynastic_father),
+                    ReadLong(pKingdom, DataS.last_dynastic_mother),
+                    ReadLong(pKingdom, DataS.last_dynastic_partner),
+                    (int)ReadLong(pKingdom, DataS.last_dynastic_generation));
+            }
+
+            return new DynasticAnchor(
+                ReadLong(pKingdom, DataS.last_king_id),
+                ReadLong(pKingdom, DataS.last_king_father),
+                ReadLong(pKingdom, DataS.last_king_mother),
+                ReadLong(pKingdom, DataS.last_king_partner),
+                (int)ReadLong(pKingdom, DataS.last_king_generation));
+        }
+
+        private static void SeedPrevious(long pPreviousId, Actor pPrevious, Kingdom pKingdom,
+            DynasticAnchor pAnchor)
         {
             if (pPreviousId <= 0L || GenealogyArchive.ContainsNode(pPreviousId)) return;
+
+            bool use_anchor = pAnchor.IsUsable && pAnchor.Id == pPreviousId;
 
             KinNode node = new KinNode();
             node.id = pPreviousId;
@@ -1015,6 +1079,12 @@ namespace Chinese_Name.lineage
                 node.generation = pPrevious.data.generation;
                 node.female = pPrevious.data.sex == ActorSex.Female;
                 node.name = pPrevious.getName();
+            }
+            else if (use_anchor)
+            {
+                node.father = pAnchor.Father;
+                node.mother = pAnchor.Mother;
+                node.generation = pAnchor.Generation;
             }
             else
             {

@@ -29,6 +29,10 @@ internal static class ExtinctionFinder
         HashSet<long> spouses = CollectSpouses(pKingdom, pPrevious, pPreviousId);
         List<long> cityIds = CollectCityCandidateIds(pKingdom, spouses, pPreviousId);
 
+        // D62：城主摄政也要先挑合于法度性别的人。男系国里若有男性城主，就绝不让女性摄政；
+        // 一个男性城主都没有（或法度平权/母系）时保持原列表，国家不能因为性别门而无人接。
+        cityIds = PreferLawfulSex(cityIds, pKingdom, pGender);
+
         LineageExtinctionSearch search = new LineageExtinctionSearch(GenealogyArchive.Graph);
         ExtinctionPlan plan = search.Build(pPreviousId, pGender, pDescent,
             delegate(long pId) { return IsEligible(pId, pKingdom, pPreviousId, pGender); },
@@ -84,6 +88,28 @@ internal static class ExtinctionFinder
 
         excluded.Remove(pPreviousId);
         return excluded;
+    }
+
+    /// <summary>
+    /// 按法度性别收窄城主名单；收窄后会空就原样返回（宁可让异性临时执政，也不让国家无人）。
+    /// </summary>
+    private static List<long> PreferLawfulSex(List<long> pIds, Kingdom pKingdom, GenderLaw pGender)
+    {
+        if (pIds == null || pIds.Count == 0) return pIds;
+        if (pGender == GenderLaw.Equal) return pIds;
+
+        List<long> lawful = new List<long>();
+        for (int i = 0; i < pIds.Count; i++)
+        {
+            Actor actor = World.world.units.get(pIds[i]);
+            if (actor == null || actor.data == null) continue;
+            if (PatriarchalSystem.SexMatchesLaw(pGender, actor.data.sex == ActorSex.Female))
+            {
+                lawful.Add(pIds[i]);
+            }
+        }
+
+        return lawful.Count > 0 ? lawful : pIds;
     }
 
     private static List<long> CollectCityCandidateIds(Kingdom pKingdom, HashSet<long> pSpouses,

@@ -121,6 +121,20 @@ public class KingdomSuccessionPatch : IPatch
         __instance.data.set(DataS.last_king_partner, KinUtils.GetPrimaryPartnerId(pActor));
         __instance.data.set(DataS.last_king_generation, pActor.data.generation);
 
+        // D62：只有「临时法统之外、且合于法度」的在位者才更新宗祧锚点。
+        // 临时摄理者若写进去，她就会变成下一任的血亲锚点，王朝再也回不到本性别血亲。
+        bool law_female = pActor.data.sex == ActorSex.Female;
+        if (!PatriarchalSystem.IsProvisional(__instance) &&
+            PatriarchalSystem.SexMatchesLaw(
+                PatriarchalSystem.ResolveKingdomGender(__instance, pActor), law_female))
+        {
+            __instance.data.set(DataS.last_dynastic_king, pActor.data.id);
+            __instance.data.set(DataS.last_dynastic_father, KinUtils.GetFatherId(pActor));
+            __instance.data.set(DataS.last_dynastic_mother, KinUtils.GetMotherId(pActor));
+            __instance.data.set(DataS.last_dynastic_partner, KinUtils.GetPrimaryPartnerId(pActor));
+            __instance.data.set(DataS.last_dynastic_generation, pActor.data.generation);
+        }
+
         // 临时法统下不得补皇家氏族：那会把无血缘城主写成新朝太祖。
         if (PatriarchalSystem.IsProvisional(__instance)) return;
 

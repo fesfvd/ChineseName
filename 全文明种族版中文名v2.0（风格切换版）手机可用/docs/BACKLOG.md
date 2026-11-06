@@ -213,5 +213,6 @@
 - [ ] **U53 原版事件接管排查**：截图里 `安全模式` 开着，先查是没触发还是触发了没入账。
 - [撤回] **U54 历代宗子 / 传承核查整屏化（D59，2026-11-06 由 D61 撤回）**：两页从原版 268 宽右栏搬到 720×840 设计单位整屏窗（`ClanChiefsWindow`、`KingdomLedgerWindow`、`UiSeal` 朱印），页签一点即开；数据仍走 `past_chiefs`−`acting_chiefs` 与 `LineageReport`，新增 17 个本地化键。待实机。
 - [x] **U55 传承核查 / 历代宗子退回原版栏内（D61）**：删 `ClanChiefsWindow`、`KingdomLedgerWindow`、`Kit/UiSeal`，页签回调不再开整屏窗（世系图整屏窗保留）；`KingdomLineageTab` 列序改「图标 + 姓名 / 名号(58) / 与前任关系(84)」，`name_x = IconSlot + 2 = 24`，名号依次取谥号→庙号→年号，`RegnalColor` 三档（金 / (0.88,0.80,0.58) / muted），`RowIcon` 四级（开国 / 复辟 / 断代 / 空槽）；删 10 个整屏窗专用本地化键，双语各 145。待实机。
+- [x] **U56 君统不立女：宗祧锚点与城主性别门（D62）**：新增 `Code/Lineage/DynasticAnchor.cs`（`Id/Father/Mother/Partner/Generation` 与 `Choose(provisional, lastKing, lastDynastic)`）和 `DataS.last_dynastic_king/father/mother/partner/generation` 五键；`PatriarchalSystem.ChooseAnchor/ReadAnchor` 让临时法统改从朝代锚点取血亲（摄政者不再当锚），`SeedPrevious` 增锚点分支，`TryPickSeniorClanMember` 补 `SexMatchesLaw`；`KingdomSuccessionPatch.on_set_king` 只在非 Provisional 且合于法度时更新宗祧锚点；`ExtinctionFinder.PreferLawfulSex` 让城主层先取合法度性别，为空则原样回退。推演 795 通过。待实机。
 
-最新全量（2026-11-06，D59 之后）：build 0 error / 0 warning（整树口径）；推演 **784 通过 / 0 失败**；账本 **60 用例 / 1455 断言 / 0 失败**；资源 445 词库 / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **153** 键。本轮未运行游戏（须重启才重编 DLL）。
+最新全量（2026-11-06，D62 之后）：build 0 error / 0 warning（整树口径）；推演 **795 通过 / 0 失败**；账本 **60 用例 / 1455 断言 / 0 失败**；资源 **451 词库** / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **145** 键。本轮未运行游戏（须重启才重编 DLL）。

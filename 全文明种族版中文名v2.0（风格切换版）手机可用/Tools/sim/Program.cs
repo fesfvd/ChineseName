@@ -68,6 +68,7 @@ namespace SuccessionSim
             RunGenealogyRepository();
             RunLineageCulturePolicy();
             RunPolityStateMachine();
+            RunDynasticAnchor();
             RunLineageExtinctionSearch();
             RunBranchNaming();
             RunClanTreeModel();

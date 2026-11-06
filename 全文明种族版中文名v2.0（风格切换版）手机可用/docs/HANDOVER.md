@@ -951,3 +951,11 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - 推演：`Tools/sim/DynasticAnchorSim.cs` 的 `RunDynasticAnchor()`，`SuccessionSim.csproj` 加 Link，`Program.cs` 注册；现在 **795** 条。
 - 边界：`PreferLawfulSex` 收窄为空会回退全域候选，所以「完全没有男性可继」时仍可能出现女性摄政——这是设计允许的兜底，不是回归。
 - 待办：记录层仍把摄政者当国王（`LineageReport` 会给他生成一行「与前任关系」），随 P2 处理；实机未验。
+
+
+## 21. 摄理单列与宪法 1.2（D63，2026-11-06）
+
+- `Code/UI/ClanHistoryTab.cs`：历代宗子表不再过滤摄理者。合法宗子连续编号；第一次遇到摄理者插一行「以下为摄理 · 不列宗子」；摄理行不占号、左列「摄理 · 姓名」、姓名色 `ClanPanelUi.MutedColor`；空态条件 `shown == 0 && acting_shown == 0`；`AddChiefRow` 末位加 `bool pActing`。
+- 本地化：`cn_clan_history_acting`、`cn_clan_history_acting_note` 两键，ch/cz 各 **147** 键。
+- `docs/PATRIARCHAL_CONSTITUTION.md` 升 **1.2**：11.7.4.1 的「城主层不设性别门」作废，改按 11.8「法度性别优先、收窄为空则回退」（用户裁决保留软门）。以后改继承相关代码前先读 11.8，别按 1.1 原文撤门。
+- 校验：build 0/0；`run-checks.ps1` 退出 0（推演 795、账本 60/1455、词库 451、架构 0）。未实机。

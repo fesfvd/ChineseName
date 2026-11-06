@@ -1120,3 +1120,28 @@
 **不做**：不在 `veto_female_king` 里硬塞人（原版会崩），不打开裂国（`DISABLE_SHATTERED_CROWN` 是模组既定设计）。
 
 **验证**：`dotnet build Tools/build/ModBuildCheck.csproj` 0 error / 0 warning；推演 795 通过（新增 `Tools/sim/DynasticAnchorSim.cs` 11 条）；账本 60 用例 / 1455 断言 / 0 失败；`run-checks.ps1` 退出 0；**未实机**。
+
+
+## D63 摄理单列一段：历代宗子表不再隐藏女性摄理者（2026-11-06）
+
+### 现象
+实机截图：某氏族原版「过去的首领」记 12 人，而「历代宗子」表只剩始祖 1 行。D58 为了「不让摄理者冒充宗子」把她们整段 `continue` 掉了，结果读起来像记录丢了（ISSUES Q2）。
+
+### 决定
+两类都列，但分段、按身份区分：
+1. 合法宗子照旧连续编号；
+2. 第一次遇到摄理者时插一行分隔提示「以下为摄理 · 不列宗子」（键 `cn_clan_history_acting_note`，8 号、`ClanPanelUi.MutedColor`、高 16）；
+3. 摄理行不占号，左列写「摄理 · † 姓名」（键 `cn_clan_history_acting`），姓名压暗，不冒充宗子；
+4. 空态只在「宗子 0 且摄理 0」时出现（`shown == 0 && acting_shown == 0`）。
+
+### 实现
+- `全文明种族版中文名v2.0（风格切换版）手机可用/Code/UI/ClanHistoryTab.cs`：`RenderList` 删 `if (ActingChiefs.Contains(acting_raw, entry.id)) continue;`，改 `bool acting = ActingChiefs.Contains(acting_raw, entry.id);` 并就地插分隔行；`AddChiefRow(float pWidth, int pIndex, long pActorId, string pLeft, string pRelation, string pGeneration, string pPeriod, bool pActing)` 末位参数决定姓名色。
+- 本地化：`Locales/ch.json`、`Locales/cz.json` 各加 2 键，两档各 **147 键**。
+
+### 顺带：宪法升 1.2
+`docs/PATRIARCHAL_CONSTITUTION.md` 升 1.2（用户 2026-11-06 在「撤销软门 / 保留软门」间选了**保留**）：11.7.4.1 原文「城主层不设性别门」作废，改按新增 **11.8**——城主层「法度性别优先，收窄为空则回退」；硬线仍由 `AllowOppositeSex = false` 与 `SexMatchesLaw` 守。按 1.2.1 的顺序走：先改宪法，代码（D62）已落。
+
+### 验证
+- `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS（只剩既有 MSB3277）。
+- `Tools/scripts/run-checks.ps1` 退出 0：推演 795、账本 60 用例 1455 断言、资源 451 词库、架构 0 违例、`all checks passed`。
+- 未实机（须重启游戏重编 DLL）。

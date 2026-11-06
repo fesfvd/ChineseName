@@ -1,8 +1,8 @@
 # 宗法宪法
 
 > **地位**：本模组宗法制度的唯一规范来源（Single Source of Truth）。
-> **版本**：1.1
-> **生效**：2026-11-04（v1.1 修订 2026-11-05：新增 C21 君统不立女，见 11.7）
+> **版本**：1.2
+> **生效**：2026-11-04（v1.1 修订 2026-11-05：新增 C21 君统不立女，见 11.7；v1.2 修订 2026-11-06：城主摄政的性别偏好，见 11.8）
 > **解释**：本文件用“条文”规定礼制，用“施行”说明当前代码状态。发生歧义时，先按条文，再按施行状态；不得用施行状态反向解释条文。
 > **取代**：`docs/SUCCESSION_SPEC.md`、`docs/CLAN_SPEC.md`、`docs/DECISIONS.md` 中 D20–D22 及更早的继承、立族、分宗结论。上述文件与本文冲突的部分一律废止，仅作历史存档。
 
@@ -1280,6 +1280,7 @@ Path.Length = UpDepth + DownDepth + 1
 |---|---|---|
 | 1.0 | 2026-11-04 | 首版；统一契约基线、两套法度、证据、王位/宗祧、开国、氏族、绝嗣、施行偏差 |
 | 1.1 | 2026-11-05 | 新增 C21「君统不立女」；C8 的「异性承接」在君统上废止、只在宗祧保留；附录 B 王位行改写。理由见 11.7 |
+| 1.2 | 2026-11-06 | 城主摄政的性别偏好：11.7.4.1 的「城主层不设性别门」改为「法度性别优先，收窄为空则回退」。理由见 11.8 |
 
 ## 11.7 版本 1.1 修订：君统不立女（C21）
 
@@ -1300,7 +1301,7 @@ Path.Length = UpDepth + DownDepth + 1
 5. 精灵平权（2.3.4）暂不受约束——是否也禁女，等实际有精灵王朝时再议。
 
 11.7.4 **实现契约与进度**：
-1. ✅ PatriarchalSystem.TrySelectKing 的 SuccessionRequest.AllowOppositeSex 固定为 false（不再在池空后放开性别）；ExtinctionFinder 的血亲层加同一条性别门（PatriarchalSystem.SexMatchesLaw），城主层不设性别门——城主只是临时执政。
+1. ✅ PatriarchalSystem.TrySelectKing 的 SuccessionRequest.AllowOppositeSex 固定为 false（不再在池空后放开性别）；ExtinctionFinder 的血亲层加同一条性别门（PatriarchalSystem.SexMatchesLaw），城主层 [v1.1] 不设性别门——城主只是临时执政；[v1.2 起改按 11.8] 法度性别优先，收窄为空则回退。
 2. ⬜ PolityStateMachine.ApplyProvisionalHeir 恢复 Dynastic 前必须 GenealogyArchive.Prove(DynastyFounderId, heirId) 为 Direct，否则保持 Provisional(newFounder = heir)。（这是 C19 的活，未做。）
 3. ⬜ KingdomSuccessionPatch 的 veto：门面说「无本性别继承人」时，原版 SuccessionTool 仍可能选女性。必须先确认 Kingdom.setKing(null) 与调用方的空值行为（见 11.7.6），再加 postfix 否决；在此之前不得宣称「君统必不出女」。
 4. ✅ 测试：Tools/sim/PatriarchalConstitutionSim.cs 的 FemaleCannotInheritKingshipUnderC21（父系只有女→不选；母系镜像只有男→不选；男女同列→只取男），推演 704 通过。
@@ -1311,6 +1312,22 @@ Path.Length = UpDepth + DownDepth + 1
 11.7.6 **必须先确认的原版行为**：Kingdom.setKing(null) 与 SuccessionTool 在候选为空时的返回值。若原版会把 king 置空而不抛异常，__result = null 可行；否则只能用「城主摄政」占位，不得贸然填空。
 
 11.7.7 **待补测试**（C21 生效时同批落盘）：FemaleCannotInheritThrone、NoMaleThenAdopt、NoMaleNoAdoptThenRegent、ProvisionalHeirNeedsProof、DynasticFounderStaysAncestor。
+
+## 11.8 版本 1.2 修订：城主摄政的性别偏好
+
+11.8.1 **修订内容**：11.7.4.1 中「城主层不设性别门」一句作废。城主层（ExtinctionFinder 收窄到城主候选人之后）新增一步**软门**：先按当前法度性别过滤，过滤后为空则**原样回退**，不做硬拒。即：
+
+1. 父系国里候选城主有男有女时，优先出男；
+2. 全是女性时不拒——仍选出女性城主摄政，避免把国家推进「国除」；
+3. 母系国镜像同理；`GenderLaw.Equal` 直接原样返回。
+
+11.8.2 **决定来源**：2026-11-06 由用户拍板（在「按 11.7.4.1 撤销软门」与「保留软门」之间选了**保留**）。
+
+11.8.3 **理由**：城主是摄政而非继位，宪法 11.7.3 允许女性摄政；软门只影响「同池里先挑谁」，不改变「女性不得继位」这条硬线（硬线由 `AllowOppositeSex = false` 与 `SexMatchesLaw` 守）。这样既守住 C21，又不让男系国因为「只剩女城主」而误判绝嗣。
+
+11.8.4 **边界**：软门只作用于 `ExtinctionFinder` 的城主层，不作用于血亲层（血亲层是硬门）；软门收窄后为空必须原样返回，不得返回空集。
+
+11.8.5 **施行状态**：✅ 已实现——`全文明种族版中文名v2.0（风格切换版）手机可用/Code/Utils/ExtinctionFinder.cs` 第 34 行 `cityIds = PreferLawfulSex(cityIds, pKingdom, pGender);`，`private static List<long> PreferLawfulSex(...)` 在同文件 96 行起。测试见 `Tools/sim/DynasticAnchorSim.cs` 的 `RunDynasticAnchor()`。
 
 ---
 

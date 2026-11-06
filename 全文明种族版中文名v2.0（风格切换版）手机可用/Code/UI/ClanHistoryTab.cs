@@ -640,12 +640,22 @@ internal static class ClanHistoryTab
         // 照旧记她一笔。历代表不列摄理者，序号按剩下的合法宗子重排。
         pClan.data.get(DataS.acting_chiefs, out string acting_raw, string.Empty);
         int shown = 0;
+        int acting_shown = 0;
 
         for (int i = 0; i < chiefs.Count; i++)
         {
             LeaderEntry entry = chiefs[i];
             if (entry == null) continue;
-            if (ActingChiefs.Contains(acting_raw, entry.id)) continue;
+
+            // 摄理者也要列出来：原版 past_chiefs 记着她，若整段都是摄理，
+            // 「历代宗子」只剩始祖一条就会被误读成记录丢了（Q2）。摄理单开一段、
+            // 不占宗子序号、名字压暗，既不冒充宗子，也不让人以为数据缺失。
+            bool acting = ActingChiefs.Contains(acting_raw, entry.id);
+            if (acting && acting_shown == 0)
+            {
+                ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_acting_note", "以下为摄理 · 不列宗子"),
+                    8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 16f);
+            }
 
             string name = entry.name;
             Actor actor = ClanLineageCanvas.Live(entry.id);
@@ -684,7 +694,9 @@ internal static class ClanHistoryTab
             }
 
             // 序号按表里实际列出的合法宗子数走：摄理者不占号，否则会出现「跳号」。
-            string left = (shown + 1) + ". " + (dead ? "† " : string.Empty) + name;
+            string left = acting
+                ? ClanLineageCanvas.L("cn_clan_history_acting", "摄理") + " · " + (dead ? "† " : string.Empty) + name
+                : (shown + 1) + ". " + (dead ? "† " : string.Empty) + name;
 
             // 关系词在交接那一刻存进 DataS；旧档没有这条流水，第一行的语义仍然是「首任」。
             // 但 past_chiefs 满 30 条会丢掉最早一条，那时第一行已不是首任，不能硬标。
@@ -696,12 +708,13 @@ internal static class ClanHistoryTab
                     : UnknownRelation();
             }
 
-            AddChiefRow(width, shown, entry.id, left, relation_text, generation_text, period);
-            shown++;
+            AddChiefRow(width, shown, entry.id, left, relation_text, generation_text, period, acting);
+            if (acting) acting_shown++;
+            else shown++;
         }
 
         // 整族只出过摄理者时表里一行也不该有：照旧给空态，别留一张只有表头的空表。
-        if (shown == 0)
+        if (shown == 0 && acting_shown == 0)
         {
             ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"), 9,
                 TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 18f);
@@ -777,7 +790,8 @@ internal static class ClanHistoryTab
     /// 同一套 ColumnLayout，姓名列可截断，关系词与世数不缩，互不可能重叠。
     /// </summary>
     private static void AddChiefRow(float pWidth, int pIndex, long pActorId, string pLeft,
-                                    string pRelation, string pGeneration, string pPeriod)
+                                    string pRelation, string pGeneration, string pPeriod,
+                                    bool pActing)
     {
         GameObject row = new GameObject("cn_chief_row", typeof(RectTransform), typeof(Image),
             typeof(LayoutElement));
@@ -803,7 +817,7 @@ internal static class ClanHistoryTab
             out generation_x, out generation_width);
 
         Text name_text = ClanPanelUi.AnchoredText(row.transform, pLeft, 9, TextAnchor.MiddleLeft,
-            ClanPanelUi.TextColor, 2f, -1f, name_width, 14f);
+            pActing ? ClanPanelUi.MutedColor : ClanPanelUi.TextColor, 2f, -1f, name_width, 14f);
         // 关系词居中对齐：两三个字的词靠左会显得跟姓名黏在一起
         ClanPanelUi.AnchoredText(row.transform, pRelation, 8, TextAnchor.MiddleCenter, ClanPanelUi.MutedColor,
             relation_x, -1f, relation_width, 14f);

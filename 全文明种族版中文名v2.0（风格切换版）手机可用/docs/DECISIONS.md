@@ -1025,3 +1025,20 @@
 - `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS。
 - `Tools/scripts/run-checks.ps1` 退出 0：推演 784、账本 **56 用例 / 1438 断言 / 0 失败**、资源 437/42/604、架构 0、双语 136。
 - 未实机（需重启游戏重编 dll）。
+
+## D57 家谱改族谱同款，并接管原版「家谱」页（2026-11-06）
+
+用户要求（m08407）：「家谱改族谱同款并覆盖原版入口」（BACKLOG U51）。
+
+- **卡片不再自己画**：`Code/UI/KinWindow.cs` 原来是一张 80×36 的三行扁卡（自绘底、竖色条、姓名/生卒/身份）。现改为直接复用族谱的 `ClanLineageNode`：80×104、顶部 3 高色条、方头像衬底 + 1px 框、右上性别徽记、姓名 11 / 生卒 8 / 身份 8，焦点卡由 `Position(..., selected:true)` 染金。
+- **左栏竖排世次**：`RowLabel` 用 `Stack()` 逐字插换行（中文竖排不能转 90 度），10 号字、右缘贴 `RailWidth-6`，后面一条 `RuleDim` 竖线。与世系图的层标签同一写法。
+- **尺寸走设计单位**：`UiWindow` 新增 `OpenCardDesign(anchor, title, w, h, onClose)`，宽高按 1180×880 的设计像素给，`Content` 进设计空间（`localScale = designScale`），窗整体等比缩放。此前定尺窗只按屏幕单位排，缩到 720p 时卡片不会跟着缩。
+- **行距不再是常量**：标题条是屏幕像素，换算成设计单位时随缩放变大，可用高度会变；所以 `stride = Clamp((_height - HeaderHeight - FooterHeight) / rows, 130, 170)`，卡片 104 高，行距最少 130。
+- **入口接管**：`KinWindowPatch` 不再在角落挂「展开家谱」按钮，改为 `showContent` 后置里 `KinWindow.TakeOver`——原版家谱页一显示就开这扇窗。关掉后 `_dismissedId` 记住此人，同一页不再自动弹，换人才重开。
+- **为什么仍留原版那一页**：它承载父母/祖辈/子女的头像池与原始按钮，删掉会牵动 `ScrollWindow` 的页签与刷新；浮层压在它上面等同接管，风险小得多。
+
+### 验证
+
+- `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS。
+- `Tools/scripts/run-checks.ps1` 退出 0：mod-copies OK、推演 784、账本 56 用例 1438 断言、资源 442/42/604、架构 0、双语 136。
+- 未实机（需重启游戏重编 dll）。

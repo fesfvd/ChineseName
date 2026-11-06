@@ -912,3 +912,9 @@ python Tools/scripts/audit-save.py save10 --out docs/audit/save10_audit.md
 - 导出的「庙谥」一行拆成「庙号」「王号」两行。
 - 账本用例随之改：56 用例 / 1438 断言 / 0 失败；build 0 error / 0 warning。未实机。
 - 尚未做：U51 家谱改族谱同款并接管原版入口、U52 宗子表排除女性。
+## 15. 家谱与族谱同款（D57，2026-11-06）
+
+- `Code/UI/KinWindow.cs` 已重写：卡片复用 `ClanLineageNode`（80×104、顶色条、方头像框、性别徽记），左栏竖排世次，焦点染金；窗宽设计 720、行距按可用高度自适应（130..170）。
+- 新入口 `UiWindow.OpenCardDesign(anchor, title, w, h, onClose)`：定尺窗也能按 1180×880 的设计单位排版并整体等比缩放。
+- 原版「家谱」页被接管：`KinWindowPatch` 在 `UnitGenealogyElement.showContent` 后置里调 `KinWindow.TakeOver`，关窗后同一人不再自动弹（`_dismissedId`）。上一版的「展开家谱」角上按钮已删。
+- 未实机：重启游戏后看 ①点人物→家谱页是否直接出窗 ②卡片是否与世系图同款 ③窄窗是否整体缩小而不裁行。

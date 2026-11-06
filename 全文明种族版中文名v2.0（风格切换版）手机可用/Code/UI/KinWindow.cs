@@ -9,36 +9,36 @@ using UnityEngine.UI;
 namespace Chinese_Name.ui
 {
     /// <summary>
-    /// 人物家谱：在原版人物面板的家谱页上开一扇定尺小窗，画出「上三代—本世—子女」那一小棵树。
+    /// 人物家谱：原版人物面板「家谱」页打开的这扇窗，画的是「上三代—本世—子女」那一小棵树。
     ///
-    /// 为什么不是清单：家谱本来就是树，上一代居中、下一代分叉；排成表就丢掉了「谁从谁那儿分出来」。
-    /// 为什么定尺不铺满：这是看一个人，不是看一族；框仍走 UiWindow，遮罩/标题/关闭与其它浮层一致。
-    /// 点任何一张卡都可以直接跳到整屏世系图，并把他放在中心——家谱只是入口，世系图才是全局。
+    /// 版式（U51 / D57）：与族谱（世系图）同一套卡片——80×104、顶部三条色带、方头像框、
+    /// 右上性别徽记、姓名/生卒/身份三行；左侧一列竖排世次（曾祖/祖父/父/本世/子女）。
+    /// 上一版是 430 宽的定尺小窗 + 36 高的扁卡片，与族谱完全两个面孔，用户要求「改族谱同款」。
     ///
-    /// 版式（D48）：左侧一条「世次」窄栏（曾祖/祖/父/本世/子女），右侧是树；卡片三行
-    /// （名 / 生卒 / 身份·第几世），夫妻之间一道横线，父子之间走「竖—横—竖」的折线。
-    /// 所有文字用 UiKit.TextAt（y 向下）—— AnchoredText 的正 y 是朝上，会把字丢出卡片。
+    /// 尺寸按 1180×880 的设计单位给（UiWindow.OpenCardDesign），屏小整体等比缩，不裁行不压字。
+    /// 七成以上代码不在本文件：卡片本身复用了 ClanLineageNode，配色与连线沿用 ClanPanelUi。
     /// </summary>
     internal sealed class KinWindow : MonoBehaviour
     {
-        private const float CardWidth = 80f;
-        private const float CardHeight = 36f;
-        private const float CardGap = 8f;
-        private const float CoupleGap = 14f;
-        private const float RowStride = 54f;
-        private const float RailWidth = 34f;
-        private const float HeaderHeight = 56f;
-        private const float FooterHeight = 54f;
-        private const float WindowWidth = 430f;
-        private const int MaxChildren = 3;
-        private const int MaxSiblings = 2;
+        /// <summary>设计宽：720 是样稿里这扇窗的宽度，留出 5 张卡片并排（本世 + 配偶 + 两侧同胞）。</summary>
+        private const float DesignWidth = 720f;
 
-        private static readonly Color MaleBand = new Color(0.55f, 0.73f, 0.86f, 0.95f);
-        private static readonly Color FemaleBand = new Color(0.87f, 0.62f, 0.70f, 0.95f);
+        private const float CardWidth = 80f;
+        private const float CardHeight = 104f;
+        private const float CardGap = 14f;
+        private const float CoupleGap = 16f;
+        private const float RowStride = 150f;
+        private const float RailWidth = 44f;
+        private const float HeaderHeight = 86f;
+        private const float FooterHeight = 66f;
+        private const int MaxChildren = 4;
+        private const int MaxSiblings = 4;
+
         private static readonly Color LinkColor = new Color(0.86f, 0.70f, 0.42f, 0.42f);
-        private static readonly Color FocusPlate = new Color(0.26f, 0.22f, 0.15f, 0.98f);
 
         private static KinWindow _instance;
+        private static UiUnitAvatarElement _prefab;
+        private static bool _prefabLoaded;
 
         private UiWindow _window;
         private Actor _actor;
@@ -51,6 +51,9 @@ namespace Chinese_Name.ui
 
         internal static bool IsOpen { get { return _instance != null; } }
 
+        /// <summary>同一人物重复触发（页签重绘）时只刷新，不再叠一扇窗。</summary>
+        private static long _dismissedId = -1L;
+
         internal static void Open(Actor pActor, Transform pAnchor)
         {
             if (pActor == null || pActor.data == null || pAnchor == null) return;
@@ -61,7 +64,7 @@ namespace Chinese_Name.ui
             }
 
             KinTree tree = BuildTree(pActor);
-            UiWindow window = UiWindow.OpenCard(pAnchor, Title(pActor), WindowWidth, Measure(tree),
+            UiWindow window = UiWindow.OpenCardDesign(pAnchor, Title(pActor), DesignWidth, Measure(tree),
                 delegate { _instance = null; });
             if (window == null) return;
 
@@ -74,6 +77,7 @@ namespace Chinese_Name.ui
             shell._height = window.ContentHeight;
             shell._tree = tree;
             _instance = shell;
+            _dismissedId = -1L;
             shell.Render();
         }
 
@@ -82,41 +86,22 @@ namespace Chinese_Name.ui
             KinWindow shell = _instance;
             _instance = null;
             if (shell == null) return;
+            if (shell._actor != null && shell._actor.data != null) _dismissedId = shell._actor.data.id;
             if (shell._window != null) shell._window.Close();
             else Destroy(shell.gameObject);
         }
 
         /// <summary>
-        /// 在原版家谱页上挂一枚「展开家谱」键。
-        /// 挂在窗口右下角、而不是页签条上：那一排是原版 TabbedWindow 的页签，再插一块同色方牌
-        /// 会看成一个重复的「家谱」页签（上一版就是这样）。
+        /// 接管原版「家谱」页：那一页一显示就直接开这扇窗，不再另挂按钮。
+        /// 关掉之后不再弹（_dismissedId 记着这个人），换人再看才重开。
         /// </summary>
-        internal static void AttachButton(Transform pPage)
+        internal static void TakeOver(Transform pPage)
         {
             if (pPage == null) return;
-
-            ScrollWindow owner = pPage.GetComponentInParent<ScrollWindow>();
-            Transform host = owner != null ? owner.transform : pPage;
-
-            Transform existing = host.Find("cn_kin_open");
-            if (existing != null)
-            {
-                existing.gameObject.SetActive(true);
-                return;
-            }
-
-            Button button = UiKit.Plate(host, "cn_kin_open", L("cn_kin_open_wide", "展开家谱"), 0f, 0f,
-                84f, 20f, delegate { Open(SelectedUnit.unit, pPage); }, UiPalette.Text, UiPalette.DetailSize);
-            if (button == null) return;
-
-            LayoutElement layout = button.gameObject.AddComponent<LayoutElement>();
-            layout.ignoreLayout = true;
-
-            RectTransform rect = button.transform as RectTransform;
-            rect.anchorMin = rect.anchorMax = new Vector2(1f, 0f);
-            rect.pivot = new Vector2(1f, 0f);
-            rect.anchoredPosition = new Vector2(-26f, 8f);
-            rect.SetAsLastSibling();
+            Actor actor = SelectedUnit.unit;
+            if (actor == null || actor.data == null) return;
+            if (actor.data.id == _dismissedId) return;
+            Open(actor, pPage);
         }
 
         private static KinTree BuildTree(Actor pActor)
@@ -130,7 +115,7 @@ namespace Chinese_Name.ui
             return KinRelations.Of(LineageLedger.Graph, id, lover);
         }
 
-        /// <summary>整窗高度 = 标题条 + 卷首 + 各行 + 页脚；行数固定，不靠布局组推。</summary>
+        /// <summary>整窗高度 = 卷首 + 各行 + 页脚；行数固定，不靠布局组推。</summary>
         private static float Measure(KinTree pTree)
         {
             int rows = 1;
@@ -140,8 +125,8 @@ namespace Chinese_Name.ui
                 if (pTree.children != null && pTree.children.Count > 0) rows += 1;
             }
 
-            float height = UiWindow.TitleHeight + HeaderHeight + rows * RowStride + FooterHeight + 8f;
-            return Mathf.Clamp(height, 320f, 560f);
+            float height = HeaderHeight + rows * RowStride + FooterHeight + 10f;
+            return Mathf.Clamp(height, 560f, 900f);
         }
 
         private static string Title(Actor pActor)
@@ -188,28 +173,33 @@ namespace Chinese_Name.ui
             int sibCount = tree.siblings == null ? 0 : Mathf.Min(MaxSiblings, tree.siblings.Count);
             int kidCount = tree.children == null ? 0 : Mathf.Min(MaxChildren, tree.children.Count);
 
+            // 行距不是常量：窗高由内容定、可用的设计高度又随缩放变（标题条是屏幕像素），
+            // 所以把行距摊满剩余高度，卡片 104 高、行距夹在 130..170 之间。
+            int rows = Mathf.Max(1, n) + 1 + (kidCount > 0 ? 1 : 0);
+            float stride = Mathf.Clamp((_height - HeaderHeight - FooterHeight) / rows, 130f, 170f);
+
             float cur = HeaderHeight;
             float[] ancY = new float[Mathf.Max(1, n)];
             if (n == 0)
             {
                 RowLabel(L("cn_kin_ancestors", "上三代"), cur);
                 UiKit.TextAt(_root, L("cn_kin_no_ancestors", "上三代失载：谱系自本世起"), UiPalette.NoteSize,
-                    TextAnchor.MiddleCenter, UiPalette.Muted, RailWidth, cur + 12f, W - RailWidth - 8f, 14f);
-                cur += RowStride;
+                    TextAnchor.MiddleLeft, UiPalette.Muted, areaLeft + 6f, cur + 44f, W - areaLeft - 12f, 16f);
+                cur += stride;
             }
             else
             {
                 for (int i = 0; i < n; i++)
                 {
-                    ancY[i] = cur + i * RowStride;
+                    ancY[i] = cur + i * stride;
                     RowLabel(LineageTerms.Relative(-(n - i)), ancY[i]);
                 }
-                cur += n * RowStride;
+                cur += n * stride;
             }
 
             float selfY = cur;
             RowLabel(LineageTerms.Self, selfY);
-            cur += RowStride;
+            cur += stride;
 
             float kidsY = cur;
             if (kidCount > 0) RowLabel(L("cn_kin_children", "子女"), kidsY);
@@ -244,10 +234,10 @@ namespace Chinese_Name.ui
                 float mainX = line[i].spouse.known ? cx - CoupleGap * 0.5f - CardWidth : cx - CardWidth * 0.5f;
                 if (line[i].spouse.known)
                     Link(mainX + CardWidth, ancY[i] + CardHeight * 0.5f, CoupleGap, 1f);
-                if (i + 1 < n) Link(cx - 0.5f, ancY[i] + CardHeight, 1f, RowStride - CardHeight);
+                if (i + 1 < n) Link(cx - 0.5f, ancY[i] + CardHeight, 1f, stride - CardHeight);
             }
 
-            float busY = selfY - 9f;
+            float busY = selfY - 16f;
             if (n > 0)
             {
                 float fatherBottom = ancY[n - 1] + CardHeight;
@@ -275,7 +265,7 @@ namespace Chinese_Name.ui
 
             if (kidCount > 0)
             {
-                float kidBus = kidsY - 9f;
+                float kidBus = kidsY - 16f;
                 Link(cx - 0.5f, selfY + CardHeight, 1f, kidBus - (selfY + CardHeight));
                 float total = kidCount * CardWidth + (kidCount - 1) * CardGap;
                 float start = cx - total * 0.5f;
@@ -290,28 +280,27 @@ namespace Chinese_Name.ui
 
                 Link(min, kidBus, max - min + 1f, 1f);
                 for (int i = 0; i < kidCount; i++)
-                {
                     Link(start + i * (CardWidth + CardGap) + CardWidth * 0.5f, kidBus, 1f, kidsY - kidBus);
-                }
             }
 
-            // ---- 卡片
+            // ---- 卡片（族谱同款 ClanLineageNode）
             for (int i = 0; i < n; i++)
             {
                 float mainX = line[i].spouse.known ? cx - CoupleGap * 0.5f - CardWidth : cx - CardWidth * 0.5f;
-                Card(line[i].main, mainX, ancY[i], false, LineageTerms.Relative(-(n - i)));
+                Card(line[i].main, mainX, ancY[i], false, LineageTerms.Relative(-(n - i)), false);
                 if (line[i].spouse.known)
-                    Card(line[i].spouse, mainX + CardWidth + CoupleGap, ancY[i], false, string.Empty);
+                    Card(line[i].spouse, mainX + CardWidth + CoupleGap, ancY[i], false, string.Empty, false);
             }
 
             for (int i = 0; i < sibX.Count; i++)
             {
                 Card(tree.siblings[i], sibX[i], selfY, false,
-                    string.IsNullOrEmpty(tree.siblings[i].rank) ? L("cn_kin_siblings", "同胞") : tree.siblings[i].rank);
+                    string.IsNullOrEmpty(tree.siblings[i].rank) ? L("cn_kin_siblings", "同胞") : tree.siblings[i].rank,
+                    true);
             }
 
-            Card(tree.self, selfX, selfY, true, LineageTerms.Self);
-            if (spouse) Card(tree.spouse, spouseX, selfY, false, string.Empty);
+            Card(tree.self, selfX, selfY, true, LineageTerms.Self, false);
+            if (spouse) Card(tree.spouse, spouseX, selfY, false, string.Empty, false);
 
             if (kidCount > 0)
             {
@@ -320,7 +309,8 @@ namespace Chinese_Name.ui
                 for (int i = 0; i < kidCount; i++)
                 {
                     Card(tree.children[i], start + i * (CardWidth + CardGap), kidsY, false,
-                        string.IsNullOrEmpty(tree.children[i].rank) ? L("cn_kin_children", "子女") : tree.children[i].rank);
+                        string.IsNullOrEmpty(tree.children[i].rank) ? L("cn_kin_children", "子女") : tree.children[i].rank,
+                        false);
                 }
             }
 
@@ -343,11 +333,15 @@ namespace Chinese_Name.ui
             string clan = _actor != null && _actor.hasClan() && _actor.clan != null ? _actor.clan.name : string.Empty;
             string years = known ? KinRelations.Years(pTree.self) : string.Empty;
             string sub = string.IsNullOrEmpty(clan) ? years : (string.IsNullOrEmpty(years) ? clan : clan + " · " + years);
-            UiKit.TextAt(_root, sub, UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Muted,
-                2f, 0f, _width - 96f, 12f);
 
-            UiKit.TextAt(_root, name, UiPalette.TitleSize + 2, TextAnchor.MiddleLeft, UiPalette.Gold,
-                2f, 12f, _width - 96f, 18f);
+            UiKit.TextAt(_root, name, UiPalette.TitleSize + 6, TextAnchor.MiddleLeft, UiPalette.Gold,
+                RailWidth + 2f, 0f, _width - RailWidth - 120f, 26f);
+
+            if (sub.Length > 0)
+            {
+                UiKit.TextAt(_root, sub, UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Muted,
+                    RailWidth + 2f, 27f, _width - RailWidth - 120f, 16f);
+            }
 
             string generation = known && pTree.self.generation > 0
                 ? string.Format(L("cn_kin_generation", "第 {0} 世"), pTree.self.generation)
@@ -355,16 +349,16 @@ namespace Chinese_Name.ui
             if (generation.Length > 0)
             {
                 UiKit.TextAt(_root, generation, UiPalette.DetailSize, TextAnchor.MiddleRight, UiPalette.Muted,
-                    _width - 94f, 14f, 92f, 14f);
+                    _width - 124f, 6f, 118f, 18f);
             }
 
-            UiKit.Hairline(_root, 2f, 32f, _width - 4f, UiPalette.RuleDim);
+            UiKit.Hairline(_root, 2f, 48f, _width - 4f, UiPalette.Rule);
 
             string parents = ParentsLine(pTree);
             if (parents.Length > 0)
             {
                 UiKit.TextAt(_root, parents, UiPalette.NoteSize, TextAnchor.MiddleLeft,
-                    UiPalette.Muted, 2f, 36f, _width - 4f, 12f);
+                    UiPalette.Muted, RailWidth + 2f, 52f, _width - RailWidth - 8f, 18f);
             }
         }
 
@@ -381,80 +375,67 @@ namespace Chinese_Name.ui
             return string.Join(" · ", parts.ToArray());
         }
 
+        /// <summary>左栏竖排世次：中文竖排不能靠旋转，逐字插换行。</summary>
         private void RowLabel(string pText, float pY)
         {
             if (string.IsNullOrEmpty(pText)) return;
 
-            UiKit.TextAt(_root, pText, UiPalette.NoteSize, TextAnchor.MiddleCenter, UiPalette.Muted,
-                0f, pY + 11f, RailWidth - 4f, 13f);
-            UiKit.VLine(_root, RailWidth - 1f, pY + 4f, CardHeight - 8f, UiPalette.RuleDim);
+            Text label = UiKit.TextAt(_root, Stack(pText), 10, TextAnchor.MiddleCenter, UiPalette.Muted,
+                0f, pY + 8f, RailWidth - 6f, CardHeight - 16f);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.verticalOverflow = VerticalWrapMode.Overflow;
+            label.lineSpacing = 1.0f;
+            UiKit.VLine(_root, RailWidth - 2f, pY + 6f, CardHeight - 12f, UiPalette.RuleDim);
+        }
+
+        private static string Stack(string pText)
+        {
+            if (string.IsNullOrEmpty(pText)) return pText;
+            System.Text.StringBuilder builder = new System.Text.StringBuilder(pText.Length * 2);
+            for (int i = 0; i < pText.Length; i++)
+            {
+                char c = pText[i];
+                if (c == ' ') continue;
+                if (builder.Length > 0) builder.Append('\n');
+                builder.Append(c);
+            }
+            return builder.ToString();
         }
 
         private void BuildEmpty()
         {
             UiKit.TextAt(_root, L("cn_kin_empty", "谱系里还没有这个人：他出生时账本未开，或来自旧存档"),
-                UiPalette.BodySize, TextAnchor.MiddleCenter, UiPalette.Muted, 2f, 120f, _width - 4f, 40f);
+                UiPalette.BodySize, TextAnchor.MiddleCenter, UiPalette.Muted, 2f, 150f, _width - 4f, 40f);
         }
 
         private void BuildFooter(long pId, string pHidden)
         {
-            float y = _height - 26f;
+            float y = _height - 30f;
 
             if (!string.IsNullOrEmpty(pHidden))
             {
                 UiKit.TextAt(_root, pHidden, UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Hint,
-                    2f, y - 16f, _width - 4f, 12f);
+                    2f, y - 18f, _width - 4f, 14f);
             }
 
-            UiKit.Plate(_root, "cn_kin_lineage", L("cn_kin_open_lineage", "打开整屏世系图"), 2f, y, 122f, 22f,
-                delegate { OpenLineage(pId); }, UiPalette.Text, UiPalette.DetailSize);
-            UiKit.Plate(_root, "cn_kin_locate", L("cn_kin_locate", "定位此人"), _width - 100f, y, 96f, 22f,
-                delegate { Locate(pId); }, UiPalette.Text, UiPalette.DetailSize);
+            UiKit.Plate(_root, "cn_kin_lineage", L("cn_kin_open_lineage", "打开整屏世系图"), 2f, y, 150f, 26f,
+                delegate { OpenLineage(pId); }, UiPalette.Text, UiPalette.BodySize);
+            UiKit.Plate(_root, "cn_kin_locate", L("cn_kin_locate", "定位此人"), _width - 116f, y, 112f, 26f,
+                delegate { Locate(pId); }, UiPalette.Text, UiPalette.BodySize);
 
             _note = UiKit.TextAt(_root, string.Empty, UiPalette.NoteSize, TextAnchor.MiddleLeft,
-                UiPalette.Hint, 2f, y - 28f, _width - 4f, 12f);
+                UiPalette.Hint, 2f, y - 34f, _width - 4f, 14f);
         }
 
-        private void Card(KinPerson pPerson, float pX, float pY, bool pFocus, string pTerm)
+        /// <summary>
+        /// 一张卡：直接复用族谱的 ClanLineageNode（80×104、顶色条、方头像框、性别徽记）。
+        /// 生者给头像 prefab，亡者只留原版灰图标——Node.Bind 会自己分辨，绝不对死 Actor 调 show。
+        /// </summary>
+        private void Card(KinPerson pPerson, float pX, float pY, bool pFocus, string pTerm, bool pSibling)
         {
             if (!pPerson.known) return;
 
-            GameObject go = new GameObject("cn_kin_card", typeof(RectTransform), typeof(Image), typeof(Button));
-            go.transform.SetParent(_root, false);
-            RectTransform rect = go.transform as RectTransform;
-            UiKit.TopLeft(rect, pX, pY, CardWidth, CardHeight);
-
-            Image plate = go.GetComponent<Image>();
-            plate.color = pFocus ? FocusPlate : UiPalette.Lacquer;
-
-            Image band = new GameObject("cn_kin_band", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-            band.transform.SetParent(go.transform, false);
-            band.color = pPerson.female ? FemaleBand : MaleBand;
-            band.raycastTarget = false;
-            UiKit.TopLeft(band.transform as RectTransform, 0f, 0f, 3f, CardHeight);
-
-            if (pFocus)
-            {
-                UiKit.Hairline(go.transform, 0f, 0f, CardWidth, UiPalette.Rule);
-                UiKit.Hairline(go.transform, 0f, CardHeight - 1f, CardWidth, UiPalette.Rule);
-                UiKit.VLine(go.transform, 0f, 0f, CardHeight, UiPalette.Rule);
-                UiKit.VLine(go.transform, CardWidth - 1f, 0f, CardHeight, UiPalette.Rule);
-            }
-
-            Text name = UiKit.TextAt(go.transform, pPerson.name, UiPalette.BodySize, TextAnchor.MiddleCenter,
-                pFocus ? UiPalette.Gold : UiPalette.Text, 4f, 2f, CardWidth - 8f, 13f);
-            name.horizontalOverflow = HorizontalWrapMode.Overflow;
-            name.verticalOverflow = VerticalWrapMode.Truncate;
-            name.resizeTextForBestFit = true;
-            name.resizeTextMinSize = 5;
-            name.resizeTextMaxSize = UiPalette.BodySize;
-            name.raycastTarget = false;
-
-            Text years = UiKit.TextAt(go.transform, KinRelations.Years(pPerson), UiPalette.NoteSize,
-                TextAnchor.MiddleCenter, UiPalette.Muted, 4f, 15f, CardWidth - 8f, 10f);
-            years.horizontalOverflow = HorizontalWrapMode.Overflow;
-            years.raycastTarget = false;
-
+            ClanLineageNode node = ClanLineageNode.Create(_root, AvatarPrefab());
             string identity = pTerm;
             if (pPerson.generation > 0)
             {
@@ -462,17 +443,19 @@ namespace Chinese_Name.ui
                 identity = string.IsNullOrEmpty(identity) ? generation : identity + " · " + generation;
             }
 
-            Text note = UiKit.TextAt(go.transform, identity, UiPalette.NoteSize, TextAnchor.MiddleCenter,
-                UiPalette.Muted, 4f, 25f, CardWidth - 8f, 10f);
-            note.horizontalOverflow = HorizontalWrapMode.Overflow;
-            note.raycastTarget = false;
+            node.Bind(pPerson.id, ClanLineageCanvas.Live(pPerson.id), pPerson.name, KinRelations.Years(pPerson),
+                identity, pPerson.female, OpenLineage, pSibling);
+            node.Position(new Vector2(pX + CardWidth * 0.5f, pY + CardHeight * 0.5f), 1f, pFocus);
+        }
 
-            Button button = go.GetComponent<Button>();
-            button.targetGraphic = plate;
-            button.transition = Selectable.Transition.ColorTint;
-            button.colors = UiPalette.PlateTint();
-            long id = pPerson.id;
-            button.onClick.AddListener(delegate { OpenLineage(id); });
+        private static UiUnitAvatarElement AvatarPrefab()
+        {
+            if (!_prefabLoaded)
+            {
+                _prefabLoaded = true;
+                _prefab = Resources.Load<UiUnitAvatarElement>("ui/UnitAvatarElement");
+            }
+            return _prefab;
         }
 
         /// <summary>折线的一段。pHeight &gt; 1 就是竖线，pWidth &gt; 1 就是横线。</summary>

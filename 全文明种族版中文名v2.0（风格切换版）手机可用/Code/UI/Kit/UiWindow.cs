@@ -36,6 +36,9 @@ namespace Chinese_Name.ui.kit
         private float _fixedWidth;
         private float _fixedHeight;
 
+        /// <summary>固定尺寸按设计单位（1180×880）给，与整屏浮层同进设计空间。</summary>
+        private bool _designUnits;
+
         /// <summary>框本体：调用方按需往里放内容，坐标以框左上角为原点。</summary>
         internal RectTransform Frame { get { return _frame; } }
 
@@ -65,6 +68,18 @@ namespace Chinese_Name.ui.kit
                                           UnityAction pOnClose)
         {
             return Open(pAnchor, pTitle, pOnClose, pWidth, pHeight);
+        }
+
+        /// <summary>
+        /// 设计单位定尺窗（人物家谱）：尺寸仍按 1180×880 那份样稿给，窗连同字号一起等比缩放。
+        /// 屏小就整块收小，不裁行、不压字——与世系图同一套设计空间（D52）。
+        /// </summary>
+        internal static UiWindow OpenCardDesign(Transform pAnchor, string pTitle, float pWidthDesign,
+                                                float pHeightDesign, UnityAction pOnClose)
+        {
+            UiWindow window = Open(pAnchor, pTitle, pOnClose, pWidthDesign, pHeightDesign);
+            if (window != null) window._designUnits = true;
+            return window;
         }
 
         private static UiWindow Open(Transform pAnchor, string pTitle, UnityAction pOnClose,
@@ -127,15 +142,28 @@ namespace Chinese_Name.ui.kit
             dismiss.transition = Selectable.Transition.None;
             dismiss.onClick.AddListener(delegate { Close(); });
 
+            // 等比系数按高度算：行高、字号都是纵向节奏，横着多出来的宽度留给列，不拉字。
+            float designScale = UiDesign.ScaleByHeight(Mathf.Max(220f, canvasHeight - Edge * 2f));
+
             float frameWidth;
             float frameHeight;
-            if (_fixedWidth > 0f || _fixedHeight > 0f)
+            if (_designUnits)
             {
-                // 定尺窗（人物家谱）：尺寸由内容算，只夹在画布内。
+                // 设计单位定尺窗（人物家谱）：尺寸照 1180×880 的样稿给，整块窗等比缩放。
+                float fit = Mathf.Min(1f, Mathf.Min((canvasWidth - Edge * 2f) / Mathf.Max(1f, _fixedWidth),
+                                                   (canvasHeight - Edge * 2f) / Mathf.Max(1f, _fixedHeight)));
+                designScale = Mathf.Clamp(designScale * fit, 0.35f, 2f);
+                frameWidth = Mathf.Max(240f, _fixedWidth * designScale);
+                frameHeight = Mathf.Max(220f, _fixedHeight * designScale);
+            }
+            else if (_fixedWidth > 0f || _fixedHeight > 0f)
+            {
+                // 定尺窗（屏幕单位）：尺寸由内容算，只夹在画布内。
                 frameWidth = Mathf.Max(240f, canvasWidth - Edge * 2f);
                 frameHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
                 if (_fixedWidth > 0f) frameWidth = Mathf.Min(frameWidth, Mathf.Max(240f, _fixedWidth));
                 if (_fixedHeight > 0f) frameHeight = Mathf.Min(frameHeight, Mathf.Max(220f, _fixedHeight));
+                designScale = UiDesign.ScaleByHeight(frameHeight);
             }
             else
             {
@@ -145,8 +173,6 @@ namespace Chinese_Name.ui.kit
                 frameHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
             }
 
-            // 等比系数按高度算：行高、字号都是纵向节奏，横着多出来的宽度留给列，不拉字。
-            float designScale = UiDesign.ScaleByHeight(frameHeight);
             DesignScale = designScale;
 
             GameObject frame = new GameObject("cn_window_frame", typeof(RectTransform));
@@ -192,13 +218,22 @@ namespace Chinese_Name.ui.kit
             // 这样窗里的 9 号字、17 高的行、80 宽的卡片都按 1180×880 那份样稿的比例出现，
             // 屏幕再大也只是等比放大，不会出现「框很大、字很小、卡片挤成一排」。
             // 定尺窗（人物家谱）仍按屏幕单位排版：它的尺寸本来是内容算出来的，不该被放大。
-            bool designSpace = _fixedWidth <= 0f && _fixedHeight <= 0f && designScale > 0.01f;
+            bool designSpace = (_designUnits || (_fixedWidth <= 0f && _fixedHeight <= 0f)) && designScale > 0.01f;
             float contentWidth = frameWidth - Margin * 2f;
             float contentHeight = frameHeight - TitleHeight - Margin;
             if (designSpace)
             {
-                contentWidth /= designScale;
-                contentHeight /= designScale;
+                if (_designUnits)
+                {
+                    // 定尺窗的内容区仍是设计单位：边距与标题条是屏幕像素，换成设计单位要除以系数。
+                    contentWidth = _fixedWidth - Margin * 2f / designScale;
+                    contentHeight = _fixedHeight - (TitleHeight + Margin) / designScale;
+                }
+                else
+                {
+                    contentWidth /= designScale;
+                    contentHeight /= designScale;
+                }
             }
 
             ContentWidth = contentWidth;

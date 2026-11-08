@@ -37,7 +37,12 @@ try { [void][regex]::new($Filter) }
 catch { throw "过滤正则无效：$Filter" }
 
 if (-not [string]::IsNullOrWhiteSpace($OutFile)) {
-    $OutFile = [IO.Path]::GetFullPath((Join-Path (Get-Location) $OutFile))
+    if ([IO.Path]::IsPathRooted($OutFile)) {
+        $OutFile = [IO.Path]::GetFullPath($OutFile)
+    }
+    else {
+        $OutFile = [IO.Path]::GetFullPath((Join-Path (Get-Location) $OutFile))
+    }
     $outDir = Split-Path -Parent $OutFile
     if ($outDir -and -not (Test-Path -LiteralPath $outDir)) {
         [void](New-Item -ItemType Directory -Path $outDir -Force)

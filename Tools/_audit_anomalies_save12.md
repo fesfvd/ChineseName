@@ -57,7 +57,7 @@
 | 钢梁·巴尔特氏族 | 矮人 | 52 / 48 | +4 | iron_will/divine_dozen/blood_of_giants |  |
 | 月影·卡拉斯·克里斯塔家族 | 精灵 | 49 / 48 | +1 | blood_pact/divine_dozen/witchs_vein/gods_chosen |  |
 
-- 机制对不上规约：出生入族受上限约束（Code/Patches/PatriarchyPatch.cs:108 if (chief_child || !clan.isFull())），但一岁结算 ActorAgeNamePatch.SettleFirstYear 在 Code/Patches/ActorAgeNamePatch.cs:67 直接 setClan、不查上限；docs/CLAN_SPEC.md:51 要求「收族与出生都受上限约束」。上限因此只挡出生当帧，挡不住满一岁补入，氏族可无限膨胀（已记 BACKLOG N22）。
+- 机制对不上规约：出生入族受上限约束（Code/Patches/PatriarchyPatch.cs:108 if (chief_child || !clan.isFull())），但一岁结算 ActorAgeNamePatch.SettleFirstYear 在 Code/Patches/ActorAgeNamePatch.cs:67 直接 setClan、不查上限；docs/archive/CLAN_SPEC.md:51 要求「收族与出生都受上限约束」。上限因此只挡出生当帧，挡不住满一岁补入，氏族可无限膨胀（已记 HANDOVER §十 N22）。
 - 王室氏族超限 2 个：秋叶家族 95/48（精灵）；钢梁氏族 83/48（矮人）。
 
 ## 三、国名未改、统治氏族变更：41 条事件

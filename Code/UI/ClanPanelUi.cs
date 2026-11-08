@@ -10,7 +10,7 @@ namespace Chinese_Name.ui;
 /// 氏族面板的旧门面。真正的实现在 <see cref="UiKit"/> 与 <see cref="UiPalette"/>：
 /// 这一层只保留旧签名给既有页面调用，改动一次挪一批，中间态始终可编译。
 ///
-/// 新代码不要再往这里加方法——加进 Kit，并先补 docs/UI_DESIGN_SYSTEM.md 的组件表。
+/// 新代码不要再往这里加方法——加进 Kit，并先补 docs/reference/UI_DESIGN_SYSTEM.md 的组件表。
 /// 这里唯一留下的业务件是 <see cref="Row"/>：它实例化原版 KeyValueFieldStats 预制体，
 /// 属于「借原版控件」而不是我们自己的绘制原语。
 /// </summary>

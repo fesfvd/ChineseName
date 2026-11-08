@@ -3,8 +3,8 @@
 > **地位**：本模组宗法制度的唯一规范来源（Single Source of Truth）。
 > **版本**：1.5
 > **生效**：2026-11-04（v1.1 修订 2026-11-05：新增 C21 君统不立女，见 11.7；v1.2 修订 2026-11-06：城主摄政的性别偏好，见 11.8；v1.3 修订 2026-11-06：国除改为改朝，嫡庶与幼主定谳，见 11.9；v1.4 修订 2026-11-06：无血亲时举国择贤（四维），见 11.10；v1.5 修订 2026-11-06：改朝时可触发群雄逐鹿（诸城自立），见 11.11）
-> **解释**：本文件用“条文”规定礼制，用“施行”说明当前代码状态。发生歧义时，先按条文，再按施行状态；不得用施行状态反向解释条文。
-> **取代**：`docs/SUCCESSION_SPEC.md`、`docs/CLAN_SPEC.md`、`docs/DECISIONS.md` 中 D20–D22 及更早的继承、立族、分宗结论。上述文件与本文冲突的部分一律废止，仅作历史存档。
+> **解释**：本文件只规定规则。实现状态与偏差统一在 `docs/HANDOVER.md`；发生歧义时以条文为准，不得用实现状态反向解释条文。
+> **取代**：`docs/archive/SUCCESSION_SPEC.md`、`docs/archive/CLAN_SPEC.md`、`docs/DECISIONS.md` 中 D20–D22 及更早的继承、立族、分宗结论。上述文件与本文冲突的部分一律废止，仅作历史存档。
 
 ---
 
@@ -33,7 +33,7 @@
 8. 氏族：立族、收族、分宗
 9. 绝嗣、摄理与亡国
 10. 数据、分层与补丁边界
-11. 施行状态、偏差与验收
+11. 测试、废止与修订
 12. 附录
 
 ---
@@ -71,7 +71,7 @@
 
 1.2.2 只改代码不改本文，视为未生效的实验，不得进入主线。
 
-1.2.3 只改本文不改代码，必须在“施行状态”表里标为 ⬜ 或 ⚠️，不得宣称已实现。
+1.2.3 只改本文不改代码，必须在 `docs/HANDOVER.md` 的未决项里登记，不得宣称已实现。
 
 ## 1.3 术语
 
@@ -101,7 +101,7 @@
 
 ## 1.4 条文状态
 
-本文件中的条文状态只描述“当前代码”，不改变条文效力。未实现不等于可以不遵守；未实现意味着必须按第十一章的偏差表补上。
+条文效力不依赖实现状态；未实现不等于可以不遵守。实现状态与偏差统一见 `docs/HANDOVER.md`，本文件不维护第二份状态表。
 
 ---
 
@@ -1107,48 +1107,15 @@ Path.Length = UpDepth + DownDepth + 1
 
 ---
 
-# 第十一章 施行状态、偏差与验收
+# 第十一章 测试、废止与修订
 
 ## 11.1 当前施行状态
 
-| 条文/模块 | 状态 | 说明 |
-|---|---|---|
-| 契约类型 `PatriarchalTypes.cs` | ✅ | GenderLaw / DescentLaw / ClanLineLaw、证明、候选、请求、决策已落盘 |
-| 配置 `PatriarchalConfig.cs` | ✅ | 不可变快照，来自 `LineageRules` |
-| 宪法纯规则 `PatriarchalConstitution.cs` | 🟡 | 基本档位已实现；承重序、异性承接、临时执政、房秩未完整 |
-| 证据仓储 `GenealogyRepository.cs` | ⬜ | Task 3 |
-| 运行时档案/上下文 `GenealogyArchive` / `PatriarchalContextResolver` | ⬜ | Task 4 |
-| 事务门面/状态机 `PatriarchalSystem.cs` | ⬜ | Task 5 |
-| 王位/绝嗣接线 | ⬜ | Task 6；生产仍走旧 `LineageRuleCore` / `ExtinctionFinder` |
-| 建国统一接线 | ⬜ | Task 7；生产仍走 `KingdomFoundingPatch` |
-| 氏族立族/收族/分宗接线 | ⬜ | Task 8；生产仍走旧补丁 |
-| 补丁瘦身 | ⬜ | Task 9 |
-| 文档/守门/全量验证 | 🟡 | 本文已落盘；旧文档横幅已加；守门脚本待 Task 10 |
-| `Tools/sim` 宪法用例 | ✅ 14 组 | 见 `PatriarchalConstitutionSim.cs`；覆盖嫡庶、长幼、承重孙、Unknown、精灵、宗祧摄理、分宗性别 |
-| 生产回归 | ✅ 511/0 | 2026-11-04 基线；新增契约后旧用例未回退 |
+实现状态只维护在 `docs/HANDOVER.md`（§一 当前状态、§十 已知缺陷）；本章不复制第二份状态表。
 
 ## 11.2 已知偏差
 
-以下偏差是“代码与本文不一致”，必须按 Task 修正；在修正前，不得宣称条文已完全执行。
-
-| 编号 | 偏差 | 影响 | 修正任务 |
-|---|---|---|---|
-| G1 | `SelectSuccessor` 把所有异性压成第 8 档，丢失原亲疏档 | 女儿可能输给远房堂亲 | Task 5/6 |
-| G2 | `SuccessionDecisionKind` 没有 Provisional；异性承接只返回 Selected | 无法表达临时执政 | Task 5 |
-| G3 | 直系后代档没有房秩/承重序，所有直系按出生序比 | 次房幼孙可能压长房承重孙 | Task 3/6 |
-| G4 | 旁支档 `CompareRanked` 先比出生序再比距离 | 远房年长者压近支 | Task 5/6 |
-| G5 | 兄弟档未比较兄弟相对其父母的嫡庶 | 庶兄可能压嫡兄 | Task 5/6 |
-| G6 | `IsPreviousParent` 在前任父/母缺失时返回 true | 任意旁支可被误判为同父兄弟 | Task 5/6 |
-| G7 | `NormalizeProof` 只校验 `Path[0]`，不校验完整路径 | 伪造路径可混入 | Task 3 |
-| G8 | `DecideClanSplit` 未校验 `CandidateRootId == FounderId` 与始祖后代关系 | 调用方传错根仍可分宗 | Task 8 |
-| G9 | `DecideFounding` 只判断个人资格，未携带建国路径/首文明/现有法统 | 五路仍可能绕过 | Task 7 |
-| G10 | 没有法统状态机；`PolityAuthority` 未被继承/门面使用 | 临时执政无法落地 | Task 5 |
-| G11 | 没有统一 `birth_order` | 精灵平权下男女长幼可能比错 | Task 4 |
-| G12 | `line_mode` 只存 GenderLaw；DescentLaw/ClanLineLaw 未持久化 | 旧档/跨补丁可能漂移 | Task 4 |
-| G13 | 生产仍走旧 `LineageRuleCore` / `LineageRanker` / `ExtinctionFinder` | 本文规则尚未生效 | Task 6 |
-| G14 | `KingdomFoundingPatch` 仍有 FindStandIn / 反射重入 / 同城男代立 | 女性建国可能绕过 | Task 7 |
-| G15 | 氏族补丁仍按全局 generation / 双线 IsDescendantOf 分宗 | 分宗与族属可能错 | Task 8 |
-| G16 | 没有静态守门脚本 | 旧规则可能回流 | Task 10 |
+历史偏差表（G1–G16，2026-11-04）已由 P3–P6 与 D79–D101 处理或取代；当前未决项见 `docs/HANDOVER.md` §十。历史原文见 git 历史。
 
 ## 11.3 测试矩阵
 
@@ -1264,13 +1231,13 @@ Path.Length = UpDepth + DownDepth + 1
 
 以下旧规则自本文生效起废止：
 
-1. `docs/SUCCESSION_SPEC.md` 的“嫡、庶、同辈、侄、同代、族内其余、异性”共享八档；
+1. `docs/archive/SUCCESSION_SPEC.md` 的“嫡、庶、同辈、侄、同代、族内其余、异性”共享八档；
 2. 该文的“全池成人优先”“成人跨档”；
 3. 该文用 `seniorParent/otherParent` 判嫡庶；
 4. 该文用全局 `generation` 判同代；
 5. 该文“绝嗣从全族女性出发”；
 6. 该文“女系后代→女系孙辈→本国城主”不区分合法/临时；
-7. `docs/CLAN_SPEC.md` 的“女性仅 FoundNew 门禁”；
+7. `docs/archive/CLAN_SPEC.md` 的“女性仅 FoundNew 门禁”；
 8. 该文“五服按全局 generation - founder_generation + 1”而不要求合法单线证明；
 9. 该文“无立嗣/过继”以外的旧分宗硬截断；
 10. `docs/DECISIONS.md` D20–D22 中“女性开国由子嗣承朝”“同城成年男性代立”“成人跨档”“断链按直系”；
@@ -1293,7 +1260,7 @@ Path.Length = UpDepth + DownDepth + 1
 
 ## 11.7 版本 1.1 修订：君统不立女（C21）
 
-11.7.1 **决定来源**：用户 2026-11-05 指示「君统也不许女」。此前计划（docs/superpowers/plans/2026-11-05-clan-registry-and-royal-chronicle.md）第 1 条待定项默认「维持 C8，绝嗣时女性承接、单列女主卷」，本版推翻该默认。
+11.7.1 **决定来源**：用户 2026-11-05 指示「君统也不许女」。此前计划（docs/archive/superpowers/plans/2026-11-05-clan-registry-and-royal-chronicle.md）第 1 条待定项默认「维持 C8，绝嗣时女性承接、单列女主卷」，本版推翻该默认。
 
 11.7.2 **理由（存档证据）**：save11 回放显示，女性承接并没有救回法统，反而制造了三重漂移：
 1. 延祐 131 年青羽→谈春、138 年谈春→乃皓，两任女王之后，150 年王位落到乃皓的侄辈观澜；
@@ -1336,7 +1303,6 @@ Path.Length = UpDepth + DownDepth + 1
 
 11.8.4 **边界**：软门只作用于 `ExtinctionFinder` 的城主层，不作用于血亲层（血亲层是硬门）；软门收窄后为空必须原样返回，不得返回空集。
 
-11.8.5 **施行状态**：✅ 已实现——`Code/Utils/ExtinctionFinder.cs` 第 34 行 `cityIds = PreferLawfulSex(cityIds, pKingdom, pGender);`，`private static List<long> PreferLawfulSex(...)` 在同文件 96 行起。测试见 `Tools/sim/DynasticAnchorSim.cs` 的 `RunDynasticAnchor()`。
 
 
 ## 11.9 版本 1.3 修订：国除改为改朝，嫡庶与幼主定谳
@@ -1358,7 +1324,6 @@ Path.Length = UpDepth + DownDepth + 1
 
 11.9.4 **与 C21、11.8 的关系**：C21 仍然有效——女性不作王位继承人。11.8 的城主层性别偏好保留，用作「同池先挑男性城主」的排序偏好；它不改变 11.9.1(1) 的改朝顺序，也不是女性继位的通道。
 
-11.9.5 **施行状态**：⬜ 未实现。本版只封版规则；实现顺序与验收口径见 `docs/DESIGN_LINEAGE_KERNEL.md`（P0 规则封版 → P1 索引 → P2 纯规则内核 → P3 王位接管 → P4 宗祧与分宗 → P5 账本与视图 → P6 UI/性能）。
 
 11.9.6 **裁决结果（v1.4 已定，见 11.10）**：（a）平权法度（精灵，`GenderLaw.Equal`）下女性领主改朝**可以**成为太祖，附录 C 相应改写；父系/母系法度仍按各自性别法度。（b）`SuccessionPending` 不设硬上限：靠事件重试（成年、出生、城主上任、读档、建族、证据修复）+ 每游戏年一次兜底；因 11.10 的择贤已覆盖「无血亲」，Pending 实际只剩「本国无任何合格男性」这一种退化情形。
 
@@ -1392,7 +1357,6 @@ score = 30×战争 + 30×管理 + 25×外交 + 15×智略        // 整数运算
 
 11.10.6 **Provisional 的处置**：v1.4 起王位路径**不再产生** `Provisional`（女性临时执政被择贤取代）；旧档已存在的 Provisional 仍按 9.4 节转回 Dynastic，不追溯改写。
 
-11.10.7 **施行状态**：⬜ 未实现。落点：P2 纯规则内核 `SelectKing` 的 L8 档（`docs/DESIGN_LINEAGE_KERNEL.md`），需带单测「四维公式、平票次序、候选池硬条件、同局面可复现」。
 
 ## 11.11 版本 1.5 修订：改朝前的群雄逐鹿
 
@@ -1412,7 +1376,6 @@ score = 30×战争 + 30×管理 + 25×外交 + 15×智略        // 整数运算
 
 11.11.8 **不消耗即位次数**：群雄逐鹿本身不写 `reigned_ids`；自立者在自己的新国即位时才计一次。旧国 Founder 不改写。
 
-11.11.9 **施行状态**：⬜ 未实现。落点：P2 纯规则内核 `SelectKing`（命中时返回 `Schism` 决策而非新君）与 P3 的 `SuccessionEffects`（执行自立、写编年与账本）；需带单测「血亲不掷、roll 边界、非首都无城主不掷、读档不掷、旧国只余首都」。
 
 
 ---
@@ -1469,11 +1432,11 @@ score = 30×战争 + 30×管理 + 25×外交 + 15×智略        // 整数运算
 
 | 文档 | 状态 |
 |---|---|
-| `docs/SUCCESSION_SPEC.md` | 已被本文取代；保留历史，顶部加横幅 |
-| `docs/CLAN_SPEC.md` | 已被本文取代；保留历史，顶部加横幅 |
+| `docs/archive/SUCCESSION_SPEC.md` | 已被本文取代，已归档到 `docs/archive/` |
+| `docs/archive/CLAN_SPEC.md` | 已被本文取代，已归档到 `docs/archive/` |
 | `docs/DECISIONS.md` D20–D22 | 与本文冲突部分废止；保留决策历史 |
 | `docs/HANDOVER.md` | 增加本文入口；不再重复规则 |
-| `docs/superpowers/plans/2026-11-04-patriarchal-constitution-consolidation.md` | 只保留实施步骤；规则以本文为准 |
+| `docs/archive/superpowers/plans/2026-11-04-patriarchal-constitution-consolidation.md` | 只保留实施步骤；规则以本文为准 |
 
 ---
 

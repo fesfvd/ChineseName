@@ -8,7 +8,7 @@ namespace Chinese_Name.ui.kit;
 ///
 /// 以前这些值散在 ClanPanelUi 与各页面里，同一块漆底在页签、卡片、按钮上各写一遍，
 /// 改一次颜色要翻五个文件。现在只有这里一份，页面只写「用哪一档」。
-/// 颜色与尺度的语义见 docs/UI_DESIGN_SYSTEM.md 第二至四节。
+/// 颜色与尺度的语义见 docs/reference/UI_DESIGN_SYSTEM.md 第二至四节。
 /// </summary>
 internal static class UiPalette
 {
@@ -78,7 +78,7 @@ internal static class UiPalette
 
     // ---------------------------------------------------------------- 字号
 
-    // 原版 UI 指导（docs/ORIGINAL_UI_MODDING_GUIDE.md 6.3）：核心正文 9–10、
+    // 原版 UI 指导（docs/reference/ORIGINAL_UI_MODDING_GUIDE.md 6.3）：核心正文 9–10、
     // 次要 8–9、注释 7–8；低于 7 在 CJK/触屏上会糊。不要把正文压到 6。
     // 用户要求「不大于原版」：标题 10、正文 9，密集表格用 8，注释 7。
 

@@ -22,7 +22,7 @@ namespace Chinese_Name.ui
     /// </summary>
     internal sealed class ChronicleWindow : MonoBehaviour
     {
-        // ── 设计单位（960×880 母本，见 docs/demo 的卷面尺寸）
+        // ── 设计单位（960×880 母本，见 .workbuddy/demo/index.html 的卷面尺寸）
         private const float DesignWidth = 960f;
         private const float DesignHeight = 880f;
 

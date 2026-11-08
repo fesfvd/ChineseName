@@ -1,11 +1,11 @@
 # 项目记忆入口（已合并）
 
-原长期记忆中的有效工程约定已合并至实际模组根目录的 `AGENTS.md`。本文件只保留入口，不再重复维护规则或进度。
+长期工程约定已合并至模组根 `AGENTS.md`；本文件只保留入口，不再重复维护规则或进度。
 
-以下路径均相对外层仓库（本文件所在 `.workbuddy` 的父目录）：
+1. `AGENTS.md`：工程规矩、代码纪律、构建校验、架构与陷阱。
+2. `docs/HANDOVER.md`：当前状态、未决项、下一步。
+3. `docs/PATRIARCHAL_CONSTITUTION.md`：游戏规则唯一源。
+4. `docs/DECISIONS.md`：取舍与理由（只查，不改规则）。
+5. `docs/CHECKLIST_INGAME.md`：本轮临时验收单；`docs/reference/` 参考资料；`docs/archive/` 历史。
 
-1. `全文明种族版中文名v2.0（风格切换版）手机可用/docs/HANDOVER.md`：当前交接、验证记录、未完成项和下一步。
-2. `全文明种族版中文名v2.0（风格切换版）手机可用/AGENTS.md`：长期工程约定、双层目录路径、构建要求、工具效率规则与谱系约定。
-3. 同一模组根下的 `docs/DECISIONS.md`、`docs/BACKLOG.md`、`docs/SUCCESSION_SPEC.md`、`docs/CLAN_SPEC.md`：已定取舍、进度与规则规格。
-
-日期日志保留为历史记录。旧日志中的规则和验证数字不代表当前状态；以工程约定及交接文档明确注明的版本和验证范围为准。
+日期日志保留为历史记录；旧日志中的规则与验证数字不代表当前状态。

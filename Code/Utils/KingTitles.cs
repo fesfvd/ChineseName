@@ -7,7 +7,7 @@ namespace Chinese_Name.utils;
 /// 已经写成「宣王」「武帝」的不再叠。年号在前、谥号在后，中间用间隔号分开：
 /// 「承业 · 宣王」。
 ///
-/// 本轮只拼字符串——年号与谥号都还没有生成规则（见 docs/KINGDOM_LINEAGE_PLAN.md），
+/// 年号与谥号的生成规则见 `Code/Debug/ReignTitling.cs` 与 `ReignScore.cs`；
 /// 两个都为空时返回空串，界面据此整列隐藏，不占地方。
 /// </summary>
 public static class KingTitles

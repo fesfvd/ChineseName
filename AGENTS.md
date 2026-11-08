@@ -40,7 +40,7 @@ Tools/sim/                规则、亲等、图模型与布局推演
 Tools/ledger-sim/         真实账本持久化/生命周期回归（LEDGER_SIM 隔离）
 scripts/verify-ledger.ps1 独立账本回归入口
 Tools/scripts/            校验脚本；collect-feedback.ps1 / triage-feedback.ps1 为内测反馈收集与分诊
-docs/                     规则（宪法）、决策、现状、待办、缺陷、实机清单；索引见 docs/README.md，历史在 docs/archive/
+docs/                     宪法、交接、决策、临时验收单；reference/ 参考资料；archive/ 历史；文档归属见本文件第十节
 ```
 
 ## 三、构建与校验
@@ -61,7 +61,7 @@ Tools/scripts/validate-assets.ps1     # 只校验资源
 3. `ledger-sim` 必须全绿；链接真实账本源码，游戏对象替身不能复制被测逻辑。独立运行 `scripts/verify-ledger.ps1`。
 4. `validate-assets` 必须 OK。新增词库/模板/文本后及时检查命名资源、双语键及 UI 实际引用键。
 
-`ModBuildCheck` 按 NML 的口径编译**整个模组目录**（`**\*.cs`，排除 `bin/obj`），不只是 `Code/`：游戏里 NML 编译的就是整棵树，放在 `Tools/` 下的 `*.cs` 也会被一起编进去。所以纯本地工具工程的源码必须用条件编译宏隔离，见第七节。
+`ModBuildCheck` 按 NML 的口径编译**整个模组目录**（`**\*.cs`，排除 `bin/obj`），不只是 `Code/`：游戏里 NML 编译的就是整棵树，放在 `Tools/` 下的 `*.cs` 也会被一起编进去。所以纯本地工具工程的源码必须用条件编译宏隔离，见第八节。
 
 `Tools/Test-NameQuality.ps1` 是命名质量的权威入口：复刻 `CN_NameTemplate`/`CN_NameGeneratorAsset` 的取词与洗牌逻辑，按 `Tools/name_quality_rules.json` 判定，输出 `Tools/audit/name_quality_*.md/.json` 与样本 CSV，有 error 时退出码 1（`-Strict` 连 warning 一起判失败）。`Tools/ValidateNameResources.ps1`、`Tools/SimulateNames.ps1` 是早期脚本，保留作参考，**不再是权威**。
 
@@ -112,14 +112,28 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 8. **族属按种族**：父系随父、母系随母；只有平权种族（精灵）按法理层级选边。出生与一岁结算必须共用 `ResolveLineParent`。
 9. **绝嗣不交原版、不国除**：族内无人时不得返回 null 让原版自行处置，也不得销毁王国。由内核按宪法 11.9/11.11 出决定（血亲 → 掷群雄逐鹿 → 男性领主改朝 → 举国择贤改朝 → `SuccessionPending`）。诸城自立只能来自内核的显式 `Schism` 决策（11.11），不是把 null 交回原版。`ExtinctionFinder` 只作证据来源（女系后代、城主池），不再作生产决定者。
 
-## 六、Harmony 约定
+## 六、代码总纪律（每条都必须遵守）
+
+1. **先理解，再动手**：读完目标文件与整条调用链再改。规则先改宪法，再改纯逻辑与内核，再改挂接，最后改 UI；禁止边猜边试。
+2. **单一事实源**：数据键只在 `DataS`；规则只在 `LineageRuleCore` / `SuccessionKernel`；颜色与字号只在 `UiPalette`；规则条文只在宪法。任何值只允许有一个定义处，其余引用它。
+3. **高效精简**：不必要的对象、闭包、字符串拼接、LINQ 分配一律不做；热路径（每帧、每岁、每候选、每节点）先算复杂度再写代码；能查表不遍历，能一次遍历不两次。不许用「人数少时看不出来」糊过去。
+4. **优雅**：一个函数只做一件事；纯逻辑不依赖游戏对象；命名说人话；不写「临时」「特殊」「先这样」的分支；重复出现三次再抽公共层，不为一次调用造抽象。宁可多写一行清晰代码，不写一行聪明代码。
+5. **杜绝打补丁式修复**：禁止在症状处叠加特判、空值兜底、`if (特殊ID)` 来「先过」。必须定位根因所在层（数据模型、调用顺序、缓存语义、挂接点、时序）并修在那一层；修完删掉旧兜底与死代码。根因暂时修不了，就写进 `docs/HANDOVER.md` 的未决项并用显式开关隔离，不得伪装成已修。
+6. **最小改动半径，但必须改完整**：只碰必要文件；但调用方、旧档迁移、UI 文案、推演用例、文档要一次对齐，不留半截兼容层与「下次再说」。
+7. **证据先于结论**：纯逻辑先加推演用例，账本改先加 `ledger-sim` 用例；改完跑 `run-checks`，0 error 0 warning；没进游戏验过的只能写「待实机」，不许写「完成」。
+8. **幂等与可重入**：`Initialize()`、Harmony 补丁、冻结/落账/写快照都必须可重复执行且结果不变；状态变化走显式事务或版本号，不靠「应该只会调一次」。
+9. **旧档是契约**：数据键只增不改语义；版本升级配显式迁移；旧档缺字段按哨兵处理；禁止在旧键上叠新语义。
+10. **删代码也是工作**：被取代的入口、不可达分支、过期文档与注释，修完就删；死代码和过期文档一样会误导下一个人。
+11. **文档单一归属**：规则→宪法；现状/待办/缺陷→`docs/HANDOVER.md`；理由→`docs/DECISIONS.md`；工程规矩→本文件。同一件事只写一处，其余用链接，不复制。
+
+## 七、Harmony 约定
 
 - 不在模组里直接调用游戏的 **private** 方法。编译引用的是 `Assembly-CSharp-Publicized.dll`（成员全 public），运行期是真实程序集（private），直接调用会在运行时报 `MethodAccessException`。要碰私有方法就 `AccessTools.Method(typeof(X), "name")` + prefix/postfix。
 - prefix 返回 `false` 表示跳过原方法；此时必须自己把 `__result` 填好。
 - 只在必要处用 transpiler；本模组只有僵尸/骷髅改名一处。
 - 补丁失败会被 `ModClass` 捕获并写日志，不会崩游戏——所以**改完要看日志**，静默失败比崩溃更难查。
 
-## 七、已知陷阱
+## 八、已知陷阱
 
 | 陷阱 | 说明 |
 |---|---|
@@ -139,26 +153,32 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 | 原版统计行 | 表格行用 `Resources.Load<KeyValueField>("ui/KeyValueFieldStats")`，与统计页同一套 prefab，不要自绘。 |
 | Tools 下的 .cs 会进游戏编译 | NML 编译模组目录下所有 `.cs`（含 `Tools/`）。本地工具若声明了同名游戏类型（`Actor`、`Clan`、`World`、`ModClass`…），会压过引用程序集里的类型，`Code/` 随即全线报「不存在该成员」。这类源码必须整体包在 `#if <宏> … #endif` 里，并在自己 csproj 里 `<DefineConstants>$(DefineConstants);<宏></DefineConstants>`；`Tools/ledger-sim/` 用 `LEDGER_SIM`。 |
 
-## 八、交接与验证
+## 九、交接与验证
 
 交接清单、进游戏验证项、路径与当前进度统一在 `docs/HANDOVER.md`，本文件不重复维护。
 改完代码按交接文档的实机清单与交接检查表执行。
 
-## 九、接手顺序与实际路径
+## 十、接手顺序与文档归属
 
-1. `docs/HANDOVER.md`：当前状态、路径、最近校验、未验证项及交接清单。
-2. 本文件：长期工程规矩与开发流程。
-3. `docs/DECISIONS.md`：已定取舍与理由，不重复推翻。
-4. `docs/BACKLOG.md`：当前进度与下一步。
-5. `docs/SUCCESSION_SPEC.md` / `docs/CLAN_SPEC.md`：改规则前先对齐规格。
-6. `docs/README.md`：docs 索引与各层分工；`docs/archive/` 是历史，**不要据此实现**。
+权威文档只有三份：
+
+| 文档 | 唯一职责 |
+|---|---|
+| `AGENTS.md` | 工程规矩、代码纪律、构建校验、架构与陷阱 |
+| `docs/PATRIARCHAL_CONSTITUTION.md` | 游戏规则唯一源（条文与修订段） |
+| `docs/HANDOVER.md` | 当前状态、未决项、下一步 |
+
+不是规则源：`docs/DECISIONS.md` 只记取舍与理由；`docs/CHECKLIST_INGAME.md` 是本轮临时验收单，验收完归档；`docs/reference/` 是参考资料，代码为准；`docs/archive/` 是历史，**不要据此实现**。
+
+接手顺序：`docs/HANDOVER.md` → 本文件 → 宪法 → 需要推翻旧取舍时查 `docs/DECISIONS.md`。
+改规则先改宪法，再改代码与推演；改现状只改 HANDOVER；新取舍进 DECISIONS；工程规矩只进本文件。同一件事只写一处，其余用链接。
 
 - 仓库/命令工作区（=模组根，已单层化）：`E:/Game/WorldBox.God.Simulator/Mods/ChineseName/`。`Code/`、`Tools/`、`docs/` 均相对本根。
 - 模组的中文显示名由 `mod.json` 承载（当前「中文名宗法制」；GUID `一米_中文名`），目录名用英文不影响游戏内显示。
 - 游戏根：`E:/Game/WorldBox.God.Simulator/`。
 - 反编译源码：`E:/Game/源码/Assembly-CSharp/`；工程 `E:/Game/源码/Assembly-CSharp.sln`，说明 `E:/Game/源码/CLAUDE.md`。
 
-## 十、工具调用与开发效率
+## 十一、工具调用与开发效率
 
 - 首次读写目标前用 `pwd`、`realpath` 或 `rg --files` 确认路径；2026-11-07 起仓库根与模组根合一（双层同名目录已拆除），不反复猜路径。
 - 修改前读完整目标文件和相关接口，按“数据模型 → 纯逻辑测试 → 游戏挂接 → UI → 文档”分阶段成批编辑，避免边读边反复改同一小段。
@@ -169,7 +189,7 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 - 最终报告区分已验证、未运行和待实机验收；编译、纯逻辑与对象替身测试不能证明真实 Harmony、prefab 或鼠标/触控正确。
 - 进度与验证记录进入交接文档或日期日志；长期规则只在本文件维护，旧 MEMORY.md 仅作入口。
 
-## 十一、谱系与 UI 长期约定
+## 十二、谱系与 UI 长期约定
 
 - 氏族上限保持 24 / 48 / 96，无特质兜底 48，以 `LineageRules.CLAN_SIZE_*` 为准。
 - 按 D23 以本族始祖为根向下收集全部可考后代；跨族后代保留，通婚后代连接图内双亲，同一人物只有一个节点。

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Chinese_Name.debug;
 
 /// <summary>
@@ -35,5 +37,35 @@ internal sealed class ReignEvent
         year = pYear;
         kind = pKind;
         text = pText;
+    }
+
+    /// <summary>
+    /// 按年升序的稳定副本：同年保持写入次序（即位在前、战事在后）。
+    /// 不原地排序账本列表——落盘顺序是历史的一部分，显示层只拿副本。
+    /// </summary>
+    public static List<ReignEvent> SortedCopy(IList<ReignEvent> pEvents)
+    {
+        List<ReignEvent> ordered = new List<ReignEvent>();
+        if (pEvents == null) return ordered;
+
+        for (int i = 0; i < pEvents.Count; i++)
+        {
+            ReignEvent entry = pEvents[i];
+            if (entry != null) ordered.Add(entry);
+        }
+
+        for (int i = 1; i < ordered.Count; i++)
+        {
+            ReignEvent current = ordered[i];
+            int j = i - 1;
+            while (j >= 0 && ordered[j].year > current.year)
+            {
+                ordered[j + 1] = ordered[j];
+                j--;
+            }
+            ordered[j + 1] = current;
+        }
+
+        return ordered;
     }
 }

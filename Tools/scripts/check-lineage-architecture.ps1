@@ -90,6 +90,7 @@ $pureFiles = @(
     'Code\Lineage\KinIndex.cs',
     'Code\Lineage\SuccessionKernelTypes.cs',
     'Code\Lineage\SuccessionKernel.cs',
+    'Code\Lineage\SuccessionBoundary.cs',
     'Code\Lineage\GenealogyRepository.cs',
     'Code\Lineage\LineageCulturePolicy.cs',
     'Code\Lineage\LineageExtinctionSearch.cs',

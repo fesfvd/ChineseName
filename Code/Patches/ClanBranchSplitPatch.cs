@@ -33,6 +33,18 @@ public class ClanBranchSplitPatch : IPatch
     [Hotfixable]
     private static void on_chief_set(Clan __instance, Actor pActor)
     {
+        try
+        {
+            SettleClanSplit(__instance, pActor);
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 分宗检查异常：" + e);
+        }
+    }
+
+    private static void SettleClanSplit(Clan __instance, Actor pActor)
+    {
         if (__instance == null || __instance.data == null) return;
         if (pActor == null || pActor.isRekt() || pActor.data == null) return;
 
@@ -42,9 +54,17 @@ public class ClanBranchSplitPatch : IPatch
         // 一支都没分出去」正是这么来的。postfix 的 pActor 参数本身就是新任宗子，
         // 离任（setChief(null)）在上面的空值检查里已经挡掉了。
 
-        // 摄理不分宗（D58）：五服的世数与直系证明只对合法宗子成立，
-        // 女性摄理者就任不该把族拆开。
-        if (pActor.data.sex == ActorSex.Female) return;
+        // 摄理不分宗（D58/P4）：五服的世数与直系证明只对合法宗子成立。
+        // 女性在父系/母系法度下不是合法宗子；NoChief 时原版挑的男性尊长也只是摄理。
+        // 两个 postfix 的执行顺序不保证，所以 IsActingChief 同时看 NoChief 标记与
+        // acting_chief_id（Whoever 先跑都能拦住）。
+        if (pActor.data.sex == ActorSex.Female &&
+            !PatriarchalSystem.SexMatchesLaw(
+                PatriarchalSystem.ResolveClanGender(__instance, pActor), true))
+        {
+            return;
+        }
+        if (PatriarchalSystem.IsActingChief(__instance, pActor)) return;
 
         PatriarchalSystem.TrySplitBranches(__instance);
     }

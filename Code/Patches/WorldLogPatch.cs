@@ -35,6 +35,15 @@ public class WorldLogPatch : IPatch
     {
         try
         {
+            // 死亡播报：原版 king_dead 不带 unit（king_killed 带的还是凶手），这里在死亡作用域内
+            // 补上死者 id 与国 id，供本纪归因与读档后重新排版使用。
+            // 只对当前作用域这一条消息赋值，绝不按姓名/位置做模糊匹配。
+            if (ChronicleDeath.Active && __0 != null)
+            {
+                __0.unit_id = ChronicleDeath.ActorId;
+                if (ChronicleDeath.KingdomId >= 0L) __0.kingdom_id = ChronicleDeath.KingdomId;
+            }
+
             ChronicleFeed.Observe(__0);
         }
         catch (Exception e)

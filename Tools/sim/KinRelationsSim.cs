@@ -68,6 +68,70 @@ namespace SuccessionSim
             KinPerson unknownYear = new KinPerson { known = true, birth = KinNode.UNKNOWN_BIRTH, alive = false, death = 50 };
             Check("家谱·未知年写问号", KinRelations.Years(unknownYear) == "?–50");
             Check("家谱·查无此人返回空树", !KinRelations.Of(graph, 999).self.known);
+
+            RunDeadKinScenarios();
+            RunKinFocusScenarios();
+        }
+
+        /// <summary>
+        /// Q49：焦点是死者时，谱系仍要给出本人、姓名、生卒、性别与已知亲属。
+        /// 树只读账本快照，不要求地图上还有活 Actor。
+        /// </summary>
+        private static void RunDeadKinScenarios()
+        {
+            // 始祖 100 已故，子 101（已故）→ 孙 102（在世）；101 有妻 200、女 103（已故）。
+            KinGraph graph = new KinGraph();
+            Seed(graph, 100, -1, -1, 1, false, false, 30);
+            Seed(graph, 101, 100, -1, 20, false, false, 55);
+            Seed(graph, 200, -1, -1, 18, true, true);
+            Seed(graph, 102, 101, 200, 40, false, true);
+            Seed(graph, 103, 101, 200, 44, true, false, 60);
+
+            KinTree tree = KinRelations.Of(graph, 100);
+            Check("家谱·死者本人可查", tree.self.known && tree.self.id == 100L && !tree.self.alive);
+            Check("家谱·死者有名有卒年", tree.self.name == "P100" && tree.self.birth == 1 && tree.self.death == 30);
+            Check("家谱·死者写卒年", KinRelations.Years(tree.self) == "1–30");
+            Check("家谱·死者性别保留", !tree.self.female);
+            Check("家谱·死者子女仍在", tree.children.Count == 1 && tree.children[0].id == 101L);
+            Check("家谱·死者无祖先不占行", tree.line.Length == 0);
+
+            // 从已故的 101 看：父 100 已故、配偶 200 在世、子女 102/103。
+            KinTree middle = KinRelations.Of(graph, 101);
+            Check("家谱·死者上溯父母", middle.line.Length == 1 && middle.line[0].main.id == 100L);
+            Check("家谱·死者配偶仍可推", middle.spouse.known && middle.spouse.id == 200L && middle.spouse.alive);
+            Check("家谱·死者子女排行", middle.children.Count == 2 && middle.children[0].rank == "长子" &&
+                  middle.children[1].rank == "次女");
+
+            // 已故的女儿 103 仍有排行与卒年。
+            KinNode daughter;
+            Check("家谱·死者女儿节点在册", graph.TryGet(103L, out daughter) && daughter.female && !daughter.alive);
+            Check("家谱·死者女儿卒年", KinRelations.Years(KinRelations.Person(graph, 103L, string.Empty)) == "44–60");
+
+            // 账本里没有的人：返回未知，不伪造姓名/生卒（界面据此提示「档案缺失」）。
+            KinTree missing = KinRelations.Of(graph, 99999L);
+            Check("家谱·缺失 ID 返回未知", !missing.self.known && missing.children.Count == 0 &&
+                  missing.line.Length == 0 && string.IsNullOrEmpty(missing.self.name));
+            Check("家谱·缺失 ID 生卒为空", KinRelations.Years(missing.self) == string.Empty);
+        }
+
+        /// <summary>焦点钉：面板没换人时保持卡片点开的焦点，真换人才跟随。</summary>
+        private static void RunKinFocusScenarios()
+        {
+            Check("家谱焦点·面板换人才解钉", KinFocus.ReleasePin(7L, 8L));
+            Check("家谱焦点·面板没换不解钉", !KinFocus.ReleasePin(7L, 7L));
+
+            // 面板选 7，卡片点开祖先 5 并钉住：焦点仍是 5（Q38）。
+            Expect("家谱焦点·钉住祖先不弹回", KinFocus.Resolve(7L, 7L, 5L, 5L), 5L);
+            // 面板真换成 8：钉子作废，跟随 8。
+            Expect("家谱焦点·面板换人跟随", KinFocus.Resolve(7L, 8L, 5L, 5L), 8L);
+            // 没有钉子：始终跟随面板。
+            Expect("家谱焦点·无钉跟随面板", KinFocus.Resolve(7L, 7L, -1L, 7L), 7L);
+            // 钉住的焦点已被切走（_pinned 与当前焦点不一致）：跟随面板，不回到旧钉。
+            Expect("家谱焦点·钉子失效跟随面板", KinFocus.Resolve(7L, 7L, 5L, 9L), 7L);
+            // 死者焦点同样是合法 ID：面板选 7、焦点 5 且钉住，解析结果不失真。
+            Expect("家谱焦点·死者焦点不被清空", KinFocus.Resolve(7L, 7L, -1L, 5L), 7L);
+            // 面板清空（关窗前）：保持当前焦点，不跳到 -1。
+            Expect("家谱焦点·无面板选中保持焦点", KinFocus.Resolve(-1L, -1L, -1L, 5L), 5L);
         }
     }
 }

@@ -16,15 +16,19 @@ internal sealed class ActorData
     public ActorSex sex { get; set; } = ActorSex.Male;
     public int generation { get; set; }
     public string name { get; set; } = string.Empty;
+    public long lover { get; set; } = -1L;
     public double died_time { get; set; }
 }
 
 internal sealed class Actor
 {
     public ActorData data { get; set; } = new ActorData();
+    public Actor lover { get; set; }
     public Clan clan { get; set; }
+    public City city { get; set; }
     public long FatherId { get; set; } = -1L;
     public long MotherId { get; set; } = -1L;
+    public long PartnerId { get; set; } = -1L;
     public int BirthOrder { get; set; }
     public int Age { get; set; }
     public bool Alive { get; set; } = true;
@@ -47,11 +51,22 @@ internal sealed class Actor
     }
 }
 
+internal sealed class ClanData
+{
+    public long id { get; set; } = -1L;
+    public string name { get; set; } = string.Empty;
+    public long founder_actor_id { get; set; } = -1L;
+}
+
 internal sealed class Clan
 {
+    public ClanData data { get; set; } = new ClanData();
     public string name { get; set; } = string.Empty;
     // Real KinUtils reads the surname out of clan custom data; fixtures set it directly.
     public string surname { get; set; } = string.Empty;
+    public long getID() { return data != null ? data.id : -1L; }
+    public bool isRekt() { return false; }
+    public IEnumerable<Kingdom> getKingdoms() { yield break; }
 }
 
 internal sealed class City
@@ -63,6 +78,23 @@ internal sealed class KingdomData
 {
     public long id { get; set; } = -1L;
     public long kingID { get; set; } = -1L;
+
+    // Only the custom-data boundary the linked ledger touches (P5 regent keys).
+    private readonly Dictionary<string, long> _longs = new Dictionary<string, long>();
+    private readonly Dictionary<string, string> _strings = new Dictionary<string, string>();
+
+    public void get(string pKey, out long pResult, long pDefault = -1L)
+    {
+        pResult = _longs.TryGetValue(pKey, out long value) ? value : pDefault;
+    }
+
+    public void get(string pKey, out string pResult, string pDefault = null)
+    {
+        pResult = _strings.TryGetValue(pKey, out string value) ? value : pDefault;
+    }
+
+    public void set(string pKey, long pValue) { _longs[pKey] = pValue; }
+    public void set(string pKey, string pValue) { _strings[pKey] = pValue; }
 }
 
 internal sealed class WarData
@@ -92,10 +124,12 @@ internal sealed class Kingdom
     public KingdomData data { get; set; } = new KingdomData();
     public string name { get; set; } = string.Empty;
     public City capital { get; set; }
+    public Actor king { get; set; }
     public int Cities { get; set; }
     public int Population { get; set; }
     public List<War> Wars { get; set; } = new List<War>();
     public long getID() { return data.id; }
+    public bool hasKing() { return king != null; }
     public int countCities() { return Cities; }
     public int getPopulationPeople() { return Population; }
     public IEnumerable<War> getWars(bool pRandom = false) { return Wars; }
@@ -169,6 +203,7 @@ namespace Chinese_Name.utils
         }
         public static long GetFatherId(Actor actor) { return actor.FatherId; }
         public static long GetMotherId(Actor actor) { return actor.MotherId; }
+        public static long GetPrimaryPartnerId(Actor actor) { return actor == null ? -1L : actor.PartnerId; }
         public static int GetStoredBirthOrder(Actor actor) { return actor.BirthOrder; }
         public static string GetClanSurname(Clan clan) { return clan == null ? string.Empty : clan.surname ?? string.Empty; }
     }

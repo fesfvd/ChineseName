@@ -29,5 +29,16 @@
       "Tooltip": "name_mode.word_style_realistic Description",
       "Callback": "Chinese_Name.NameModeSettings:SetRealisticWordLibraries"
     }
+  ],
+  "编年与史官": [
+    {
+      "Id": "chronicle.takeover",
+      "Type": "SWITCH",
+      "IconPath": "ui/Icons/iconClock",
+      "BoolVal": true,
+      "TextVal": "chronicle.takeover",
+      "Tooltip": "chronicle.takeover Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetChronicleTakeover"
+    }
   ]
 }

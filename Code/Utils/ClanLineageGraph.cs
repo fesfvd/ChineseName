@@ -26,9 +26,31 @@ public sealed class ClanLineageGraph
 
     public static ClanLineageGraph Build(KinGraph pGraph, long pFounderId)
     {
+        return Build(pGraph, pFounderId, false, default(KinNode));
+    }
+
+    /// <summary>
+    /// 始祖节点缺失时的只读叠加：用调用方给的占位节点当根，仍从账本其余节点找他的子女。
+    /// 早先为此把整张 KinGraph 复制一份；大账本下打开一次世系图就要多复制几万个节点。
+    /// 占位节点只进入本次构图，不写回账本。
+    /// </summary>
+    public static ClanLineageGraph Build(KinGraph pGraph, long pFounderId, KinNode pFounderOverride)
+    {
+        return Build(pGraph, pFounderId, true, pFounderOverride);
+    }
+
+    private static ClanLineageGraph Build(KinGraph pGraph, long pFounderId,
+                                          bool pHasFounderOverride, KinNode pFounderOverride)
+    {
         ClanLineageGraph result = new ClanLineageGraph { founderId = pFounderId };
         KinNode founder;
-        if (pGraph == null || pFounderId < 0L || !pGraph.TryGet(pFounderId, out founder)) return result;
+        if (pGraph == null || pFounderId < 0L) return result;
+        if (!pGraph.TryGet(pFounderId, out founder))
+        {
+            if (!pHasFounderOverride) return result;
+            founder = pFounderOverride;
+            founder.id = pFounderId;
+        }
 
         // 只扫一次账本建反向索引，不在每次展开子女时重扫全体人物。
         Dictionary<long, List<ClanLineageEdge>> children = new Dictionary<long, List<ClanLineageEdge>>();

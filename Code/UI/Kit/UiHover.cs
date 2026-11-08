@@ -27,13 +27,20 @@ namespace Chinese_Name.ui.kit
         internal static void Attach(Graphic pTarget, Color pBase)
         {
             if (pTarget == null) return;
+            Attach(pTarget, pBase, Color.Lerp(pBase, HoverTint, 0.75f));
+        }
+
+        /// <summary>指定悬停色（原版表格用 KeyValueField 的 #3A3C36，不走淡金插值）。</summary>
+        internal static void Attach(Graphic pTarget, Color pBase, Color pHover)
+        {
+            if (pTarget == null) return;
 
             UiHover hover = pTarget.GetComponent<UiHover>();
             if (hover == null) hover = pTarget.gameObject.AddComponent<UiHover>();
 
             hover._target = pTarget;
             hover._base = pBase;
-            hover._hover = Color.Lerp(pBase, HoverTint, 0.75f);
+            hover._hover = pHover;
         }
 
         public void OnPointerEnter(PointerEventData pEvent)

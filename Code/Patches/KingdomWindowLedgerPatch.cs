@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.ui;
 using HarmonyLib;
@@ -90,6 +91,7 @@ public class KingdomWindowLedgerPatch : IPatch
         if (method == null) return;
 
         AddEraRow(pWindow, method);
+        int custom_rows = AddStatusRow(pWindow, method) ? 3 : 2;
 
         object[] args =
         {
@@ -114,7 +116,7 @@ public class KingdomWindowLedgerPatch : IPatch
         // 斑马纹（Q27）：原版是建行时按当时的序号定深/浅的。我们把两行从末尾挪到最前，
         // 创建时的序号与挪过去后的序号不再同奇偶，这两行就会和上/下邻居同档，看上去「没有深色」。
         // 后面那些原版行整体挪了 2 位，奇偶不变，不用动；只要把最前两行照着第三、第四行重新上色。
-        MatchStripes(pWindow);
+        MatchStripes(pWindow, custom_rows);
 
         if (!_logged_row)
         {
@@ -132,7 +134,7 @@ public class KingdomWindowLedgerPatch : IPatch
         Kingdom kingdom = SelectedMetas.selected_kingdom;
         if (kingdom == null || kingdom.data == null) return;
 
-        string era = LineageReport.CurrentEra(kingdom);
+        string era = LineageReport.CurrentEraText(kingdom);
         if (string.IsNullOrEmpty(era)) era = "—";
 
         object[] args =
@@ -156,14 +158,56 @@ public class KingdomWindowLedgerPatch : IPatch
     }
 
     /// <summary>
-    /// 让最前两行（我们插的「传承纪略」「年号」）与下面的原版行深浅交替（Q27）。
-    /// 取第三、第四行的原色当基准：它们一定是原版按正确序号建的行。
+    /// 王位状态行（P6）：空位 / 幼主辅政。没有异常状态就不加行，不占版面。
+    /// </summary>
+    private static bool AddStatusRow(KingdomWindow pWindow, MethodInfo pShowStatRow)
+    {
+        Kingdom kingdom = SelectedMetas.selected_kingdom;
+        if (kingdom == null || kingdom.data == null) return false;
+
+        string value = string.Empty;
+        if (!kingdom.hasKing())
+        {
+            value = "空悬 · 待续";
+        }
+        else
+        {
+            kingdom.data.get(DataS.regent_reason, out string reason, string.Empty);
+            value = reason ?? string.Empty;
+        }
+
+        if (string.IsNullOrEmpty(value)) return false;
+
+        object[] args =
+        {
+            "王位",
+            value,
+            "#E8C87A",
+            MetaType.None,
+            -1L,
+            false,
+            "iconKings",
+            null,
+            null,
+            false
+        };
+
+        KeyValueField row = pShowStatRow.Invoke(pWindow, args) as KeyValueField;
+        if (row == null) return false;
+
+        row.transform.SetSiblingIndex(2);
+        return true;
+    }
+
+    /// <summary>
+    /// 让我们插在前面的 customRows 行与下面的原版行深浅交替（Q27）。
+    /// 取第一、第二行原版行（索引 customRows、customRows+1）的原色当基准。
     /// row 根上没有 Image 的版本（纯文字行）直接跳过，不猜颜色。
     /// </summary>
-    private static void MatchStripes(KingdomWindow pWindow)
+    private static void MatchStripes(KingdomWindow pWindow, int pCustomRows)
     {
         KeyValueField[] found = pWindow.GetComponentsInChildren<KeyValueField>(true);
-        if (found == null || found.Length < 4) return;
+        if (found == null || found.Length <= pCustomRows + 1) return;
 
         Transform parent = null;
         List<KeyValueField> rows = new List<KeyValueField>(found.Length);
@@ -175,7 +219,7 @@ public class KingdomWindowLedgerPatch : IPatch
             rows.Add(row);
         }
 
-        if (rows.Count < 4) return;
+        if (rows.Count <= pCustomRows + 1) return;
 
         rows.Sort(delegate (KeyValueField pLeft, KeyValueField pRight)
         {
@@ -184,11 +228,15 @@ public class KingdomWindowLedgerPatch : IPatch
 
         Color first;
         Color second;
-        if (!TryTint(rows[2], out first) || !TryTint(rows[3], out second)) return;
+        if (!TryTint(rows[pCustomRows], out first) ||
+            !TryTint(rows[pCustomRows + 1], out second)) return;
         if (first == second) return;
 
-        Paint(rows[0], first);
-        Paint(rows[1], second);
+        // 从原版第一行往上倒推，保证 customRows 与它交界处的奇偶仍然交替。
+        for (int i = 0; i < pCustomRows; i++)
+        {
+            Paint(rows[i], (pCustomRows - i) % 2 == 0 ? first : second);
+        }
     }
 
     private static bool TryTint(KeyValueField pRow, out Color pColor)

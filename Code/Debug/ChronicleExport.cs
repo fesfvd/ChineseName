@@ -177,7 +177,7 @@ internal static class ChronicleExport
             AppendItem(pText, pMarkdown, "在位：" + ReignYears(records, i));
             AppendItem(pText, pMarkdown, "疆域：" + TerritoryText(record));
             AppendItem(pText, pMarkdown, "战事：" + WarText(record));
-            AppendEvents(pText, pMarkdown, record);
+            AppendEvents(pText, pMarkdown, record, EndYear(records, i));
             pText.Append('\n');
         }
     }
@@ -200,6 +200,7 @@ internal static class ChronicleExport
         lines.Sort(CompareChronicle);
         for (int i = 0; i < lines.Count; i++)
         {
+            // 卷二是一条跨任的绝对时间轴，统一用绝对纪年；年号纪年留给每任卷内。
             AppendDatedLine(pText, pMarkdown, lines[i].year, lines[i].text);
         }
         pText.Append('\n');
@@ -282,9 +283,9 @@ internal static class ChronicleExport
 
     // ── 该任编年 ──────────────────────────────────────────────────
 
-    private static void AppendEvents(StringBuilder pText, bool pMarkdown, ReignRecord pRecord)
+    private static void AppendEvents(StringBuilder pText, bool pMarkdown, ReignRecord pRecord, int pEndYear)
     {
-        List<ReignEvent> events = SortedEvents(pRecord);
+        List<ReignEvent> events = ReignEvent.SortedCopy(pRecord.events);
         if (events.Count == 0)
         {
             AppendItem(pText, pMarkdown, "是年无大事。");
@@ -292,36 +293,33 @@ internal static class ChronicleExport
         }
         for (int i = 0; i < events.Count; i++)
         {
-            AppendDatedLine(pText, pMarkdown, events[i].year, events[i].text);
+            AppendEraDatedLine(pText, pMarkdown, pRecord.era, events[i].year, pRecord.year, pEndYear,
+                events[i].text);
         }
     }
 
-    /// <summary>
-    /// 该任事件按年排。插入排序是稳定的：同年内保持事件发生时的先后（即位在前、战事在后），
-    /// 这一点很重要——Grant 先写即位，再写疆域，倒过来读就不是史书了。
-    /// </summary>
-    private static List<ReignEvent> SortedEvents(ReignRecord pRecord)
+    /// <summary>下一任即位年就是本任的结束年；末任算到当前年。</summary>
+    private static int EndYear(List<ReignRecord> pRecords, int pIndex)
     {
-        List<ReignEvent> ordered = new List<ReignEvent>();
-        if (pRecord.events == null) return ordered;
-        for (int i = 0; i < pRecord.events.Count; i++)
-        {
-            ReignEvent entry = pRecord.events[i];
-            if (entry != null) ordered.Add(entry);
-        }
+        if (pRecords == null || pIndex < 0 || pIndex >= pRecords.Count) return 0;
 
-        for (int i = 1; i < ordered.Count; i++)
-        {
-            ReignEvent current = ordered[i];
-            int j = i - 1;
-            while (j >= 0 && ordered[j].year > current.year)
-            {
-                ordered[j + 1] = ordered[j];
-                j--;
-            }
-            ordered[j + 1] = current;
-        }
-        return ordered;
+        int start = pRecords[pIndex].year;
+        int end = Date.getCurrentYear();
+        if (pIndex + 1 < pRecords.Count) end = pRecords[pIndex + 1].year;
+        return end > start ? end : start;
+    }
+
+    private static void AppendEraDatedLine(StringBuilder pText, bool pMarkdown, string pEra,
+                                           int pYear, int pStartYear, int pEndYear, string pBody)
+    {
+        int displayYear = pEndYear > pStartYear && pYear >= pEndYear ? pEndYear - 1 : pYear;
+        string prefix = pStartYear > 0
+            ? ChronicleText.EraYear(pEra, displayYear, pStartYear)
+            : (pYear > 0 ? ChronicleEvents.YearText(pYear) : "是年");
+
+        string body = string.IsNullOrEmpty(pBody) ? "事失载。" : pBody;
+        if (pMarkdown) pText.Append(prefix).Append('，').Append(body).Append('\n');
+        else pText.Append("　　").Append(prefix).Append('，').Append(body).Append('\n');
     }
 
     private static void AppendDatedLine(StringBuilder pText, bool pMarkdown, int pYear, string pBody)

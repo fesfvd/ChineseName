@@ -189,6 +189,30 @@ public static class KinRelations
         return Person(spouse, string.Empty);
     }
 
+    /// <summary>
+    /// 账本里有据可考的最高祖先：父在则上溯父，否则上溯母；成环或断档即停。
+    /// 本纪与家谱的快照入口用它确定「从谁往下展开」——只按账本记下的边，
+    /// 不按氏族名反猜 clanId，也不拿现任宗子冒充始祖（D23）。
+    /// </summary>
+    public static long RootAncestor(KinGraph pGraph, long pId)
+    {
+        if (pGraph == null || pId < 0L) return pId;
+
+        long cursor = pId;
+        HashSet<long> seen = new HashSet<long> { pId };
+        while (true)
+        {
+            KinNode node;
+            if (!pGraph.TryGet(cursor, out node)) return cursor;
+
+            long next = node.father >= 0L ? node.father : node.mother;
+            if (next < 0L || next == cursor) return cursor;
+            if (!pGraph.TryGet(next, out _)) return cursor;
+            if (!seen.Add(next)) return cursor;
+            cursor = next;
+        }
+    }
+
     /// <summary>「长子」「次女」这类排行；没有父也没有母时退回单字「子」「女」。</summary>
     public static string Rank(KinGraph pGraph, long pId)
     {

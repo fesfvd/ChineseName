@@ -77,6 +77,14 @@ internal static class ChronicleFeed
         { "disaster_mad_thoughts", "狂疾行" }
     };
 
+    /// <summary>灾异 asset_id → 文言灾名；未知的兜底「灾异」。</summary>
+    internal static string DisasterName(string pAssetId)
+    {
+        if (string.IsNullOrEmpty(pAssetId)) return "灾异";
+        string name;
+        return DisasterNames.TryGetValue(pAssetId, out name) ? name : "灾异";
+    }
+
     /// <summary>
     /// asset_id → kind。未识别的返回 false，调用方继续走原版。
     /// 灾异是前缀匹配：WorldLogLibrary 里它们是一族克隆资产，日后加了新灾，
@@ -119,13 +127,49 @@ internal static class ChronicleFeed
         if (!TryMapKind(pMessage.asset_id, out kind)) return false;
 
         int year = Date.getCurrentYear();
-        ReignRecord record = CurrentRecord(kingdom);
+        string asset = pMessage.asset_id ?? string.Empty;
+
+        // 只有即位要用账本判「复国 / 旁支入继」，其余播报不需要先取记录。
+        ReignRecord record = null;
+        if (kind == ReignEvent.ACCESSION) LineageLedger.TryGetReigningRecord(kingdom, out record);
+
         string text = Compose(pMessage, record);
         if (string.IsNullOrEmpty(text)) return false;
 
         // 即位另有正路：RecordAccession → ReignTitling.Grant 已写过 ACCESSION。
         // 这里只在账本缺这一笔时补，否则同一句「即位」会出现两行。
         if (kind == ReignEvent.ACCESSION && ChronicleEvents.HasEvent(kingdom, year, kind)) return false;
+
+        // 死亡播报：removeKing() 已把 king 置空。优先挂到死亡作用域冻结的那一任
+        // （身份确定，不看姓名）；没有作用域时退回消息身份键，最后才按死者名找最近一任。
+        if (asset == "king_dead" || asset == "king_killed")
+        {
+            ReignRecord deceased = ChronicleDeath.Active ? ChronicleDeath.Record : null;
+            if (deceased == null) TryDeceasedRecord(pMessage, out deceased);
+            if (deceased != null)
+                return ChronicleEvents.Register(deceased, year, kind, text);
+
+            return ChronicleEvents.RegisterForDeceased(kingdom, pMessage.special2, year, kind, text);
+        }
+
+        // 国体事件：有活王挂当前王，无王也值得记，退账本最后一任。
+        if (asset == "kingdom_royal_clan_dead" || asset == "kingdom_destroyed"
+            || asset == "kingdom_fractured" || asset == "kingdom_shattered")
+        {
+            ReignRecord current;
+            if (LineageLedger.TryGetReigningRecord(kingdom, out current))
+                return ChronicleEvents.Register(current, year, kind, text);
+            return ChronicleEvents.RegisterToLastRecord(kingdom, year, kind, text);
+        }
+
+        // 公族新建/更替发生在 setKing 内部，此时新王的记录还没建；先挂起，建好再落。
+        if (asset == "kingdom_royal_clan_new" || asset == "kingdom_royal_clan_changed")
+        {
+            ReignRecord current;
+            if (LineageLedger.TryGetReigningRecord(kingdom, out current))
+                return ChronicleEvents.Register(current, year, kind, text);
+            return ChronicleEvents.QueuePending(kingdom, year, kind, text);
+        }
 
         return ChronicleEvents.Register(kingdom, year, kind, text);
     }
@@ -188,11 +232,8 @@ internal static class ChronicleFeed
                 return ChronicleEvents.LawText(Nation(pMessage.special1) + Name(pMessage.special2, "宗室") + "绝嗣");
 
             case "king_dead":
-                return ChronicleEvents.LawText(Throne(pMessage.special1, pMessage.special2) + "崩");
-
             case "king_killed":
-                return ChronicleEvents.LawText(Throne(pMessage.special1, pMessage.special2)
-                    + "为" + Name(pMessage.special3, "乱兵") + "所弑");
+                return DeathSentence(pMessage);
 
             case "king_left":
                 return ChronicleEvents.LawText(Throne(pMessage.special1, pMessage.special2) + "去位");
@@ -244,6 +285,41 @@ internal static class ChronicleFeed
         }
 
         return string.Empty;
+    }
+
+    /// <summary>
+    /// 死亡播报（Q47）：能唯一确定死者那一任时，直接用它冻结下来的终句
+    /// （庙号 + 谥号王号 + 姓名、死亡城、享年都在里面）。
+    ///
+    /// 认定身份只走两条可靠途径，绝不按姓名硬补：
+    ///   1. 消息上的 unit_id —— 死亡源头作用域补的死者 id；
+    ///   2. 没有 unit_id（读档回放的老消息）时，按「王国 + 死亡年」找唯一一任。
+    /// 零命中或多命中一律退回旧的朴素句。
+    /// </summary>
+    private static string DeathSentence(WorldLogMessage pMessage)
+    {
+        ReignRecord record;
+        if (TryDeceasedRecord(pMessage, out record) && !string.IsNullOrEmpty(record.deathNarrative))
+            return record.deathNarrative;
+
+        bool killed = pMessage.asset_id == "king_killed";
+        return ChronicleEvents.LawText(Throne(pMessage.special1, pMessage.special2)
+            + (killed ? "为" + Name(pMessage.special3, "乱兵") + "所弑" : "崩"));
+    }
+
+    /// <summary>按消息与账本定位死者的那一任；不能唯一确定时返回 false。</summary>
+    internal static bool TryDeceasedRecord(WorldLogMessage pMessage, out ReignRecord pRecord)
+    {
+        pRecord = null;
+        if (pMessage == null) return false;
+
+        long kingdomId = pMessage.kingdom_id;
+        if (kingdomId < 0L) return false;
+
+        if (pMessage.unit_id >= 0L)
+            return LineageLedger.TryGetRecordForActor(kingdomId, pMessage.unit_id, out pRecord);
+
+        return LineageLedger.TryGetUniqueDeathRecord(kingdomId, YearOf(pMessage), out pRecord);
     }
 
     /// <summary>
@@ -316,22 +392,6 @@ internal static class ChronicleFeed
             || pRelation.IndexOf('从') >= 0
             || pRelation.IndexOf('堂') >= 0
             || pRelation.IndexOf('表') >= 0;
-    }
-
-    /// <summary>
-    /// 当前本纪：最后一条记录且其君主就是此刻在位的国王。
-    /// 与 ChronicleEvents 的私有判据同源；那边不公开，这里也就不改它的边界，另抄一份。
-    /// </summary>
-    private static ReignRecord CurrentRecord(Kingdom pKingdom)
-    {
-        if (pKingdom == null || pKingdom.data == null || pKingdom.data.kingID < 0L) return null;
-
-        KingdomLedger ledger;
-        if (!LineageLedger.TryGet(pKingdom.getID(), out ledger)) return null;
-        if (ledger == null || ledger.records == null || ledger.records.Count == 0) return null;
-
-        ReignRecord record = ledger.records[ledger.records.Count - 1];
-        return record != null && record.toId == pKingdom.data.kingID ? record : null;
     }
 
     private static bool IsDisaster(string pAssetId)

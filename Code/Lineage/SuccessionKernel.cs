@@ -446,10 +446,16 @@ namespace Chinese_Name.lineage
             }
 
             if (proof.Kind != RelationKind.Collateral) return 0;
-            if (proof.UpDepth != 1) return 0;
-            if (proof.DownDepth == 2) return ChiefTierNephew;
-            if (proof.DownDepth >= 3) return ChiefTierNextGeneration;
-            return 0;
+
+            // 宗祧只纵向：候选人必须比前任低一辈（Down > Up）。
+            // 不能只认 UpDepth == 1：兄弟之子是侄（Up1Down2），
+            // 但「下一辈同线宗亲」还包括堂兄弟之子（Up2Down3）、从堂侄孙（Up3Down4）……
+            // 旧实现 P2 把这一档写成只认 Up1，导致大宗绝嗣后明明有下一辈男丁，
+            // 内核却一直返回无宗子、只能年年摄理（2026-11-07 实机反馈）。
+            if (proof.DownDepth <= proof.UpDepth) return 0;
+
+            if (proof.UpDepth == 1 && proof.DownDepth == 2) return ChiefTierNephew;
+            return ChiefTierNextGeneration;
         }
 
         private static int CompareChief(ChiefCandidate pLeft, int pLeftTier,

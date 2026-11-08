@@ -11,6 +11,8 @@ internal sealed class WorldLogMessage
     public string special2;
     public string special3;
     public long kingdom_id = -1L;
+    // 原版为序列化属性；死亡源头作用域会把它改写成死者 id。
+    public long unit_id = -1L;
 
     public WorldLogMessage() { }
 

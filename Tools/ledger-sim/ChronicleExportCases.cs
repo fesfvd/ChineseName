@@ -48,9 +48,9 @@ internal static partial class Program
         Check(markdown.Contains("王号：承孝武王"), "royal title reads realm + posthumous + 王");
         Check(markdown.Contains("在位：28 年"), "reign length runs to the next accession");
 
-        // 事件行必须按文言纪年起头：「二十三年，宗室作乱，讨平之。」
-        Check(markdown.Contains(ChronicleEvents.YearText(23) + "，宗室作乱，讨平之。"),
-            "event lines start with a classical year");
+        // 事件行必须按年号纪年起头：「承武十二年，宗室作乱，讨平之。」
+        Check(markdown.Contains(ChronicleText.EraYear("承武", 23, 12) + "，宗室作乱，讨平之。"),
+            "event lines start with an era year");
         Check(markdown.Contains("卷 二") || markdown.Contains("卷二"), "chapter 2: chronicle");
         Check(markdown.Contains("附卷"), "appendix: lineage");
         Check(markdown.Contains("承业 → 继业"), "lineage draws an arrow from predecessor to successor");
@@ -72,8 +72,8 @@ internal static partial class Program
         Check(!plain.Contains("[]("), "plain export has no link marks");
         Check(plain.Contains("《测试王国》本纪"), "plain export keeps the book title");
         Check(plain.Contains("第一任"), "plain export still numbers the reigns");
-        Check(plain.Contains(ChronicleEvents.YearText(23) + "，宗室作乱，讨平之。"),
-            "plain export keeps the dated event line");
+        Check(plain.Contains(ChronicleText.EraYear("承武", 23, 12) + "，宗室作乱，讨平之。"),
+            "plain export keeps the era-dated event line");
         Check(plain.Contains("承业 → 继业"), "plain export keeps the lineage arrow");
     }
 

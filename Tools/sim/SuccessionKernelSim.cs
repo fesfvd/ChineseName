@@ -33,6 +33,7 @@ namespace SuccessionSim
             Kernel_无人可立进Pending();
             Kernel_法统迁移();
             Kernel_宗祧不认兄终弟及();
+            Kernel_宗祧下一辈同线宗亲();
             Kernel_宗祧女性只摄理();
             Kernel_宗祧直系优先于侄();
             Kernel_宗祧无摄理则空悬();
@@ -317,6 +318,22 @@ namespace SuccessionSim
             ChiefDecision decision = SuccessionKernel.SelectChief(request);
             Expect("内核·宗祧不认兄终弟及", decision.ChiefId, 131L);
             Expect("内核·宗祧侄档", decision.Tier, SuccessionKernel.ChiefTierNephew);
+        }
+
+        private static void Kernel_宗祧下一辈同线宗亲()
+        {
+            // 堂兄弟之子（Up2/Down3）也是「下一辈同线宗亲」，旧内核只认 Up1，
+            // 会把整族判成无宗子、年年摄理（2026-11-07 实机反馈）。
+            ChiefRequest request = ChiefRequestOf(1L);
+            request.Candidates = new List<ChiefCandidate>
+            {
+                Chief(170L, Collateral(1L, 2, 3, new[] { 1L, 10L, 20L, 30L, 170L }), 2, 1, true)
+            };
+
+            ChiefDecision decision = SuccessionKernel.SelectChief(request);
+            Expect("内核·堂侄可承宗祧", decision.ChiefId, 170L);
+            Expect("内核·堂侄档位", decision.Tier,
+                SuccessionKernel.ChiefTierNextGeneration);
         }
 
         private static void Kernel_宗祧女性只摄理()

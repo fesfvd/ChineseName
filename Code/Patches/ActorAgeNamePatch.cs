@@ -29,9 +29,21 @@ public class ActorAgeNamePatch : IPatch
     private static void Actor_UpdateAge_Postfix(Actor __instance)
     {
         // 每年每个活人都会走这里，是性能计划 H1 的头号热点，单独计时。
-        using (PerfProbe.Measure("AgeHook"))
+        try
         {
-            SettleFirstYear(__instance);
+            using (PerfProbe.Measure("AgeHook"))
+            {
+                SettleFirstYear(__instance);
+
+                // P4：成年/入族会改变宗祧与分宗的候选池。只往脏集里放一个 id（HashSet），
+                // 真正的证明与分宗在每游戏年统一处理，不在每个角色身上跑。
+                PatriarchalSystem.MarkClanDirty(__instance);
+            }
+        }
+        catch (System.Exception e)
+        {
+            // 原版每年的年龄更新不能被这里打断。
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 一岁定族异常：" + e);
         }
     }
 

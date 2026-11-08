@@ -39,6 +39,11 @@ internal static class ClanHistoryTab
     // 行高与页签尺寸统一从 UiPalette 取：谱牒类页面共用一套尺度，不在这里另立一套。
     private const float ChiefRowHeight = UiPalette.ListRowHeight;
 
+    // 宗子行左侧图标槽：图标 14 + 间距，姓名从槽后起排。
+    private const float ChiefIconSlot = 18f;
+    private const float ChiefIconSize = 14f;
+    private const float ChiefNameX = ChiefIconSlot;
+
     private const float GenColumnWidth = 56f;
     // 「与前任关系」列：关系词最长四个字（叔伯父、侄女），8pt 下 32px 就够；
     // 留到 56 是为了不跟代际列一起缩成「…」，窄窗里它固定不缩。
@@ -550,7 +555,7 @@ internal static class ClanHistoryTab
         float inner = _panel_width - 16f;
 
         Text title = ClanPanelUi.Label(card.transform,
-            ClanLineageCanvas.L("cn_lineage_chronicle", "宗谱"), 11, TextAnchor.MiddleCenter,
+            ClanLineageCanvas.L("cn_lineage_chronicle", "宗谱"), 8, TextAnchor.MiddleCenter,
             ClanPanelUi.GoldColor, inner, 18f);
         title.raycastTarget = false;
         RectTransform titleRect = title.rectTransform;
@@ -609,6 +614,9 @@ internal static class ClanHistoryTab
         UiTabs.ApplyLook(_list_button, !_show_tree);
         UiTabs.ApplyLook(_tree_button, _show_tree);
         UiTabs.ApplyLook(_clan_tree_button, false);
+        ApplyTabFontSize(_list_button);
+        ApplyTabFontSize(_tree_button);
+        ApplyTabFontSize(_clan_tree_button);
 
         if (_list_scroll != null) _list_scroll.gameObject.SetActive(!_show_tree);
         if (_tree_column != null) _tree_column.gameObject.SetActive(_show_tree);
@@ -625,7 +633,7 @@ internal static class ClanHistoryTab
         List<LeaderEntry> chiefs = pClan.data.past_chiefs;
         if (chiefs == null || chiefs.Count == 0)
         {
-            ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"), 9, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 18f);
+            ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"), 8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 18f);
             if (_list_scroll != null) _list_scroll.ResetToTop();
             return;
         }
@@ -717,13 +725,18 @@ internal static class ClanHistoryTab
         // 整族只出过摄理者时表里一行也不该有：照旧给空态，别留一张只有表头的空表。
         if (shown == 0 && acting_shown == 0)
         {
-            ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"), 9,
+            ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"), 8,
                 TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 18f);
         }
 
         if (_list_scroll != null) _list_scroll.ResetToTop();
         RectTransform list_rect = _list_column as RectTransform;
-        if (list_rect != null) LayoutRebuilder.ForceRebuildLayoutImmediate(list_rect);
+        if (list_rect != null)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(list_rect);
+            // 与传承核查同因：布局没刷完时 ScrollRect 会拿旧高度，长列表末几行滚不到。
+            Canvas.ForceUpdateCanvases();
+        }
     }
 
     /// <summary>
@@ -751,8 +764,9 @@ internal static class ClanHistoryTab
         ColumnLayout(pWidth, out text_right, out name_width, out relation_x, out relation_width,
             out generation_x, out generation_width);
 
+        MakeChiefIcon(row.transform, "ui/Icons/iconClanList", 2f, 0f, 12f);
         ClanPanelUi.AnchoredText(row.transform, ClanLineageCanvas.L("cn_clan_history_chief_header", "宗子"), 8,
-            TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, 2f, -1f, name_width, 12f);
+            TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, ChiefNameX, -1f, name_width, 12f);
         ClanPanelUi.AnchoredText(row.transform, ClanLineageCanvas.L("cn_clan_history_relation_header", "与前任关系"), 8,
             TextAnchor.MiddleCenter, ClanPanelUi.MutedColor, relation_x, -1f, relation_width, 12f);
         ClanPanelUi.AnchoredText(row.transform, ClanLineageCanvas.L("cn_clan_history_generation_header", "代际"), 8,
@@ -773,7 +787,7 @@ internal static class ClanHistoryTab
         pRelationWidth = Mathf.Min(RelationColumnWidth, pTextRight * 0.30f);
         pGenerationX = pTextRight - pGenerationWidth;
         pRelationX = pGenerationX - pRelationWidth - 2f;
-        pNameWidth = Mathf.Max(30f, pRelationX - 4f);
+        pNameWidth = Mathf.Max(30f, pRelationX - ChiefNameX - 4f);
     }
 
     /// <summary>列表可用宽度。行宽跟着滚动内容走，右缘才不会被遮罩切掉。</summary>
@@ -820,18 +834,23 @@ internal static class ClanHistoryTab
         ColumnLayout(pWidth, out text_right, out name_width, out relation_x, out relation_width,
             out generation_x, out generation_width);
 
+        // 宗子名前的图标：首任用王冠，其余用氏族图标；摄理行压暗。
+        string icon_path = pIndex == 0 && !pActing ? "ui/Icons/iconKings" : "ui/Icons/iconClanList";
+        MakeChiefIcon(row.transform, icon_path, 2f, (ChiefRowHeight - ChiefIconSize) * 0.5f,
+            ChiefIconSize);
+
         // 摄理行前面多了「摄理 · 」五格，长名字会顶到关系列：按列宽截断，绝不横向溢出。
         Text name_text = ClanPanelUi.AnchoredText(row.transform,
-            UiTextFit.Fit(pLeft, pLeft, name_width, UiPalette.BodySize), UiPalette.BodySize,
+            UiTextFit.Fit(pLeft, pLeft, name_width, UiPalette.DetailSize), UiPalette.DetailSize,
             TextAnchor.MiddleLeft, pActing ? ClanPanelUi.MutedColor : ClanPanelUi.TextColor,
-            2f, -1f, name_width, 14f);
+            ChiefNameX, -1f, name_width, 14f);
         // 关系词居中对齐：两三个字的词靠左会显得跟姓名黏在一起
         ClanPanelUi.AnchoredText(row.transform, pRelation, 8, TextAnchor.MiddleCenter, ClanPanelUi.MutedColor,
             relation_x, -1f, relation_width, 14f);
         ClanPanelUi.AnchoredText(row.transform, pGeneration, 8, TextAnchor.MiddleRight, ClanPanelUi.MutedColor,
             generation_x, -1f, generation_width, 14f);
         ClanPanelUi.AnchoredText(row.transform, pPeriod, 8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor,
-            2f, -15f, Mathf.Max(40f, text_right - 2f), 12f);
+            ChiefNameX, -15f, Mathf.Max(40f, text_right - ChiefNameX - 2f), 12f);
 
         Button button = name_text.gameObject.AddComponent<Button>();
         button.targetGraphic = name_text;
@@ -840,6 +859,40 @@ internal static class ClanHistoryTab
         button.onClick.AddListener(new UnityAction(delegate { OpenActor(pActorId); }));
 
         MakeLocateButton(row.transform, pActorId);
+    }
+
+    /// <summary>本页三个切换页签统一到 8 号，和宗子行正文同档。</summary>
+    private static void ApplyTabFontSize(Button pButton)
+    {
+        if (pButton == null) return;
+        Transform label = pButton.transform.Find("cn_tab_label");
+        Text text = label == null ? null : label.GetComponent<Text>();
+        if (text == null) return;
+        text.fontSize = UiPalette.DetailSize;
+        text.resizeTextForBestFit = false;
+    }
+
+    /// <summary>宗子行/表头左侧的小图标；取不到 sprite 时整块隐藏，不占位。</summary>
+    private static void MakeChiefIcon(Transform pParent, string pSpritePath, float pX, float pY,
+                                      float pSize)
+    {
+        Sprite sprite = SpriteTextureLoader.getSprite(pSpritePath);
+        if (sprite == null) return;
+
+        GameObject icon_object = new GameObject("cn_chief_icon",
+            typeof(RectTransform), typeof(Image));
+        icon_object.transform.SetParent(pParent, false);
+        RectTransform rect = icon_object.transform as RectTransform;
+        rect.anchorMin = new Vector2(0f, 1f);
+        rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.anchoredPosition = new Vector2(pX, -pY);
+        rect.sizeDelta = new Vector2(pSize, pSize);
+
+        Image image = icon_object.GetComponent<Image>();
+        image.sprite = sprite;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
     }
 
     /// <summary>

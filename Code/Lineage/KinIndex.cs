@@ -101,7 +101,10 @@ namespace Chinese_Name.lineage
             new Dictionary<long, IReadOnlyList<long>>[3];
 
         private readonly Dictionary<long, UpClosure> _closures = new Dictionary<long, UpClosure>();
-        private readonly Queue<long> _closureOrder = new Queue<long>();
+        // 队列项带代号：同一个键被重新查询时旧队列项会过期，淘汰时不能误删新缓存。
+        private readonly Queue<KeyValuePair<long, int>> _closureOrder = new Queue<KeyValuePair<long, int>>();
+        private readonly Dictionary<long, int> _closureStamp = new Dictionary<long, int>();
+        private int _closureClock;
 
         private GenealogyRepository _repository;
 
@@ -303,12 +306,18 @@ namespace Chinese_Name.lineage
 
             closure = BuildUp(pStartId, pDescent);
             _closures[key] = closure;
-            _closureOrder.Enqueue(key);
-            while (_closureOrder.Count > ClosureCapacity)
+            int stamp = ++_closureClock;
+            _closureStamp[key] = stamp;
+            _closureOrder.Enqueue(new KeyValuePair<long, int>(key, stamp));
+
+            // 按实存条目数淘汰；队列里的旧代号直接跳过，避免 Contains 线性扫描。
+            while (_closures.Count > ClosureCapacity && _closureOrder.Count > 0)
             {
-                long oldest = _closureOrder.Dequeue();
-                if (_closureOrder.Contains(oldest)) continue;
-                _closures.Remove(oldest);
+                KeyValuePair<long, int> oldest = _closureOrder.Dequeue();
+                int current;
+                if (!_closureStamp.TryGetValue(oldest.Key, out current) || current != oldest.Value) continue;
+                _closures.Remove(oldest.Key);
+                _closureStamp.Remove(oldest.Key);
             }
 
             return closure;

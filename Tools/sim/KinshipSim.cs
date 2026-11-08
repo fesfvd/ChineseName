@@ -53,11 +53,13 @@ namespace SuccessionSim
             Check("亲等·堂亲属旁支", KinshipRules.Describe(g, 10, 20).degree == KinDegree.Collateral);
             Check("亲等·无血缘属改朝", KinshipRules.Describe(g, 10, 9000).degree == KinDegree.Unrelated);
 
-            // 父传子时共祖就是前任本人，不能被判成「一侧母系」，也不该输出空的祖先路径
+            // 父传子时共祖就是前任本人：注文留空（关系词已经写明父子），
+            // fromPath 为空，toPath 必须从共祖向下写成「前任 → 继任者」。
             KinshipResult child = KinshipRules.Describe(g, 10, 100);
             Check("亲等·父传子不算母系", !child.note.Contains("母系"));
             Check("亲等·共祖为本人时路径留空", child.fromPath.Length == 0);
-            Check("亲等·共祖为本人时措辞可读", child.note.Contains("本人"));
+            Check("亲等·直系注文留空", child.note.Length == 0);
+            Check("亲等·直系路径从共祖向下", child.toPath.Length > 0 && child.toPath.Contains("→"));
 
             KinshipResult far = KinshipRules.Describe(g, 10, 20);
             Check("亲等·共祖落在祖父", far.lcaId == 1L && far.fromDistance == 2 && far.toDistance == 2);

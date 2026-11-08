@@ -33,27 +33,50 @@ public class ClanFoundingPatch : IPatch
 
     private static bool before_new_clan(Actor pFounder, ref Clan __result)
     {
-        if (pFounder == null || pFounder.data == null) return true;
-        if (PatriarchalSystem.CanFoundClan(pFounder)) return true;
+        try
+        {
+            if (pFounder == null || pFounder.data == null) return true;
+            if (PatriarchalSystem.CanFoundClan(pFounder)) return true;
 
-        __result = null;
-        return false;
+            __result = null;
+            return false;
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 建族闸门异常，放行原版：" + e);
+            return true;
+        }
     }
 
     // 曾入过族的人（被逐出、族灭）不再自动归宗或立族
     private static void on_set_clan(Actor __instance, Clan pObject)
     {
-        if (__instance == null || __instance.data == null || pObject == null) return;
-        __instance.data.set(DataS.ever_clan, 1);
+        try
+        {
+            if (__instance == null || __instance.data == null || pObject == null) return;
+            __instance.data.set(DataS.ever_clan, 1);
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 记录入族标记异常：" + e);
+        }
     }
 
     [Hotfixable]
     private static void on_update_age(Actor __instance)
     {
         // 与 ActorAgeNamePatch 同挂 updateAge，是性能计划 H2 的第二热点。
-        using (PerfProbe.Measure("ClanFounding"))
+        try
         {
-            SettleClanFounding(__instance);
+            using (PerfProbe.Measure("ClanFounding"))
+            {
+                SettleClanFounding(__instance);
+            }
+        }
+        catch (System.Exception e)
+        {
+            // 这是原版每年的年龄更新循环，绝不能让异常穿出去。
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 立族结算异常：" + e);
         }
     }
 
@@ -135,8 +158,11 @@ public class ClanFoundingPatch : IPatch
         {
             pOrigin.data.set(DataS.branch_clan, founded.getID());
 
-            // 宗支关系：别子所立为小宗，始祖从别子这一代重新起算
+            // 宗支关系：别子所立为小宗，始祖从别子这一代重新起算。
+            // 父宗名随族保存，父宗灭绝后还看得出上宗是谁。
             founded.data.set(DataS.parent_clan_id, pOrigin.getID());
+            founded.data.set(DataS.parent_clan_name,
+                pOrigin.data == null ? string.Empty : (pOrigin.data.name ?? string.Empty));
             founded.data.set(DataS.clan_tier, 2);
             founded.data.set(DataS.founder_generation, pFounder.data.generation);
         }

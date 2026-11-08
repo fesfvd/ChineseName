@@ -106,16 +106,16 @@
 
 | kind | 中文释义 | 现状 |
 | --- | --- | --- |
-| accession | 即位：新君即位、改元 | Grant 时写入 |
-| war | 战事：征伐、折损、和议 | AddWarEvent 写入 |
-| territory | 疆域与户口损益 | 前任定谥时写入 |
-| division | 宗室分封 / 分裂 | 常量已立，当前无产生点（预留） |
-| disaster | 灾异：饥荒 / 瘟疫 / 火山 / 雷击 / 旱涝 | 灾异补丁写入 |
-| build | 营建：筑城 / 道路 / 奇观 | 营建补丁写入 |
-| diplomacy | 外交：结盟 / 和亲 / 罢兵 / 朝贡 | 外交补丁写入 |
-| revolt | 内乱：叛乱 / 内战 / 篡位 / 割据 | 内乱补丁写入 |
-| law | 法理：入继 / 过继 / 复国 / 立储 | 法理补丁写入 |
-| people | 人口：大迁徙 / 暴增 / 流亡 | 人口补丁写入 |
+| accession | 即位：开国 / 即位 / 复国 / 入继 / 改朝 / 幼主 / 改元 | `ReignTitling.Grant` 写入 |
+| war | 战事：宣战、征伐、折损、和议 | `AddWarEvent` 写战果；`DiplomacyManager.startWar` 钩子写宣战/总体战 |
+| territory | 疆域与户口损益 | 前任定谥时写总账；`City.joinAnotherKingdom` 钩子写城陷/易主 |
+| division | 宗室分封 / 分裂 | `PatriarchalSystem.Split` 的皇家分宗写入 |
+| disaster | 灾异：原版 17 灾 + 大饥 / 疫 | `WorldLog.logDisaster` 钩子 + 年度饥疫计数 |
+| build | 营建：筑城 / 神庙 / 大殿 / 码头等 | `city_new` 播报 + `BuildingManager.addBuilding` 白名单 |
+| diplomacy | 外交：结盟 / 散盟 | `AllianceManager.newAlliance` / `Alliance.leave` / `dissolveAlliance` 钩子 |
+| revolt | 内乱：叛乱 / 裂国 / 王冠碎 | 播报 `kingdom_fractured/shattered` + 叛乱的城易主 |
+| law | 法理：王崩/被弑、公族兴替/绝嗣、空位、宗子更替/摄理 | 播报 + `SuccessionEffects.ReportPending` + `ClanSuccessionPatch` |
+| people | 人口：城毁民散 / 暴增 / 流亡 | `city_destroyed` 播报 + 年度人口对比 |
 
 ---
 
@@ -125,10 +125,15 @@
 
 一条原版播报有两条去处，彼此独立：
 
-- **入账**：`WorldLogPatch` postfix `WorldLogMessageExtensions.add` → `ChronicleFeed.Observe`，挂进该王国**当前在位者**的 `ReignRecord.events`（判据同 `RecordWarOutcome`：账本最后一任的 `toId` 必须等于 `kingdom.data.kingID`），去重键 `(year, kind, 文本前 8 字)`。取不到王国（外交、联盟、灾异）一律不入账——本纪是「某王在位时的事」，没有在位者就没有挂载点。
-- **接管显示**：开关 `LineageRules.CHRONICLE_TAKEOVER`（默认 **false**）打开时，`WorldLogPatch` prefix `getFormatedText` → `ChronicleFeed.Render`，命中文言模板就把原版白话换成文言并补回 `asset.color`。只换文本：不改 `HistoryHud` 条目、不建自己的播报、不碰存档日志。
+- **入账**：`WorldLogPatch` postfix `WorldLogMessageExtensions.add` → `ChronicleFeed.Observe`，挂进该王国**当前在位者**的 `ReignRecord.events`。
+  - 当前王只认运行时 `kingdom.king`（`LineageLedger.TryGetReigningRecord`）。**不再用 `kingdom.data.kingID`**：原版 `setKing` 不写 `data.kingID`，只有 `Kingdom.save()`（世界存档时）才写，用它会丢掉新王即位后的全部播报（D94）。
+  - 去重键 `(year, kind, 文本前 8 字)`；每国每年每 kind 有准入上限（disaster 4 / build 3 / diplomacy 4 / revolt 4 / law 6 / people 2 / territory 6 / division 4；accession 与战果不设限）。
+  - 取不到王国（外交、联盟、灾异）不在 `Observe` 入账；这些事实由源头钩子拿到 Kingdom 后再记（见下表）。
+  - 例外只有两条：`king_dead/king_killed` 优先挂到死亡作用域冻结的那一任（`ChronicleDeath.Record`，身份确定），其次按消息身份键（`unit_id`，或读档回放时「王国 + 死亡年」唯一命中 `TryGetUniqueDeathRecord`），最后才退回 `RegisterForDeceased` 按 `special2` 倒序找同名最近一任；`kingdom_royal_clan_dead/kingdom_destroyed/kingdom_fractured/kingdom_shattered` 与 `SuccessionPending` 在无王时走 `RegisterToLastRecord`，挂账本最后一任。个人事件不得走例外。
+- **接管显示**：开关 `LineageRules.CHRONICLE_TAKEOVER`（默认 **true**）打开时，`WorldLogPatch` prefix `getFormatedText` → `ChronicleFeed.Render`，命中文言模板就把原版白话换成文言并补回 `asset.color`。只换文本：不改 `HistoryHud` 条目、不建自己的播报、不碰存档日志。
+  - 模组设置：**编年与史官 → 历史播报：文言**（`default_config.json` 的 `chronicle.takeover`，回调 `NameModeSettings.SetChronicleTakeover`）。运行时切换立即影响之后送入历史栏的播报；已经显示过的旧行不会回头改写。
 
-`Render` 刻意不查账本：读档时 `HistoryHud` 会重排旧播报，按今天的账本给旧行补「复国」「入继大统」等于用后事改写前事；年份也优先按 `WorldLogMessage.timestamp` 换算。
+`Render` 刻意不查「今天的账本状态」：读档时 `HistoryHud` 会重排旧播报，按今天的账本给旧行补「复国」「入继大统」等于用后事改写前事；年份也优先按 `WorldLogMessage.timestamp` 换算。**唯一的例外是死亡句**：它只按消息身份键找到死者那一任，读该任在死亡时冻结的 `deathNarrative`（不重算、不看现任王/当前国号）；零命中或多命中一律保留旧文本。
 
 战胜 / 战败**不在本表**：胜负早已由 `KingdomWarPatch` → `RecordWarOutcome` → `ReignTitling.AddWarEvent` 记成 `kind=war`，播报只是事后公告，再记一遍就是同一件事两行账。
 
@@ -137,29 +142,43 @@
 | asset_id | kind | 文言模板 | 入账 | 备注 |
 | --- | --- | --- | --- | --- |
 | king_new | accession | 「{国}王{王}即位。」（复国 / 旁支入继另有「复国」「入继大统」） | 仅补缺 | `ReignTitling.Grant` 已写过即位，`HasEvent` 命中则不重记 |
-| kingdom_royal_clan_new | law | 「{国}立{族}为公族。」 | 是 | |
-| kingdom_royal_clan_changed | law | 「{国}{新族}代{旧族}为公族。」 | 是 | 旧族名取 `special2`，新族取 `special3` |
-| kingdom_royal_clan_dead | law | 「{国}{族}绝嗣。」 | 是 | |
-| king_dead | law | 「{国}王{王}崩。」 | 是 | |
-| king_killed | law | 「{国}王{王}为{凶手}所弑。」 | 是 | `special3` 为凶手 |
-| king_left | law | 「{国}王{王}去位。」 | 是 | |
+| kingdom_royal_clan_new | law | 「{国}立{族}为公族。」 | 是 | 发生在 setKing 内部时先挂起，建记录后落到新王 |
+| kingdom_royal_clan_changed | law | 「{国}{新族}代{旧族}为公族。」 | 是 | 旧族名取 `special2`，新族取 `special3`；同上先挂起 |
+| kingdom_royal_clan_dead | law | 「{国}{族}绝嗣。」 | 是 | 无活王时退账本最后一任 |
+| king_dead | law | 有账本：`DeathSentence` 冻结句（庙号+谥号王号+姓名 + 崩于某城 + 享年）；无账本：「{国}王{王}崩。」 | 是 | 死亡作用域把死者 `unit_id` 写到这条消息；按确定的那一任落账（D100） |
+| king_killed | law | 有账本：同上，句中用「遇弑/见弑」；无账本：「{国}王{王}为{凶手}所弑。」 | 是 | 同上；`special3` 为凶手，`unit_id` 被改写为死者 |
+| king_left | law | 「{国}王{王}去位。」 | 是 | 播报发生在 removeKing 之前，走当前王 |
 | king_fled_city | law | 「{国}王{王}出奔{城}。」 | 是 | |
 | king_fled_capital | law | 「{国}王{王}出奔都城。」 | 是 | |
-| diplomacy_war_started | war | 「{国1}与{国2}构兵。」 | 否 | `logNewWar` 不设 `kingdom`，只做显示接管 |
-| diplomacy_war_ended | diplomacy | 「{战争名}之役罢。」 | 否 | 只带战争名，无交战方 |
-| total_war_started | diplomacy | 「{国}尽起国中兵。」 | 否 | |
-| alliance_new | diplomacy | 「{盟名}结盟。」 | 否 | |
-| alliance_dissolved | diplomacy | 「{盟名}之盟散。」 | 否 | |
-| log_city_revolted | revolt | 「{城}叛。」 | 是 | 反编译中 `WorldLog.logCityRevolt` 无调用者，保留映射以备日后启用 |
-| kingdom_fractured | revolt | 「{国}裂，诸城自立。」 | 是 | |
-| kingdom_shattered | revolt | 「王冠碎于{国}，诸城分王。」 | 是 | |
+| diplomacy_war_started | war | 「兴兵伐{国2}。」/「{国1}来伐。」 | 是（源头钩子） | `logNewWar` 不设 `kingdom`；`DiplomacyManager.startWar` postfix 对攻守双方各记一条 |
+| diplomacy_war_ended | diplomacy | 「{战争名}之役罢。」 | 否 | 战果已由 `KingdomWarPatch` 记成 war，避免双记 |
+| total_war_started | war | 「尽起国中兵。」 | 是（源头钩子） | `startWar` 的 total-war 分支记攻方「尽起国中兵」，并为每个防守方记「X来伐」 |
+| alliance_new | diplomacy | 「与{国}结盟，约为兄弟之国。」 | 是（源头钩子） | `AllianceManager.newAlliance` postfix，双方各一条 |
+| alliance_dissolved | diplomacy | 「{盟名}之盟散。」 | 是（源头钩子） | `Alliance.leave` prefix / `dissolveAlliance` prefix |
+| log_city_revolted | revolt | 「{城}叛。」 | 否 | 反编译确认 0.51.2 无调用者；保留映射，不硬造 |
+| kingdom_fractured | revolt | 「{国}裂，诸城自立。」 | 是 | 无活王时退账本最后一任 |
+| kingdom_shattered | revolt | 「王冠碎于{国}，诸城分王。」 | 是 | 同上 |
 | city_new | build | 「筑城于{城}。」 | 是 | |
 | city_destroyed | people | 「{城}陷，民散。」 | 是 | 胜负另有 war 通道，城毁记人事 |
-| kingdom_destroyed | war | 「{国}亡。」 | 是 | |
-| kingdom_new | law | 「{国}肇建社稷。」 | 是 | |
-| disaster_*（前缀族） | disaster | 「{灾名}于{城}。」 | 否 | `logDisaster` 只带坐标不带王国；17 条具名灾名（tornado / meteorite / hellspawn / earthquake / greg_abominations / ice_ones / sudden_snowman / garden_surprise / dragon_from_farlands / bandits / alien_invasion / biomass / tumor / heatwave / evil_mage / underground_necromancer / mad_thoughts），未知 `disaster_*` 兜底「灾异」 |
+| kingdom_destroyed | war | 「{国}亡。」 | 是 | 无活王时退账本最后一任 |
+| kingdom_new | law | 「{国}肇建社稷。」 | 是 | 新王国 data.kingID 仍为 -1，P0 后按运行时 king 入账 |
+| disaster_*（前缀族） | disaster | 「{灾名}于{城}。」 | 是（源头钩子） | `WorldLog.logDisaster` postfix：`pCity` 或 `pTile.zone_city` → `city.kingdom`；17 条具名灾名，未知 `disaster_*` 兜底「灾异」 |
 
-合计：**显示接管可译 21 条具名 + disaster_* 全族（17 条具名）**；其中**入账 16 条具名**（`king_new` 只在账本缺笔时补），灾异与外交 / 联盟 5 条只换显示。
+合计：**显示接管可译 21 条具名 + disaster_* 全族（17 条具名）**；其中 21 条具名里**除 `diplomacy_war_ended` 外都有入账路径**（`king_new` 只在账本缺笔时补；`diplomacy_war_ended` 不另记，战果走 `KingdomWarPatch`），灾异与外交/联盟改由源头钩子入账。
+
+### 源头钩子（无 kingdom 的播报/事实）
+
+| 事实 | 钩子 | kind | 说明 |
+| --- | --- | --- | --- |
+| 灾异 | `WorldLog.logDisaster` postfix | disaster | `pCity` 或 `pTile.zone_city`；过滤 `isCiv()` / `!wild` |
+| 宣战 / 总体战 | `DiplomacyManager.startWar` postfix | war | 普通战攻守双方各一条；total war 记攻方与每个防守方；rebellion 的守方失城由城易主记 |
+| 结盟 | `AllianceManager.newAlliance` postfix | diplomacy | 双方各一条 |
+| 散盟 | `Alliance.leave` prefix / `AllianceManager.dissolveAlliance` prefix | diplomacy | postfix 时成员已从 hashset 移除，必须 prefix |
+| 城陷 / 易主 | `City.joinAnotherKingdom` prefix/postfix | territory / revolt | prefix 取旧王国；`pCaptured`/`pRebellion` 区分；开国/荒野/中立/读档跳过 |
+| 营建 | `BuildingManager.addBuilding` postfix | build | 跳过 `BuildPlacingType.Load`；`asset.city_building` + `BuildingAsset.type` 白名单 |
+| 人口 / 饥疫 | `MapBox.updateObjectAge` postfix（每年一次） | people / disaster | 首年建基线；人口 ±20% 且 ±1000；饥/疫年死亡 ≥50 |
+| 空位 | `SuccessionEffects.ReportPending` | law | `RegisterToLastRecord` |
+| 宗子更替 / 摄理 / 分宗 | `ClanSuccessionPatch` / `PatriarchalSystem.Split` | law / division | `RegisterForRoyalClan`：只进该族所属王国的本纪 |
 
 ### 仍走原版（未映射）
 
@@ -172,6 +191,7 @@
 
 ### 触发点现状（实机验收须知）
 
-- 原版 `DisasterLibrary` 只有 meteorite / tornado / earthquake / heatwave / bandits 一路，**没有**饥荒、瘟疫、火山、雷击、旱涝的 asset；`ChronicleEvents` 的 famine / plague / volcano / thunder / drought / flood 文言要由本模组自己的钩子调用，原版灾异播报只能映射到既有 17 条。
-- 和亲、朝贡、立储、过继、修路、起观、凿渠、置仓在原版无播报；这些句式的真实触发点见工作包 A 报告（`ChronicleEvents` 的构造器由本模组事件钩子调用）。
-- 本表所有实机行为（HistoryHud 重排、DBInserter 落库、颜色复用）尚未在游戏内验收，仅经 `Tools/ledger-sim` 静态与用例验证。
+- 原版 `DisasterLibrary` 的 17 条具名灾异由 `WorldLog.logDisaster` 钩子入账；**没有**饥荒、瘟疫、火山、雷击、旱涝的 asset。本轮补了 **饥荒/瘟疫**（年度 `getDeaths(Starvation/Plague)` 增量 ≥50）；**火山、雷击、旱、水** 仍无可靠触发点，模板保留但不硬造。
+- 和亲、朝贡、立储、过继、改元在原版与模组均无可靠触发点（`MarriagePatch.setLover` 太底层、读档也会触发），本轮不做，列入「无触发点」。
+- 0.51.2 **没有**城墙/道路/粮仓/奇观建筑类型：道路是 top tile，粮仓职能并入 `stockpile` / `hall` / `windmill`。营建白名单只列真实存在的 `type_temple/hall/library/market/docks/barracks/watch_tower/statue/mine/well/windmill/stockpile`。
+- `CHRONICLE_TAKEOVER` 默认 **true**，可在模组设置「编年与史官 → 历史播报：文言」关闭；HistoryHud 文言显示、DBInserter 落库、颜色复用尚未实机验收。本表的数据层行为仅经 `Tools/ledger-sim` 与 `Tools/sim` 验证；Harmony 源头钩子需重启游戏后看 `[CN_Chronicle]` 日志。

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
 
@@ -269,9 +270,9 @@ internal static class ReignTitling
         pRecord.temple = Temple(pRecord, usedTemples);
 
         pRecord.events.Add(new ReignEvent(pRecord.year, ReignEvent.ACCESSION,
-            "即位，改元" + pRecord.era + "。"));
+            AccessionText(pRecord)));
 
-        if (pPrevious != null)
+        if (pPrevious != null && !pPrevious.posthumousFinalized)
         {
             HashSet<string> usedPosthumous = UsedPosthumous(pLedger);
             string reason;
@@ -285,6 +286,26 @@ internal static class ReignTitling
                     + "，民" + pPrevious.reignPopulation + "→" + pPrevious.endPopulation + "。"));
             }
         }
+    }
+
+    /// <summary>
+    /// 即位一行的来路。旧档事件文本不改；这里只给新写的记录用。
+    /// 顺序：幼主 → 复国 → 改朝 → 开国 → 旁支入继 → 普通即位。
+    /// </summary>
+    private static string AccessionText(ReignRecord pRecord)
+    {
+        string era = string.IsNullOrEmpty(pRecord.era) ? string.Empty : "，改元" + pRecord.era;
+
+        if (pRecord.regentId > 0L) return "幼主即位" + era + "，设辅政。";
+        if (pRecord.restored) return "复国" + era + "。";
+        if (pRecord.accessionKind == "DynastyFounded")
+        {
+            string realm = string.IsNullOrEmpty(pRecord.realm) ? string.Empty : "，国号" + pRecord.realm;
+            return "改朝" + realm + era + "。";
+        }
+        if (pRecord.fromId < 0L) return "开国" + era + "。";
+        if (pRecord.degree == (int)KinDegree.Collateral) return "入继大统" + era + "。";
+        return "即位" + era + "。";
     }
 
     /// <summary>在位期间的一次战事收场。</summary>

@@ -30,20 +30,47 @@ public class PatriarchyPatch : IPatch
 
     private static void on_set_parent1(Actor __instance, Actor pParentActor)
     {
-        KinUtils.RecordParent(__instance, pParentActor);
-        GenealogyArchive.CaptureActor(pParentActor);
-        GenealogyArchive.CaptureActor(__instance);
+        try
+        {
+            KinUtils.RecordParent(__instance, pParentActor);
+            GenealogyArchive.CaptureActor(pParentActor);
+            GenealogyArchive.CaptureActor(__instance);
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 记录父槽异常：" + e);
+        }
     }
 
     private static void on_set_parent2(Actor __instance, Actor pActor)
     {
-        KinUtils.RecordParent(__instance, pActor);
-        GenealogyArchive.CaptureActor(pActor);
-        GenealogyArchive.CaptureActor(__instance);
+        try
+        {
+            KinUtils.RecordParent(__instance, pActor);
+            GenealogyArchive.CaptureActor(pActor);
+            GenealogyArchive.CaptureActor(__instance);
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 记录母槽异常：" + e);
+        }
     }
 
     [Hotfixable]
     private static void on_apply_parents_meta(Actor pParent1, Actor pParent2, Actor pBaby)
+    {
+        try
+        {
+            SettleBirthMeta(pParent1, pParent2, pBaby);
+        }
+        catch (System.Exception e)
+        {
+            // 出生结算失败不能让原版 BabyHelper 崩掉。
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 出生宗法结算异常：" + e);
+        }
+    }
+
+    private static void SettleBirthMeta(Actor pParent1, Actor pParent2, Actor pBaby)
     {
         if (pBaby == null || pBaby.data == null) return;
         if (!pBaby.isSapient()) return;
@@ -61,6 +88,10 @@ public class PatriarchyPatch : IPatch
         {
             father = parent1 ?? parent2;
         }
+
+        // P4：新生人口可能让空悬王位重新有合格男性，提前解除 Pending 的年度节流。
+        PatriarchalSystem.MarkKingdomForRetry(father);
+        PatriarchalSystem.MarkKingdomForRetry(mother);
 
         // 出生时一次性固化三轴法理与实际沿用的父/母；后面一岁、成年、继承都只读这份证据。
         LineageContext context = PatriarchalContextResolver.ResolveForBirth(pBaby, father, mother);

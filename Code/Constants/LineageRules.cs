@@ -52,13 +52,14 @@ public static class LineageRules
     /// <summary>
     /// 编年文案接管开关。关闭时游戏播报仍说原版白话（"Kingdom X declared war on Y"），
     /// 我们的编年数据照常采集；打开后 HistoryHud 里同一条播报改由 ChronicleFeed 出文言。
-    /// 默认关闭：先让数据层在实机跑稳，再逐条换文案。
     ///
-    /// 必须是 static readonly 而不是 const：const 会被编译期折叠，
+    /// 默认开启，并暴露为模组设置「编年与史官 → 历史播报：文言」：
+    /// NameModeSettings.Initialize 从 default_config.json 读 chronicle.takeover，
+    /// SetChronicleTakeover 运行时切换。必须是 static（不是 const）：const 会被编译期折叠，
     /// 分支成为「无法访问的代码」并触发 CS0162，而本项目要求 0 warning。
     /// 开关只在 Code/Debug/ChronicleFeed.cs 里读；Code/Patches 不读 LineageRules（守门脚本会拦）。
     /// </summary>
-    public static readonly bool CHRONICLE_TAKEOVER = false;
+    public static bool CHRONICLE_TAKEOVER = true;
 
     /// <summary>
     /// 成人优先用于同一继承档内部；有合格子女时子女档优先于成年旁支。
@@ -128,6 +129,25 @@ public static class LineageRules
 
     /// <summary>五服别族总开关。</summary>
     public static readonly bool ENABLE_BRANCH_SPLIT = true;
+
+    // ── 继承内核接管（P3）───────────────────────────────────────
+    /// <summary>
+    /// 王位继承总开关。开启：无王流程由 KingdomBehCheckKing.execute 的 prefix 整体接管，
+    /// 按宪法 11.9–11.11 由纯规则内核（SuccessionKernel）决定，SuccessionEffects 统一写世界；
+    /// 两个 SuccessionTool 退化为只读适配器，setKing 加闸门，trySetRoyalClan 受控，
+    /// 女性 veto 不再承担最终决策。关闭：完整回退旧路径（pick_king + veto + 城主兜底），
+    /// 不允许停在「veto 继续空转」的半状态。
+    /// 必须是 static readonly 而不是 const：const 会被编译期折叠成无法访问的分支（CS0162）。
+    /// 补丁层不许直接读本文件（守门脚本会拦），一律经 PatriarchalSystem.KernelTakeover。
+    /// </summary>
+    public static readonly bool SUCCESSION_KERNEL_TAKEOVER = true;
+
+    /// <summary>
+    /// 宗祧内核总开关（P4）。开启：`Clan.getNextChief` 走 `SuccessionKernel.SelectChief`，
+    /// 合法宗子只按纵向档位出人；没有合法男性宗子时记 NoChief、由原版尊长摄理，
+    /// 不把摄理者写成合法宗子。关闭：回退旧 `PatriarchalConstitution` 宗祧路径。
+    /// </summary>
+    public static readonly bool CHIEF_KERNEL_TAKEOVER = true;
 
     // ── 改朝：群雄逐鹿（宪法 11.11）────────────────────────────
     // 血亲档位为空、要靠领主或择贤改朝时，先掷一次；命中则非首都诸城按原版

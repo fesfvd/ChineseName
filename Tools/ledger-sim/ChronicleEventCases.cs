@@ -32,6 +32,8 @@ internal static partial class Program
             ChronicleFlushCoalesced);
         yield return ("HasEvent answers for the reigning year only",
             ChronicleHasEventYear);
+        yield return ("Each kind has a per-year admission cap that resets next year",
+            ChronicleYearlyCap);
         yield return ("A kingdom without a matching reigning record is not chronicled",
             ChronicleRejectsUnknownKing);
         yield return ("Years and counts read as classical Chinese numerals",
@@ -94,6 +96,7 @@ internal static partial class Program
         World.world.units.Add(king);
         LineageLedger.RecordAccession(pKingdom, -1, string.Empty, king, false);
         pKingdom.data.kingID = pKingId;
+        pKingdom.king = king;
         KingdomLedger ledger;
         Check(LineageLedger.TryGet(pKingdomId, out ledger), "event ledger exists: " + pKingdomId);
         return ledger.records[0];
@@ -184,18 +187,42 @@ internal static partial class Program
         Equal(3, record.events.Count, "two registered entries plus the accession");
     }
 
+    /// <summary>每国每年每 kind 的准入上限：灾异 4 条，第 5 条同年被拒，次年恢复。</summary>
+    private static void ChronicleYearlyCap(string folder)
+    {
+        Kingdom kingdom;
+        ReignRecord record = ReignKingdom(630, 6301, out kingdom);
+
+        for (int i = 1; i <= 4; i++)
+        {
+            Check(ChronicleEvents.Register(kingdom, 250, ReignEvent.DISASTER, "灾" + i + "。"),
+                "disaster " + i + " is admitted");
+        }
+        Equal(5, record.events.Count, "accession plus four disasters");
+
+        Check(!ChronicleEvents.Register(kingdom, 250, ReignEvent.DISASTER, "灾五。"),
+            "the fifth disaster in the same year is refused");
+        Equal(5, record.events.Count, "refused entry does not touch the ledger");
+
+        Date.CurrentYear = 251;
+        Check(ChronicleEvents.Register(kingdom, 251, ReignEvent.DISASTER, "灾五。"),
+            "the next year opens a fresh quota");
+        Equal(6, record.events.Count, "next-year entry is recorded");
+    }
+
     private static void ChronicleRejectsUnknownKing(string folder)
     {
-        // 王位空悬：kingID = -1，宁可不记，也不能记到前一任名下
+        // 王位空悬：king 为空，宁可不记，也不能记到前一任名下
         Kingdom kingdom;
         ReignRecord record = ReignKingdom(622, 6221, out kingdom);
-        kingdom.data.kingID = -1L;
+        kingdom.king = null;
         Check(!ChronicleEvents.Register(kingdom, 250, ReignEvent.DISASTER, "大旱，河渠尽涸。"),
             "no reigning king means no chronicle entry");
         Equal(1, record.events.Count, "the ledger is not written when the king is unknown");
 
         // 王位换人但账本还没记到新王：最后一任的 toId 对不上
-        kingdom.data.kingID = 9999L;
+        Actor unknown = Make(9999L, "未入账之王", age: 30);
+        kingdom.king = unknown;
         Check(!ChronicleEvents.Register(kingdom, 250, ReignEvent.DISASTER, "大旱，河渠尽涸。"),
             "a king without a matching record is refused");
         Equal(1, record.events.Count, "the ledger is not written when the record does not match");
@@ -203,12 +230,13 @@ internal static partial class Program
         // 空账本：连 TryGet 都取不到
         Kingdom empty = MakeKingdom(623);
         empty.data.kingID = 6231L;
+        empty.king = Make(6231L, "空账本之王", age: 30);
         Check(!ChronicleEvents.Register(empty, 250, ReignEvent.DISASTER, "大旱，河渠尽涸。"),
             "an empty ledger refuses the entry");
         Check(!ChronicleEvents.HasEvent(empty, 250, ReignEvent.DISASTER), "an empty ledger has no event");
 
         // 空王国 / 空 kind / 空文本：一律 false，且不抛异常
-        Check(!ChronicleEvents.Register(null, 250, ReignEvent.DISASTER, "大旱。"), "null kingdom is refused");
+        Check(!ChronicleEvents.Register((Kingdom)null, 250, ReignEvent.DISASTER, "大旱。"), "null kingdom is refused");
         Check(!ChronicleEvents.Register(kingdom, 250, string.Empty, "大旱。"), "empty kind is refused");
         Check(!ChronicleEvents.Register(kingdom, 250, ReignEvent.DISASTER, string.Empty), "empty text is refused");
         Equal(1, record.events.Count, "refused deliveries never touch the ledger");

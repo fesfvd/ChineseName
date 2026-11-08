@@ -5,6 +5,14 @@
 
 整体状态与接手入口见 `docs/HANDOVER.md`。
 
+## 最新实机反馈（2026-11-07）
+
+- [done] **Q42/Q43 列表输入与滚动条**（D97，待实机）：行内 `TipButton` 的 `EventTrigger` 阻断滚轮/拖动 → 改用不自带 EventTrigger 的 `UiRowTip`；指示条 4px + `ScrollTrack/ScrollThumb/ScrollThumbHover` 三档 token + 20px 整轨命中，点/拖任意位置定位（几何在 `ScrollThumbMath`，推演 30 条）。验收：`CHECKLIST_INGAME.md` §21。
+- [done] **Q48/Q49 家谱平移与亡者导航**（D98，待实机）：家谱改「固定卷首/页脚 + 裁剪 viewport + 可平移谱面」三层，新增 `KinPanInput`/`KinPanRelay`；焦点改账本 ID（死者可切、可看亲属），谱内定位与地图定位分开；新增 `ClanLineageWindow.OpenSnapshot`/`ClanLineageCanvas.ShowSnapshot` 与 `KinRelations.RootAncestor`；`KinFocus` 纯逻辑推演焦点钉。
+- [done] **Q44/Q45/Q46 本纪入口/配色/叙述**（D99，待实机）：每卷 22×22「谱」按钮按 `toId` 开快照宗谱并定位；称谓拆「庙号+谥号+年号」与「姓名」两段分色 + 语义档位（`RowFaint` 新 token）；`ChronicleText.SuccessionNarrative` 只按证据叙述，`LedgerRow.narrative` 与 `detail` 分层，导出并列两节。
+- [done] **Q47 死亡播报与正式称谓**（D100，待实机）：`Kingdom.logKingDead` 前缀冻结死亡年/享年/城/死因并定谥（`FreezeDeath`，幂等），`add` 后置把死者 `unit_id` 写到恰那一条消息；`ChronicleText.DeathSentence` + `StableSeed` 出稳定变体；`ReignTitling.Grant` 对已冻结的死亡不再覆盖；账本 DTO **v8**。
+- [next] **四阶段实机验收**：`docs/CHECKLIST_INGAME.md` §21 逐项走；重点盯 EventSystem 冒泡、中键在卡片上的拖动、Harmony 死亡钩子顺序、读档后死亡句式不变。
+
 ## 已完成
 
 - [done] **C1 父系定姓**：删除一岁 50/50，姓终身不变。
@@ -25,6 +33,22 @@
   王国面板加一行入口，浮层列表 + 导出 txt（D18）。
   - 验收：杀国王/换侄子/换堂亲三种情况，关系词分别给出子、侄、堂兄，且标注断代。
   - 残留：只做了静态校验与 19 条推演用例，未实机验证。
+
+## 继承内核重写（实现主线，验收见方案第 9 节）
+
+- [done] **P0 规则封版**：宪法 v1.5（11.9 改朝 / 11.10 择贤 / 11.11 群雄逐鹿），D71–D73。
+- [done] **P1 KinIndex / 证据层**：children 邻接、出生序、证据分级、epoch、上溯闭包，D75。
+- [done] **P2 纯规则内核**：`SelectKing` / `SelectChief` / `TransitionPolity`，D76。
+- [done] **P3 王位接管**：execute 整体接管 + 两工具适配器 + `setKing` 闸门 + `trySetRoyalClan` 受控 + `reigned_ids` + 群雄逐鹿一次门 + 改朝国号，D79。**待实机：`CHECKLIST_INGAME.md` §9。**
+- [done] **P4 宗祧与分宗**（D80/D81，待实机）：候选池去 `Clan.units`；`Clan.getNextChief` 接入 `SuccessionKernel.SelectChief`；NoChief 摄理；事件脏集 + 每游戏年处理 + 每 20 年维护 + 每族每年最多 1 支；平权女性宗子修正。
+- [done] **P5 账本与视图**（D82，待实机）：DTO v7 事件流（`LawfulAccession` / `DynastyFounded` / `DynastyEnded` / `DynasticSchism` / `SuccessionPending` / `RegencyRecorded` / `ChiefAccession` / `NoChief` / `BranchSplit`）、事务 id、幼主辅政、`reigned_ids` 账本重建、导出事件段。
+- [done] **P6 UI 与性能**（D83，待实机）：`SuccessionPending` 提示、字号 10/8/7/6、家谱裁剪/拖动/焦点钉、本纪右列夹取、Pending 事件重试/每年兜底、N=2000 基准 0.043 ms。
+- [done] **实机反馈轮次 D84–D87**（待实机复验）：本纪注文/年号、核查表去展开与按视口收宽、世系图左键平移/缩卡、失宗保留父宗名、宗祧下一辈同线恢复、家谱→世系图独立开窗、配偶开关、全图排行称谓、开关 ●/○ 选中态。清单见 `CHECKLIST_INGAME.md` §11–§14。
+
+## 内测反馈（D91）
+
+- [done] **F1 反馈闭环工具**：`Tools/scripts/collect-feedback.ps1` 随包以 `反馈收集器/` 分发；`triage-feedback.ps1` 解压后直接跑 `audit-save` / `audit-anomalies` / `audit-world`；可选深测见 `docs/BETA_TASKS.md`。
+- [next] **F2 首轮内测**：群里只发一句「遇到问题双击反馈收集器，把 zip 拖群里」；不派作业、不要求填表。每周收口一次，可选深测不设 KPI。
 
 ## 下一步候选
 
@@ -210,7 +234,10 @@
 - [done] **U50 传承核查世次列（D55）**：`GenerationWidth=30f` 常驻图标之后，`ChronicleText.Volume` 写「一世」，未见记录写「?」。待实机。
 - [x] **U51 家谱改族谱同款并覆盖原版入口**：`KinWindow` 已改用 `ClanLineageNode` 卡片（80×104）、左栏竖排世次、`UiWindow.OpenCardDesign` 设计单位定尺；原版家谱页由 `KinWindow.TakeOver` 接管（D57）。
 - [x] **U52 宗子表排除女性**：`SUCCESSION_SPEC.md` 第三节补「摄理与宗子分开记」；女性由原版回退选出时只写 `DataS.acting_chiefs`（不碰 `last_chief_*` 与宗子流水），历代表排除并重排序号，摄理不触发五服别族（D58）；推演 4 条（`Tools/ledger-sim/ActingChiefCases.cs`）。
-- [ ] **U53 原版事件接管排查**：截图里 `安全模式` 开着，先查是没触发还是触发了没入账。
+- [x] **U53 原版事件接管排查（D94）**：补丁本身已挂接（`[CN_Chronicle] 播报接管已挂接`），但显示开关 `CHRONICLE_TAKEOVER=false`；数据层另有 `kingdom.data.kingID` 只在存档时同步的缺陷——新王即位到下次保存之间的事件全被 `CurrentRecord` 丢弃。save16 实测 73 条王崩/被弑只入账 11 条、`kingdom_new` 0/10。已在 U73 修复。
+- [done] **U73 D94 事件扩充与本纪改版**：当前王改认运行时 `kingdom.king`，死亡/国体/空位三条例外走命名 API；即位瞬间公族播报有界挂起队列；补源头钩子（灾异/宣战/总体战/结盟/散盟/城陷/营建/年度人口饥疫）；补 `ReignTitling` 即位来路、宗室宗子/分宗、空位事件；本纪加固定表头「卷次/君主/先君关系/在位」、先君关系列、年号纪年事件行；导出同步。事件准入按每国每年每 kind 上限。**未实机**：需重启游戏看 `[CN_Chronicle] 事件源头钩子已挂接` 与 §3 清单。
+- [done] **U74 D95 文言播报改模组设置**：`LineageRules.CHRONICLE_TAKEOVER` 改 `public static bool = true`；`default_config.json` 新增「编年与史官 → 历史播报：文言」（`chronicle.takeover`）；`NameModeSettings.Initialize` 读配置、`SetChronicleTakeover(bool)` 运行时切换；简繁各补 2 键。**未实机**：设置项位置/文案、切换即时生效、旧行不改写。
+- [done] **U75 D96 模组更名与署名**：`mod.json` 名称改「中文名宗法制」，署名分层「Inmny（一米，原作）；凸( →_→ )凸（宗法扩展），太一，康康（维护）」，简介写明基于原作二次开发；GUID 仍 `一米_中文名`，配置/存档/下游依赖不动。**未实机**：模组列表新名、作者行、旧配置读取。
 - [撤回] **U54 历代宗子 / 传承核查整屏化（D59，2026-11-06 由 D61 撤回）**：两页从原版 268 宽右栏搬到 720×840 设计单位整屏窗（`ClanChiefsWindow`、`KingdomLedgerWindow`、`UiSeal` 朱印），页签一点即开；数据仍走 `past_chiefs`−`acting_chiefs` 与 `LineageReport`，新增 17 个本地化键。待实机。
 - [x] **U55 传承核查 / 历代宗子退回原版栏内（D61）**：删 `ClanChiefsWindow`、`KingdomLedgerWindow`、`Kit/UiSeal`，页签回调不再开整屏窗（世系图整屏窗保留）；`KingdomLineageTab` 列序改「图标 + 姓名 / 名号(58) / 与前任关系(84)」，`name_x = IconSlot + 2 = 24`，名号依次取谥号→庙号→年号，`RegnalColor` 三档（金 / (0.88,0.80,0.58) / muted），`RowIcon` 四级（开国 / 复辟 / 断代 / 空槽）；删 10 个整屏窗专用本地化键，双语各 145。待实机。
 - [x] **U56 君统不立女：宗祧锚点与城主性别门（D62）**：新增 `Code/Lineage/DynasticAnchor.cs`（`Id/Father/Mother/Partner/Generation` 与 `Choose(provisional, lastKing, lastDynastic)`）和 `DataS.last_dynastic_king/father/mother/partner/generation` 五键；`PatriarchalSystem.ChooseAnchor/ReadAnchor` 让临时法统改从朝代锚点取血亲（摄政者不再当锚），`SeedPrevious` 增锚点分支，`TryPickSeniorClanMember` 补 `SexMatchesLaw`；`KingdomSuccessionPatch.on_set_king` 只在非 Provisional 且合于法度时更新宗祧锚点；`ExtinctionFinder.PreferLawfulSex` 让城主层先取合法度性别，为空则原样回退。推演 795 通过。待实机。
@@ -235,4 +262,4 @@
 - [x] **U71 P1 KinIndex 与证据层（D75）**：新增 `Code/Lineage/KinIndex.cs`（纯 C#）——children 邻接（父系只 `father`、母系只 `mother`、平权并集）、出生序 1 基、证据四级（`Conflicted` / `Unknown` / `Confirmed` / `Estimated`）、`parent_epoch` / `alive_epoch`、上溯闭包（FIFO 64）；`KinGraph` 加 `Revision`（`Set` 比 `SameNode`，同内容重写不推版本），`KinIndex.For` 按版本缓存、`GenealogyArchive.Repository` 不再每次 new；`GenealogyRepository` 重写为走索引 + `Normalize` 逐段校验路径。新增 `Tools/sim/KinIndexSim.cs` 41 条断言，推演 800 → 841；架构白名单加入 `KinIndex.cs`。规则与接管点未动，回滚只需把 `Repository` 改回 `new`。待实机。
 - [x] **U72 P2 纯规则内核（D76）**：新增 `Code/Lineage/SuccessionKernelTypes.cs`（请求/候选/决策 DTO，含 `PathConsort`/`PathBirthOrder` 与 `NextPolity`）与 `Code/Lineage/SuccessionKernel.cs`（684 行纯函数）——`SelectKing`（王位 1–7 档严格映射、嫡庶与房秩沿路径逐层比、幼主只作平票键、`reigned_ids` 一生一次、血亲为空后群雄逐鹿→领主→择贤→Pending 四步不可换）、`SelectChief`（只纵向、不认兄终弟及、女性只 Acting/Vacant）、`TransitionPolity`（不追认太祖）、`SexAllowed`、`SageScore`。24 组推演用例，推演 841→**880**；架构白名单与 `SuccessionSim.csproj` 已接线。**未接 Harmony、生产行为不变**。待 P3 接管。
 
-最新全量（2026-11-07，D76）：build 0 error / 0 warning（整树口径）；推演 **880 通过 / 0 失败**；账本 **64 用例 / 1468 断言 / 0 失败**；资源 **451 词库** / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **149** 键。D76 只加纯规则层与推演，接管点与生产行为未改；未运行游戏（须重启才重编 DLL）。
+最新全量（2026-11-08，D79–D101 检查点提交前复跑）：build 0 error / 0 warning（整树口径）；推演 **1038 通过 / 0 失败**；账本 **84 用例 / 1666 断言 / 0 失败**；资源 **451 词库** / 42 文件 / 604 生成器；架构 0 违例；双语 ch、cz 各 **168** 键；内核基准 2000 候选 **0.043 ms/次**。P0–P6、D84–D88 反馈修正、外部审查 D89 与传承核查重排 D90、长列表滚动 D92、历代宗子与大宗小宗 D93、事件扩充与本纪改版 D94、文言播报模组设置 D95、更名与署名 D96、Q42–Q49 四阶段（D97–D100）与本纪卷面收束 D101 全部落地，**统一待实机验收**；按 `CHECKLIST_INGAME.md` §1–§21 走（重启才重编 DLL）。

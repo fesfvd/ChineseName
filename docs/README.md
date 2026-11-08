@@ -13,6 +13,8 @@
 | 实现主线 | `WorldBox「一米_中文名」宗法  继承内核重写方案.md` | P0–P6 分期、Kernel 接口、KinIndex 字段、接管点、迁移与风险。 |
 | 规格 | `SUCCESSION_SPEC.md`、`CLAN_SPEC.md` | 继承与氏族的规格对照（候选池口径已按 v1.5 改）。 |
 | 专题 | `CHRONICLE_DATA.md`（编年数据）、`UI_DESIGN_SYSTEM.md`（UI 设计系统） | 单点说明，非规则。 |
+| 实施计划 | `superpowers/plans/2026-11-07-chronicle-kin-window-feedback.md` | Q42–Q49 根因、四阶段修复与测试/实机验收。 |
+| 内测 | `BETA_FEEDBACK.md`、`BETA_TASKS.md` | 零提问双击收集、维护者分诊、可选深测清单。 |
 | 历史 | `archive/` | 已归档，**不要据此实现**；每份文件头有横幅。 |
 
 ## archive 里有什么

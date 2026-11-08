@@ -15,8 +15,10 @@ namespace Chinese_Name.ui
     /// 右上性别徽记、姓名/生卒/身份三行；左侧一列竖排世次（曾祖/祖父/父/本世/子女）。
     /// 上一版是 430 宽的定尺小窗 + 36 高的扁卡片，与族谱完全两个面孔，用户要求「改族谱同款」。
     ///
-    /// 尺寸按 1180×880 的设计单位给（UiWindow.OpenCardDesign），屏小整体等比缩，不裁行不压字。
-    /// 七成以上代码不在本文件：卡片本身复用了 ClanLineageNode，配色与连线沿用 ClanPanelUi。
+    /// Q48/Q49（2026-11-07）：窗口改成三层——卷首/页脚固定在 Content 上，中间是带 RectMask2D
+    /// 的 viewport，谱面（卡片、连线、层标签）放在可平移的 content 根里。
+    /// 手势由 <see cref="KinPanInput"/> 接中键/单指拖动；卡片上的手势经 <see cref="KinPanRelay"/> 转发。
+    /// 焦点也从 Actor 改成账本 ID：死者照样能在谱内切换、查看亲属，只有「地图定位」明确不可用。
     /// </summary>
     internal sealed class KinWindow : MonoBehaviour
     {
@@ -27,13 +29,13 @@ namespace Chinese_Name.ui
         /// 卡片整体缩到 0.85（Q16/Q22）：范围是「上下两代」不能砍，能动的只有尺寸。
         /// ClanLineageNode 原生 80×104，按 0.85 缩放后 68×88.4，五排也塞得进 880 高。
         /// </summary>
-        private const float NodeScale = 0.85f;
+        private const float NodeScale = 0.78f;
 
         private const float CardWidth = 80f * NodeScale;
         private const float CardHeight = 104f * NodeScale;
         private const float CardGap = 12f;
         private const float CoupleGap = 14f;
-        private const float RowStride = 118f;
+        private const float RowStride = 108f;
         private const float RailWidth = 40f;
         private const float HeaderHeight = 76f;
         private const float FooterHeight = 60f;
@@ -47,13 +49,30 @@ namespace Chinese_Name.ui
         private static bool _prefabLoaded;
 
         private UiWindow _window;
-        private Actor _actor;
+        private Actor _actor;          // 谱焦点对应的活 Actor；死者为 null
         private ScrollWindow _owner;
-        private RectTransform _root;
+        private RectTransform _fixed;     // 卷首与页脚的固定层
+        private RectTransform _viewport;  // 裁切 + 手势层
+        private RectTransform _root;      // 可平移的谱面
+        private KinPanInput _pan;
         private float _width;
         private float _height;
+        private float _viewportHeight;
         private Text _note;
         private KinTree _tree;
+
+        // 谱焦点：账本里的 ID，死者也能是焦点。UI 的其余部分不再要求这个 ID 有活 Actor。
+        private long _focusId = -1L;
+
+        // 打开时人物面板选中的是谁，关窗时用来记「这个人别再自动弹」。
+        private long _panelId = -1L;
+
+        /// <summary>
+        /// 卡片点击后的焦点钉：家谱可以暂时看别人，但人物面板的选中项没变。
+        /// 不钉住的话 Update() 下一帧就把焦点弹回原选中者（Q38）。
+        /// 用户真的在面板里换了人（selected_id 变化）时解除。
+        /// </summary>
+        private long _pinnedId = -1L;
 
         internal static bool IsOpen { get { return _instance != null; } }
 
@@ -66,31 +85,38 @@ namespace Chinese_Name.ui
         internal static void Open(Actor pActor, Transform pAnchor)
         {
             if (pActor == null || pActor.data == null || pAnchor == null) return;
+
+            long id = pActor.data.id;
+
             if (_instance != null)
             {
                 // 同一个人重开（页签切回来）只刷新；换人则连锚点一起换，
                 // 否则窗还挂在上一张人物面板上，关掉时把旧面板一起带走。
                 _instance._owner = pAnchor.GetComponentInParent<ScrollWindow>();
-                _instance.Rebind(pActor);
+                _instance._panelId = id;
+                _instance.ShowFocus(id, pActor);
                 return;
             }
 
-            KinTree tree = BuildTree(pActor);
-            UiWindow window = UiWindow.OpenCardDesign(pAnchor, Title(pActor), DesignWidth, Measure(tree),
+            try { LineageLedger.CaptureKin(pActor); }
+            catch (Exception e) { Debug.LogWarning("[CN_Lineage] 家谱取谱系失败：" + e); }
+
+            KinTree tree = BuildTree(id, LoverOf(pActor));
+            UiWindow window = UiWindow.OpenCardDesign(pAnchor, Title(tree), DesignWidth, Measure(tree),
                 delegate { _instance = null; });
             if (window == null) return;
 
             KinWindow shell = window.gameObject.AddComponent<KinWindow>();
             shell._window = window;
-            shell._actor = pActor;
+            shell._panelId = id;
             shell._owner = pAnchor.GetComponentInParent<ScrollWindow>();
-            shell._root = window.Content;
             shell._width = window.ContentWidth;
             shell._height = window.ContentHeight;
-            shell._tree = tree;
             _instance = shell;
             _dismissedId = -1L;
-            shell.Render();
+
+            shell.BuildStage();
+            shell.ShowFocus(id, pActor);
         }
 
         /// <summary>
@@ -103,8 +129,7 @@ namespace Chinese_Name.ui
             KinWindow shell = _instance;
             _instance = null;
             if (shell == null) return;
-            if (pRemember && shell._actor != null && shell._actor.data != null)
-                _dismissedId = shell._actor.data.id;
+            if (pRemember && shell._panelId >= 0L) _dismissedId = shell._panelId;
             if (shell._window != null) shell._window.Close();
             else Destroy(shell.gameObject);
         }
@@ -122,15 +147,18 @@ namespace Chinese_Name.ui
             Open(actor, pPage);
         }
 
-        private static KinTree BuildTree(Actor pActor)
+        /// <summary>按账本 ID 建树：不要求活 Actor，死者同样有姓名、生卒与亲属。</summary>
+        private static KinTree BuildTree(long pId, long pLoverId)
         {
-            try { LineageLedger.CaptureLivingActors(); }
-            catch (Exception e) { Debug.LogWarning("[CN_Lineage] 家谱取谱系失败：" + e); }
+            if (pId < 0L) return new KinTree();
+            return KinRelations.Of(LineageLedger.Graph, pId, pLoverId);
+        }
 
-            long id = pActor == null || pActor.data == null ? -1L : pActor.data.id;
-            long lover = pActor != null && pActor.lover != null && pActor.lover.data != null
-                ? pActor.lover.data.id : -1L;
-            return KinRelations.Of(LineageLedger.Graph, id, lover);
+        private static long LoverOf(Actor pActor)
+        {
+            return pActor != null && pActor.lover != null && pActor.lover.data != null
+                ? pActor.lover.data.id
+                : -1L;
         }
 
         /// <summary>整窗高度 = 卷首 + 各行 + 页脚；行数固定，不靠布局组推。</summary>
@@ -139,36 +167,84 @@ namespace Chinese_Name.ui
             int rows = 1;
             if (pTree != null && pTree.self.known)
             {
-                rows = Mathf.Max(1, pTree.line == null ? 0 : pTree.line.Length) + 1;
+                // 没有祖先就不占一行（旧版为「上三代失载」留了一整行，窗口白高一大截）。
+                int ancestors = pTree.line == null ? 0 : pTree.line.Length;
+                rows = ancestors + 1;
                 if (pTree.children != null && pTree.children.Count > 0) rows += 1;
             }
 
             // 上限必须 ≤ 880 的设计基准：量出来比基准还高，OpenCardDesign 的缩放就会溢出屏幕（Q10）。
             float height = HeaderHeight + rows * RowStride + FooterHeight + 8f;
-            return Mathf.Clamp(height, 460f, 860f);
+            return Mathf.Clamp(height, 360f, 860f);
         }
 
-        private static string Title(Actor pActor)
+        private static string Title(KinTree pTree)
         {
-            string name = pActor == null || pActor.data == null ? string.Empty : pActor.data.name;
+            string name = pTree != null && pTree.self.known ? pTree.self.name : string.Empty;
             if (string.IsNullOrEmpty(name)) name = "?";
             return name + " · " + L("cn_kin_title", "家谱");
         }
 
-        private void Rebind(Actor pActor)
+        /// <summary>
+        /// 建三层骨架：固定层（卷首/页脚）、裁切手势层、可平移谱面。
+        /// 只对 <c>_window.Content</c> 加 RectMask2D 是不够的——那样所有东西都会被一起裁，
+        /// 按钮也会跟着谱面漂走（Q48）。
+        /// </summary>
+        private void BuildStage()
         {
-            _actor = pActor;
-            if (_window != null) _window.SetTitle(Title(pActor));
+            _fixed = _window.Content;
+
+            GameObject stage = new GameObject("cn_kin_stage", typeof(RectTransform));
+            stage.transform.SetParent(_fixed, false);
+            RectTransform stageRect = stage.transform as RectTransform;
+            UiKit.TopLeft(stageRect, 0f, 0f, _width, _height);
+
+            _viewportHeight = Mathf.Max(80f, _height - HeaderHeight - FooterHeight);
+
+            GameObject viewport = new GameObject("cn_kin_viewport", typeof(RectTransform),
+                typeof(Image), typeof(RectMask2D));
+            viewport.transform.SetParent(_fixed, false);
+            _viewport = viewport.transform as RectTransform;
+            UiKit.TopLeft(_viewport, 0f, HeaderHeight, _width, _viewportHeight);
+
+            Image background = viewport.GetComponent<Image>();
+            // 近乎透明，只为接手势：空白处也要能中键拖动。
+            background.color = new Color(0f, 0f, 0f, 0.10f);
+            background.raycastTarget = true;
+
+            GameObject content = new GameObject("cn_kin_content", typeof(RectTransform));
+            content.transform.SetParent(viewport.transform, false);
+            _root = content.transform as RectTransform;
+            UiKit.TopLeft(_root, 0f, 0f, _width, _viewportHeight);
+
+            _pan = viewport.AddComponent<KinPanInput>();
+            _pan.viewport = _viewport;
+            _pan.content = _root;
+
+            // 固定层压在 viewport 之后建：页脚按钮与提示必须盖在谱面上，不被卡片吃掉点击。
+            stageRect.SetAsLastSibling();
+            _fixed = stageRect;
+        }
+
+        /// <summary>把焦点换成 pId 并重画（不要求活 Actor）。</summary>
+        private void ShowFocus(long pId, Actor pLive)
+        {
+            _focusId = pId;
+            _actor = pLive;
+            _tree = BuildTree(pId, LoverOf(pLive));
+            if (_window != null) _window.SetTitle(Title(_tree));
             gameObject.SetActive(true);
             transform.SetAsLastSibling();
-            _tree = BuildTree(pActor);
             Render();
+            if (_pan != null) _pan.ResetPan();
+            Say(string.Empty);
         }
 
         private void Render()
         {
-            if (_root == null) return;
+            if (_root == null || _fixed == null) return;
             UiKit.Clear(_root);
+            UiKit.Clear(_fixed);
             _note = null;
 
             KinTree tree = _tree;
@@ -176,7 +252,7 @@ namespace Chinese_Name.ui
             {
                 BuildHeader(tree);
                 BuildEmpty();
-                BuildFooter(-1L, string.Empty);
+                BuildFooter(_focusId, string.Empty);
                 return;
             }
 
@@ -192,21 +268,18 @@ namespace Chinese_Name.ui
             int sibCount = tree.siblings == null ? 0 : Mathf.Min(MaxSiblings, tree.siblings.Count);
             int kidCount = tree.children == null ? 0 : Mathf.Min(MaxChildren, tree.children.Count);
 
-            // 行距不是常量：窗高由内容定、可用的设计高度又随缩放变（标题条是屏幕像素），
-            // 所以把行距摊满剩余高度，卡片 104 高、行距夹在 130..170 之间。
-            int rows = Mathf.Max(1, n) + 1 + (kidCount > 0 ? 1 : 0);
-            float stride = Mathf.Clamp((_height - HeaderHeight - FooterHeight) / rows, 104f, 150f);
+            // 行距不是常量：可用的设计高度随缩放变（标题条是屏幕像素），
+            // 所以把行距摊满视口，卡片 104 高、行距夹在卡片高 + 4 与 150 之间。
+            int rows = n + 1 + (kidCount > 0 ? 1 : 0);
+            // Q37：下限不能高于卡片实际高度太多，否则小屏上「按比例摊」的结论被 104 硬拉高，
+            // 最后一行卡片会越过框底。裁剪是兜底，这里先把能算对的算对。
+            float stride = Mathf.Clamp(_viewportHeight / Mathf.Max(1, rows),
+                CardHeight + 4f, 150f);
 
-            float cur = HeaderHeight;
+            // 谱面坐标从 viewport 顶算起（卷首已经在固定层里，不再占谱面的第一段）。
+            float cur = 0f;
             float[] ancY = new float[Mathf.Max(1, n)];
-            if (n == 0)
-            {
-                RowLabel(L("cn_kin_ancestors", "上三代"), cur);
-                UiKit.TextAt(_root, L("cn_kin_no_ancestors", "上三代失载：谱系自本世起"), UiPalette.NoteSize,
-                    TextAnchor.MiddleLeft, UiPalette.Muted, areaLeft + 6f, cur + 44f, W - areaLeft - 12f, 16f);
-                cur += stride;
-            }
-            else
+            if (n > 0)
             {
                 for (int i = 0; i < n; i++)
                 {
@@ -215,6 +288,7 @@ namespace Chinese_Name.ui
                 }
                 cur += n * stride;
             }
+            // n == 0 时「上三代失载」写在卷首副行（BuildHeader），不再单独占一行。
 
             float selfY = cur;
             RowLabel(LineageTerms.Self, selfY);
@@ -348,18 +422,18 @@ namespace Chinese_Name.ui
         private void BuildHeader(KinTree pTree)
         {
             bool known = pTree != null && pTree.self.known;
-            string name = known ? pTree.self.name : (_actor == null || _actor.data == null ? "?" : _actor.data.name);
+            string name = known ? pTree.self.name : "?";
 
             string clan = _actor != null && _actor.hasClan() && _actor.clan != null ? _actor.clan.name : string.Empty;
             string years = known ? KinRelations.Years(pTree.self) : string.Empty;
             string sub = string.IsNullOrEmpty(clan) ? years : (string.IsNullOrEmpty(years) ? clan : clan + " · " + years);
 
-            UiKit.TextAt(_root, name, UiPalette.TitleSize + 6, TextAnchor.MiddleLeft, UiPalette.Gold,
+            UiKit.TextAt(_fixed, name, UiPalette.TitleSize + 4, TextAnchor.MiddleLeft, UiPalette.Gold,
                 RailWidth + 2f, 0f, _width - RailWidth - 120f, 26f);
 
             if (sub.Length > 0)
             {
-                UiKit.TextAt(_root, sub, UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Muted,
+                UiKit.TextAt(_fixed, sub, UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Muted,
                     RailWidth + 2f, 27f, _width - RailWidth - 120f, 16f);
             }
 
@@ -368,16 +442,20 @@ namespace Chinese_Name.ui
                 : string.Empty;
             if (generation.Length > 0)
             {
-                UiKit.TextAt(_root, generation, UiPalette.DetailSize, TextAnchor.MiddleRight, UiPalette.Muted,
+                UiKit.TextAt(_fixed, generation, UiPalette.DetailSize, TextAnchor.MiddleRight, UiPalette.Muted,
                     _width - 124f, 6f, 118f, 18f);
             }
 
-            UiKit.Hairline(_root, 2f, 48f, _width - 4f, UiPalette.Rule);
+            UiKit.Hairline(_fixed, 2f, 48f, _width - 4f, UiPalette.Rule);
 
             string parents = ParentsLine(pTree);
+            if (parents.Length == 0 && (pTree == null || pTree.line == null || pTree.line.Length == 0))
+            {
+                parents = L("cn_kin_no_ancestors", "上三代失载：谱系自本世起");
+            }
             if (parents.Length > 0)
             {
-                UiKit.TextAt(_root, parents, UiPalette.NoteSize, TextAnchor.MiddleLeft,
+                UiKit.TextAt(_fixed, parents, UiPalette.NoteSize, TextAnchor.MiddleLeft,
                     UiPalette.Muted, RailWidth + 2f, 52f, _width - RailWidth - 8f, 18f);
             }
         }
@@ -435,8 +513,9 @@ namespace Chinese_Name.ui
 
         private void BuildEmpty()
         {
-            UiKit.TextAt(_root, L("cn_kin_empty", "谱系里还没有这个人：他出生时账本未开，或来自旧存档"),
-                UiPalette.BodySize, TextAnchor.MiddleCenter, UiPalette.Muted, 2f, 150f, _width - 4f, 40f);
+            UiKit.TextAt(_fixed, L("cn_kin_empty", "谱系里还没有这个人：他出生时账本未开，或来自旧存档"),
+                UiPalette.BodySize, TextAnchor.MiddleCenter, UiPalette.Muted, 2f, HeaderHeight + 40f,
+                _width - 4f, 40f);
         }
 
         private void BuildFooter(long pId, string pHidden)
@@ -445,17 +524,18 @@ namespace Chinese_Name.ui
 
             if (!string.IsNullOrEmpty(pHidden))
             {
-                UiKit.TextAt(_root, pHidden, UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Hint,
+                UiKit.TextAt(_fixed, pHidden, UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Hint,
                     2f, y - 18f, _width - 4f, 14f);
             }
 
-            UiKit.Plate(_root, "cn_kin_lineage", L("cn_kin_open_lineage", "打开整屏世系图"), 2f, y, 150f, 26f,
+            UiKit.Plate(_fixed, "cn_kin_lineage", L("cn_kin_open_lineage", "打开整屏世系图"), 2f, y, 150f, 26f,
                 delegate { OpenLineage(pId); }, UiPalette.Text, UiPalette.BodySize);
-            UiKit.Plate(_root, "cn_kin_locate", L("cn_kin_locate", "定位此人"), _width - 116f, y, 112f, 26f,
-                delegate { Locate(pId); }, UiPalette.Text, UiPalette.BodySize);
+            UiKit.Plate(_fixed, "cn_kin_locate", L("cn_kin_locate", "地图定位"), _width - 116f, y, 112f, 26f,
+                delegate { LocateOnMap(pId); }, UiPalette.Text, UiPalette.BodySize);
 
-            _note = UiKit.TextAt(_root, string.Empty, UiPalette.NoteSize, TextAnchor.MiddleLeft,
-                UiPalette.Hint, 2f, y - 34f, _width - 4f, 14f);
+            _note = UiKit.TextAt(_fixed, string.Empty, UiPalette.NoteSize, TextAnchor.MiddleLeft,
+                UiPalette.Muted, 2f, y - 34f, _width - 4f, 14f);
+            Say(string.Empty);
         }
 
         /// <summary>
@@ -474,11 +554,15 @@ namespace Chinese_Name.ui
                 identity = string.IsNullOrEmpty(identity) ? generation : identity + " · " + generation;
             }
 
-            // 点卡片＝把焦點换成这个人（重画家谱），不再直接跳整屏世系图（Q14：
+            // 点卡片＝把焦点换成这个人（重画家谱），不再直接跳整屏世系图（Q14：
             // 想看兄弟的父母子女，一点就被甩进大谱里，回不来）。整屏入口留在页脚。
             node.Bind(pPerson.id, ClanLineageCanvas.Live(pPerson.id), pPerson.name, KinRelations.Years(pPerson),
                 identity, pPerson.female, FocusOn, pSibling);
             node.Position(new Vector2(pX + CardWidth * 0.5f, pY + CardHeight * 0.5f), NodeScale, pFocus);
+
+            // 卡片自带原版 TipButton 的 EventTrigger，会把拖拽吃掉：补一个同物体的转发，
+            // 中键/按住拖动从卡片上起手也能平移谱面（Q48）。
+            if (_pan != null) KinPanRelay.Attach(node.Hit, _pan);
         }
 
         private static UiUnitAvatarElement AvatarPrefab()
@@ -502,46 +586,68 @@ namespace Chinese_Name.ui
             UiKit.TopLeft(go.transform as RectTransform, pX, pY, Mathf.Max(1f, pWidth), Mathf.Max(1f, pHeight));
         }
 
-        /// <summary>把家谱的焦点换成 pId（卡片点击）。亡者无法成为焦点，只在页脚提示。</summary>
+        /// <summary>
+        /// 谱内切换焦点（卡片单击）。死者同样能切——只看账本图里有没有这个人，
+        /// 不看地图上还有没有活 Actor（Q49）。缺失档案与「已不在世」是两回事，提示分开。
+        /// </summary>
         private void FocusOn(long pId)
         {
-            if (_actor != null && _actor.data != null && _actor.data.id == pId)
+            if (pId < 0L) return;
+            if (_pan != null && _pan.ShouldSuppressClick) return;
+            if (pId == _focusId)
             {
                 Say(string.Empty);
                 return;
             }
 
-            Actor actor = ClanLineageCanvas.Live(pId);
-            if (actor == null || actor.data == null)
+            KinNode node;
+            if (!LineageLedger.Graph.TryGet(pId, out node))
             {
-                Say(L("cn_kin_gone", "此人已不在世，无法在地图上定位"));
+                Say(L("cn_kin_missing", "谱系档案缺失：未记录此人"));
                 return;
             }
 
             Say(string.Empty);
-            Rebind(actor);
+            ShowFocus(pId, ClanLineageCanvas.Live(pId));
+
+            // 钉住新焦点：人物面板的 SelectedUnit 仍是原来那个人，Update 不能把人弹回去。
+            _pinnedId = pId;
         }
 
+        /// <summary>整屏世系图入口：活着且有族就走氏族谱，死者/无族走账本快照（不伪造 Clan）。</summary>
         private void OpenLineage(long pId)
         {
+            if (pId < 0L) return;
+
+            Transform anchor = _owner != null ? _owner.transform : transform;
             Actor actor = ClanLineageCanvas.Live(pId);
             Clan clan = actor != null && actor.hasClan() ? actor.clan : null;
-            if (clan == null || clan.data == null)
+            if (clan != null && clan.data != null)
             {
-                Say(L("cn_kin_no_clan", "此人不在任何氏族，世系图无从展开"));
+                Close(false);
+                // 家谱是从人物面板独立打开的：不跟氏族页签的选中族联动，否则下一帧就会被关掉。
+                ClanLineageWindow.Open(clan, anchor, OpenActor, pId, false);
                 return;
             }
 
-            Transform anchor = _owner != null ? _owner.transform : transform;
+            KinGraph graph = LineageLedger.Graph;
+            long founder = KinRelations.RootAncestor(graph, pId);
+            if (graph == null || founder < 0L || !graph.TryGet(founder, out _))
+            {
+                Say(L("cn_kin_missing", "谱系档案缺失：未记录此人"));
+                return;
+            }
+
             Close(false);
-            ClanLineageWindow.Open(clan, anchor, OpenActor, pId);
+            ClanLineageWindow.OpenSnapshot(graph, founder, null, pId, anchor, OpenActor);
         }
 
-        private void Locate(long pId)
+        /// <summary>地图定位：只对活着的 Actor 有效，死者明确不可用，但家谱窗保持打开。</summary>
+        private void LocateOnMap(long pId)
         {
             if (ClanLineageCanvas.Live(pId) == null)
             {
-                Say(L("cn_kin_gone", "此人已不在世，无法在地图上定位"));
+                Say(L("cn_kin_gone_map", "此人只能在宗谱中查看，无法定位到地图"));
                 return;
             }
 
@@ -562,7 +668,15 @@ namespace Chinese_Name.ui
         private void Say(string pText)
         {
             if (_note == null) return;
-            _note.text = pText ?? string.Empty;
+            if (string.IsNullOrEmpty(pText))
+            {
+                _note.text = L("cn_kin_pan_hint", "中键拖动谱面 · 单击卡片换焦点");
+                _note.color = UiPalette.Muted;
+                return;
+            }
+
+            _note.text = pText;
+            _note.color = UiPalette.Hint;
         }
 
         /// <summary>
@@ -571,6 +685,7 @@ namespace Chinese_Name.ui
         /// 以前是「选中项一变就关窗」：原版人物面板是池化的，showContent 有可能在
         /// SelectedUnit 换人之前就跑到我们的后置，于是 TakeOver 拿到的还是上一个人，
         /// 窗就停在上一个人的家谱上（Q11）。现在改成换人即重绑，两条时序都能收敛。
+        /// 焦点钉住时（卡片点开的人）只在面板真的换人才解除，死者没有 Actor 也不会被弹回去（Q38/Q49）。
         /// </summary>
         private void Update()
         {
@@ -582,6 +697,7 @@ namespace Chinese_Name.ui
                 // 换了人，「别再自动弹」的标记就失效：回到旧人时应当能再打开。
                 _last_selected = selected_id;
                 _dismissedId = -1L;
+                _pinnedId = -1L;
             }
 
             if (selected == null || selected.data == null)
@@ -590,10 +706,19 @@ namespace Chinese_Name.ui
                 return;
             }
 
-            if (selected == _actor) return;
+            _panelId = selected_id;
 
-            // 人物面板在同一扇窗里换了人：把这扇家谱换成新人的。
-            Rebind(selected);
+            // 卡片点击钉住的焦点优先：面板选中项没变时，不把家谱弹回原人（Q38/Q49）。
+            // 规则抽成纯函数 KinFocus，推演里逐条断言过。
+            long next = KinFocus.Resolve(_last_selected, selected_id, _pinnedId, _focusId);
+            if (next == _focusId)
+            {
+                if (selected_id == _focusId) _actor = selected;
+                return;
+            }
+
+            // 人物面板在同一扇窗里换了人：把这扇家谱换成新人的（死者只从账本取）。
+            ShowFocus(next, next == selected_id ? selected : ClanLineageCanvas.Live(next));
         }
 
         private static string L(string pKey, string pFallback)

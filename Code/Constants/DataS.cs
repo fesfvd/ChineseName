@@ -83,4 +83,21 @@ public static class DataS
     public const string last_dynastic_mother = "chinese_last_dynastic_mother";
     public const string last_dynastic_partner = "chinese_last_dynastic_partner";
     public const string last_dynastic_generation = "chinese_last_dynastic_generation";
+
+    // 宗法（P3）：一生一次即位。格式 "id;id;..."，按国累积，事务提交时追加；
+    // 正常 Dynastic 继位与改朝新太祖都计入，读档恢复与群雄逐鹿不计。
+    public const string reigned_ids = "chinese_reigned_ids";
+
+    // 宗法（P3）：群雄逐鹿「一次门」。记本轮继承已为哪个前任掷过骰（前任 id），
+    // 未掷为 -1；立君成功后清回 -1。持久化保证读档前后同一份历史（宪法 11.11.3c）。
+    public const string schism_rolled_for = "chinese_schism_rolled_for";
+
+    // 宗支（P4/P6）：分宗时抄下父宗名。父宗灭绝后 clan 对象没了，
+    // 但「从哪一支分出来」必须还看得见（2026-11-07 用户反馈）。
+    public const string parent_clan_name = "chinese_parent_clan_name";
+
+    // 宗法（P5）：幼主辅政记录。只作记录，不改变法统与行政权（宪法 11.9.1(3)）。
+    public const string regent_id = "chinese_regent_id";
+    public const string regent_kind = "chinese_regent_kind";
+    public const string regent_reason = "chinese_regent_reason";
 }

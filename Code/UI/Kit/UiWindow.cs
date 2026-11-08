@@ -147,20 +147,33 @@ namespace Chinese_Name.ui.kit
 
             float frameWidth;
             float frameHeight;
+            float availableWidth = Mathf.Max(240f, canvasWidth - Edge * 2f);
+            float availableHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
             if (_designUnits)
             {
                 // 设计单位定尺窗（人物家谱）：尺寸照 1180×880 的样稿给，整块窗等比缩放。
-                float fit = Mathf.Min(1f, Mathf.Min((canvasWidth - Edge * 2f) / Mathf.Max(1f, _fixedWidth),
-                                                   (canvasHeight - Edge * 2f) / Mathf.Max(1f, _fixedHeight)));
+                float fit = Mathf.Min(1f, Mathf.Min(availableWidth / Mathf.Max(1f, _fixedWidth),
+                                                   availableHeight / Mathf.Max(1f, _fixedHeight)));
                 designScale = Mathf.Clamp(designScale * fit, 0.35f, 2f);
+
+                // Q39：不管 fit 怎么算，框面最终都必须落在画布内。之前只夹了系数，
+                // 极端宽高比下 frame 仍可能比画布宽，最右一列（在位年数）被画到屏幕外。
+                frameWidth = Mathf.Min(availableWidth, Mathf.Max(240f, _fixedWidth * designScale));
+                frameHeight = Mathf.Min(availableHeight, Mathf.Max(220f, _fixedHeight * designScale));
+
+                // 框被画布夹小后，内容系数跟着收，保证 960 设计宽仍完整落在框内。
+                float widthScale = frameWidth / Mathf.Max(1f, _fixedWidth);
+                float heightScale = frameHeight / Mathf.Max(1f, _fixedHeight);
+                designScale = Mathf.Clamp(Mathf.Min(designScale, Mathf.Min(widthScale, heightScale)),
+                    0.35f, 2f);
                 frameWidth = Mathf.Max(240f, _fixedWidth * designScale);
                 frameHeight = Mathf.Max(220f, _fixedHeight * designScale);
             }
             else if (_fixedWidth > 0f || _fixedHeight > 0f)
             {
                 // 定尺窗（屏幕单位）：尺寸由内容算，只夹在画布内。
-                frameWidth = Mathf.Max(240f, canvasWidth - Edge * 2f);
-                frameHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
+                frameWidth = availableWidth;
+                frameHeight = availableHeight;
                 if (_fixedWidth > 0f) frameWidth = Mathf.Min(frameWidth, Mathf.Max(240f, _fixedWidth));
                 if (_fixedHeight > 0f) frameHeight = Mathf.Min(frameHeight, Mathf.Max(220f, _fixedHeight));
                 designScale = UiDesign.ScaleByHeight(frameHeight);
@@ -169,8 +182,8 @@ namespace Chinese_Name.ui.kit
             {
                 // 整屏浮层：铺满画布（用户 2026-11-06 要求）。
                 // 上一版收成 1180:880 留黑边，世系图那种大谱被压成一小块，还不如铺满。
-                frameWidth = Mathf.Max(240f, canvasWidth - Edge * 2f);
-                frameHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
+                frameWidth = availableWidth;
+                frameHeight = availableHeight;
             }
 
             DesignScale = designScale;
@@ -249,6 +262,8 @@ namespace Chinese_Name.ui.kit
             Image plateImage = plate.GetComponent<Image>();
             plateImage.color = new Color(0.10f, 0.09f, 0.07f, 0.96f);
             // 标题牌兼作拖动把手（Q13）：Attach 会把 raycastTarget 打开，否则收不到拖拽事件。
+            // 不要再给整个框面挂拖动：用户要拖的是里面的内容（世系图平移），
+            // 框面吃走拖拽后，拖哪里都是窗口在动（2026-11-07 反馈）。
             UiDrag.Attach(plateImage, _frame);
             UiKit.Hairline(plate.transform, 0f, 0f, plateWidth, UiPalette.Rule);
             UiKit.Hairline(plate.transform, 0f, 21f, plateWidth, UiPalette.Rule);

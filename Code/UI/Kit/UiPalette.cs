@@ -29,11 +29,20 @@ internal static class UiPalette
     /// <summary>斑马纹深档（奇数行）。</summary>
     internal static readonly Color Row = new Color(0f, 0f, 0f, 0.28f);
 
+    /// <summary>更淡的一档行底：本纪的卷行要能整卷连读，不能像表格那样强斑马纹。</summary>
+    internal static readonly Color RowFaint = new Color(0f, 0f, 0f, 0.14f);
+
     /// <summary>
     /// 斑马纹浅档（偶数行）。原版 KeyValueField 是深浅两档**都可见**的底；
     /// 之前浅档直接用 transparent，整张表看上去是一块平底（Q27）。
     /// </summary>
     internal static readonly Color RowAlt = new Color(0f, 0f, 0f, 0.12f);
+
+    // 原版 KeyValueField 的三种底色（A 级证据：KeyValueField.cs 的 odd_color /
+    // even_color / highlight_color）。自绘表格直接沿用，避免看起来像外部插件。
+    internal static readonly Color TableRow = new Color(0.165f, 0.173f, 0.149f, 1f);      // #2A2C26
+    internal static readonly Color TableRowAlt = new Color(0.188f, 0.196f, 0.169f, 1f);   // #30322B
+    internal static readonly Color TableHover = new Color(0.227f, 0.235f, 0.212f, 1f);    // #3A3C36
 
     /// <summary>漆底：按钮、卡片、页签的常态。</summary>
     internal static readonly Color Lacquer = new Color(0.13f, 0.115f, 0.09f, 0.92f);
@@ -56,10 +65,25 @@ internal static class UiPalette
     /// <summary>引子文字：卡片右下角「点此展卷」这类提示，比正文暗、比灰字暖。</summary>
     internal static readonly Color Hint = new Color(0.88f, 0.74f, 0.48f, 0.88f);
 
+    // 滚动指示条（Q43）：原来是裸的 alpha 0.22 白，压在深底上几乎看不见，也没有悬停反馈。
+    // 改成暖金三档——轨道极淡、手柄常态清楚、悬停/拖动更亮；色相与发丝线同族，不像外挂控件。
+    /// <summary>滚动条轨道：整条极淡的底，让玩家知道「条从这里到那里」。</summary>
+    internal static readonly Color ScrollTrack = new Color(1f, 1f, 1f, 0.07f);
+
+    /// <summary>滚动条手柄常态：暖白，比正文暗一档，但在漆底上一眼可认。</summary>
+    internal static readonly Color ScrollThumb = new Color(0.93f, 0.86f, 0.68f, 0.42f);
+
+    /// <summary>滚动条手柄悬停/拖动：接近金色，明确「抓住了」。</summary>
+    internal static readonly Color ScrollThumbHover = new Color(1f, 0.85f, 0.50f, 0.92f);
+
     // ---------------------------------------------------------------- 字号
 
+    // 原版 UI 指导（docs/ORIGINAL_UI_MODDING_GUIDE.md 6.3）：核心正文 9–10、
+    // 次要 8–9、注释 7–8；低于 7 在 CJK/触屏上会糊。不要把正文压到 6。
+    // 用户要求「不大于原版」：标题 10、正文 9，密集表格用 8，注释 7。
+
     /// <summary>T1：卷名、面板大标题。</summary>
-    internal const int TitleSize = 11;
+    internal const int TitleSize = 10;
 
     /// <summary>T2：君主标题行、行主文、页签。</summary>
     internal const int BodySize = 9;

@@ -36,9 +36,9 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     private const float FitPadding = 18f;
     private const float MinZoom = 0.12f;
     private const float MaxZoom = 2.2f;
-    // 初次打开宁可只看见本宗周围一圈，也不要一屏塞下整棵树：
+    // 初次打开固定 1:1，只看见本宗周围；不要为了塞下整棵树先缩到 0.85 以下。
     // 卡片是整体缩放的，缩到 0.5 时 10 号字只剩 5px，族名根本读不出来。
-    private const float DefaultZoomMin = 0.85f;
+    private const float DefaultZoomMin = 1f;
     private const float DefaultZoomMax = 1f;
 
     private static ClanTreeWindow _instance;
@@ -371,8 +371,17 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         if (pById.TryGetValue(_focusId, out focus)) focus_name = focus.Name;
         if (string.IsNullOrEmpty(focus_name)) focus_name = L("cn_clan_tree_unknown", "未命名氏族");
 
+        // 2026-11-07：不能按「有没有父宗在表里」数大宗。父宗灭绝的小宗在树上
+        // 会变成一个根，但它仍然是 clan_tier=2 的小宗，不能冒充大宗。
+        int major = 0;
+        foreach (ClanTreeEntry entry in pComponent)
+        {
+            if (entry == null) continue;
+            if (entry.Tier < 2) major++;
+        }
+
         _summary.text = string.Format(L("cn_clan_tree_summary", "大宗 {0} · 小宗 {1} · 共 {2} 族"),
-            pRoots, pComponent.Count - pRoots, pComponent.Count)
+            major, pComponent.Count - major, pComponent.Count)
             + " · " + string.Format(L("cn_clan_tree_focus", "以 {0} 为中心"), focus_name);
     }
 
@@ -481,7 +490,10 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     {
         string founder = string.IsNullOrEmpty(pEntry.Founder)
             ? L("cn_clan_tree_missing", "—") : pEntry.Founder;
-        string tier = pRoot ? L("cn_clan_tree_root", "大宗") : L("cn_clan_tree_branch", "小宗");
+        // 档位以 clan_tier 为准：父宗灭绝的小宗仍在树上当根，但绝不改称大宗。
+        string tier = pEntry.Tier >= 2
+            ? L("cn_clan_tree_branch", "小宗")
+            : (pRoot ? L("cn_clan_tree_root", "大宗") : L("cn_clan_tree_branch", "小宗"));
         return tier + " · " + string.Format(L("cn_clan_tree_card_founder", "始祖 {0}"), founder);
     }
 
@@ -492,7 +504,14 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             ? L("cn_clan_tree_missing", "—") : pEntry.Chief;
         string text = string.Format(L("cn_clan_tree_card_chief", "宗子 {0} · {1} 人"),
             chief, pEntry.Members);
-        if (pOrphan) text += " · " + L("cn_clan_tree_orphan", "上宗已灭");
+        if (pOrphan)
+        {
+            text += " · " + L("cn_clan_tree_orphan", "上宗已灭");
+            if (!string.IsNullOrEmpty(pEntry.ParentName))
+            {
+                text += "（" + pEntry.ParentName + "）";
+            }
+        }
         return text;
     }
 
@@ -873,6 +892,17 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             ClanTreeEntry entry = new ClanTreeEntry();
             entry.Id = clan.getID();
             clan.data.get(DataS.parent_clan_id, out entry.ParentId, -1L);
+            clan.data.get(DataS.parent_clan_name, out entry.ParentName, string.Empty);
+
+            // 旧档没有 parent_clan_name：父宗对象若还在（哪怕已灭绝），先把名字补出来。
+            if (string.IsNullOrEmpty(entry.ParentName) && entry.ParentId >= 0L)
+            {
+                Clan parent = World.world.clans.get(entry.ParentId);
+                if (parent != null && parent.data != null && !string.IsNullOrEmpty(parent.name))
+                {
+                    entry.ParentName = parent.name;
+                }
+            }
             clan.data.get(DataS.clan_tier, out entry.Tier, 1);
             clan.data.get(DataS.founder_generation, out entry.Generation, 0);
 

@@ -1381,3 +1381,408 @@ Q10/Q16 是同一件事的两面：范围（上下两代）用户已经定死不
 **没做的（P3 起）**：适配层（`Actor`/`Kingdom`/`Clan` → DTO、嫡庶三条件、`primary_partner_id` 快照、城数/城主统计、`reigned_ids` 落盘）、四入口接管与 `setKing` 闸门、`DecideBranchSplit` / `DecideFounding` 收口、`SuccessionPending` 重试限频、旧 `PatriarchalConstitution` 删除。本轮刻意不碰生产路径，回滚只需不引用新文件。
 
 **验证**：`Tools/sim/SuccessionKernelSim.cs` 24 组用例（嫡次压庶长、幼主压堂兄、承重孙压次房、兄弟先于侄、兄先于弟、堂亲压远亲、女性不进男系档、平权女性可继、一生一次、前任不入选、血亲不掷群雄、无血亲裂国、roll 边界、读档不掷、单城不裂、无城主不裂、领主城数再 id、择贤 1000 分与平票、无合格男性 Pending、法统迁移、宗祧不认兄终弟及、女性只摄理、宗祧直系优先于侄、无摄理空悬）；推演 841 → **880 通过 / 0 失败**；整树 build 0 error / 0 warning CS；`run-checks.ps1` 退出 0。**未实机**（纯规则层，生产行为不变）。
+## D78 仓库单层化与工具链路径修正（2026-11-07）
+
+**做了什么**：拆除内层同名嵌套目录，模组内容上提到仓库根（`Mods/ChineseName/`）；`AGENTS.md`、`HANDOVER.md`、宪法与探针脚本的路径同步改为英文目录名。
+
+**发现的回归**：单层化后还有两处路径仍按旧的「多一层」写法解析，`run-checks` 直接红：
+- `Tools/build/ModBuildCheck.csproj` 的 `GameRoot` 写了 5 个 `..`，实际从 `Tools/build` 到游戏根只有 4 级，导致引用程序集全部找不到（满屏 CS0246，`Actor` / `UnityEngine` / `HarmonyLib` 都「不存在」）。
+- `Tools/ledger-sim/LedgerSim.csproj` 的 `GameManagedDir` 同样多一级，报 `Newtonsoft.Json.dll not found`。
+
+**修正**：两处都改为 4 级；这是纯工具链修复，不影响模组运行时代码。以后目录再动，先跑 `Tools/scripts/run-checks.ps1`，不要只看 `Code/`。
+
+## D79 P3 王位接管：execute 整体接管、两工具适配器、setKing 闸门与一生一次（2026-11-07）
+
+**做了什么**（`KingdomSuccessionPatch` + 新增 `SuccessionBoundary.cs` / `SuccessionEffects.cs` / `RealmNamer.cs`）：
+- **第一接管点 `KingdomBehCheckKing.execute`**：无王（或王已死）时 prefix 调 `PatriarchalSystem.CheckKinglessKingdom`，组装 `KingdomSuccessionRequest` → `SuccessionKernel.SelectKing` → `SuccessionEffects.Commit`，随后返回 `false` 拦下原版。原版的单城旁路（`setKing(capital.leader)`）与多城裂国（`checkKingdomChaos`）因此不再拥有决策权。
+- **第二接管点两个 `SuccessionTool`**：`getKingFromRoyalClan` / `getKingFromLeaders` 退化为只读适配器，只回内核命中的血亲继承人；内核无结果时返回受控 `null`，不再放行原版排序（UI 的 `findNextHeir` 走这里）。
+- **第三接管点 `Kingdom.setKing`**：闸门只放行事务内立君、`pFromLoad` 读档、`total_kings == 0` 开国；其余调用按法度性别与 `reigned_ids` 审查，拦下时写日志、王位继续空悬等内核重选。postfix 仍负责 `last_king_*` / `last_dynastic_*` 快照。
+- **`trySetRoyalClan` 受控**：事务期内 prefix 抑制原版自动改皇家氏族，立君后由 `SuccessionEffects.ApplyRoyalClanPolicy` 显式写；改朝的新太祖若无氏族，清 `royal_clan_id = -1`，不沿袭旧朝氏族。
+- **群雄逐鹿**：`SuccessionBoundary.SchismGate` 做「每轮继承只掷一次」的持久化门（`schism_rolled_for`），`SuccessionEffects.PerformSchism` 走原版同一条 `City.makeOwnKingdom(leader,false,true)`，旧国保留首都、法统不置 None。
+- **一生一次即位**：`SuccessionBoundary.ReignedIds`（`"id;id;..."`）落 `DataS.reigned_ids`；内核事务、开国、读档恢复、闸门放行的直接 `setKing` 都记（`on_set_king` 统一补记，临时法统不计），候选池按 `reigned_ids` 排除。
+- **改朝国号**：`RealmNamer.RenameKingdom` 抽出建国时的模板/参数逻辑，`KingdomNamePatch` 与 P3 改朝共用；改朝在立君之后调用，保证 `getActorAsset()` 取到新太祖的种族模板。
+- **总开关**：`LineageRules.SUCCESSION_KERNEL_TAKEOVER = true`。关掉即完整恢复旧 `pick_king` + 女性 veto + 城主兜底，不允许停在「veto 继续空转」的半状态。
+
+**本轮审查修正**（另一实现留下的问题，逐条修掉）：
+1. **静态方法里用 `GetType()`**：接线搬到 `InstallKernelWiring` / `InstallLegacyWiring`（static）后编译报 CS0120；统一改 `typeof(KingdomSuccessionPatch)`。
+2. **推演工程漏链接** `SuccessionBoundary.cs`，`Tools/sim` 编译失败；补进 `SuccessionSim.csproj`，并给浮点断言加 `ExpectFloat`（`Expect` 只收 long）。
+3. **无前任锚点时原实现什么都不做、却让 prefix 返回 `false`**：王国会永久无王。改为**不返回 false**，继续用空候选 + 「领主 → 择贤 → Pending」的改朝阶梯处置（不伪造血统、不交回原版）；只有内核异常才放行原版基线。异常若发生在 `setKing` 之后则不再放行，避免原版重复决策。
+4. **Pending / 裂国后不清理已死的 `king` 引用**：原版 execute 在决定前会 `clearKingData()`，prefix 跳过原方法就漏了。改由 `SuccessionEffects.Commit` 统一补做。
+5. **嫡庶判定错层**：`FillPathFacts` 对孙辈及更深候选，把「候选人的另一个亲长」拿去和「前任的正妻」比，是两代人。改为只在 `parent_id == PreviousId`（前任亲生子女）时判嫡庶；更深层保持 0（未知），交内核跳过。
+6. **候选池仍叠 `Clan.units`**：脏缓存（Q1 的根因）且与「本国全部活人」重复。删除，只留全活人扫描 + `GenealogyArchive.Prove`。
+7. **`reigned_ids` 只在内核事务里记**：开国、读档恢复、受控直接 `setKing` 会漏，导致已即位者回到候选池。改为 `on_set_king` 统一补记（临时法统不计）。
+8. **改朝无氏族的国王保留旧 `royal_clan_id`**：等于沿袭旧朝。改为改朝时清 -1，等同族血亲继承仍保留旧氏族。
+9. **读档后 `last_king_*` 缺失的旧档**：Pending 清空 king 引用后下一 tick 失去锚点。补 `PersistPreviousSnapshot`（只在不一致时写），并在 takeover 前补做原版 execute 的「已灭绝皇家氏族清 -1」（必须在立君之前，避免 D62 那个抹掉新王朝的坑）。
+10. **Pending 每 tick 重试时的候选池开销**：`reigned_ids` 改为一次解析，领主/择贤共用；避免 O(单位数 × 历代国王数) 的字符串切分。
+11. **没有首都时的群雄逐鹿**：会把所有城拆走；加 `hasCapital()` 守卫，宁可留给下一轮。
+
+**没做的（P4/P5 起）**：`Clan.getNextChief` 接 `SelectChief`、分宗改 KinIndex + 事件脏集、`SuccessionPending` 的事件重试/每年兜底、账本事件（`LawfulAccession` / `DynastyEnded` / `DynastyFounded` / `DynasticSchism`）、幼主辅政记录、ViewModel、UI 提示。
+
+**回滚方式**：`LineageRules.SUCCESSION_KERNEL_TAKEOVER = false` 重启；`SuccessionEffects` 不参与旧路，`reigned_ids` 仍会记录但不影响旧逻辑。
+
+**验证**：整树 build 0 error / 0 warning CS；推演 **899 通过 / 0 失败**（新增 `SuccessionBoundarySim.cs` 19 条：即位流水去重/解析/容错、群雄一次门与骰值夹取）；账本 64 用例 / 1468 断言 / 0 失败；资源与架构检查通过；`run-checks.ps1` 退出 0。**未实机**：execute / setKing / makeOwnKingdom / prefab 行为必须按 `docs/CHECKLIST_INGAME.md` §9 逐条验收。
+
+## D80 P4 前置：宗祧/分宗候选池去掉 `Clan.units` 脏缓存（2026-11-07）
+
+**问题**：`PatriarchalSystem.FindBranchCandidate` 与 `CollectClanCandidates` 都直接遍历 `pClan.units`。`setClan` 只置脏标记，`clan.units` 不会立刻刷新：刚建族、刚收族、批量入族之后，宗祧与分宗看到的成员名单可能只有 1 人。这正是 Q1「传十几代、一支都没分出去」和日志「成员=1」的根因，也是 AGENTS / 宪法 8.1.4 反复强调不能把 `Clan.units` 当真相的原因。
+
+**决定**：族籍真相改为「活人 + `actor.clan == pClan`」的全量扫描（`CollectClanMembers`）；分宗候选、宗子候选、零分宗日志的人数都走它。谱系仍由 `GenealogyArchive.Prove` / `BuildSplitRequest` 证明，不因为族籍新鲜就放宽血缘。
+
+**为什么现在只做这一半**：这是 Q1 的最小可验证修复，不改变分宗的触发时机与规则。方案 P4 的其余部分——`Clan.getNextChief` 接 `SuccessionKernel.SelectChief`、事件驱动脏集、每游戏年处理、每 20 年一致性维护——仍按原计划单独实施，避免把「候选池修正」和「调度架构」混在一次改动里，出问题无法分辨来源。
+
+**代价**：扫描全图活人（N≈2000）而不是氏族列表（48–96）；分宗只在宗子更替时调用，宗祧只在 `getNextChief` 时调用，不在每帧热路径上，可接受。若 P4/P6 性能基准显示这里超预算，再补 `clan_members_by_provenance` 索引。
+
+**验证**：整树 build 0 error / 0 warning CS；推演 899 / 0 失败；账本 64 用例 / 1468 断言 / 0 失败；`run-checks.ps1` 退出 0。**未实机**：Q1 需按 `CHECKLIST_INGAME.md` §6 复验（传 5–6 世后看是否自动分宗，日志人数应为真实成员数）。
+
+## D81 P4 宗祧内核接管与分宗调度（2026-11-07）
+
+**做了什么**：
+- **宗祧接管**：`Clan.getNextChief` 的 `TrySelectClanChief` 按 `CHIEF_KERNEL_TAKEOVER` 分支；默认走 `SuccessionKernel.SelectChief`。候选池为本族活人（`CollectClanMembers`），证明相对**前任**（不是始祖）——宗祧只认相对前任的纵向关系；`PathConsort` / `PathBirthOrder` 由与王位共用的 `BuildPathFacts` 填。
+- **NoChief 与摄理**：内核给不出合法宗子时记 `NoChiefReason`，返回 false 让原版挑族内尊长；`ClanSuccessionPatch` 交接时消费该标记，写 `acting_chief_id`、只记 `acting_chiefs`，不写 `last_chief_*` / 宗子代数 / 关系。分宗补丁同时看 NoChief 标记与 `acting_chief_id`，两个 postfix 谁先跑都拦得住。合法宗子上任时清 `acting_chief_id`。
+- **平权女性宗子**：旧逻辑把**所有**女性宗子都记成摄理；精灵平权法度下女性宗子是合法的。改为按 `ResolveClanGender` 判：父系/母系的女性才是摄理，`Equal` 的女性走合法宗子流水。
+- **分宗调度**：事件（宗子更替、入族/建族、每年成年、死亡）只把 clan id 放进脏集；`MapBox.updateObjectAge`（每游戏年一次）处理脏集、每 20 年补一次一致性维护、每族每年最多分 1 支（`LastSplitYear`）。宗子更替仍即时尝试一次，年度脏集补后续事件。
+
+**为什么候选池用「活人 + actor.clan」**：`Clan.units` 是脏缓存（Q1 根因，D80）；「相对前任」而非「相对始祖」是 P2 内核 `ChiefTier` 的硬要求（`Path[0] == PreviousId`），也避免把兄弟堂亲误算进宗祧。
+
+**回滚**：`LineageRules.CHIEF_KERNEL_TAKEOVER = false` 回到旧 `PatriarchalConstitution` 宗祧路径；脏集/年度处理无独立开关，但不改礼制结果，只影响分宗尝试频率。
+
+**验证**：整树 build 0 error / 0 warning；推演 899 / 0 失败；账本 66 用例 / 1488 断言 / 0 失败；架构 0 违例。**未实机**：宗子更替、NoChief 摄理、分宗（Q1）需按 `CHECKLIST_INGAME.md` §10 复验。
+
+## D82 P5 账本事件、幼主辅政与一生一次重建（2026-11-07）
+
+**做了什么**：
+- **账本 DTO v7**：`KingdomLedger.ledgerEvents` + 顶层 `clanEvents`；v6 旧档缺字段按空表读，写回即升级 v7。事件带 `kind / year / fromId / toId / note / transactionId / roll / cities / newKingdoms`。
+- **事件流**：`LawfulAccession`、`DynastyEnded` + `DynastyFounded`（改朝）、`DynasticSchism`（旧王、roll、自立城、新国 id）、`SuccessionPending`、`RegencyRecorded`、`ChiefAccession`、`NoChief`、`BranchSplit`。改朝/正常继位的判定优先用内核事务写下的 `CurrentAccessionKind`，没有事务时才退回亲等判定。
+- **事务 id**：`SuccessionEffects.Commit` 每次继承分配一个递增 id，即位记录与账本事件共用，事后可复盘同一次继承的所有写入。
+- **一生一次重建**：`LineageLedger.AccessionIds(kingdomId)` 从账本记录取即位者；世界就绪时 `SuccessionEffects.ReconcileReigned` 合并进 DataS（只增不减）。
+- **幼主辅政**：新键 `regent_id / regent_kind / regent_reason`；立君前记录（母后 → 宗正 → `RecordedCounsel`），不改法统、行政权或 `Kingdom.king`。`ReignRecord` 与 `LedgerRow` 带 `regentId/regentKind`，核查表详情与导出可见。
+- **View 层**：`LineageReport.Build` 成为传承核查/本纪/导出共用的唯一数据入口；统计行增加「裂国 / 空位」，导出新增「法统事件」段；`Marker` 优先显示「改朝 / 幼主」。**没做**独立 `LineageViewModel` 类与五窗全量重接：现有五窗已经在读 `LineageReport` / DataS / 账本，新增一层空壳只会增加维护面；真正的分歧点是数据源，这次已把新状态并入同一份报告。
+
+**验证**：账本推演 64 用例 / 1468 断言 / 0 失败（版本断言升 7）；整树 build 0/0；架构 0 违例。**未实机**：事件是否按预期落盘、幼主行是否显示、裂国清单是否对得上。
+
+## D83 P6 UI 与性能：字号、家谱、本纪右列、空位提示与基准（2026-11-07）
+
+**做了什么**：
+- **字号（Q40）**：`UiPalette` 降到 Title 10 / Body 8 / Detail 7 / Note 6；家谱标题 `TitleSize+6` 改 `+4`；世系图卡片名 11→10、中心名 16→14。原则是「数据字不大于原版」。
+- **家谱（Q37/Q38）**：
+  - 内容区加 `RectMask2D`，卡片再多也不画到框线外；行距下限从 104 改为 `CardHeight+4`，先算对再裁剪兜底。
+  - 窗框面本身也挂 `UiDrag`，不再只靠标题牌才能拖。
+  - 焦点钉 `_pinnedId`：卡片点击换焦点后，人物面板的 `SelectedUnit` 没变时不再被 `Update()` 弹回；面板真换人时解除。
+- **本纪右列（Q39）**：`UiWindow` 在设计单位分支里把框面最终夹进画布；夹小后按 `min(宽比, 高比)` 回算 `designScale`，内容随框一起收，960 设计宽不再顶出屏幕。
+- **空位/辅政提示（P6）**：王国统计页在「年号」之后插入「王位」行：无王写「空悬 · 待续」，幼主写 `regent_reason`；斑马纹重排按自定义行数倒推。
+- **Pending 重试节流（P4/P6）**：`PendingKingdoms` 记住「本游戏年已判空悬」，同 tick 内不再重建候选池；出生/死亡/城主变化事件提前解除，`MapBox.updateObjectAge` 每游戏年统一兜底。
+- **性能基准**：`Tools/sim --bench` 量 `SelectKing`：N=2000、每候选 1–4 代路径，100 次平均 **0.043 ms/次**。不参与 `run-checks`。
+
+**没做/待实机**：手机竖屏、真实 prefab 下的字号观感、家谱内容平移（当前是裁剪 + 窗体拖动，不是内容 pan/zoom）、五窗视觉一致性；这些都只能在实机截图后定。
+
+**验证**：整树 build 0/0；推演 899 / 0 失败；账本 66 / 1488 / 0 失败；架构 0 违例；基准 0.043 ms。**未实机**。
+
+## D84 实机反馈修正：本纪谱系注文、年号纪年、核查表收口、世系图拖动、失宗记录（2026-11-07）
+
+**决定来源**：用户 2026-11-07 实机反馈（save16）——本纪「共祖 / 继任一线」看不懂；王国页年号只有年号没有年数；传承核查字号大、帝系被截、展开无必要；世系图卡片仍偏大，拖的是窗口不是内容；分宗后父宗灭绝，小宗被当成大宗且没有记录。
+
+**逐条处理**：
+1. **本纪谱系注文**：直系（父子/祖孙）不再输出「共祖：前任本人 / 继任一线」；`KinshipCore.BuildNote` 在 `fromDistance==0 || toDistance==0` 时返回空。`BuildPath` 去掉反转，路径改为「共祖 → 本人」的正向；旧档 `pathVersion=0` 的记录在显示时反转字符串，新记录写 1，不重写存档。旁支现在读作「共祖：X / 前任一线：X → 前任 / 继任一线：X → 继任者」。
+2. **年号纪年**：`LineageReport.CurrentEraText` = 年号 + `ChronicleText.YearLabel(当前年, 即位年)`，王国统计行显示「光武二十三年」，不再只有「光武」。
+3. **传承核查**：删掉行尾 ▲、整行点击与四行「在位纪略」展开（具体在位信息看本纪）；帝系列吃下箭头列并用 7 号字，庙号/谥号/年号/姓名尽量完整；表头与数据字号统一到 8/7。
+4. **世系图**：左键拖动即平移画布（`OnBeginDrag` 只在超过拖拽阈值后触发，单击换焦点不受影响）；取消 `UiWindow` 框面拖动，只保留标题牌拖窗。**根因**是 `ClanLineageInputBlocker` 与画布挂在同一个 host 上，且它实现了 `IBeginDrag/IDrag/IEndDrag` 并 `Use()`——Unity 取到的第一个拖拽处理器就是它，画布永远收不到 `OnDrag`。现在 blocker 只拦 `IScrollHandler`。卡片整体缩放上限从 1.0 降到 0.85，定位/居中改 0.8。
+5. **家谱窗**：卡片缩到 0.78；没有祖先时不再为「上三代失载」单独留一行（改写到卷首副行），窗口高度下限 460→360，避免一屏空白。
+6. **失宗记录**：新增 `DataS.parent_clan_name`，分宗/别子立族时抄下父宗名；大宗小宗页按 `clan_tier` 判大宗/小宗，父宗灭绝的小宗仍显示「小宗」+「上宗已灭（父宗名）」，不再因为挂在树根就冒充大宗。旧档没有 `parent_clan_name` 时尝试从仍存在的 dead clan 对象补名。
+
+**验证**：整树 build 0/0；推演 900 / 0 失败（新增直系注文留空与路径方向断言）；账本 66 用例 / 1488 断言 / 0 失败；架构 0 违例；`run-checks.ps1` 退出 0。save16 审计 `violations=0 suspicions=0`（78 条记录 / 68 次交接）。**仍需实机复验**：本纪显示、年号行、核查表、世系图拖动/缩放、失宗卡片。
+
+## D85 宗祧内核回归：下一辈同线宗亲被误排除，导致年年摄理（2026-11-07）
+
+**问题（用户实机反馈）**：某世族历史约 83 年，族里有足够男丁，却出现 10 多位「摄理」。查 save16 的 `cn_lineage_ledger.json`（v7）与 `familytree_records.json`：`clanEvents` 里多个氏族连续 `NoChief`（如 590 黑爪·德克家族 7 次、108 酒窖·卢恩家族 7 次、434 深渊·杜姆家族 5 次；Player.log 累计更多），且 `NoChief` 的 `fromId` 长期停在同一个最后合法宗子。
+
+**根因**：P4 把宗祧从旧 `PatriarchalConstitution` 切到 P2 `SuccessionKernel.SelectChief` 后，`ChiefTier` 的旁支条件写成了：
+```
+if (proof.UpDepth != 1) return 0;
+```
+只认「前任的兄弟之子」（Up1/Down2）。宪法 6.2 的第 5 档「下一辈同线宗亲」要求的是**比前任低一辈、可证同线**，包括堂兄弟之子（Up2/Down3）、从堂侄孙（Up3/Down4）等；旧 `ResolveClanTier` 的条件是 `DownDepth > UpDepth`。内核收窄后，大宗绝嗣但同线下一辈有男丁的氏族被判成「无合法宗子」，原版每年挑一个尊长摄理，于是 10+ 摄理。
+
+**修正**：
+- `SuccessionKernel.ChiefTier`：Collateral 只要 `DownDepth > UpDepth` 即入宗祧；`Up1/Down2` 仍记侄档（4），其余低一辈同线宗亲记第 5 档。同辈堂亲（Up=Down）与上行支仍返回 0。
+- 补推演用例：堂兄弟之子（Up2/Down3）必须被选为 `ChiefTierNextGeneration`，不能进 Vacant。
+- **摄理合法化**：P4 原先没有 `ActingCandidates`，无合法宗子时直接交原版「族内最年长」，原版不看性别，父系氏族会出现女性摄理（违反 6.5.1）。现在由边界层按「相对前任的近亲 → 本族始祖名下可证宗亲」收集摄理候选，按证明距离、出生序、成人、id 排序，性别按族法过滤；内核返回 `Acting` 后由补丁直接立人并记为摄理。连合法摄理人都没有时，`ChiefBlocked` 拦下原版，氏族进入「无宗子」状态（6.4.5），不再让原版随便挑人。
+- `NoChief` 日志改为每个「无宗子时期」只报一次；摄理交接消费标记时不再重复刷日志。
+- 旧档宗子占位：前任宗子若没有谱系节点（模组安装前就任），按 `last_chief_*` 补死者节点，否则 `Prove` 全 Unknown，合法下一辈也会被误判无宗子。
+- 预览保护：`ClanWindow` 调 `getNextChief` 只是显示「继承人」，不能落 NoChief/ChiefBlocked 标记，否则下一次真交接会被误记成摄理；真交接前 `checkMembersForNewChief` 先 `setChief(null)`，以此区分预览与交接。
+- 「无宗子」封锁按年度/族内事件解除（`MarkClanDirty`），避免 `ClanManager.update` 每个 tick 对无宗子的族全图重扫。
+
+**验证**：整树 build 0/0；推演 **902 / 0 失败**（新增堂侄档与直系注文/路径方向断言）；账本 66 用例 / 1488 断言 / 0 失败；架构 0 违例；save16 审计 `violations=0 suspicions=0`。**待实机**：重开后旧档里已经产生的摄理记录不会回溯改写，但下一次宗子更替应按新档位出合法宗子；若仍连续摄理，按 `CHECKLIST_INGAME.md` §10 抓 `无合法宗子` 的族名与原因。
+
+## D86 UI P0：原版指导落地 + 世系图父母/配偶与代际控制（2026-11-07）
+
+**决定来源**：用户要求先做 `docs/ORIGINAL_UI_MODDING_GUIDE.md` 评估里的 P0，并把世系图 UI 一起改：支持查看父母/配偶，支持按人调整上/下代范围。
+
+**P0（原版指导）**：
+- **字号**：`UiPalette` 改为 Title 10 / Body 9 / Detail 8 / Note 7。指导 6.3 的正文基准是 9–10、次要 8–9、注释 7–8；上一版 Note 6 低于可读下限。密集的传承表仍用 8 号，不回到 11。
+- **列宽唯一入口**：`KingdomLineageTab` 新增 `LineageColumns`，表头与数据行共用 `Columns(pWidth)`；以后加列不会再出现表头/数据错位。
+- **原版行色与 hover**：自绘行改用 `KeyValueField` 的 `#2A2C26` / `#30322B`，悬停用 `#3A3C36`（A 级源码证据）；`UiHover` 增加指定悬停色重载。
+- **帝系 Tooltip**：行底挂 `TipButton`，完整显示 `LedgerRow.Style`（庙号+谥号+年号+姓名）与谱系注文；列宽截断时不再靠缩字硬塞（指导 5.4/7.2B）。
+
+**世系图**：
+- 工具栏从三行扩到四行（`ChromeHeight 92 → 116`）：
+  - 第三行：`上代−` / `上代+` / `下代−` / `下代+` + 当前范围「上 N / 下 M」；范围 0–6，默认仍上 2 / 下 2。
+  - 第四行：`父` / `母` / `配偶` / `定位所选` / `只看此支` / `兄弟姐妹` / `放大`。
+- `FocusRelation`：以当前选中（无选中则焦点）人物为准，父/母从谱系节点跳转；配偶取在世 `Actor.lover`，若不在本族谱系则直接打开原版人物面板。
+- 手势提示改为「拖动画布平移」（左键拖动已生效，不再写「中键或单指拖动」）。
+
+**没做/待实机**：P0 的「窄屏隐藏次要列」和「独立浮层随方向变化重开」留到下一批；死亡配偶没有伴侣数据（`KinNode` 不存 partner），只能提示无记录。**未实机**。
+
+**验证**：整树 build 0/0；推演 902 / 0；账本 66 / 1488 / 0；资源校验（含新增 5 个双语键，ch/cz 各 154）OK；架构 0 违例。
+
+## D87 世系图反馈第二轮：记略收口、家谱入口、配偶开关、排行称谓与选中态（2026-11-07）
+
+**决定来源**：用户 2026-11-07 实机反馈——传承核查右侧超出屏幕；从家谱点「进入世系谱图」失败并回到个人页；父/母按钮不是想要的，要的是「勾选配偶后整张图显示历史配偶」；世系图要写「第几个儿子 / 第几个孙女」；多数开关没有明确的选中/未选中标识。
+
+**逐条处理**：
+1. **传承核查宽度**：不再在 `BuildContent` 时取一次宽度就固定。内容根直接挂到 `ScrollWindow.transform_viewport`，起点就是可见视口左上角；`ResolveWidth` **只取 viewport 自身宽度**（不再沿祖先链层层扣边距——叠加扣除正是右侧长期空一块的根因），仅在窗口被拖出屏幕时用 `VisibleRightWidth` 按 `Screen.width` 与 viewport 右缘压一下；不再用 `_scroll.GetChild(0)` 当窗框右界（该子物体不是 `_bg_rect`，会把宽度压到 195）。`ClanScrollList.SetWidth` 在每次 `Refresh` 时按实时视口重设 host 与 content 宽度。`Refresh` 在宽度变化时打一行 `[CN_Lineage] 传承表宽度 …` 便于实机核对。
+2. **家谱 → 世系图**：`ClanLineageWindow` 增加 `_followClan`。从氏族页签打开时仍随 `SelectedMetas.selected_clan` 关窗；从家谱/人物面板打开时传 `false`，不再因为「当前选中氏族不是这个族」在下一帧把整扇窗关掉。宿主窗口（若有）被关时仍一并收起。
+3. **父/母按钮移除**：世系图本来就把上下代排出来，父/母跳转只服务「当前选中者」，等于把图又变回一次看一个人。第四行改为 4–5 个控件：`配偶`（开关）/ `定位所选` / `只看此支` / `兄弟姐妹` / `放大`。
+4. **配偶开关**：
+   - 数据来源三层：账本 `KinNode.partner` / `lastPartner`（发妻与最后一任）、在世人物的 `Actor.lover`、每个子女的另一位亲长（覆盖换过伴侣的旧档）。两个字段加进 v7 DTO，旧档缺字段按 -1 处理，不猜；`StoreSnapshot` 只补空、不覆盖。
+   - 只画有姓名来源（账本或在世）的配偶；已在本族主图里的人不重复挂卡；最多 8 个槽位。
+   - 布局不改主图坐标：配偶卡挂在本人右侧，兄弟槽宽按本视野最大配偶数统一加宽（`18 + M × (NodeWidth + 8)`）；`LayoutRight` 把最右配偶算进全图缩放边界。
+   - 卡片用暖红描边与婚姻横线，和血亲的八色分支配色区分；单击只选中看状态行，双击打开人物面板（配偶不在宗亲图里，不能「换焦点」）。
+5. **排行称谓**：`RelationTerm` 的后代改为「排行 + 称谓」——长子/次子/长女/次女、长孙/次孙女/三曾孙……。排行按**全图**同代同性别后代的出生年（未知按 ID）计算，不随 scope、折叠、只看此支变化；六代以上不再加排行。同胞开关也带序次（长兄/二姊/三妹），排序时把焦点本人计入，避免「长弟」。
+6. **选中态**：所有开关（全图/只看此支/兄弟姐妹/配偶）统一走 `StyleToggle`：开 = `●` + 金底金字，关 = `○` + 素面米字。信息不再只靠明度差，暗漆面板上也能一眼分清。
+
+**验证**：整树 build 0 警告 0 错误；推演 902 / 0 失败；账本 66 用例 / **1504 断言** / 0 失败（新增 partner / lastPartner 默认值、落盘、回读断言）；资源校验 OK（ch/cz 仍各 154 键，本轮未加新文本键）；架构 0 违反。**未实机**：配偶卡在真实 prefab/触屏上的间距、双击配偶打开面板、从家谱打开后的关窗路径、窄屏下带 `●` 的按钮是否缩字。
+
+## D88 「君主纪略」分组标题栏（2026-11-07）
+
+**决定来源**：用户看到原版王国列表顶部的「所有王国」标题条，提出君主纪略页也可以照这个结构做，中间正好写「君主纪略」。
+
+**做法（首版）**：
+- `KingdomLineageTab` 在滚动列表上方加一条固定 **Section Header（分组标题栏）**，高 26：深漆底、四边细金线、左右各一枚 `iconKings` 王冠、中间标题「君主纪略」、右端「N 任」计数。
+- 标题栏在页内滚动区之外；`ClanScrollList` 预留标题栏高度，列表从下方开始，列表再长也不会把标题滚走。
+- 标题栏宽度随每次 `Refresh` 的 `targetWidth` 更新，边框与文字用锚点自动伸缩；标题/计数分别命名 `cn_lineage_header_title` / `cn_lineage_header_count`，`BindExisting` 可从旧内容里找回引用。
+- 新增双语键：`cn_kingdom_chronicle_header`（繁「君主紀略」/简「君主纪略」）、`cn_kingdom_chronicle_count`（`{0} 任`）。
+
+**实机反馈（2026-11-07）**：首版「效果不好」——26 高、左右两枚带黑方牌的王冠太厚重，和窗口标题形成第二条标题栏。第二版改为 22 高、只留左端王冠、右端只放计数；用户仍认为「还是不行」。第三版按用户选择改为**直接克隆原版 `windows/list_kingdoms` 的标题栏**：
+
+- `KingdomLineageTab.TryBuildNativeHeader` 优先取 `Resources.Load("windows/list_kingdoms")` 的 prefab，字段不全再退到已实例化窗口（`ScrollWindow.get`）；从 `ListWindow` 的 `_title_icon_left` / `_title_icon_right` / `_title_counter` 三个序列化字段求最低公共祖先，得到原版标题栏 `content_list/title_list`。
+- 在**未激活的临时父级**下克隆它，避免原版 `LocalizedText` / `TipButton` / `Button` 的 `Awake` 先跑；然后把标题的本地化 key 改成 `cn_kingdom_chronicle_header`、计数 Text 改名 `cn_lineage_header_count`，停用其余本地化/点击/滚动脚本；按原版 `iconKingdomList` 再补一次左右图标。
+- 克隆体挂到页面，高度取原版（`title_list` 的 LayoutElement preferredHeight 为 22），列表预留动态变成「上留白 + 原版标题栏高 + 下留白」。原版 prefab 缺失或字段不完整时自动退回第二版自绘标题栏。
+- **右侧留白修正（2026-11-07，最终定位）**：用户连续反馈「右侧还是不贴边」。前几次都在调边距常量，方向错了。实机日志给出了确证：
+  ```
+  [CN_Lineage] 传承表宽度 viewport=232.0 parent=232.0 chosen=195.0 screen=2560 rightAvail=165.1
+  ```
+  viewport 本身宽 232，但 `VisibleRightWidth` 报 `rightAvail=165.1`，把宽度压到 200、列表压到 195。原因是它把 `_scroll.transform.GetChild(0)` 当成「窗框底板」来算右界；这个窗口的第一个子物体并不是 `_bg_rect`（`ScrollWindow.init` 的假设在这里不成立），而是一个更窄的按钮/标签容器，右界落在 viewport 内部，于是把表格右侧硬生生切掉约 67 设计单位。
+  **修正**：删掉 `GetChild(0)` 的窗框右界，只保留 `Screen.width` 与 viewport 右缘的保护；`ResolveWidth` 只取 viewport 宽度。标题栏铺满 host 宽度，表格行只扣 5 设计单位给滚动指示条。
+
+**验证**：整树 build 0 警告 0 错误；推演 904 / 0；账本 67 / 1519 / 0；资源校验 OK（ch/cz 各 **156** 键）；架构 0 违例。**未实机**：原版标题栏克隆在真实 prefab 下的尺寸、图标、`LocalizedText` 行为与退回路径。
+
+## D89 外部代码审查 2.1 的处理（2026-11-07）
+
+**来源**：用户提供的 `中文名2.1-宗法制-代码审查.md`。审查按性能、规则、UI 三块给出建议，以下逐条处理；**不是全部照单全收**，与宪法/既有决策冲突的条目明确不改。
+
+**已改**：
+1. **R1 补丁异常隔离**：审查表列出的入口及其同一链上的补丁都已加 try/catch——`KingdomSuccessionPatch`（setKing 闸门、setKing 后置、trySetRoyalClan、检查后补皇家氏族）、`ClanSuccessionPatch`（setChief 后置、getNextChief 前置、国王换人同步宗子）、`ClanFoundingPatch`（newClan 前置、setClan 后置、updateAge 立族结算）、`LineageYearlyPatch`（年度调度、城主变更/移除）、`ClanLineagePatch`（建族收族、入族改姓）、`ClanBranchSplitPatch`、`ActorAgeNamePatch`、`PatriarchyPatch`（父/母槽、出生宗法结算）。前置失败返回 `true` 放行原版，后置失败只记 `[CN_Lineage]` 日志，异常不再穿进原版流程。纯命名补丁与 `KingdomFoundingPatch` 的开国前缀不在本轮清单内，下一步按同一模式补齐。
+2. **P1/U1 打开家谱不再扫全世界**：新增 `LineageLedger.CaptureKin`（本人、活着的父母/祖辈、同胞、子女、伴侣）与 `CaptureClanKin`（本族在世成员及其伴侣）。`KinWindow.BuildTree` 与 `ClanLineageCanvas.Show` 改用局部采集；全量 `CaptureLivingActors` 只留给读档、开国与切世界。账本仍靠出生/死亡钩子记录跨族后代，不再为一次 UI 打开给全世界单位建快照。
+3. **P2 账本紧凑落盘**：`LineageLedger.WriteTo` 从 `Formatting.Indented` 改为 `Formatting.None`，读写语义不变，长局文件明显缩小。**死者节点保留策略没有做**：D23 要求世系图保留全部可考后代，按代数裁剪会破坏历史证据；如日后确实需要，只能做成默认关闭的显式清理开关，并先证明不会影响继承证明。
+4. **P3 始祖缺失不再复制整张图**：`ClanLineageGraph.Build` 增加占位始祖重载，直接用调用方给的 `KinNode` 当根，仍从原账本索引其余节点的子女；`ClanLineageCanvas.Show` 删掉逐节点复制 `KinGraph` 的分支。
+5. **P4 闭包淘汰去掉线性查找**：`KinIndex` 的祖先闭包队列改为 `(key, stamp)`，淘汰时按代号判断旧队列项，不再 `_closureOrder.Contains(oldest)`；缓存按实存条目数限制容量。
+
+**明确不改**：
+- **R2 setKing 闸门**：这是宪法 11.9/11.10 的执行口，默认不允许外部直接 `setKing` 绕过法度。审查建议的「临时法统放行」可以作为显式白名单/公共 API 再做，但不能默认放开，否则其他模组一次政变就会把一生一次、性别法与宗祧锚点全部绕掉。
+- **R3 空悬年限上限**：宪法 11.9 不许国除、11.11 要求由内核掷群雄逐鹿而不是交回原版；「超过 N 年交回原版」会直接违反这两条。当前按游戏年 + 出生/死亡/城主变化重试，是有意设计。若长局出现几十年空悬，应先补可观测性与候选池原因，而不是改回原版。
+- **U2 本地化**：这是中文命名模组，硬编码中文与 `pLocalize=false` 是有意取向；要做英文/多语言是独立的本地化工程（抽 key、补 en、审文案），不在本轮性能/规则修复里混做。
+
+**验证**：整树 build 0 警告 0 错误；推演 **904 / 0 失败**（新增占位始祖叠加断言）；账本 **67 用例 / 1519 断言 / 0 失败**（新增 `CaptureKin` 局部刷新断言）；资源校验 OK（ch/cz 各 156 键）；架构 0 违例。**未实机**：补丁 try/catch 的放行路径、家谱局部采集是否仍能显示全部近亲、账本紧凑格式的读档、占位始祖图。
+
+## D90 传承核查整体重排：右列不裁字、标题栏/表格同宽、列宽与滚动条（2026-11-07）
+
+**决定来源**：用户明确指出截图里「承继」的「继」被右侧裁掉一半，并要求整体重排，而不是继续微调边距。
+
+**做法**：
+1. **统一右边距**：新增 `RightTextPad = 10`，`Columns(pWidth)` 里「在位」「承继」两列都右对齐到 `pWidth - 10`；表头金色分隔线、页脚右值同步收在同一右缘。最后一个字不再压到裁切边。
+2. **滚动条改为覆盖式**：`ClanScrollList.Create` 增加可选 `pRightReserve`；传承核查传 `0`，右侧 3px 指示条浮在列表上，不再吃掉 5 设计单位行宽。其他页面不传，保持原行为。
+3. **列宽重新配平**：`IconSlot 22→18`、`IndexWidth 13→12`、`RelationWidth 54→50`、`ReignWidth 42→36`；帝系列拿回约 10 设计单位，长名号少截一截。
+4. **标题栏与表格同宽**：原生 `title_list` 克隆体宽度改为铺满滚动列表 host；克隆时强制 `Image.type = Sliced`、`preserveAspect = false`，避免原版底图按自身比例缩在中间、右端不跟到边。
+5. **在位列语义**：现任一行的「在位」改为「至今」，避免和列头「在位」重复；历史行仍写「N 年 / 当年 / —」。
+6. **诊断日志**：`[CN_Lineage] 传承表宽度` 增记 `target` 与 `header`，可直接核对标题栏和列表是否同宽。
+7. **全页统一字号**：用户要求整页文字和人物名称同大小，且明确指出上一版是「把所有字放大」而不是把大字降下来。现在 `KingdomLineageTab` 内所有正文——序号、帝系姓名、在位、承继、表头、页脚、空态、君主纪略标题与「N 任」——统一到 `PageFontSize = UiPalette.DetailSize`（8，即原君王姓名档）。原版 `title_tab` / `title_tab_counter` 克隆后也强制 `fontSize=8`、关闭 best-fit；文字 Rect 高度保留 18（原 10），8 号字不会竖向裁切。`UiTextFit.Fit` 同步改用 8 号估算，截断阈值与显示字号一致。
+
+**验证**：整树 build 0 警告 0 错误；推演 904 / 0；账本 67 / 1519 / 0；资源校验 OK（ch/cz 各 156 键）；架构 0 违例。**未实机**：右列最后一个字、标题栏右端、覆盖式滚动条、全页 9 号字在同一行内是否等高、原版标题文字框是否裁切。
+
+## D91 内测反馈闭环：收集器随包、分诊接现有审计（2026-11-07）
+
+**决定来源**：分发机制已建立，首批内测朋友和网友可以开始试玩；需要一种比「群里发截图」更稳定、比「后台遥测」更轻的证据回收方式。
+
+**做法**：
+1. **随包收集器**：**Tools/scripts/collect-feedback.ps1** 与 **Feedback.cmd** 由 **pack-release.ps1** 复制到分发包的 **反馈收集器/**。测试者双击即可生成 zip；包内包含版本、源码指纹、模组清单/重复 GUID、当前配置、日志摘录与完整日志、当前存档的账本/地图/统计库/worldlog/预览图。
+2. **不进游戏也能收集**：启动崩溃/黑屏时收集器照常工作，因为它是纯 PowerShell，只读文件；这是不在第一阶段做游戏内按钮的原因。
+3. **分诊接现有审计**：**Tools/scripts/triage-feedback.ps1** 解压反馈包，打印环境与日志尾部，并直接调用现有的 **audit-save.py** / **audit-anomalies.py** / **audit-world.py**，把「读存档查继承」变成收包后的固定动作。
+4. **零提问默认路径**：测试者双击后不再回答任何问题；存档自动取最新带账本的一份，类型默认「未分类」、称呼「匿名」、描述留空。想手选才加 **-Interactive**。
+5. **可选深测**：**docs/BETA_TASKS.md** 只保留 4 条可选菜单（王位、绝嗣、命名、大族 UI），明确不是内测门槛；**docs/BETA_FEEDBACK.md** 只写「双击→拖群」与维护者分诊流程。
+
+**理由**：
+- 反馈包把「版本/环境/日志/存档」一次性收齐，避免在群里来回追问；源码指纹能直接识别混装与旧版。
+- 存档审计脚本已经存在，分诊脚本只做编排，不复制规则判定，避免第二套口径。
+- 本地生成、手动发送，不引入后台遥测与隐私争议；测试者知道包里有什么。
+
+**放弃的方案**：
+- 第一阶段不做游戏内一键导出：启动崩溃时按钮根本跑不起来，且 UI 注入会碰现有窗口布局；等离线链路跑顺再做。
+- 不做自动上传：存档含玩家命名，且内测阶段没有稳定的服务端与隐私告知。
+- 不做单独的「反馈数据格式」：直接复用现有账本、日志与审计脚本，减少维护面。
+
+**修订（同日）**：首版把 8 张任务卡、选存档、填类型写成必做，用户指出「门槛太高，没人会帮」。已改：默认零提问，任务卡降为可选，文档从流程手册压成一页。
+
+**验证**：收集器在本机以 lite/auto 两种模式实际生成包；打包脚本实际产出 **反馈收集器/** 并在 **files.sha256.json** 中列出三文件；把打包结果放到模拟的 **Mods/** 下，收集器能自动找到游戏根与模组根；triage 在本机对 save16 实际跑通 audit-save / audit-anomalies / audit-world。**未验证**：其他玩家机器上的中文路径、无 Python 环境、被杀毒软件拦截 PowerShell 的场景。
+
+
+## D92 传承核查长列表滚不到底（2026-11-07）
+
+**问题**：君主人数多时，传承核查页无法滑到底。
+
+**处理**：
+1. **不再重复重画与回顶**：`Ensure(existing)` 原来每次 `showStatsRows` 触发都调 `Refresh()`（`pResetScroll=true`），窗口刷新时会把列表弹回顶部。现在记录 `_last_kingdom_id`，同一个王国、内容仍在时直接跳过重画；换王国或首次注入才 `Refresh()`。`Activate` 仍显式刷新。
+2. **布局刷完再算滚动高度**：`Refresh` 末尾在 `ForceRebuildLayoutImmediate` 之后补 `Canvas.ForceUpdateCanvases()`，确保 `ContentSizeFitter` 已把内容高度写回，`ScrollRect` 不会拿旧高度当边界。
+3. **底部余量 16 → 24**：末行与裁切边之间多留 8 设计单位，滚到底时最后一行完整可见。
+4. **右侧可拖动**：`ClanScrollList` 在 3px 指示条上盖 14px 透明命中区，新增 `ClanScrollThumb`；拖动时按 `viewport/content` 比例换算 `verticalNormalizedPosition`，可直接拖到底，不再只能靠滚轮或拖内容。
+
+**验证**：整树 build 0 警告 0 错误；推演 904 / 0；账本 67 / 1519 / 0；资源校验 OK（ch/cz 各 156 键）；架构 0 违例。**未实机**：30+ 任长列表滚到底、右侧拖动、末行是否完整、同王国刷新是否还会回顶。
+
+## D93 历代宗子页与大宗小宗图（2026-11-07）
+
+**决定来源**：用户要求：检查历代宗子页是否也有长列表滑不到底；该页字号统一到 8；宗子名称前加图标装饰；大宗小宗图分宗多时不要清一色向下、所有线等长，打开时也不要一下拉得很远。
+
+**历代宗子页**：
+- **滚动**：与传承核查同因同修——`RenderList` 在 `ForceRebuildLayoutImmediate` 后补 `Canvas.ForceUpdateCanvases()`；`ClanScrollList` 的底部余量 24 与右侧 14px 拖动命中区全局生效。
+- **字号**：宗子行姓名从 `BodySize`（9）降到 `DetailSize`（8）；表头、关系、代际、年份、空态、宗谱卡片标题/提示、三个切换页签全部统一到 8。
+- **图标**：新增 `ChiefIconSlot/ChiefIconSize/ChiefNameX`。每行左侧 14px 图标：首任 `iconKings`，其余 `iconClanList`；表头「宗子」左侧放 12px `iconClanList`。姓名、在位行、表头统一从图标槽后起排，`ColumnLayout` 的姓名列扣除该槽。
+
+**大宗小宗图**：
+- **方向**：本宗有祖先时，后代扇面 `DownSpan 142→160`（约 10°–170°），祖先两侧的兄弟支从「正上方 ±」改到 **左/右水平带**（170°–250° / 290°–370°），上方留给祖先链。本宗无祖先时后代铺 **330°**，不再挤在下方。
+- **长短错落**：`ComputeRadius` 仍保证同环不重叠，但每个节点按 id 做 **0–15% 的向外确定性偏移**（`StableJitter`），父子连线因此长短不一，不再是同心等距圆。
+- **初始视距**：`DefaultZoomMin/Max` 改为 **1.0**，`ResetView` 打开即 1:1 只看本宗周围；「全图」按钮仍可缩到整棵树。
+
+**验证**：整树 build 0 警告 0 错误；推演 **921 / 0**（新增 `ClanTreeRadialSim`：四面方向、位置不重叠、父子线长短差异）；账本 **72 用例 / 1542 断言 / 0 失败**；资源校验 OK；架构 0 违例。**未实机**：宗子行图标与 8 号字、长宗子列表滚到底、分宗多时四面分布与初始 1:1 视距。
+
+## D94 播报入账归因修复与本纪事件扩充（2026-11-07）
+
+**问题**：用户反馈原版历史播报「接管」后几乎看不到。排查发现两层：
+1. `CHRONICLE_TAKEOVER=false`，显示接管本来就没开；
+2. 入账判据用 `kingdom.data.kingID`，而原版 `setKing` 不写该字段，只有 `Kingdom.save()`（世界存档时）才写。新王即位到下次保存之间，`CurrentRecord` 返回 null，播报被静默丢弃。save16 实测 73 条王崩/被弑只入账 11 条，`kingdom_new` 0/10。
+
+**决定**：
+- **当前王只认运行时 `kingdom.king`**（`LineageLedger.TryGetReigningRecord`），不再回落 `data.kingID`；空位期间个人事件直接跳过。
+- **两条例外**：死亡播报 `RegisterForDeceased` 按 `special2` 从账本倒序找同名最近一任（老王退位后死不挂新王）；国体/空位事件 `RegisterToLastRecord` 挂账本最后一任。
+- **即位瞬间的公族播报**发生在 `setKing` 内部、早于 `RecordAccession` 建记录：先按王国有界挂起（16 条），`LineageLedgerPatch.after_set_king` 建好记录后 `FlushPending`。
+- **原版无 kingdom 的播报改由源头钩子入账**：`WorldLog.logDisaster`、`DiplomacyManager.startWar`、`AllianceManager.newAlliance`、`Alliance.leave`/`dissolveAlliance`、`City.joinAnotherKingdom`、`BuildingManager.addBuilding`、`MapBox.updateObjectAge` 年度人口/饥疫。
+- **事件归属**：战果仍只由 `KingdomWarPatch → RecordWarOutcome` 写 war；播报与钩子二选一，不双记。
+- **本纪 UI**：固定列头「卷次/君主/先君关系/在位」；每卷首行显示 `次子·直系` / `开国` / `未记录` / `复辟` / `改朝`；事件行左栏年号纪年（`ChronicleText.EraYear`），每条事件一行；末年夹取避免「在位六年写绍初七年」；导出同步。
+- **准入**：每国每年每 kind 上限（disaster 4 / build 3 / diplomacy 4 / revolt 4 / law 6 / people 2 / territory 6 / division 4；accession 与战果不设限），内存字典、换世界清空；不删旧事件。
+- **无触发点不做**：和亲/朝贡/立储/过继/改元（原版与模组均无可靠钩子）；火山/雷击/旱/水模板保留但不硬造；`log_city_revolted` 在 0.51.2 无调用者。
+- **账本版本不变（v7）**：没有新增持久字段；`data.kingID` 仍由原版维护，我们不再依赖它判当前王。
+
+**验证**：整树 build 0 警告 0 错误；推演 **931 / 0**（新增 `ChronicleText` 年号/关系用例）；账本 **73 用例 / 1553 断言 / 0 失败**（新增 D94 归因、死亡、空位、挂起、换世界、年度上限用例）；资源校验 OK（ch/cz 各 160 键）；架构 0 违例。**未实机**：源头 Harmony 钩子签名、年度人口阈值、本纪表头/关系列/年号行的实际排版、`CHRONICLE_TAKEOVER` 四步冒烟均待重启游戏验收。
+
+## D95 历史播报文言开关改为模组设置（2026-11-07）
+
+**决定来源**：用户要求「打开 `LineageRules.cs:61` 的 `CHRONICLE_TAKEOVER`，这个应该写成模组设置」。
+
+**决定**：
+- `LineageRules.CHRONICLE_TAKEOVER` 从 `static readonly bool = false` 改为 **`public static bool = true`**：默认开启文言播报，且可由模组设置运行时切换。
+- `NameModeSettings.Initialize` 读取 `default_config.json` 的 **`编年与史官` → `chronicle.takeover`**（缺键/旧配置回退 true），`SetChronicleTakeover(bool)` 写回开关；`SwitchGroupNames` 增加「编年与史官」分组。
+- 设置项文案使用 `chronicle.takeover` / `chronicle.takeover Description`，简繁双语各补 2 键。
+- 开关只影响**之后送入 HistoryHud 的播报**与重开历史窗时的重排；不会回写账本里的旧文本（与 D39/D47 的「不用后事改写前事」一致）。已经显示在屏上的旧行不会被动改写；重开历史窗时会按当前开关重新排版。
+- `Code/Patches/*` 仍不读 `LineageRules`；`NameModeSettings` 是设置层，不是补丁层，守门脚本不受影响。
+
+**验证**：整树 build 0 警告 0 错误；`default_config.json` 通过资产校验；双语键各 162；`run-checks` 全绿。**未实机**：设置面板开关位置/文案、切换后新播报是否立即变文言、关闭后是否恢复原版白话、历史窗重开是否重排为文言；`CHRONICLE_TAKEOVER` 四步冒烟（原版/文言保留原色/不双记/存读档不丢）仍待重启游戏。
+
+## D96 模组更名「中文名宗法制」与署名分层（2026-11-07）
+
+**决定来源**：用户长期维护本模组并新增整套宗法系统，但发布名仍是「全文明种族版中文名(风格切换版)」，容易被当成原作的普通二创；用户要求把宗法扩展写进身份，同时明确原作与维护者。
+
+**决定**：
+- `mod.json` 的 `name` 改为 **「中文名宗法制」**；`description` 改为「基于 Inmny 原作二次开发、经授权长期维护……」，并列出姓氏、氏族、宗法继承、本纪编年、世系图、传承核查。
+- `author` 分层为 **「Inmny（一米，原作）；凸( →_→ )凸（宗法扩展），太一，康康（维护）」**。`Inmny` 与「一米」是同一人，不并列写两次。
+- **GUID 保持不变**（`一米_中文名`）。NML 按 GUID 识别模组；当前配置路径 `mods_config/一米_中文名.config`、编译产物 `CompiledMods/一米_中文名.dll`、`GodTools` 的 `OptionalDependencies` 都依赖它。改名只动 `mod.json`，配置、存档与下游依赖不变。
+- 保留 `LICENSE` 中 Inmny 的 MIT 版权声明；不通过改 GUID 淡化来源。发布时同步工坊页标题/简介/致谢为新名，并写明「基于 Inmny 原作」。
+
+**放弃的方案**：
+- **改 GUID / 新工坊条目**：会重置玩家设置、留下旧编译 DLL/旧配置、断掉 GodTools 的可选依赖，并把订阅拆成两份；收益只是技术身份变化，玩家看不到。若将来宗法线要独立发行为新模组，再按新 GUID 迁移，不用于本次更名。
+- **只改 description 不改 name**：模组列表仍显示旧名，玩家不会意识到宗法扩展；名称必须一起改。
+
+**验证**：仅 `mod.json` 改动；`validate-assets.ps1` OK（451 词库 / 42 文件 / 604 生成器 / 双语各 162）。**未实机**：重启后 NML 模组列表显示新名与作者行、旧配置 `mods_config/一米_中文名.config` 仍被读取。
+
+## D97 列表输入与滚动指示条：去掉行内 EventTrigger，指示条改整轨命中（2026-11-07）
+
+**决定来源**：Q42（鼠标停在君主纪略的行文字上就滚不动、列表中部拖不动）、Q43（滚动条太淡、只能在最右侧边缘命中）。执行计划见 `docs/superpowers/plans/2026-11-07-chronicle-kin-window-feedback.md` 阶段 1。
+
+**根因（已核对真实程序集）**：
+- `TipButton.Start()` 会调 `ButtonExtensions.OnHover`，在**行根**加一个 `EventTrigger`。`EventTrigger` 实现了 `IBeginDragHandler/IDragHandler/IScrollHandler` 等全部接口，`ExecuteEvents.GetEventHandler` 命中它就不再往上冒泡，外层 `ScrollRect` 既收不到滚轮也收不到拖动。
+- 指示条本体 3px、alpha 0.22，命中区 14px 且紧贴宿主最右缘——视觉上就是「必须把鼠标怼到屏幕边」。
+
+**做法**：
+- 新增 `UiRowTip`（`Code/UI/Kit/UiRowTip.cs`）：只实现 `IPointerEnter/Exit/Click`，用同一套 `TooltipData`（type `tip`）显示同样的标题与描述。行根不再有 `EventTrigger`，滚轮与拖动自然冒泡到 `ScrollRect`；按下后拖过阈值时 UGUI 自己判定 `pointerPress != pointerDrag` 而取消点击，误点不会发生。**不采用**「再加一个仍实现同样接口的 relay」：那要自己维护点击抑制与阈值，比拆掉真正的阻塞源脆弱。
+- `ClanScrollList` 指示条重做：`UiPalette` 新增 `ScrollTrack / ScrollThumb / ScrollThumbHover` 三个 token；条宽 4、右缘留 2px；轨道淡底 + 手柄常态暖白 + 悬停/拖动接近金色。
+- 命中区宽 20px，覆盖可视条两侧与行区内缘；**按下即跳、拖动跟手**（按指针在轨道内的局部坐标直接算 `verticalNormalizedPosition`，不是累加 delta），拖动期间 `StopMovement()`。
+- 几何抽成纯函数 `Code/UI/Kit/ScrollThumbMath.cs`（不引用 UnityEngine），链接进 `Tools/sim`：手柄高度、最小高、可拖范围、指针→归一化、上下夹取、任意指针轨迹单调、手柄位置与指针换算互逆、相对拖拽两端夹住，共 30 条断言。
+
+**注意**：本特例不证明 UGUI 事件真的落在 viewport 上——实机仍要按 `CHECKLIST_INGAME.md` §21 逐项试（停在姓名/帝系/行空白/滚动条上滚轮、行中部拖动、不同分辨率与触屏）。
+
+**验证**：整树 build 0 警告 0 错误；推演 961 → 1005 → 1025（阶段 1/2/3 累计）；账本 84 用例 / 1666 断言 / 0 失败；资源与架构全绿。
+
+## D98 人物家谱：三层结构、中键平移、焦点改按账本 ID（2026-11-07）
+
+**决定来源**：Q48（家谱中键仍不能拖动，Q37 复现）、Q49（宗谱能定位亡者，家谱不能）。计划阶段 2。
+
+**根因**：`KinWindow.Open` 只给 `Content` 加了 `RectMask2D`——裁剪有了，可平移的输入链根本不存在；`FocusOn`/`Locate` 先调 `ClanLineageCanvas.Live(id)`，死者必然被拒，`Update` 又以活 `SelectedUnit` 做面板跟随。
+
+**做法**：
+- 窗口改三层：卷首/页脚固定在 `Content` 上的 stage，中间是 `Image(raycastTarget) + RectMask2D` 的 viewport，谱面（卡片、连线、层标签）放进可平移的 content 根。**不对 `Content` 整体 pan**，否则按钮与卷首会跟着漂走。
+- 新增 `KinPanInput`（viewport 上）与 `KinPanRelay`（卡片命中层上）：左键/中键拖过阈值即平移，拖动开始即 `eligibleForClick=false`，结束再记 0.15 秒抑制；滚轮**不做**缩放（用户本轮只要求中键平移）。
+- 焦点从 `Actor` 改成账本 ID：`BuildTree(long focusId, long loverId)` 只读 `KinRelations.Of(LineageLedger.Graph, …)`；卡片单击换焦点**不再要求活 Actor**，死者卡头像传 null，由 `ClanLineageNode` 走已有的快照占位图。
+- 跟随规则抽成纯函数 `Code/Utils/KinFocus.cs`（`ReleasePin` / `Resolve`）：面板选中项没变就保持钉住的焦点，真换人才跟随。推演覆盖「钉住祖先不弹回 / 面板换人跟随 / 钉子失效 / 无面板选中保持焦点」。
+- **谱内定位与地图定位分开**：「地图定位」按钮仍要求活 Actor，死者提示「此人只能在宗谱中查看，无法定位到地图」且**不关窗、不清当前地图选中**；档案缺失提示「谱系档案缺失：未记录此人」，与「已不在世」明确区分。
+- 整屏世系图入口：活人且有族仍走氏族谱；死者/无族走新增的 `ClanLineageWindow.OpenSnapshot` + `ClanLineageCanvas.ShowSnapshot`（按账本图与确定始祖展开，不伪造 live Clan、不从族名猜 clanId）。始祖取 `KinRelations.RootAncestor`（账本里有据可考的最高祖先，成环/断档即停）。
+- `ClanLineageCanvas` 的 `Show(Clan)` 重构成 `ShowGraph(...)` 私有核心，`Show` 与 `ShowSnapshot` 共用同一套构图/焦点/开关归位逻辑；快照模式没有 live Clan 时不再把全员标成「跨族」。
+
+**验证**：推演新增死者家谱与焦点钉用例（1005 → 全绿）；实机仍须按 §21 试中键在空白与卡片上的拖动、点死者不回弹、地图定位死者只提示。
+
+## D99 本纪：每卷宗谱入口、语义分色、证据与玩家叙述分层（2026-11-07）
+
+**决定来源**：Q44（本纪缺直达君主宗谱的按钮）、Q45（本纪文字都是白色）、Q46（展开详情直接给共祖/代距/两条姓名路径）。计划阶段 3。
+
+**做法**：
+- **宗谱入口**：每卷卷次列右侧加 22×22 短按钮「谱」（`UiKit.Plate`，独立命中区，点它不会触发整卷折叠），回调捕获该行 `toId` 与所属王国上下文，经 `ClanLineageWindow.OpenSnapshot` 打开快照宗谱并 `Locate` 到本人。补录行没有账本 ID，不出按钮；账本里查不到这位君主或始祖失载时明确提示，不猜。
+- **语义分色**（只用 `UiPalette` token）：卷次/列头/旁注 `Muted`，现任君主称谓 `Gold`，已退位用 `Text`（无谥号才降到 `Muted`），年代与事件年栏 `Hint`，日常事件 `Text`，附卷标识 `Seal`，卷行底改用新增的 `RowFaint`。**称谓拆成两段**：庙号+谥号+年号一段、姓名一段，分别上色（用富文本 `<color>`，宽度仍按整串估算），不再「整串同色却宣称分语义」；被截断时不分色。关键入继关系（改朝、旁支入继、复辟）用金色/Hint 点出来，其余关系保持 `Muted`。
+- **证据与叙述分层**：新增纯函数 `ChronicleText.SuccessionNarrative(...)`（不引用 Unity，参数全是账本里固化的证据值）。只按「关系词 + 共祖 + 两条路径上的共祖之子」说话，**绝不从代距反推长幼、嫡庶、房次**；证据缺失写「共祖失载 / 具体支系关系失载」。新增 `ChronicleText.PathFromAncestor` 统一旧档（pathVersion 0）的反向路径。
+- `LedgerRow` 新增 `narrative`（不落盘，按证据确定性派生，旧账本也能显示）与 `StyleTitle/StyleTitleShort` 两个短段；`detail` 只保留为核查证据。本纪展开段与君主纪略 tooltip 改用 `narrative`；导出把「承继叙述」与「谱系证据」并列输出，原有 `note/path` 语义不变。
+
+**验证**：`Tools/sim/ChronicleTextSim.cs` 新增直系/同辈/长辈/旁支双路径/单侧路径/共祖缺失/段数与代距不符/同族入继/改朝/复辟/首任/补录/旧档路径反向等整句断言，并显式断言旁支叙述不含「堂/房/嫡/庶/长」等猜测字眼。
+
+## D100 死亡事实冻结、正式称谓与账本 DTO v8（2026-11-07）
+
+**决定来源**：Q47（死亡播报没有庙号谥号、缺死亡城市与享年、句式单调）。计划阶段 4。
+
+**根因（已核对 `Actor.cs` / `Kingdom.cs` / `WorldLog.cs`）**：`WorldLog.logKingDead` 造出的消息**不带死者 unit_id**（`king_killed` 的 unit 反而是凶手），只能按 `special2` 姓名倒查同名同国最近一任；`ReignRecord` 没有死亡字段；谥号要等下一任 `RecordAccession → Grant` 才定，死亡当场引用不到正式全称。
+
+**做法**：
+- **挂接点选 `Kingdom.logKingDead(Actor)`**（自然死/被弑的唯一分发口），不分别挂两个 `WorldLog` 方法：一处进、一处出，不会重复进入作用域。前缀在 Actor 还活着、城市未被清空时冻结事实并定谥；后置/终结器关闭作用域（终结器返回异常原样抛出，避免吞掉原版异常）。
+- 新增 `Code/Debug/ChronicleDeath.cs` 作用域：`WorldLogMessageExtensions.add` 后置里把死者 `unit_id` 与 `kingdom_id` 写到**恰好这一条**消息上，绝不按姓名/位置模糊匹配。
+- `ReignRecord` 新增 v8 字段：`deathActorId(-1)`、`deathYear(-1)`、`deathAge(-1)`、`deathCity("")`、`deathCause`、`deathNarrative("")`、`posthumousFinalized(false)`；`LedgerFileDto.version` 7 → 8。旧档缺字段按初始化值读入，即「没有死亡记录、没冻结过谥号」。
+- `LineageLedger.FreezeDeath`：幂等。冻结 actor id/年/享年/城/死因，把「死亡即任期结束」的国力快照拍在任期上，若未定谥则用冻结统计定谥并置 `posthumousFinalized`。**死亡城只认当时的实际所在城**，不拿首都替代；享年取 `getAge()`，无据留哨兵。
+- `ReignTitling.Grant`：`posthumousFinalized` 为真时整段跳过（不覆盖谥号、判据、庙号，也不追加卸任疆域事件）。退位但未死的老君仍走原路径。
+- **单一死亡句 formatter**：新增 `ChronicleText.DeathSentence`（称谓优先「庙号+谥号王号+姓名」，缺谥号回退已存 `toName`；自然死用「崩/崩逝」、被弑用「遇弑/见弑」、无据用「卒/薨」；城市与享年只在字段可证时附加）+ `ChronicleText.StableSeed`（FNV-1a 混 `kingdomId/actorId/deathYear/cause`，**不用** `string.GetHashCode()`、`UnityEngine.Random` 或当前文化）。
+- `ChronicleFeed`：死亡播报先按作用域冻结的那一任落账，其次按消息身份键（`unit_id`，或读档回放时「王国+死亡年」唯一命中），最后才退回旧的按名查找；`Render` 只读冻结文本，不查今天的 Actor/现任王/国号。零命中或多命中一律保留旧句。
+
+**验证**：`Tools/ledger-sim/DeathCases.cs` 11 条用例（冻结事实/幂等/Grant 不覆盖/退位仍定谥/按 actor id 归因/同名不串账/缺 id 不模糊绑定/国号变化不改写/缺城缺年龄不编事实/跨序列化重开同句/v7 缺字段默认值），账本 84 用例 / 1666 断言 / 0 失败；所有写死 v7 的版本断言同步改为 v8。**未实机**：死亡钩子真实调用顺序、`Actor.age/city` 的有效时刻、正常死亡与谋杀各只有一条账本事件、读档后历史窗句式不变。
+
+
+## D101 本纪卷次/世次分离、常规承继叙述收束、双击君主名进宗谱（2026-11-08）
+
+**决定来源**：用户对 D99 本纪卷面的实机反馈——「三世」重复冒充卷次、每行一个「谱」按钮成墙、常规承继叙述逐行重复。本轮只改本纪呈现，不动账本与继承规则；D99 的每卷「谱」按钮由本决定废止。
+
+**做法**：
+- **卷次与世次分家**：新增 `ChronicleText.Chapter/ChapterNumber`，卷次按任递增（「卷之一」「卷之十二」；三位数改用阿拉伯数字，避免 40 宽的卷次列溢出）。卷次列上格写卷次，下格只在同一世次组的首行写「三世」小标签（`generationHead`），不再每行重复；表头「卷次」从此名副其实。
+- **常规承继不写叙述**：新增纯函数 `ChronicleText.ExceptionalSuccession`，只有开国、复辟、改朝、旁支、长辈、入继、关系失载才在卷下占一行；常规父子/兄弟由「先君关系」列一格说清，不再重复「以先君之长子承统」。常规卷行高从 40 设计单位降到 24。**导出仍保留完整 `narrative`**（核查用），门控只作用于本纪卷面。
+- **入口收束**：删掉每卷 22×22「谱」按钮；工具条新增「宗谱」总按钮（按当今/最后一任君主打开快照宗谱），君主格改为**单击展开、双击进宗谱**。新增 `Kit/UiDoubleClick`：单击延后 0.3 秒执行，第二次点击落在同一格才判双击，避免第一次单击重建行后第二次点空；透明命中区悬停用 `UiHover` 提亮。
+- 补录行的 `toId` 改为 `-1`，避免默认值 `0` 被当作有效账本 ID。
+
+**验证**：`Tools/sim/ChronicleTextSim.cs` 新增卷次/世次与非常规承继断言；整树 build 0 error / 0 warning；`run-checks.ps1` 全绿（推演 1038 / 0，账本 84 用例 / 1666 断言 / 0 失败）。**未实机**：双击手感与 0.3 秒延迟、滚动/拖动时双击命中、工具条「宗谱」入口、行高变化后的卷面密度。

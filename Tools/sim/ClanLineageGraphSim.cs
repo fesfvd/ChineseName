@@ -61,6 +61,15 @@ namespace SuccessionSim
                   missing.edges.Count == 0 && empty.positions.Count == 0 && empty.width == 0f && empty.height == 0f);
             Check("空账本与负根返回空图", ClanLineageGraph.Build(null, 1).nodes.Count == 0 &&
                   ClanLineageGraph.Build(archive, -1).nodes.Count == 0);
+
+            // 始祖节点缺失时，占位根应当直接叠加到原账本上，而不是先复制整张图。
+            KinGraph orphanArchive = new KinGraph();
+            orphanArchive.Set(Node(405, 404, -1, "占位始祖之子", true));
+            ClanLineageGraph overridden = ClanLineageGraph.Build(orphanArchive, 404,
+                new KinNode { id = 404, name = "占位始祖", alive = false });
+            Check("占位始祖仍能展开其后代", overridden.nodes.Count == 2 &&
+                  overridden.nodes.ContainsKey(405) && overridden.nodes[404].name == "占位始祖");
+            Check("占位始祖不修改原账本", !orphanArchive.Contains(404));
             Scenario_ClanLineageCycles();
             Scenario_ClanLineageLayout();
         }

@@ -37,8 +37,12 @@
 | RuleColor | (0.86, 0.70, 0.42, 0.45) | 金色发丝线 |
 | RuleDimColor | (1, 1, 1, 0.10) | 未选中态发丝线 |
 | TabIdleColor | (1, 1, 1, 0.06) | 未选中页签的薄底 |
-| HintColor | (0.88, 0.74, 0.48, 0.88) | 引子文字（「点此展卷」这类） |
+| HintColor | (0.88, 0.74, 0.48, 0.88) | 引子文字（「点此展卷」这类）、本纪年代栏 |
 | SealColor | (0.72, 0.24, 0.18, 0.95) | 朱印、附卷标记、警示 |
+| RowFaint | (0,0,0,0.14) | 本纪卷行底（比表格斑马纹淡，整卷连读不花） |
+| ScrollTrack | (1,1,1,0.07) | 滚动条轨道淡底 |
+| ScrollThumb | (0.93,0.86,0.68,0.42) | 滚动条手柄常态（暖白，深底上一眼可认） |
+| ScrollThumbHover | (1,0.85,0.50,0.92) | 滚动条手柄悬停/拖动（接近金色） |
 
 规则：
 1. 不许在 Code/UI 里写裸 Color 字面量，除 SealColor 与一次性渐变；
@@ -89,11 +93,15 @@
 | 发丝线 Hairline | UiKit.Hairline | 1 单位高，宽自定 | 静态 |
 | 标签 Label/AnchoredText | UiKit.Label / UiKit.AnchoredText | Wrap+Truncate 默认（W4 迁移时改 Overflow）；AnchoredText 用 (0,1) 锚点绝对摆位 | 静态 |
 | 标签（y 向下）TextAt | UiKit.TextAt | 与 AnchoredText 同实现，但 pY 按「向下」计；家谱卡片、浮层标题用它 | 静态 |
-| 滚动列表 | ClanScrollList.Create | host 高 220；viewport 带 RectMask2D；content 用 Column | 3px 指示条 |
+| 滚动列表 | ClanScrollList.Create | host 高 220；viewport 带 RectMask2D；content 用 Column | 4px 暖金手柄 + 淡轨道 + 20px 整轨命中（点/拖任意位置定位，几何见 ScrollThumbMath） |
+| 行工具提示 | Kit/UiRowTip（D97） | 与 TipButton 同一套 TooltipData/type="tip"，但只实现指针进出/点击 | 静态；**不许**在滚动列表行根挂 TipButton（EventTrigger 会吞掉滚轮与拖动） |
 | 页签 | UiTabs.CreateRow/Add/Place/ApplyLook（`Code/UI/Kit/UiTabs.cs`） | 66×22，间距 6，底部 cn_tab_rule | 选中 LacquerRaised+金线+金字；未选 白 6% |
 | 两行行 | KingdomLineageTab.AddRow | 行高 30；姓名 9 号在 (20,0)；年表 8 号在 (20,-15)；右列 MiddleRight | 斑马纹 RowColor；可点整行 |
 | 表头/页脚 | KingdomLineageTab.AddHeader/AddFooter | 高 22；底 0,0,0,0.42 / 0.24 | 静态 |
 | 列头 | AddHeader(pLeft, pRight, pMiddle) | 三列：主文/名号/关系 | 静态 |
+| 本纪列头 | ChronicleWindow.BuildColumnHeader | 高 22；卷次/君主/先君关系/在位；x/宽由 RelationX/KingWidth 共用 | 静态；DetailSize 8 |
+| 本纪卷次/世次 | ChronicleWindow.AddVolume | 上格「卷之N」7 号 Muted；同世组首行下格「三世」7 号 Hint，其余行不重复 | 卷次逐任递增；世次只是分组标签（D101） |
+| 双击命中 | Kit/UiDoubleClick（D101） | 单击延后 0.3 秒，窗口内第二次点击判双击；不读 clickCount，兼容触屏 | 本纪君主格；透明 Image + UiHover 提亮 |
 | 年号小牌 | 本纪页新增 | 描边 1px Rule，内文 8 号 Gold，左右 padding 6 | 静态 |
 | 朱印 | 本纪页新增 | 28×28，旋转 -2.5°，SealColor 描边 + 2 字竖排 | 静态 |
 | 折叠标记 | ClanLineageNode.BindMarker | 16 号「…」，Gold，副标 +N | 可点 |
@@ -258,7 +266,7 @@ python 脚本：
 | 内边距 20px | 8 单位 |
 | 窗口 1230×870px | 画布 −20 的整屏浮层 |
 
-演示里 12–13px 的阅读字号在游戏里必须压到 9，否则一屏放不下八位君主；本纪页一屏目标 = 3 位君主的标题行 + 1 位展开的编年。
+演示里 12–13px 的阅读字号在游戏里必须压到 9；本纪页一屏目标 = 8–10 位常规君主（24 高）或 1 位展开的编年（D101 收掉常规承继叙述后）。
 ### `UiDesign`（D52 起，版式基准）
 
 | 成员 | 用途 |

@@ -45,6 +45,14 @@ public class LineageLedgerPatch : IPatch
     {
         try { GenealogyArchive.CaptureBeforeDestroy(pActor); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 保存角色最终快照失败：" + e); }
+
+        // P4：死亡会移除候选/旁支；空悬王国也可能因候选消失而改变结论。
+        try
+        {
+            PatriarchalSystem.MarkClanDirty(pActor);
+            PatriarchalSystem.MarkKingdomForRetry(pActor);
+        }
+        catch { /* 世界销毁阶段拿不到氏族/王国，忽略 */ }
     }
 
     private static void before_set_king(Kingdom __instance, bool pFromLoad, out PreviousKing __state)
@@ -74,7 +82,17 @@ public class LineageLedgerPatch : IPatch
     {
         try
         {
+            // setKing 闸门拦截时原方法没有执行，王位没有易主，不能记成一次交接。
+            if (!__instance.hasKing() || __instance.king == null || __instance.king.data == null ||
+                pActor == null || pActor.data == null || __instance.king.data.id != pActor.data.id) return;
+
             LineageLedger.RecordAccession(__instance, __state.id, __state.name, pActor, pFromLoad);
+
+            // setKing 内部先 trySetRoyalClan() 再返回；公族新建/更替的播报早于新王记录。
+            // 记录建好后把即位瞬间挂起的几条落到新王名下；读档时这些旧播报一律丢弃。
+            if (pFromLoad) ChronicleEvents.ResetWorldState();
+            else ChronicleEvents.FlushPending(__instance);
+
             if (!pFromLoad && !_logged_first)
             {
                 _logged_first = true;
@@ -114,6 +132,10 @@ public class LineageLedgerPatch : IPatch
         // loadData 只安排异步加载；其 postfix 还拿不到新世界角色。
         GenealogyArchive.Load(pPath);
         GenealogyArchive.BeginWorldChange();
+        SuccessionEffects.ResetWorld();
+        PatriarchalSystem.ResetWorldState();
+        ChronicleEvents.ResetWorldState();
+        ChronicleYearly.ResetWorldState();
         _logged_first = false;
     }
 
@@ -132,6 +154,10 @@ public class LineageLedgerPatch : IPatch
     {
         GenealogyArchive.Reset();
         GenealogyArchive.BeginWorldChange();
+        SuccessionEffects.ResetWorld();
+        PatriarchalSystem.ResetWorldState();
+        ChronicleEvents.ResetWorldState();
+        ChronicleYearly.ResetWorldState();
         _logged_first = false;
     }
 
@@ -139,5 +165,15 @@ public class LineageLedgerPatch : IPatch
     {
         try { GenealogyArchive.FinishWorldChange(); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 世界就绪补录失败：" + e); }
+
+        // P5 旧档迁移：账本已经证明即位过的人补回 reigned_ids，避免读档后回池。
+        try
+        {
+            foreach (Kingdom kingdom in World.world.kingdoms)
+            {
+                SuccessionEffects.ReconcileReigned(kingdom);
+            }
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 即位流水重建失败：" + e); }
     }
 }

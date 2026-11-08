@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using Chinese_Name.constants;
 using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
@@ -9,11 +9,20 @@ using NeoModLoader.api.attributes;
 namespace Chinese_Name;
 
 /// <summary>
-/// 王位继承只做一层安全壳：把「谁该继位」整体交给 PatriarchalSystem，
-/// 补丁不再自己读 last_king_*、不再自己挑候选、不再自己判断法度。
+/// 王位继承补丁。按 PatriarchalSystem.KernelTakeover 分两套接线，不混用：
 ///
-/// 门面返回 false 时 prefix 返回 true，让原版继续走城主/裂国兜底，绝不能把继承卡死。
-/// 玩家能在存档里看到的继承顺序，必须与《宗法宪法》完全一致。
+/// 内核接管（P3，方案 8）——
+///   execute prefix：无王（或王已死）时整体接管，调 CheckKinglessKingdom 由内核决定、
+///                  SuccessionEffects 统一写世界，原版的单城旁路与裂国从此没有决策权；
+///   两个 SuccessionTool prefix：退化为只读适配器，只回内核命中的血亲继承人；
+///   setKing prefix：闸门，只放行事务/读档/开国；
+///   trySetRoyalClan prefix：事务期内抑制原版自动改皇家氏族，由 Effects 显式写。
+///
+/// 旧路回退（开关关闭）——完整保留接管前的行为：pick_king + 女性 veto + 城主兜底，
+/// 不允许停在「veto 继续空转」的半状态（方案 14）。
+///
+/// 两种模式里 setKing 的 postfix（last_king_* 快照与宗祧锚点）与 execute 的 postfix
+/// （活王在位时补回皇家氏族）都保留。
 /// </summary>
 public class KingdomSuccessionPatch : IPatch
 {
@@ -21,32 +30,159 @@ public class KingdomSuccessionPatch : IPatch
     {
         Harmony harmony = new Harmony(nameof(KingdomSuccessionPatch));
 
-        // prefix 负责「按宗法挑人」，postfix 负责「C21 最后一道否决」：
-        // 门面挑不出而回退原版时，原版只看年龄与特质，不看性别。
-        harmony.Patch(AccessTools.Method(typeof(SuccessionTool), nameof(SuccessionTool.getKingFromRoyalClan)),
-            prefix: new HarmonyMethod(GetType(), nameof(pick_king)),
-            postfix: new HarmonyMethod(GetType(), nameof(veto_female_king)));
-
-        // royal_clan_id 为 -1 时，原版不走 getKingFromRoyalClan，而是直接调这个函数用属性骰抓人。
-        // 不接管它，「无王朝」阶段就仍然是掷骰决定王位。
-        harmony.Patch(AccessTools.Method(typeof(SuccessionTool), nameof(SuccessionTool.getKingFromLeaders)),
-            prefix: new HarmonyMethod(GetType(), nameof(pick_from_leaders)));
-
-        harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.setKing)),
-            postfix: new HarmonyMethod(GetType(), nameof(on_set_king)));
-
-        // 旧皇家氏族灭绝时原版会清 royal_clan_id；这里在每次检查后补回。
-        harmony.Patch(AccessTools.Method(typeof(ai.behaviours.KingdomBehCheckKing), "execute"),
-            postfix: new HarmonyMethod(GetType(), nameof(on_check_king)));
+        if (PatriarchalSystem.KernelTakeover)
+        {
+            InstallKernelWiring(harmony);
+        }
+        else
+        {
+            InstallLegacyWiring(harmony);
+        }
 
         if (PatriarchalSystem.ShatteredCrownDisabled)
         {
             MethodInfo shattered = AccessTools.Method(typeof(ai.behaviours.KingdomBehCheckKing), "checkShatteredCrownEvent");
             if (shattered != null)
             {
-                harmony.Patch(shattered, prefix: new HarmonyMethod(GetType(), nameof(skip_shattered_crown)));
+                harmony.Patch(shattered, prefix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(skip_shattered_crown)));
             }
         }
+    }
+
+    // ------------------------------------------------------------------
+    // P3 内核接管
+    // ------------------------------------------------------------------
+
+    private static void InstallKernelWiring(Harmony harmony)
+    {
+        // 第一接管点：无王分支整体接管（方案 8.1）。单城旁路（setKing(capital.leader)）
+        // 与多城裂国（checkKingdomChaos）都发生在原版 execute 里，prefix 在原方法
+        // （含 clearKingData）之前拦下；已死 king 引用的清理由 SuccessionEffects.Commit 补做。
+        harmony.Patch(AccessTools.Method(typeof(ai.behaviours.KingdomBehCheckKing), "execute"),
+            prefix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(takeover_execute)),
+            postfix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(on_check_king)));
+
+        // 第二接管点：两个工具变成只读适配器（方案 8.2）。execute 路径已被上面拦死，
+        // 这里只剩 UI 的 findNextHeir 预览；内核没有结果时返回受控 null，不回退原版排序。
+        harmony.Patch(AccessTools.Method(typeof(SuccessionTool), nameof(SuccessionTool.getKingFromRoyalClan)),
+            prefix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(preview_king_from_royal_clan)));
+
+        harmony.Patch(AccessTools.Method(typeof(SuccessionTool), nameof(SuccessionTool.getKingFromLeaders)),
+            prefix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(preview_from_leaders)));
+
+        // 第三接管点：setKing 闸门（方案 8.3）+ 受控 trySetRoyalClan（方案 7.2）。
+        harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.setKing)),
+            prefix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(guard_set_king)),
+            postfix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(on_set_king)));
+
+        harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.trySetRoyalClan)),
+            prefix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(guard_try_set_royal_clan)));
+    }
+
+    /// <summary>
+    /// 无王（或王已死）→ 接管，原版 execute 不再执行；有活王或正处于原版的
+    /// timer_new_king 冷却期 → 放行（保持原版继位节奏）。
+    /// </summary>
+    [Hotfixable]
+    private static bool takeover_execute(Kingdom pKingdom)
+    {
+        if (pKingdom == null || pKingdom.data == null) return true;
+        if (pKingdom.data.timer_new_king > 0f) return true;
+        if (pKingdom.hasKing() && pKingdom.king.isAlive()) return true;
+
+        bool handled;
+        using (PerfProbe.Measure("KernelTakeover"))
+        {
+            handled = PatriarchalSystem.CheckKinglessKingdom(pKingdom);
+        }
+
+        // 内核处置了本 tick（立君 / 裂国 / Pending）→ 原版不再有决策权。
+        // 只有内核自身抛异常才放行原版基线——不能因为一个坏档把王国永久锁死；
+        // 「没有前任锚点」不算异常，内核会按改朝阶梯（领主 → 择贤 → Pending）处置。
+        return !handled;
+    }
+
+    /// <summary>血亲继承人预览：内核命中才给，否则受控 null（UI 的 findNextHeir 走这里）。</summary>
+    [Hotfixable]
+    private static bool preview_king_from_royal_clan(Kingdom pKingdom, Actor pExcludeActor, ref Actor __result)
+    {
+        if (pKingdom == null || pKingdom.data == null) return true;
+
+        Actor pick;
+        using (PerfProbe.Measure("KingSelect"))
+        {
+            if (PatriarchalSystem.TryPreviewKing(pKingdom, pExcludeActor, out pick) && pick != null)
+            {
+                __result = pick;
+                return false;
+            }
+        }
+
+        __result = null;
+        return false;
+    }
+
+    /// <summary>城主层不再是礼制选人（宪法 11.10.6：王位路径不产生临时执政），受控 null。</summary>
+    [Hotfixable]
+    private static bool preview_from_leaders(Kingdom pKingdom, ref Actor __result)
+    {
+        __result = null;
+        return false;
+    }
+
+    /// <summary>setKing 闸门：判断全部收在门面，补丁只转发结果。失败必须放行原版，不能把立王调用整个打崩。</summary>
+    [Hotfixable]
+    private static bool guard_set_king(Kingdom __instance, Actor pActor, bool pFromLoad)
+    {
+        try
+        {
+            return PatriarchalSystem.AllowSetKing(__instance, pActor, pFromLoad);
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] setKing 闸门异常，放行原版：" + e);
+            return true;
+        }
+    }
+
+    /// <summary>事务期内抑制原版 trySetRoyalClan，皇家氏族由 Effects 显式写（方案 7.2）。</summary>
+    [Hotfixable]
+    private static bool guard_try_set_royal_clan(Kingdom __instance)
+    {
+        try
+        {
+            return !SuccessionEffects.RoyalClanSuppressed(__instance);
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] trySetRoyalClan 抑制异常，放行原版：" + e);
+            return true;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 旧路回退（KernelTakeover = false 时的完整旧行为）
+    // ------------------------------------------------------------------
+
+    private static void InstallLegacyWiring(Harmony harmony)
+    {
+        // prefix 负责「按宗法挑人」，postfix 负责「C21 最后一道否决」：
+        // 门面挑不出而回退原版时，原版只看年龄与特质，不看性别。
+        harmony.Patch(AccessTools.Method(typeof(SuccessionTool), nameof(SuccessionTool.getKingFromRoyalClan)),
+            prefix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(pick_king)),
+            postfix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(veto_female_king)));
+
+        // royal_clan_id 为 -1 时，原版不走 getKingFromRoyalClan，而是直接调这个函数用属性骰抓人。
+        // 不接管它，「无王朝」阶段就仍然是掷骰决定王位。
+        harmony.Patch(AccessTools.Method(typeof(SuccessionTool), nameof(SuccessionTool.getKingFromLeaders)),
+            prefix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(pick_from_leaders)));
+
+        harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.setKing)),
+            postfix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(on_set_king)));
+
+        // 旧皇家氏族灭绝时原版会清 royal_clan_id；这里在每次检查后补回。
+        harmony.Patch(AccessTools.Method(typeof(ai.behaviours.KingdomBehCheckKing), "execute"),
+            postfix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(on_check_king)));
     }
 
     [Hotfixable]
@@ -94,6 +230,7 @@ public class KingdomSuccessionPatch : IPatch
     /// 门面偶尔会把这一层让回原版（例如法度证据不足、候选池为空），那时就可能挑出女王。
     /// 这里只否决「皇家氏族这一层」，置空后原版会自己走到城主摄政或裂国；
     /// 城主层（getKingFromLeaders）是临时执政，C21 允许男女不限，故不拦。
+    /// P3 内核接管后本 veto 不再挂接——最终决策权在内核，不再有「原版先选、我们再否」。
     /// </summary>
     private static void veto_female_king(Kingdom pKingdom, Actor pExcludeActor, ref Actor __result)
     {
@@ -109,11 +246,43 @@ public class KingdomSuccessionPatch : IPatch
         __result = null;
     }
 
+    // ------------------------------------------------------------------
+    // 两种模式共用
+    // ------------------------------------------------------------------
+
     [Hotfixable]
     private static void on_set_king(Kingdom __instance, Actor pActor, bool pFromLoad)
     {
+        try
+        {
+            TrackKingSet(__instance, pActor, pFromLoad);
+        }
+        catch (System.Exception e)
+        {
+            // 后置补丁出错只记日志：王已经立了，不能让异常抛回原版调用方。
+            UnityEngine.Debug.LogWarning("[CN_Lineage] setKing 后置记录异常：" + e);
+        }
+    }
+
+    private static void TrackKingSet(Kingdom __instance, Actor pActor, bool pFromLoad)
+    {
         if (__instance == null || __instance.data == null) return;
         if (pActor == null || pActor.data == null) return;
+
+        // 闸门拦截的调用不走原方法，王位没有真的易主；这里只给「确实即位」的人写快照。
+        if (!__instance.hasKing() || __instance.king == null || __instance.king.data == null ||
+            __instance.king.data.id != pActor.data.id) return;
+
+        // 王位已落定：解除 Pending 的年度节流，下一轮绝嗣重新算。
+        PatriarchalSystem.MarkKingdomForRetry(__instance);
+
+        // 一生一次即位：开国、读档恢复、受控放行的直接 setKing 与内核事务一视同仁；
+        // 只在内核事务里记会漏掉其余路径，等到选人时又会把已经即位过的人放回池子。
+        // 临时法统（旧档遗留）不算正常即位（方案 3.5），内核事务稍后由 Effects 补记。
+        if (!PatriarchalSystem.IsProvisional(__instance))
+        {
+            SuccessionEffects.MarkReigned(__instance, pActor.data.id);
+        }
 
         __instance.data.set(DataS.last_king_id, pActor.data.id);
         __instance.data.set(DataS.last_king_father, KinUtils.GetFatherId(pActor));
@@ -123,6 +292,7 @@ public class KingdomSuccessionPatch : IPatch
 
         // D62：只有「临时法统之外、且合于法度」的在位者才更新宗祧锚点。
         // 临时摄理者若写进去，她就会变成下一任的血亲锚点，王朝再也回不到本性别血亲。
+        // 内核接管下，事务里的立君都是内核按法度选出的，天然过这道门。
         bool law_female = pActor.data.sex == ActorSex.Female;
         if (!PatriarchalSystem.IsProvisional(__instance) &&
             PatriarchalSystem.SexMatchesLaw(
@@ -136,6 +306,7 @@ public class KingdomSuccessionPatch : IPatch
         }
 
         // 临时法统下不得补皇家氏族：那会把无血缘城主写成新朝太祖。
+        // 内核接管下，事务期内 trySetRoyalClan 被抑制，这里只是空转，氏族由 Effects 写。
         if (PatriarchalSystem.IsProvisional(__instance)) return;
 
         PatriarchalSystem.EnsureDynasticInstitutions(__instance, pActor);
@@ -143,10 +314,17 @@ public class KingdomSuccessionPatch : IPatch
 
     private static void on_check_king(Kingdom pKingdom)
     {
-        if (pKingdom == null || !pKingdom.hasKing()) return;
-        if (PatriarchalSystem.IsProvisional(pKingdom)) return;
+        try
+        {
+            if (pKingdom == null || !pKingdom.hasKing()) return;
+            if (PatriarchalSystem.IsProvisional(pKingdom)) return;
 
-        pKingdom.trySetRoyalClan();
+            pKingdom.trySetRoyalClan();
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 检查后补皇家氏族异常：" + e);
+        }
     }
 
     private static bool skip_shattered_crown()

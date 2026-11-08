@@ -34,6 +34,19 @@ public class ClanLineagePatch : IPatch
     [Hotfixable]
     private static void on_clan_created(Clan __result, Actor pFounder, bool pAddDefaultTraits)
     {
+        try
+        {
+            SettleClanCreated(__result, pFounder);
+        }
+        catch (System.Exception e)
+        {
+            // 建族已经完成，收族/改姓失败不能让原版 newClan 调用方拿到异常。
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 建族收族异常：" + e);
+        }
+    }
+
+    private static void SettleClanCreated(Clan __result, Actor pFounder)
+    {
         if (__result == null || __result.data == null) return;
         if (pFounder == null || pFounder.data == null) return;
 
@@ -69,6 +82,7 @@ public class ClanLineagePatch : IPatch
 
         RecruitKin(__result, pFounder, existing);
         LineageLedger.CaptureFounderLine(pFounder);
+        PatriarchalSystem.MarkClanDirty(__result);
     }
 
     /// <summary>
@@ -167,14 +181,24 @@ public class ClanLineagePatch : IPatch
     [Hotfixable]
     private static void on_set_clan(Actor __instance, Clan pObject)
     {
-        if (!PatriarchalSystem.NormalizeSurnameOnClanJoin) return;
-        if (__instance == null || __instance.data == null || pObject == null) return;
+        try
+        {
+            // 有人入族 = 该族的人数与谱系可能变了，交给每游戏年的分宗脏集。
+            PatriarchalSystem.MarkClanDirty(pObject);
 
-        string clanSurname = KinUtils.GetClanSurname(pObject);
-        if (string.IsNullOrEmpty(clanSurname)) return;
+            if (!PatriarchalSystem.NormalizeSurnameOnClanJoin) return;
+            if (__instance == null || __instance.data == null || pObject == null) return;
 
-        if (KinUtils.GetSurname(__instance) == clanSurname) return;
+            string clanSurname = KinUtils.GetClanSurname(pObject);
+            if (string.IsNullOrEmpty(clanSurname)) return;
 
-        KinUtils.SetSurnameAndRename(__instance, clanSurname);
+            if (KinUtils.GetSurname(__instance) == clanSurname) return;
+
+            KinUtils.SetSurnameAndRename(__instance, clanSurname);
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 入族改姓异常：" + e);
+        }
     }
 }

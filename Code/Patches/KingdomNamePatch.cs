@@ -18,29 +18,9 @@ public class KingdomNamePatch : IPatch
     [Hotfixable]
 private static void set_kingdom_name(Kingdom __instance, Actor pActor)
 {
-    if (__instance == null || pActor == null || pActor.asset == null) return;
-    string race_id = pActor.asset.id;
-    string template_id = $"{race_id}_kingdom";
-    
-    // 添加回退检测（替换现有逻辑）
-    if (CN_NameGeneratorLibrary.Instance.get(template_id) == null)
-    {
-        template_id = "human_kingdom"; // 直接回退到人类国家模板
-    }
-
-    var generator = CN_NameGeneratorLibrary.Instance.get(template_id);
-    if (generator == null) 
-    {
-        generator = CN_NameGeneratorLibrary.Instance.get("human_kingdom");
-        if(generator == null) return;
-    }
-
-        var para = new Dictionary<string, string>();
-
-        ParameterGetters.GetKingdomParameterGetter(generator.parameter_getter)(__instance, para);
-
-        __instance.data.name = generator.GenerateName(para);
-    }
+    // 国号生成收口到 RealmNamer：建国与 P3 改朝共用同一套模板与参数（宪法 11.9.1(1)）。
+    RealmNamer.RenameKingdom(__instance);
+}
     private static bool set_kingdom_motto(Kingdom __instance)
     {
         if (__instance == null || __instance.data == null) return true;

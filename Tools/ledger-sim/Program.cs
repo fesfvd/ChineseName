@@ -27,6 +27,8 @@ internal static partial class Program
         all.AddRange(ActingChiefCases());
         all.AddRange(TextFitCases());
         all.AddRange(ChronicleExportCases());
+        all.AddRange(LedgerEventCases());
+        all.AddRange(DeathCases());
         return all.ToArray();
     }
 
@@ -47,6 +49,7 @@ internal static partial class Program
             ("BeginWorldChange blocks old-world callbacks for a new map", NewMapTransition),
             ("Load + BeginWorldChange protects a loaded ledger from old Actors", LoadedWorldTransition),
             ("FinishWorldChange backfills new-world Actors with correct filtering", FinishBackfill),
+            ("CaptureKin refreshes only the selected person's near kin", CaptureKinScope),
             ("Native legacy JSON missing added fields uses -1/unknown defaults", LegacyJson),
             ("Version 3 ledger loads nodes and leaves contexts unknown", LegacyVersion3Contexts),
             ("Version 4 context round-trips through save and load", ContextRoundTrip),
@@ -87,6 +90,7 @@ internal static partial class Program
             foreach (var test in tests)
             {
                 LineageLedger.Reset();
+                ChronicleEvents.ResetWorldState();
                 World.world = new World();
                 Date.CurrentYear = 250;
                 ModClass.Warnings.Clear();
@@ -142,6 +146,8 @@ internal static partial class Program
         Equal(-1L, node.mother, "unknown mother");
         Equal(-1L, node.parent1, "unknown native parent1");
         Equal(-1L, node.parent2, "unknown native parent2");
+        Equal(-1L, node.partner, "unknown partner");
+        Equal(-1L, node.lastPartner, "unknown last partner");
         Equal(KinNode.UNKNOWN_BIRTH, node.birth, "unknown birth");
         Equal(KinNode.UNKNOWN_BIRTH, node.deathYear, "unknown death year");
         Check(node.alive, "new KinNode must be alive");
@@ -155,6 +161,8 @@ internal static partial class Program
                            parent1: actorId + 3, parent2: actorId + 4, age: 37);
         actor.data.sex = ActorSex.Female;
         actor.data.generation = 9;
+        actor.PartnerId = actorId + 5;
+        actor.lover = new Actor { data = new ActorData { id = actorId + 6 } };
         actor.Alive = false;
         actor.data.died_time = (237 - 1) * 60.0 + 30.0;
         LineageLedger.CaptureBeforeDestroy(actor);
@@ -170,6 +178,8 @@ internal static partial class Program
         Equal(actorId + 4, dto.Value<long>("parent2"), "raw JSON native parent2");
         Equal(actorId + 1, dto.Value<long>("father"), "raw JSON father");
         Equal(actorId + 2, dto.Value<long>("mother"), "raw JSON mother");
+        Equal(actorId + 5, dto.Value<long>("partner"), "raw JSON partner");
+        Equal(actorId + 6, dto.Value<long>("lastPartner"), "raw JSON last partner");
         Equal(false, dto.Value<bool>("alive"), "raw JSON alive");
         Equal(237, dto.Value<int>("deathYear"), "raw JSON death year");
         Reload(folder);
@@ -358,6 +368,47 @@ internal static partial class Program
         Equal(2, LineageLedger.Graph.Count, "backfill persists");
     }
 
+    private static void CaptureKinScope(string folder)
+    {
+        Actor root = Make(701, "根", father: 702, mother: 703, age: 40);
+        Actor father = Make(702, "父", age: 70);
+        Actor mother = Make(703, "母", age: 68);
+        Actor sibling = Make(704, "同胞", father: 702, mother: 703, age: 38);
+        Actor spouse = Make(706, "配偶", age: 35);
+        Actor child = Make(705, "子", father: 701, mother: 706, age: 10);
+        Actor unrelated = Make(707, "路人", age: 30);
+        root.lover = spouse;
+        root.data.lover = spouse.data.id;
+        root.PartnerId = spouse.data.id;
+
+        World.world.units.Add(root);
+        World.world.units.Add(father);
+        World.world.units.Add(mother);
+        World.world.units.Add(sibling);
+        World.world.units.Add(spouse);
+        World.world.units.Add(child);
+        World.world.units.Add(unrelated);
+        foreach (Actor actor in new[] { root, father, mother, sibling, spouse, child, unrelated })
+            LineageLedger.Touch(actor);
+
+        root.data.name = "根新";
+        father.data.name = "父新";
+        mother.data.name = "母新";
+        sibling.data.name = "同胞新";
+        spouse.data.name = "配偶新";
+        child.data.name = "子新";
+        unrelated.data.name = "路新";
+        LineageLedger.CaptureKin(root);
+
+        Equal("根新", Node(701).name, "selected person refreshed");
+        Equal("父新", Node(702).name, "living father refreshed");
+        Equal("母新", Node(703).name, "living mother refreshed");
+        Equal("同胞新", Node(704).name, "same-father/mother sibling refreshed");
+        Equal("配偶新", Node(706).name, "lover refreshed");
+        Equal("子新", Node(705).name, "direct child refreshed");
+        Equal("路人", Node(707).name, "unrelated actor must stay untouched");
+    }
+
     private static void LegacyJson(string folder)
     {
         // Literal old schema; generating it with current DTOs would conceal missing-field bugs.
@@ -391,7 +442,7 @@ internal static partial class Program
         Equal(-1L, missing.LineParentId, "missing context falls back to unknown parent");
         Equal(0, missing.EvidenceVersion, "missing context has no evidence");
         LineageLedger.Save(folder);
-        Equal(6, ReadJson(folder).Value<int>("version"), "next save upgrades to version 6");
+        Equal(8, ReadJson(folder).Value<int>("version"), "next save upgrades to version 8");
     }
 
     private static void ContextRoundTrip(string folder)
@@ -403,7 +454,7 @@ internal static partial class Program
             ClanLineLaw.Patrilineal, 1400L, LineageCulturePolicy.EVIDENCE_VERSION));
         LineageLedger.Save(folder);
         JObject json = ReadJson(folder);
-        Equal(6, json.Value<int>("version"), "context save uses version 6");
+        Equal(8, json.Value<int>("version"), "context save uses version 8");
         Equal(2, ((JObject)json["contexts"]).Count, "both contexts are written");
         Equal((int)GenderLaw.Equal, json["contexts"]?["1401"]?.Value<int>("gender"), "gender serialized");
         Equal((int)DescentLaw.Bilateral, json["contexts"]?["1401"]?.Value<int>("descent"), "descent serialized");
@@ -481,7 +532,7 @@ internal static partial class Program
         KinNode addedExpected = Node(802);
         LineageLedger.Save(folder); // Existing path: executes production File.Replace.
         JObject after = ReadJson(folder);
-        Equal(6, after.Value<int>("version"), "current file version");
+        Equal(8, after.Value<int>("version"), "current file version");
         Equal(2, ((JObject)after["nodes"]).Count, "second Save keeps old node and adds new node");
         Check(JToken.DeepEquals(originalRecords, after["kingdoms"]), "second Save loses no accession records");
         Equal("第二次保存更新", after["nodes"]?["801"]?.Value<string>("name"), "replacement actually wrote new bytes");
@@ -562,6 +613,7 @@ internal static partial class Program
         World.world.units.Add(king);
         LineageLedger.RecordAccession(kingdom, -1, "", king, false);
         kingdom.data.kingID = 1301;
+        kingdom.king = king;
         Check(LineageLedger.TryGet(130, out KingdomLedger ledger), "chronicle ledger exists");
         ReignRecord record = ledger.records[0];
         Check(record.statsKnown, "fresh record knows its stats");
@@ -599,18 +651,19 @@ internal static partial class Program
         Equal(15, record.deadOurs, "a war the kingdom stayed out of adds no losses");
 
         // Outcomes must land on the record of the king who is actually reigning.
-        kingdom.data.kingID = -1L;
+        kingdom.king = null;
         LineageLedger.RecordWarOutcome(kingdom, asAttacker, LineageLedger.WAR_WON);
         Equal(1, record.warWon, "outcome for a king without a matching record is dropped");
 
         // Handover closes the outgoing reign at the snapshot taken right then.
-        kingdom.data.kingID = 1301;
+        kingdom.king = king;
         kingdom.Cities = 7;
         kingdom.Population = 250;
         Actor heir = Make(1302, "继任者", father: 1301, parent1: 1301, age: 20);
         heir.clan = king.clan;
         World.world.units.Add(heir);
         LineageLedger.RecordAccession(kingdom, 1301, "在位者", heir, false);
+        kingdom.king = heir;
         Equal(7, record.endCities, "handover closes the outgoing reign size");
         Equal(250, record.endPopulation, "handover closes the outgoing population");
 
@@ -698,6 +751,8 @@ internal static partial class Program
         Equal(expected.mother, actual.mother, "node mother");
         Equal(expected.parent1, actual.parent1, "node native parent1");
         Equal(expected.parent2, actual.parent2, "node native parent2");
+        Equal(expected.partner, actual.partner, "node partner");
+        Equal(expected.lastPartner, actual.lastPartner, "node last partner");
         Equal(expected.female, actual.female, "node sex");
         Equal(expected.birth, actual.birth, "node birth");
         Equal(expected.generation, actual.generation, "node generation");

@@ -32,17 +32,44 @@ public class ClanSuccessionPatch : IPatch
     // 记下上一任宗子的血缘，供继承时判断「子」「弟」「侄」
     private static void on_chief_set(Clan __instance, Actor pActor)
     {
+        try
+        {
+            TrackChiefSet(__instance, pActor);
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] setChief 后置记录异常：" + e);
+        }
+    }
+
+    private static void TrackChiefSet(Clan __instance, Actor pActor)
+    {
         if (__instance == null || __instance.data == null) return;
         if (pActor == null || pActor.isRekt() || pActor.data == null) return;
 
-        // 宗祧不立女（C21/D58）：合法线断了由原版 getNextChief 选出族内尊长摄理，
-        // 选出的人可能是女性。她照旧执掌族务，但不是合法宗子——不写宗子流水，
-        // 只记一条摄理，历代表据此把她排除，下一任仍从最近一位合法宗子起算。
-        if (pActor.data.sex == ActorSex.Female)
+        // 宗祧不立女（C21/D58）：合法线断了由原版 getNextChief 选出族内尊长摄理。
+        // 摄理者照旧执掌族务，但不是合法宗子——不写宗子流水，只记一条摄理。
+        // 平权种族（精灵）的女性宗子是合法的，不能按性别一刀切成摄理。
+        bool no_chief = PatriarchalSystem.ConsumeNoChief(__instance, pActor);
+
+        // 皇家氏族的宗主就是国君，永远按合法宗子记；NoChief 只适用于普通氏族。
+        if (pActor.isKing() && pActor.hasClan() && pActor.clan == __instance)
+        {
+            no_chief = false;
+        }
+
+        bool female_illegal = pActor.data.sex == ActorSex.Female &&
+            !PatriarchalSystem.SexMatchesLaw(
+                PatriarchalSystem.ResolveClanGender(__instance, pActor), true);
+
+        if (no_chief || female_illegal)
         {
             NoteActingChief(__instance, pActor);
             return;
         }
+
+        // 合法宗子上任：上一位摄理的标记到此为止，分宗重新按宗子直系计算。
+        __instance.data.set(DataS.acting_chief_id, -1L);
 
         // 前任 id 必须在覆盖之前读：写入后只剩现任，关系词就再也算不出来了。
         __instance.data.get(DataS.last_chief_id, out long previous_id, -1L);
@@ -52,6 +79,10 @@ public class ClanSuccessionPatch : IPatch
                            || __instance.data.past_chiefs.Count <= 1;
 
         __instance.data.set(DataS.last_chief_id, pActor.data.id);
+        LineageLedger.RecordClanEvent(__instance, "ChiefAccession", previous_id, pActor.data.id,
+            "合法宗子");
+        ChronicleEvents.RegisterForRoyalClan(__instance, Date.getCurrentYear(), ReignEvent.LAW,
+            ChronicleEvents.ClanChiefText(pActor.getName()));
         __instance.data.set(DataS.last_chief_father, KinUtils.GetFatherId(pActor));
         __instance.data.set(DataS.last_chief_mother, KinUtils.GetMotherId(pActor));
         __instance.data.set(DataS.last_chief_partner, KinUtils.GetPrimaryPartnerId(pActor));
@@ -71,6 +102,13 @@ public class ClanSuccessionPatch : IPatch
 
         pClan.data.get(DataS.acting_chiefs, out string raw, string.Empty);
         pClan.data.set(DataS.acting_chiefs, ActingChiefs.Append(raw, pActor.data.id));
+        pClan.data.set(DataS.acting_chief_id, pActor.data.id);
+
+        pClan.data.get(DataS.last_chief_id, out long previous_id, -1L);
+        LineageLedger.RecordClanEvent(pClan, "NoChief", previous_id, pActor.data.id,
+            "无合法男性宗子，尊长摄理");
+        ChronicleEvents.RegisterForRoyalClan(pClan, Date.getCurrentYear(), ReignEvent.LAW,
+            ChronicleEvents.LawText("无合法宗子，" + pActor.getName() + "摄理"));
     }
 
     /// <summary>
@@ -166,13 +204,32 @@ public class ClanSuccessionPatch : IPatch
     [Hotfixable]
     private static bool pick_next_chief(Clan __instance, Actor pIgnore, ref Actor __result)
     {
-        if (__instance == null || __instance.data == null) return true;
+        try
+        {
+            if (__instance == null || __instance.data == null) return true;
 
-        Actor pick;
-        if (!PatriarchalSystem.TrySelectClanChief(__instance, pIgnore, out pick)) return true;
+            Actor pick;
+            if (!PatriarchalSystem.TrySelectClanChief(__instance, pIgnore, out pick))
+            {
+                // 内核判定「无合法宗子、也无合法摄理人」：拦下原版，避免它按年龄
+                // 随便挑一个女性/无谱系的人当宗子或摄理（宪法 6.4.5、6.5.1）。
+                if (PatriarchalSystem.IsChiefBlocked(__instance))
+                {
+                    __result = null;
+                    return false;
+                }
 
-        __result = pick;
-        return false;
+                return true;
+            }
+
+            __result = pick;
+            return false;
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 宗子选人异常，放行原版：" + e);
+            return true;
+        }
     }
 
     /// <summary>
@@ -182,14 +239,21 @@ public class ClanSuccessionPatch : IPatch
     /// </summary>
     private static void after_king_set(Kingdom __instance, Actor pActor, bool pFromLoad)
     {
-        if (!PatriarchalSystem.RoyalChiefIsKing) return;
-        if (pFromLoad) return;
-        if (__instance == null || pActor == null || pActor.data == null) return;
-        if (!pActor.hasClan() || pActor.clan == null) return;
+        try
+        {
+            if (!PatriarchalSystem.RoyalChiefIsKing) return;
+            if (pFromLoad) return;
+            if (__instance == null || pActor == null || pActor.data == null) return;
+            if (!pActor.hasClan() || pActor.clan == null) return;
 
-        Clan clan = pActor.clan;
-        if (clan.getChief() == pActor) return;
+            Clan clan = pActor.clan;
+            if (clan.getChief() == pActor) return;
 
-        clan.setChief(pActor);
+            clan.setChief(pActor);
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 同步皇家氏族宗子异常：" + e);
+        }
     }
 }

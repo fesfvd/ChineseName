@@ -21,6 +21,10 @@ public struct KinNode
     public int deathYear;
     public long parent1;
     public long parent2;
+    // 发妻/发夫（第一次结成的伴侣）。只作世系图的配偶线索，不参与继承与亲等判定。
+    public long partner;
+    // 最后一次结成的伴侣。与 partner 一起覆盖「换过伴侣、但中间没有子女」的旧档。
+    public long lastPartner;
 
     public const int UNKNOWN_BIRTH = int.MinValue;
 
@@ -37,6 +41,8 @@ public struct KinNode
         deathYear = UNKNOWN_BIRTH;
         parent1 = -1L;
         parent2 = -1L;
+        partner = -1L;
+        lastPartner = -1L;
     }
 }
 
@@ -112,6 +118,7 @@ public sealed class KinGraph
                pLeft.birth == pRight.birth && pLeft.generation == pRight.generation &&
                pLeft.alive == pRight.alive && pLeft.deathYear == pRight.deathYear &&
                pLeft.parent1 == pRight.parent1 && pLeft.parent2 == pRight.parent2 &&
+               pLeft.partner == pRight.partner && pLeft.lastPartner == pRight.lastPartner &&
                string.Equals(pLeft.name, pRight.name, StringComparison.Ordinal);
     }
 
@@ -382,8 +389,8 @@ public static class KinshipRules
             chain.Add(current);
         }
 
-        chain.Reverse();
-
+        // chain 已经是「共祖 → 本人」的方向（via 存的是朝下的孩子），不要再反转；
+        // 反转后会变成「本人 → 共祖」，UI 里读起来就是倒着的（用户反馈「继任一线看不懂」）。
         StringBuilder builder = new StringBuilder();
         for (int i = 0; i < chain.Count; i++)
         {
@@ -587,6 +594,11 @@ public static class KinshipRules
     private static string BuildNote(int pFromDistance, int pToDistance, string pLcaName,
                                     bool pFromPaternal, bool pToPaternal)
     {
+        // 直系（前任本人就是共祖）写「共祖：前任本人」没有任何信息量；
+        // 关系词（长子/孙/侄…）已经说明了这一层，注文留空。
+        // 继任者是前任长辈时同理，注文也不写。
+        if (pFromDistance == 0 || pToDistance == 0) return string.Empty;
+
         StringBuilder builder = new StringBuilder();
         builder.Append("共祖：");
         builder.Append(string.IsNullOrEmpty(pLcaName) ? "（未知名）" : pLcaName);

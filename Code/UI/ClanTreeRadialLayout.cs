@@ -54,13 +54,13 @@ internal sealed class ClanTreeRadialLayout
     internal const float MinArc = 165f;
 
     /// <summary>后代扇面的总角度（度）。</summary>
-    internal const float DownSpan = 142f;
+    internal const float DownSpan = 160f;
 
     /// <summary>祖先两侧的兄弟支合计占用的角度（度）。</summary>
     internal const float SideSpan = 160f;
 
     /// <summary>兄弟支与正上方轴线之间留的最小角度，避免压住父宗卡片。</summary>
-    internal const float SideInner = 18f;
+    internal const float SideInner = 8f;
 
     /// <summary>屏幕坐标（y 向下）里的正上方；祖辈都排在这条轴上。</summary>
     internal const float UpAngle = 270f;
@@ -188,6 +188,9 @@ internal sealed class ClanTreeRadialLayout
                 if (ring > 0)
                 {
                     float r = radius[ring < radius.Length ? ring : radius.Length - 1];
+                    // 每张卡按 id 做 0–15% 的向外偏移：同一环不再一条等长线，
+                    // 父→子的线因此有长有短，视觉才像手绘宗支图而不是同心圆。
+                    r *= 1f + StableJitter(id) * 0.15f;
                     double angle = _angles[id] * Math.PI / 180.0;
                     x = (float)(r * Math.Cos(angle));
                     y = (float)(r * Math.Sin(angle));
@@ -308,7 +311,8 @@ internal sealed class ClanTreeRadialLayout
                 List<long> down = new List<long>();
                 for (int i = 0; i < kids.Count; i++)
                     if (kids[i] != chain_kid) down.Add(kids[i]);
-                PlaceFan(down, pRing + 1, pGeneration + 1, DownAngle, DownSpan);
+                PlaceFan(down, pRing + 1, pGeneration + 1, DownAngle,
+                    _chain.Count <= 1 ? 330f : DownSpan);
                 return;
             }
 
@@ -392,7 +396,8 @@ internal sealed class ClanTreeRadialLayout
                 float weight = Math.Max(1f, WeightOf(pKids[i]));
                 float sub = band * weight / total;
                 float offset = cursor + sub * 0.5f;
-                Place(pKids[i], pRing, pGeneration, Normalize(UpAngle + pSign * offset),
+                float base_angle = pSign < 0f ? 170f : 290f;
+                Place(pKids[i], pRing, pGeneration, Normalize(base_angle + offset),
                     Math.Max(6f, sub), false);
                 cursor += sub;
             }
@@ -442,6 +447,20 @@ internal sealed class ClanTreeRadialLayout
                 radius[ring] = previous;
             }
             return radius;
+        }
+
+        private static float StableJitter(long pId)
+        {
+            unchecked
+            {
+                uint hash = (uint)pId;
+                hash ^= hash >> 16;
+                hash *= 0x7feb352d;
+                hash ^= hash >> 15;
+                hash *= 0x846ca68b;
+                hash ^= hash >> 16;
+                return (hash & 0xFFFFu) / 65535f;
+            }
         }
 
         /// <summary>畸形数据里没被布局树覆盖到的节点：放最外圈兜底，保证不丢数据。</summary>

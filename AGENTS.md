@@ -1,6 +1,6 @@
 # 工程手册
 
-WorldBox 模组「全文明种族版中文名（风格切换版）」的工程约定。
+WorldBox 模组「中文名宗法制」的工程约定。
 
 接手先看 `docs/HANDOVER.md`：路径、当前状态、进度、未验证项都在那里。
 本文件统一维护长期工程约定、路径、开发流程与已知陷阱，已合并外层 `.workbuddy/memory/MEMORY.md` 的有效内容。功能进度与验证结果放在 `docs/HANDOVER.md`，不再维护第二份长期规则。
@@ -39,7 +39,7 @@ Tools/build/              编译校验工程
 Tools/sim/                规则、亲等、图模型与布局推演
 Tools/ledger-sim/         真实账本持久化/生命周期回归（LEDGER_SIM 隔离）
 scripts/verify-ledger.ps1 独立账本回归入口
-Tools/scripts/            校验脚本
+Tools/scripts/            校验脚本；collect-feedback.ps1 / triage-feedback.ps1 为内测反馈收集与分诊
 docs/                     规则（宪法）、决策、现状、待办、缺陷、实机清单；索引见 docs/README.md，历史在 docs/archive/
 ```
 
@@ -66,6 +66,14 @@ Tools/scripts/validate-assets.ps1     # 只校验资源
 `Tools/Test-NameQuality.ps1` 是命名质量的权威入口：复刻 `CN_NameTemplate`/`CN_NameGeneratorAsset` 的取词与洗牌逻辑，按 `Tools/name_quality_rules.json` 判定，输出 `Tools/audit/name_quality_*.md/.json` 与样本 CSV，有 error 时退出码 1（`-Strict` 连 warning 一起判失败）。`Tools/ValidateNameResources.ps1`、`Tools/SimulateNames.ps1` 是早期脚本，保留作参考，**不再是权威**。
 
 打包分发给玩家前，删掉 `Tools/build/bin`、`Tools/build/obj`、`Tools/sim/bin`、`Tools/sim/obj`、`Tools/ledger-sim/bin`、`Tools/ledger-sim/obj`（`Tools/.gitignore` 已列出）。
+
+分发版用 `Tools/scripts/pack-release.ps1` 打：按白名单收 `mod.json`、`icon.png`、`default_config.json`、`LICENSE`、`Code/`、`Locales/`、`name_generators/`、`word_libraries/`，输出到 `E:\Game\输出mod\中文名<版本>（宗法制）-workshop-<时间戳>\`（干净模组目录 + zip + `files.sha256.json` 清单，`-NotesFile` 可附发布说明，`-WithChecks` 先跑 run-checks）。规矩：
+
+1. **输出绝不能放进 `Mods\`**：NML 递归扫描每个 `mod.json`，同 GUID 只留一份，会把分发版与开发版混载（同 D46）。
+2. **只打 run-checks 全绿后的代码**；分发版内容以白名单为准，`Tools/`、`docs/`、`scripts/`、`_probe/`、`_tmp/`、`.git/` 一律不进包。
+   唯一例外是 `反馈收集器/`：`Feedback.cmd` 与 `collect-feedback.ps1` 随包分发，供测试者一键生成反馈包（不是 `.cs`，不参与 NML 编译）。
+3. PS1 脚本含中文必须存成 **UTF-8 带 BOM**，否则 PS5.1 按 ANSI 码页解析、中文串直接切碎语法；读无 BOM 的 JSON（如 `mod.json`）要显式 `-Encoding UTF8`。
+4. 版本号以模组根 `mod.json` 的 `version` 为单一来源（当前 2.1），脚本只改暂存副本。
 
 ## 四、架构地图
 
@@ -145,8 +153,8 @@ Actor.getName()  →  ActorNamePatch（定姓 + 调生成器）
 5. `docs/SUCCESSION_SPEC.md` / `docs/CLAN_SPEC.md`：改规则前先对齐规格。
 6. `docs/README.md`：docs 索引与各层分工；`docs/archive/` 是历史，**不要据此实现**。
 
-- 仓库/命令工作区（=模组根，已单层化）：`E:/Game/WorldBox.God.Simulator/Mods/all-civ-cn-names/`。`Code/`、`Tools/`、`docs/` 均相对本根。
-- 模组的中文显示名由 `mod.json` 承载（GUID `一米_中文名`），目录名用英文不影响游戏内显示。
+- 仓库/命令工作区（=模组根，已单层化）：`E:/Game/WorldBox.God.Simulator/Mods/ChineseName/`。`Code/`、`Tools/`、`docs/` 均相对本根。
+- 模组的中文显示名由 `mod.json` 承载（当前「中文名宗法制」；GUID `一米_中文名`），目录名用英文不影响游戏内显示。
 - 游戏根：`E:/Game/WorldBox.God.Simulator/`。
 - 反编译源码：`E:/Game/源码/Assembly-CSharp/`；工程 `E:/Game/源码/Assembly-CSharp.sln`，说明 `E:/Game/源码/CLAUDE.md`。
 

@@ -22,31 +22,210 @@ internal static class ChronicleEvents
 
     // ── 挂载与去重 ────────────────────────────────────────────────
 
+    private sealed class PendingEvent
+    {
+        public int year;
+        public string kind;
+        public string text;
+    }
+
+    /// <summary>即位瞬间最多挂起多少条公族播报；防异常循环，不是业务上限。</summary>
+    private const int MAX_PENDING = 16;
+
+    private static readonly Dictionary<long, List<PendingEvent>> _pending =
+        new Dictionary<long, List<PendingEvent>>();
+
+    /// <summary>每任每年每 kind 的准入计数；内存数据，不落盘，换世界清空。</summary>
+    private static readonly Dictionary<ReignRecord, Dictionary<string, int>> _yearCounts =
+        new Dictionary<ReignRecord, Dictionary<string, int>>();
+
+    private static int CapFor(string pKind)
+    {
+        switch (pKind)
+        {
+            case ReignEvent.DISASTER: return 4;
+            case ReignEvent.BUILD: return 3;
+            case ReignEvent.DIPLOMACY: return 4;
+            case ReignEvent.REVOLT: return 4;
+            case ReignEvent.LAW: return 6;
+            case ReignEvent.PEOPLE: return 2;
+            case ReignEvent.TERRITORY: return 6;
+            case ReignEvent.DIVISION: return 4;
+            default: return 0; // accession / war 不设上限
+        }
+    }
+
+    /// <summary>在写账之前扣一次当年的额度；超限返回 false。</summary>
+    private static bool TakeYearSlot(ReignRecord pRecord, int pYear, string pKind)
+    {
+        int cap = CapFor(pKind);
+        if (cap <= 0) return true;
+
+        Dictionary<string, int> counts;
+        if (!_yearCounts.TryGetValue(pRecord, out counts))
+        {
+            counts = new Dictionary<string, int>();
+            _yearCounts[pRecord] = counts;
+        }
+
+        string key = pYear + "|" + pKind;
+        int count;
+        counts.TryGetValue(key, out count);
+        if (count >= cap) return false;
+
+        counts[key] = count + 1;
+        return true;
+    }
+
     /// <summary>
     /// 把一条编年挂到该王国「当前在位者」名下；成功挂上返回 true。
-    /// 判定沿用 LineageLedger.RecordWarOutcome 的范式：账本最后一任的 toId 必须等于
-    /// kingdom.data.kingID，否则说明账本还没记到这位王，宁可不记也不要记错人。
+    ///
+    /// 当前王只认运行时 kingdom.king（见 LineageLedger.TryGetReigningRecord）：
+    /// data.kingID 只在世界存档时同步，用它判断会把新王即位后的播报全部丢掉（D94）。
     /// </summary>
     public static bool Register(Kingdom pKingdom, int pYear, string pKind, string pText)
     {
-        ReignRecord record = CurrentRecord(pKingdom);
-        if (record == null) return false;
+        ReignRecord record;
+        if (!LineageLedger.TryGetReigningRecord(pKingdom, out record)) return false;
+        return Register(record, pYear, pKind, pText);
+    }
+
+    /// <summary>把一条编年挂到指定的一任。所有写入最终都走这里。</summary>
+    public static bool Register(ReignRecord pRecord, int pYear, string pKind, string pText)
+    {
+        if (!LineageLedger.WorldReady) return false;
+        if (pRecord == null) return false;
+        if (pYear <= 0) return false;
         if (string.IsNullOrEmpty(pKind) || string.IsNullOrEmpty(pText)) return false;
-        if (IsDuplicate(record, pYear, pKind, pText)) return false;
-        if (record.events == null) record.events = new List<ReignEvent>();
-        record.events.Add(new ReignEvent(pYear, pKind, pText));
+        if (IsDuplicate(pRecord, pYear, pKind, pText)) return false;
+        if (!TakeYearSlot(pRecord, pYear, pKind)) return false;
+        if (pRecord.events == null) pRecord.events = new List<ReignEvent>();
+        pRecord.events.Add(new ReignEvent(pYear, pKind, pText));
         LineageLedger.FlushChronicle();
         return true;
+    }
+
+    /// <summary>
+    /// 死亡播报专用：king 已被 removeKing() 置空，按死者名从账本倒序找最近一任。
+    /// 这是「只记有王在位」的第一条例外，见 D94。
+    /// </summary>
+    public static bool RegisterForDeceased(Kingdom pKingdom, string pKingName, int pYear,
+        string pKind, string pText)
+    {
+        ReignRecord record;
+        if (!LineageLedger.TryGetDeathRecord(pKingdom, pKingName, out record)) return false;
+        return Register(record, pYear, pKind, pText);
+    }
+
+    /// <summary>
+    /// 国体/空位事件专用：无王可挂时挂到账本最后一任。
+    /// 这是第二条例外，只给 kingdom_royal_clan_dead / kingdom_destroyed /
+    /// kingdom_fractured / kingdom_shattered / SuccessionPending 用；个人事件不得调用。
+    /// </summary>
+    public static bool RegisterToLastRecord(Kingdom pKingdom, int pYear, string pKind, string pText)
+    {
+        ReignRecord record;
+        if (!LineageLedger.TryGetLastRecord(pKingdom, out record)) return false;
+        return Register(record, pYear, pKind, pText);
+    }
+
+    /// <summary>
+    /// 宗室事件专用：只有该族是某国皇家氏族时才写进那个王国的本纪；
+    /// 非皇室氏族仍只进顶层 clanEvents，不进任何王国本纪。
+    /// </summary>
+    public static bool RegisterForRoyalClan(Clan pClan, int pYear, string pKind, string pText)
+    {
+        if (pClan == null || World.world == null || World.world.kingdoms == null) return false;
+
+        foreach (Kingdom kingdom in pClan.getKingdoms())
+        {
+            if (kingdom == null || kingdom.data == null) continue;
+            if (Register(kingdom, pYear, pKind, pText)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 即位瞬间的公族播报挂起：setKing 内部先 trySetRoyalClan（触发播报），
+    /// LineageLedgerPatch.after_set_king 之后才 RecordAccession 建新记录。
+    /// 此刻先按王国 id 存起来，建好记录后由 FlushPending 挂到新王名下。
+    /// </summary>
+    public static bool QueuePending(Kingdom pKingdom, int pYear, string pKind, string pText)
+    {
+        if (!LineageLedger.WorldReady) return false;
+        if (pKingdom == null || pKingdom.data == null) return false;
+        if (pYear <= 0 || string.IsNullOrEmpty(pKind) || string.IsNullOrEmpty(pText)) return false;
+
+        Actor king = pKingdom.king;
+        if (king == null || king.data == null || !king.isAlive()) return false;
+
+        long id = pKingdom.getID();
+        List<PendingEvent> list;
+        if (!_pending.TryGetValue(id, out list))
+        {
+            list = new List<PendingEvent>();
+            _pending[id] = list;
+        }
+
+        // 同一件事重复投递只留一条。
+        for (int i = 0; i < list.Count; i++)
+        {
+            PendingEvent item = list[i];
+            if (item.year == pYear && item.kind == pKind && Head(item.text) == Head(pText)) return false;
+        }
+
+        if (list.Count >= MAX_PENDING) return false;
+        list.Add(new PendingEvent { year = pYear, kind = pKind, text = pText });
+        return true;
+    }
+
+    /// <summary>新王记录建好后，把即位瞬间挂起的公族播报落到他名下。</summary>
+    public static void FlushPending(Kingdom pKingdom)
+    {
+        if (pKingdom == null || pKingdom.data == null) return;
+
+        long id = pKingdom.getID();
+        List<PendingEvent> list;
+        if (!_pending.TryGetValue(id, out list)) return;
+        _pending.Remove(id);
+
+        ReignRecord record;
+        if (!LineageLedger.TryGetReigningRecord(pKingdom, out record))
+        {
+            // 没有活着的王或记录没建成：宁可丢掉这几条，也不挂到别人头上。
+            return;
+        }
+
+        for (int i = 0; i < list.Count; i++)
+        {
+            PendingEvent item = list[i];
+            if (item == null) continue;
+            Register(record, item.year, item.kind, item.text);
+        }
+    }
+
+    /// <summary>换世界/读档时清空即位瞬间的挂起队列。</summary>
+    public static void ResetWorldState()
+    {
+        _pending.Clear();
+        _yearCounts.Clear();
     }
 
     /// <summary>该王国当前在位者在 pYear 这一年纪是否已有 pKind 类编年。</summary>
     public static bool HasEvent(Kingdom pKingdom, int pYear, string pKind)
     {
-        ReignRecord record = CurrentRecord(pKingdom);
-        if (record == null || record.events == null) return false;
-        for (int i = 0; i < record.events.Count; i++)
+        ReignRecord record;
+        if (!LineageLedger.TryGetReigningRecord(pKingdom, out record)) return false;
+        return HasEvent(record, pYear, pKind);
+    }
+
+    /// <summary>指定的一任在 pYear 这一年纪是否已有 pKind 类编年。</summary>
+    public static bool HasEvent(ReignRecord pRecord, int pYear, string pKind)
+    {
+        if (pRecord == null || pRecord.events == null) return false;
+        for (int i = 0; i < pRecord.events.Count; i++)
         {
-            ReignEvent entry = record.events[i];
+            ReignEvent entry = pRecord.events[i];
             if (entry != null && entry.year == pYear && entry.kind == pKind) return true;
         }
         return false;
@@ -73,19 +252,6 @@ internal static class ChronicleEvents
             if (Head(entry.text) == head) return true;
         }
         return false;
-    }
-
-    private static ReignRecord CurrentRecord(Kingdom pKingdom)
-    {
-        if (pKingdom == null || pKingdom.data == null) return null;
-        long kingId = pKingdom.data.kingID;
-        if (kingId < 0L) return null;
-        KingdomLedger ledger;
-        if (!LineageLedger.TryGet(pKingdom.getID(), out ledger) || ledger == null) return null;
-        if (ledger.records == null || ledger.records.Count == 0) return null;
-        ReignRecord record = ledger.records[ledger.records.Count - 1];
-        if (record == null || record.toId != kingId) return null;
-        return record;
     }
 
     private static string Head(string pText)
@@ -199,6 +365,96 @@ internal static class ChronicleEvents
         string act = Clean(pAct, "民徙");
         if (pCount > 0) act += ApproxCountText(pCount);
         return act + "。";
+    }
+
+    // ── 原版播报没有 kingdom 的源头钩子 ──────────────────────────
+
+    /// <summary>宣战（攻方）：「兴兵伐南越。」</summary>
+    public static string AttackText(string pOther)
+    {
+        return "兴兵伐" + Clean(pOther, "邻国") + "。";
+    }
+
+    /// <summary>受战（守方）：「南越来伐。」</summary>
+    public static string DefendText(string pOther)
+    {
+        return Clean(pOther, "邻国") + "来伐。";
+    }
+
+    /// <summary>总体战：「尽起国中兵。」</summary>
+    public static string TotalWarText()
+    {
+        return "尽起国中兵。";
+    }
+
+    /// <summary>同盟解散：「东吴之盟散。」</summary>
+    public static string AllianceEndText(string pName)
+    {
+        return Clean(pName, "其盟") + "之盟散。";
+    }
+
+    /// <summary>城陷（攻方）：「取长安城。」不重复叠「城」。</summary>
+    public static string CityTakenText(string pCity)
+    {
+        return "取" + CityName(pCity) + "。";
+    }
+
+    /// <summary>城陷（守方）：「失长安城。」</summary>
+    public static string CityLostText(string pCity)
+    {
+        return "失" + CityName(pCity) + "。";
+    }
+
+    /// <summary>营建（有名建筑）：「起章华观于长安。」</summary>
+    public static string BuildStructureText(string pName, string pCity)
+    {
+        return "起" + Clean(pName, "宫室") + "于" + Clean(pCity, "其城") + "。";
+    }
+
+    /// <summary>宗子更替：「某某立为宗子。」</summary>
+    public static string ClanChiefText(string pChief)
+    {
+        return Clean(pChief, "宗子") + "立为宗子。";
+    }
+
+    /// <summary>分宗：「别子某某出为小宗（新族）。」</summary>
+    public static string BranchSplitText(string pBranch, string pNewClan)
+    {
+        return "别子" + Clean(pBranch, "宗子") + "出为小宗（" + Clean(pNewClan, "别族") + "）。";
+    }
+
+    /// <summary>王位空悬：「王位空悬，待续。」</summary>
+    public static string InterregnumText()
+    {
+        return "王位空悬，待续。";
+    }
+
+    /// <summary>建筑类型 → 文言名词。0.51.2 没有城墙/道路/粮仓/奇观建筑类型。</summary>
+    public static string BuildingName(string pType)
+    {
+        switch (pType)
+        {
+            case "type_temple": return "神庙";
+            case "type_hall": return "大殿";
+            case "type_library": return "藏书阁";
+            case "type_market": return "市集";
+            case "type_docks": return "码头";
+            case "type_barracks": return "兵营";
+            case "type_watch_tower": return "望楼";
+            case "type_statue": return "石像";
+            case "type_mine": return "矿场";
+            case "type_well": return "水井";
+            case "type_windmill": return "风车";
+            case "type_stockpile": return "货栈";
+            default: return "宫室";
+        }
+    }
+
+    /// <summary>城名补「城」：名字本身已带「城」就不重复。</summary>
+    private static string CityName(string pCity)
+    {
+        string name = Clean(pCity, "其城");
+        return name.EndsWith("城", StringComparison.Ordinal) ? name : name + "城";
     }
 
     // ── 六类句式扩充：一类事，几副笔墨 ────────────────────────────

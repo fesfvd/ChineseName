@@ -14,3 +14,9 @@
 nul
 Thumbs.db
 .DS_Store
+
+# 内测反馈解压目录（含测试者存档，不进版本库）
+_feedback/
+
+# 临时审计输出（audit-save 等脚本的落盘，不进版本库）
+_tmp/

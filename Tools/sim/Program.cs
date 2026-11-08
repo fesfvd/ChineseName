@@ -19,6 +19,7 @@ namespace SuccessionSim
         private static int _passed;
         private static int _failed;
         private static bool _verbose;
+        private static bool _bench;
 
         private static int Main(string[] args)
         {
@@ -32,6 +33,7 @@ namespace SuccessionSim
             }
 
             _verbose = args.Length > 0 && (args[0] == "--verbose" || args[0] == "-v");
+            _bench = Array.IndexOf(args, "--bench") >= 0;
 
             Console.WriteLine("== 宗法继承规则推演 ==");
             Console.WriteLine($"ADULT_FIRST = {LineageRules.ADULT_FIRST}");
@@ -68,12 +70,15 @@ namespace SuccessionSim
             RunGenealogyRepository();
             RunKinIndex();
             RunSuccessionKernel();
+            RunSuccessionBoundary();
             RunLineageCulturePolicy();
             RunPolityStateMachine();
             RunDynasticAnchor();
             RunLineageExtinctionSearch();
             RunBranchNaming();
             RunClanTreeModel();
+            RunClanTreeRadial();
+            RunScrollThumbScenarios();
 
             RunKinshipScenarios();
             RunClanLineageGraphScenarios();
@@ -91,6 +96,8 @@ namespace SuccessionSim
             RunClanLineageScenarios();
 
             RunFuzz(300, 40);
+
+            if (_bench) RunKernelBench();
 
             Console.WriteLine();
             Console.WriteLine($"结果：通过 {_passed}，失败 {_failed}");

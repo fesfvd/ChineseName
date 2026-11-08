@@ -12,8 +12,8 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <NoWarn>CS0169;CS0649;CS0414</NoWarn>
     <ModRoot>$(MSBuildThisFileDirectory)..\..\</ModRoot>
-    <!-- build → Tools → 模组根 → 外层目录 → Mods → 游戏根 -->
-    <GameRoot>$(MSBuildThisFileDirectory)..\..\..\..\..\</GameRoot>
+    <!-- build → Tools → 模组根 → Mods → 游戏根（D78 单层化后少一级） -->
+    <GameRoot>$(MSBuildThisFileDirectory)..\..\..\..\</GameRoot>
     <GameData>$(GameRoot)worldbox_Data\</GameData>
   </PropertyGroup>
 

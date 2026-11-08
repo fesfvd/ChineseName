@@ -28,12 +28,19 @@ namespace Chinese_Name.lineage
         public readonly int ClanSizeLarge;
         public readonly int ClanSizeDefault;
 
+        /// <summary>P3 继承内核总开关：true 走 SuccessionKernel + SuccessionEffects，false 走旧补丁路径。</summary>
+        public readonly bool KernelTakeover;
+
+        /// <summary>P4 宗祧内核总开关：true 走 SuccessionKernel.SelectChief，false 走旧宗祧路径。</summary>
+        public readonly bool ChiefKernelTakeover;
+
         public PatriarchalConfig(bool pAdultFirstWithinTier, bool pMaleOnlyFounding,
             bool pFindClanOnNewKingdom, bool pExtinctionFallback, bool pRoyalChiefIsKing,
             bool pEnableBranchSplit, int pBranchSplitGeneration, int pMaxRecruit,
             int pMaxBranchSplitPerChief, int pEvidenceVersion, bool pNormalizeSurnameOnClanJoin,
             bool pDisableShatteredCrown, int pClanSizeSmall, int pClanSizeMedium,
-            int pClanSizeLarge, int pClanSizeDefault)
+            int pClanSizeLarge, int pClanSizeDefault, bool pKernelTakeover,
+            bool pChiefKernelTakeover)
         {
             NormalizeSurnameOnClanJoin = pNormalizeSurnameOnClanJoin;
             DisableShatteredCrown = pDisableShatteredCrown;
@@ -51,6 +58,8 @@ namespace Chinese_Name.lineage
             MaxRecruit = pMaxRecruit;
             MaxBranchSplitPerChief = pMaxBranchSplitPerChief;
             EvidenceVersion = pEvidenceVersion;
+            KernelTakeover = pKernelTakeover;
+            ChiefKernelTakeover = pChiefKernelTakeover;
         }
 
         public static PatriarchalConfig FromRules()
@@ -71,7 +80,9 @@ namespace Chinese_Name.lineage
                 LineageRules.CLAN_SIZE_SMALL,
                 LineageRules.CLAN_SIZE_MEDIUM,
                 LineageRules.CLAN_SIZE_LARGE,
-                LineageRules.CLAN_SIZE_DEFAULT);
+                LineageRules.CLAN_SIZE_DEFAULT,
+                LineageRules.SUCCESSION_KERNEL_TAKEOVER,
+                LineageRules.CHIEF_KERNEL_TAKEOVER);
         }
 
         public static PatriarchalConfig Default

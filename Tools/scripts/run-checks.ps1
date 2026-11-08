@@ -50,6 +50,13 @@ Run-Step "assets" {
     & (Join-Path $PSScriptRoot "validate-assets.ps1")
 }
 
+# The authoritative naming gate: simulate the real template/word-library path.
+# 50 samples per generator keeps run-checks fast; full/strict runs stay manual.
+Run-Step "name-quality" {
+    $nameOut = Join-Path $root "_tmp\name_quality"
+    & (Join-Path $root "Tools\Test-NameQuality.ps1") -Count 50 -Sample 2 -OutDir $nameOut
+}
+
 # Architecture guard goes last: earlier steps prove it compiles, this proves it is still the same patriarchal engine.
 # Keep this file ASCII-only: PowerShell 5.1 reads no-BOM scripts as ANSI, and an odd Chinese byte can swallow the newline.
 Run-Step "architecture" {

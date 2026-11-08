@@ -141,6 +141,8 @@ D50–D101 的取舍与理由全部记在 `docs/DECISIONS.md`；本文只记当�
 | `dotnet run --project Tools/sim -- --bench` | P6 内核性能基准（N=2000，当前 0.043 ms/次） |
 | `Tools/scripts/audit-save.py` | 只读审计存档继承：死因匹配、谱系重算、违宪/待核/疑点分类 |
 | `Tools/scripts/verify-build.ps1` | 只编译 |
+| `Tools/scripts/watch-log.ps1` | 实时盯 `Player.log`：过滤 `[CN_Lineage]` / `[CN_Chronicle]` / 异常；`-Once` 看快照，`-Path` 可指 `logs` 目录 |
+| `Tools/Test-NameQuality.ps1` | 命名质量权威入口；`run-checks` 以 50 样本挂接（errors-only，输出 `_tmp/name_quality`），全量与 `-Strict` 手动跑 |
 | `Tools/scripts/validate-assets.ps1` | 只校验资源与本地化 |
 | `Tools/scripts/cache-hit-rate.ps1` | 统计当前 Claude Code 会话的 prompt cache 命中率；`-SessionFile` / `-Last` / `-Json` |
 
@@ -188,6 +190,7 @@ Tools/scripts/run-checks.ps1 -Verbose   # 打印每条用例
 | succession-sim | 推演 **1038 通过 / 0 失败**（含 P3 边界层、滚动条几何、承继叙述、死亡句）；`--bench` 内核基准 2000 候选 **0.043 ms/次** |
 | ledger-sim | **84 用例 / 1666 断言 / 0 失败**（含 Q47 死亡冻结/归因/v8 迁移 11 条） |
 | assets | 451 词库、42 命名文件、604 生成器、双语各 **168** 键 |
+| name-quality | 50 样本 × 306 生成器 = 15300 名，0 error / 239 warning（errors-only 通过） |
 | architecture | 0 违例 |
 | 更名复核 | 2026-11-07 改名后单独复跑通过；本次提交前 assets 全量复跑亦 OK |
 

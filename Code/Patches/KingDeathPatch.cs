@@ -48,6 +48,12 @@ public class KingDeathPatch : IPatch
             }
 
             ChronicleDeath.Begin(__instance, __0, attacker);
+            if (ChronicleDeath.Record == null)
+            {
+                long kingdomId = __instance == null || __instance.data == null ? -1L : __instance.getID();
+                long actorId = __0 == null || __0.data == null ? -1L : __0.data.id;
+                Debug.LogWarning("[CN_Chronicle] 死亡冻结未命中账本：kingdom=" + kingdomId + " actor=" + actorId);
+            }
         }
         catch (Exception e)
         {

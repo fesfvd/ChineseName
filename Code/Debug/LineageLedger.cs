@@ -869,7 +869,9 @@ internal static class LineageLedger
     /// </summary>
     public static ReignRecord FreezeDeath(Kingdom pKingdom, Actor pActor, string pCause)
     {
-        if (!KinUtils.IsAvailable(pActor)) return null;
+        // 不能要求 isAlive：logKingDead 被调用时 Actor 已经 setAlive(false)，
+        // IsAvailable 走 isRekt() 会直接判死，死亡事实永远冻不下来。
+        if (pActor == null || pActor.data == null) return null;
 
         ReignRecord record;
         if (!TryGetRecordForActor(pKingdom, pActor.data.id, out record)) return null;

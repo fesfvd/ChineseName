@@ -303,6 +303,11 @@ internal static class ChronicleFeed
             return record.deathNarrative;
 
         bool killed = pMessage.asset_id == "king_killed";
+#if !LEDGER_SIM
+        UnityEngine.Debug.LogWarning("[CN_Chronicle] 死亡播报退回朴素句：asset=" + pMessage.asset_id
+            + " kingdom=" + pMessage.kingdom_id + " unit=" + pMessage.unit_id
+            + " year=" + YearOf(pMessage));
+#endif
         return ChronicleEvents.LawText(Throne(pMessage.special1, pMessage.special2)
             + (killed ? "为" + Name(pMessage.special3, "乱兵") + "所弑" : "崩"));
     }

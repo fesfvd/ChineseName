@@ -20,3 +20,7 @@ _feedback/
 
 # 临时审计输出（audit-save 等脚本的落盘，不进版本库）
 _tmp/
+
+# Python 脚本缓存
+__pycache__/
+*.pyc

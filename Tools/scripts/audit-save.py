@@ -386,17 +386,25 @@ def audit(save_dir):
                               "是否只记为 Provisional",
                 })
 
-            if cause == "king_dead" and prev_id > 0:
+            if (cause == "king_dead" and prev_id > 0
+                    and rec.get("accessionKind", "LawfulAccession") == "LawfulAccession"):
                 descendants = legal_descendants(nodes, kids, prev_id, descent)
                 living = []
+                gender_law = int((context or {}).get("gender", 0))
                 for d in descendants:
                     if d == to_id:
                         continue
                     node = nodes.get(d)
                     if node is None:
                         continue
-                    if alive_at(node, year) and born_by(node, year):
-                        living.append(d)
+                    if not (alive_at(node, year) and born_by(node, year)):
+                        continue
+                    # 法度性别先过滤：男系下的女性、女系下的男性都不是合格继承人。
+                    if gender_law == 0 and node.get("female"):
+                        continue
+                    if gender_law == 1 and not node.get("female"):
+                        continue
+                    living.append(d)
                 if living and rel != "Direct":
                     living.sort(key=lambda d: (nodes[d].get("generation", 0), d))
                     sample = "、".join(name_of(nodes, d) for d in living[:3])
@@ -536,8 +544,8 @@ def render(report, kingdom_filter):
     lines.append("")
     lines.append("- 只看 cn_lineage_ledger.json 的继位流水与谱系，加上 map_stats.s3db 的死因事件。")
     lines.append("- 只有「正常死亡」才检查宗法排序；被弑、出逃、弃都属于紧急继位，不按正常排序定罪。")
-    lines.append("- 「越过在世直系」只表示当时谱系里仍有活着的直系后代；其是否在同一王国、"
-                 "是否合格，账本没有记录，因此列为疑点而不是违宪。")
+    lines.append("- 「越过在世直系」只对 `LawfulAccession` 检查，且按法度性别过滤"
+                 "（男系排除女性、女系排除男性）；改朝/裂国不适用。是否同国、是否合格仍须人工复核。")
     lines.append("- 女性开国、同族无血缘是硬性违宪，可直接据此修规则。")
     lines.append("- 「同族但法线不通」是账本族属与严格单线证明的口径差，可能来自收族、母系婚姻或女性前任；需按该王朝法统太祖复核，不直接判违宪。")
     return "\n".join(lines) + "\n"

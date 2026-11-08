@@ -688,6 +688,10 @@ if ($saveDir) {
         else { Write-Warn "读取存档文件失败：$name（游戏可能正在写盘）" }
     }
 
+    if (-not (Test-Path -LiteralPath (Join-Path $saveDir 'cn_lineage_ledger.json'))) {
+        Write-Warn "选中的存档没有 cn_lineage_ledger.json，audit-save / audit-anomalies / audit-world 会跳过；可用 -SaveName 指定带账本的存档。"
+    }
+
     $saveList = New-Object System.Text.StringBuilder
     [void]$saveList.AppendLine('存档根目录：' + (Protect-Text $SaveRoot))
     [void]$saveList.AppendLine('本次附带：' + $saveLabel)

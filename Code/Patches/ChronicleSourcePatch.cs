@@ -19,6 +19,7 @@ namespace Chinese_Name;
 public class ChronicleSourcePatch : IPatch
 {
     private static bool _initialized;
+    private static int _failedHooks;
 
     private static readonly HashSet<string> NotableBuildings = new HashSet<string>
     {
@@ -31,42 +32,45 @@ public class ChronicleSourcePatch : IPatch
     {
         if (_initialized) return;
         _initialized = true;
+        _failedHooks = 0;
 
         Harmony harmony = new Harmony(nameof(ChronicleSourcePatch));
 
-        Patch(harmony, typeof(WorldLog), "logDisaster",
+        if (!Patch(harmony, typeof(WorldLog), "logDisaster",
             new[] { typeof(DisasterAsset), typeof(WorldTile), typeof(string), typeof(City), typeof(Actor) },
-            postfix: nameof(after_disaster));
+            postfix: nameof(after_disaster))) _failedHooks++;
 
-        Patch(harmony, typeof(DiplomacyManager), "startWar",
+        if (!Patch(harmony, typeof(DiplomacyManager), "startWar",
             new[] { typeof(Kingdom), typeof(Kingdom), typeof(WarTypeAsset), typeof(bool) },
-            postfix: nameof(after_start_war));
+            postfix: nameof(after_start_war))) _failedHooks++;
 
-        Patch(harmony, typeof(AllianceManager), "newAlliance",
+        if (!Patch(harmony, typeof(AllianceManager), "newAlliance",
             new[] { typeof(Kingdom), typeof(Kingdom) },
-            postfix: nameof(after_new_alliance));
+            postfix: nameof(after_new_alliance))) _failedHooks++;
 
-        Patch(harmony, typeof(Alliance), "leave",
+        if (!Patch(harmony, typeof(Alliance), "leave",
             new[] { typeof(Kingdom), typeof(bool) },
-            prefix: nameof(before_alliance_leave));
+            prefix: nameof(before_alliance_leave))) _failedHooks++;
 
-        Patch(harmony, typeof(AllianceManager), "dissolveAlliance",
+        if (!Patch(harmony, typeof(AllianceManager), "dissolveAlliance",
             new[] { typeof(Alliance) },
-            prefix: nameof(before_dissolve_alliance));
+            prefix: nameof(before_dissolve_alliance))) _failedHooks++;
 
-        Patch(harmony, typeof(City), "joinAnotherKingdom",
+        if (!Patch(harmony, typeof(City), "joinAnotherKingdom",
             new[] { typeof(Kingdom), typeof(bool), typeof(bool) },
             prefix: nameof(before_join_another_kingdom),
-            postfix: nameof(after_join_another_kingdom));
+            postfix: nameof(after_join_another_kingdom))) _failedHooks++;
 
-        Patch(harmony, typeof(BuildingManager), "addBuilding",
+        if (!Patch(harmony, typeof(BuildingManager), "addBuilding",
             new[] { typeof(BuildingAsset), typeof(WorldTile), typeof(bool), typeof(bool), typeof(BuildPlacingType) },
-            postfix: nameof(after_add_building));
+            postfix: nameof(after_add_building))) _failedHooks++;
 
-        Debug.Log("[CN_Chronicle] 事件源头钩子已挂接：灾异/宣战/同盟/城陷/营建");
+        string summary = "[CN_Chronicle] 事件源头钩子已挂接：灾异/宣战/同盟/城陷/营建";
+        if (_failedHooks > 0) summary += "（" + _failedHooks + " 个失败，见日志）";
+        Debug.Log(summary);
     }
 
-    private static void Patch(Harmony pHarmony, Type pType, string pName, Type[] pArgs,
+    private static bool Patch(Harmony pHarmony, Type pType, string pName, Type[] pArgs,
                              string prefix = null, string postfix = null)
     {
         try
@@ -75,16 +79,18 @@ public class ChronicleSourcePatch : IPatch
             if (target == null)
             {
                 Debug.LogWarning("[CN_Chronicle] 找不到钩子：" + pType.Name + "." + pName);
-                return;
+                return false;
             }
 
             pHarmony.Patch(target,
                 prefix: prefix == null ? null : new HarmonyMethod(typeof(ChronicleSourcePatch), prefix),
                 postfix: postfix == null ? null : new HarmonyMethod(typeof(ChronicleSourcePatch), postfix));
+            return true;
         }
         catch (Exception e)
         {
             Debug.LogWarning("[CN_Chronicle] 挂接 " + pType.Name + "." + pName + " 失败：" + e.Message);
+            return false;
         }
     }
 
@@ -187,18 +193,18 @@ public class ChronicleSourcePatch : IPatch
     }
 
     /// <summary>Leave 的 postfix 里离盟者已经从 hashset 移除了，所以在 prefix 记。</summary>
-    private static void before_alliance_leave(Alliance __instance, Kingdom __1, bool __2)
+    private static void before_alliance_leave(Alliance __instance, Kingdom __0, bool __1)
     {
         try
         {
-            if (__instance == null || __1 == null || !__2) return;
-            if (!IsRealKingdom(__1)) return;
+            if (__instance == null || __0 == null || !__1) return;
+            if (!IsRealKingdom(__0)) return;
 
             // 离开后同盟散掉（原成员 <=2）时给离盟者记一笔；同盟仍存续（>2）也记离盟。
             if (__instance.kingdoms_hashset == null || __instance.kingdoms_hashset.Count <= 0) return;
 
             string name = string.IsNullOrEmpty(__instance.name) ? "其盟" : __instance.name;
-            ChronicleEvents.Register(__1, Date.getCurrentYear(), ReignEvent.DIPLOMACY,
+            ChronicleEvents.Register(__0, Date.getCurrentYear(), ReignEvent.DIPLOMACY,
                 ChronicleEvents.AllianceEndText(name));
         }
         catch (Exception e)

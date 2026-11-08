@@ -76,8 +76,17 @@ public class ActorAgeNamePatch : IPatch
 
             if (KinUtils.IsAvailable(line_parent) && line_parent.hasClan())
             {
-                __instance.setClan(line_parent.clan);
-                return;
+                Clan clan = line_parent.clan;
+                if (clan != null)
+                {
+                    // 与出生入族同一条口径：宗子子女不占名额，其余受上限约束（N22）。
+                    bool chief_child = clan.getChief() == line_parent;
+                    if (chief_child || !clan.isFull())
+                    {
+                        __instance.setClan(clan);
+                        return;
+                    }
+                }
             }
 
             // 无族可入：只补姓氏，绝不改姓

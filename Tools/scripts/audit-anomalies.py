@@ -317,10 +317,11 @@ def render(sv, out):
     lines = []
     add = lines.append
     end_year = sv.world_end_year()
-    add("# save12 宗法异象审计")
+    save_label = os.path.basename(os.path.normpath(sv.path))
+    add("# %s 宗法异象审计" % save_label)
     add("")
     add("- 存档：%s" % sv.path)
-    add("- 世界年：%d；账本王国：%d；继位记录：%d；氏族：%d；在世人口：%d"
+    add("- 账本末年：%d；账本王国：%d；继位记录：%d；氏族：%d；在世人口：%d"
         % (end_year, len(sv.ledger.get("kingdoms") or []),
            sum(len(k.get("records") or []) for k in sv.ledger.get("kingdoms") or []),
            len(sv.clans), len(sv.actors)))
@@ -371,16 +372,14 @@ def render(sv, out):
             r["excess"], "/".join(r["traits"]) or "（无）", "是" if r["royal"] else ""))
     add("")
     royal_over = [r for r in over if r["royal"]]
-    add("- 机制对不上规约：出生入族受上限约束（Code/Patches/PatriarchyPatch.cs:108"
-        " if (chief_child || !clan.isFull())），但一岁结算 ActorAgeNamePatch.SettleFirstYear"
-        " 在 Code/Patches/ActorAgeNamePatch.cs:67 直接 setClan、不查上限；"
-        "docs/CLAN_SPEC.md:51 要求「收族与出生都受上限约束」。上限因此只挡出生当帧，"
-        "挡不住满一岁补入，氏族可无限膨胀（已记 BACKLOG N22）。")
+    add("- 判读：一岁结算 `ActorAgeNamePatch.SettleFirstYear` 已按出生路径补 `clan.isFull()`"
+        "（宗子子女放行，N22）；本报告反映的是存档快照，旧档已超限成员不会自动回落，"
+        "新档应按上限收敛。")
     add("- 王室氏族超限 %d 个：%s。" % (len(royal_over), "；".join(
         "%s %d/%d（%s）" % (r["name"], r["members"], r["limit"],
                             RACE_CN.get(r["race"], r["race"])) for r in royal_over) or "无"))
     summary.append("- 氏族超限 %d / %d：超出上限最多的 %s %d/%d（+%d）；王室氏族 %d 个在列（%s）。"
-                   "根因是一岁入族绕过上限（ActorAgeNamePatch.cs:67 与 CLAN_SPEC.md:51 冲突）。"
+                   "根因是一岁入族绕过上限（N22；代码已补 isFull，旧档不回溯）。"
                    % (len(over), len(sv.clans), over[0]["name"], over[0]["members"],
                       over[0]["limit"], over[0]["excess"], len(royal_over),
                       "、".join(r["name"] for r in royal_over) or "无"))
@@ -430,9 +429,10 @@ def render(sv, out):
         add("- 旧新同名的可疑事件 %d 条：%s（旧、新两个氏族对象同显示名，疑为同名分支或重复事件，待查）。"
             % (len(same), "；".join("%s %.1fy" % (e["kingdom"], e["year"]) for e in same)))
     add("")
-    summary.append("- 未改名改氏：20 国全部未改名；氏族变更事件 %d 条（改氏 %d / 新立氏 %d / 旧氏绝 %d），"
+    summary.append("- 国名：%d/%d 个改过名；氏族变更事件 %d 条（改氏 %d / 新立氏 %d / 旧氏绝 %d），"
                    "其中跨种族 %d 条（%s）；旧新同名事件 %d 条。"
-                   % (len(events), counts["changed"], counts["new"], counts["dead"], len(cross),
+                   % (len(renamed), len(sv.ledger.get("kingdoms") or []),
+                      len(events), counts["changed"], counts["new"], counts["dead"], len(cross),
                       "、".join("%s %.1f 年" % (e["kingdom"], e["year"]) for e in cross) or "无",
                       len(same)))
 
@@ -493,10 +493,10 @@ def render(sv, out):
         c = r["cause"] or "未记录"
         causes["击杀" if c.startswith("killed") else ("自然死亡" if c == "dead" else c)] += 1
     add("- 前任死因分布：%s。" % "，".join("%s %d 次" % (k, v) for k, v in causes.most_common()))
-    add("- 判读：这是原版「国王无合格血亲时由城主/外族/新氏族首领继位」的路径，账本按血亲事实记"
-        "「无共同祖先」并没有记错；问题在于继位不设种族/文化门槛——8 次里 3 次连种族都换了，"
-        "其中 2 次直接换了王朝（绿蔓 104 年、越 431 年）。有扈国 4 年司徒白羽是唯一三叠案例"
-        "（女性 + 无血缘 + 人类男性独占国 + 前任被兽人击杀），最值得实机复核。")
+    add("- 判读：这些是「无共同祖先」的紧急/改朝继位。P3 内核接管后，血亲为空应走"
+        "「群雄逐鹿 → 男性领主改朝 → 举国择贤 → 空位」，因此无共同祖先本身不一定是缺陷；"
+        "重点看是否跨种族、是否绕过更高顺位血亲，以及账本是否记录决策来源。当前跨种族 %d 次。"
+        % len(cross))
     add("")
     summary.append("- 前后代无关系 %d 次：%s；其中跨种族 %d 次，%d 次因此换了统治氏族。"
                    % (len(unrel), "；".join("%s %d 年 %s→%s" % (r["kingdom"], r["year"],
@@ -505,15 +505,27 @@ def render(sv, out):
 
     add("## 六、复核建议")
     add("")
-    add("1. N22（一岁入族绕过上限）：在 ActorAgeNamePatch.SettleFirstYear 的 setClan 前补"
-        " clan.isFull() 判断（宗子子女仍放行），再跑 Tools/scripts/run-checks.ps1 与 300 年快进存档复验。")
-    add("2. 有扈国 4 年女性继位：用调试存档回溯该帧的 GenderLaw 证据；若确为男性独占，"
-        "查原版紧急继位为何选出女性；账本上下文缺失时应补证据而非补规则。")
-    add("3. 锡盾长老会 60.4 年「铁锚→铁锚」：查是否同名分支被当成新王朝（事件去重键 / 氏族 ID 对比）。")
-    add("4. 跨种族改朝：越王国、绿蔓共和国皆由「前任无血亲 + 外族城主」触发。若设计不允许外族继统，"
-        "应在继位候选过滤里加种族门槛；若允许，应在传承页标注「异族入继」。")
-    add("5. 超限氏族：优先观察两个王室超限氏族（秋叶家族、钢梁氏族）是否按五服分宗规则拆支，"
-        "分宗后人数应回落到上限附近。")
+    rec = 1
+    if over:
+        add("%d. N22（一岁入族绕过上限）：%d 个氏族超限（王室 %d 个）；若代码尚未补"
+            " `ActorAgeNamePatch.SettleFirstYear` 的 `clan.isFull()` 就先补；已补则用新档快进复验"
+            "（旧档已超限成员不回溯）。"
+            % (rec, len(over), len(royal_over)))
+        rec += 1
+    if bad:
+        add("%d. 女性继位疑点 %d 次：用调试存档回溯该帧的 GenderLaw 证据；确为男性独占的，"
+            "查紧急继位为何选出女性。" % (rec, len(bad)))
+        rec += 1
+    if same:
+        add("%d. 旧新同名氏族事件 %d 条：查是否同名分支被当成新王朝（事件去重键 / 氏族 ID 对比）。"
+            % (rec, len(same)))
+        rec += 1
+    if cross:
+        add("%d. 跨种族继位 %d 次：若设计不允许外族继统，在候选过滤里加种族门槛；若允许，"
+            "在传承页标注「异族入继」。" % (rec, len(cross)))
+        rec += 1
+    if rec == 1:
+        add("本轮未发现需要人工复核的疑点。")
 
     lines[head_len:head_len] = ["## 结论速览", ""] + summary + [""]
     text = "\n".join(lines) + "\n"

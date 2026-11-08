@@ -37,17 +37,17 @@ public class KingDeathPatch : IPatch
     }
 
     /// <summary>在死亡播报造出来之前，趁 Actor/城市还能解析，冻结事实并定谥。</summary>
-    private static void before_log_king_dead(Kingdom __0, Actor __1)
+    private static void before_log_king_dead(Kingdom __instance, Actor __0)
     {
         try
         {
             Actor attacker = null;
-            if (__1 != null && __1.attackedBy != null && !__1.attackedBy.isRekt() && __1.attackedBy.isActor())
+            if (__0 != null && __0.attackedBy != null && !__0.attackedBy.isRekt() && __0.attackedBy.isActor())
             {
-                attacker = __1.attackedBy.a;
+                attacker = __0.attackedBy.a;
             }
 
-            ChronicleDeath.Begin(__0, __1, attacker);
+            ChronicleDeath.Begin(__instance, __0, attacker);
         }
         catch (Exception e)
         {

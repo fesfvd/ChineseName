@@ -102,6 +102,18 @@ internal static class KinUtils
     }
 
     /// <summary>
+    /// 指定族是不是这个王国的皇家氏族（只看本国，不全局扫描）。
+    /// 用于「国王即位时同步宗子」这类必须限定本国的场合。
+    /// </summary>
+    internal static bool IsRoyalClanOf(Kingdom pKingdom, Clan pClan)
+    {
+        if (pKingdom == null || pKingdom.data == null) return false;
+        if (pClan == null || pClan.data == null) return false;
+        if (!pKingdom.data.royal_clan_id.hasValue()) return false;
+        return pKingdom.data.royal_clan_id == pClan.getID();
+    }
+
+    /// <summary>
     /// 本族是不是某个王国的皇家氏族。是则返回那个王国，用于「大宗即君统」。
     /// 一个族理论上可能同时是两个王国的皇族（分封后再分裂），取第一个即可。
     /// </summary>
@@ -230,6 +242,25 @@ internal static class KinUtils
         pActor.data.set(DataS.family_name, pSurname);
         pActor.data.name = string.Empty;
         pActor.getName();
+    }
+
+    /// <summary>
+    /// 登记宗支关系：新族记为原族的小宗，始祖从别子这一代重新起算；
+    /// 同时抄下父宗名，父宗以后灭绝了卡片上仍能写「上宗：某某（已灭）」。
+    /// 立族（ClanFoundingPatch）与分宗（PatriarchalSystem.Split）原本各写一份这 5 个键，
+    /// 收到这里一处，改键名/改写值时只需改一处。键名与值口径保持原样。
+    /// </summary>
+    internal static void BindBranchClan(Clan pOrigin, Clan pBranch, int pFounderGeneration)
+    {
+        if (pOrigin == null || pOrigin.data == null) return;
+        if (pBranch == null || pBranch.data == null) return;
+
+        pBranch.data.set(DataS.parent_clan_id, pOrigin.getID());
+        pBranch.data.set(DataS.parent_clan_name,
+            pOrigin.data.name == null ? string.Empty : pOrigin.data.name);
+        pBranch.data.set(DataS.clan_tier, 2);
+        pBranch.data.set(DataS.founder_generation, pFounderGeneration);
+        pOrigin.data.set(DataS.branch_clan, pBranch.getID());
     }
 
     /// <summary>

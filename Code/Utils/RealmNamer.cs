@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Chinese_Name.debug;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.utils;
@@ -10,8 +11,11 @@ namespace Chinese_Name.utils;
 /// </summary>
 internal static class RealmNamer
 {
-    /// <summary>按王国种族模板重新生成国号并写入；模板缺失时回退人类模板，再缺失则保持原名。</summary>
-    public static void RenameKingdom(Kingdom pKingdom)
+    /// <summary>
+    /// 按王国种族模板重新生成国号并写入；模板缺失时回退人类模板，再缺失则保持原名。
+    /// 建国时原版已先给过一个随机名，那次覆盖不是历史改名，只记首次观测。
+    /// </summary>
+    public static void RenameKingdom(Kingdom pKingdom, bool pFounding = false)
     {
         if (pKingdom == null || pKingdom.data == null) return;
 
@@ -31,7 +35,17 @@ internal static class RealmNamer
         string name = generator.GenerateName(para);
         if (string.IsNullOrWhiteSpace(name)) return;
 
+        string old_name = pKingdom.data.name ?? string.Empty;
         pKingdom.data.name = name;
+
+        if (pFounding)
+        {
+            LineageLedger.ObserveCountry(pKingdom.getID(), name);
+            return;
+        }
+
+        LineageLedger.RecordCountryRenamed(pKingdom.getID(), old_name, name,
+            Date.getCurrentYear(), "改朝换号");
     }
 
     private static string ResolveTemplateId(Kingdom pKingdom)

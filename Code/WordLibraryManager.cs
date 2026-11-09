@@ -67,22 +67,6 @@ public class WordLibraryManager : AssetLibrary<WordLibraryAsset>
         }
         return "";
     }
-    /// <summary>
-    /// 当前风格下实际会被取词的词库 id；未做该风格变体时回退基础 id。
-    /// </summary>
-    internal static string ResolveWordLibraryId(string pId)
-    {
-        if (string.IsNullOrEmpty(pId)) return "";
-        if (current_style_tag != StyleBase)
-        {
-            string variantId = pId + VariantSeparator + current_style_tag;
-            if (Instance.dict.TryGetValue(variantId, out WordLibraryAsset variant) && variant.words.Count > 0)
-            {
-                return variantId;
-            }
-        }
-        return pId;
-    }
     public static void SubmitDirectoryToLoad(string pDirectory)
     {
         if (submitted_dir.Contains(pDirectory)) return;

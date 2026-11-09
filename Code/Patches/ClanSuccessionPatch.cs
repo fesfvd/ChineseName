@@ -47,12 +47,13 @@ public class ClanSuccessionPatch : IPatch
         if (__instance == null || __instance.data == null) return;
         if (pActor == null || pActor.isRekt() || pActor.data == null) return;
 
-        // 宗祧不立女（C21/D58）：合法线断了由原版 getNextChief 选出族内尊长摄理。
+        // 宗祧不立女（C21/D58）：合法线断了由内核按 6.4.1 从尊长里选摄理。
         // 摄理者照旧执掌族务，但不是合法宗子——不写宗子流水，只记一条摄理。
         // 平权种族（精灵）的女性宗子是合法的，不能按性别一刀切成摄理。
         bool no_chief = PatriarchalSystem.ConsumeNoChief(__instance, pActor);
 
-        // 皇家氏族的宗主就是国君，永远按合法宗子记；NoChief 只适用于普通氏族。
+        // 皇家氏族的宗主就是国君：国君即位即合法宗子，空位期留下的 NoChief
+        // 不能把新王记成摄理。
         if (pActor.isKing() && pActor.hasClan() && pActor.clan == __instance)
         {
             no_chief = false;
@@ -68,8 +69,12 @@ public class ClanSuccessionPatch : IPatch
             return;
         }
 
-        // 合法宗子上任：上一位摄理的标记到此为止，分宗重新按宗子直系计算。
-        __instance.data.set(DataS.acting_chief_id, -1L);
+        // 合法宗子上任：这一任的摄理标记到此为止，分宗重新按宗子直系计算。
+        // 只撤「当前任期」：他早年真正摄理的任期仍要保留，不能被今天的转正洗白。
+        PatriarchalSystem.ClearActingTerm(__instance, pActor);
+        // 合法册立即解除「无宗子」封锁，避免上一次空位留下的 ChiefBlocked 把
+        // 下一次 getNextChief 直接拦掉。
+        PatriarchalSystem.ClearNoChief(__instance);
 
         // 前任 id 必须在覆盖之前读：写入后只剩现任，关系词就再也算不出来了。
         __instance.data.get(DataS.last_chief_id, out long previous_id, -1L);
@@ -101,7 +106,9 @@ public class ClanSuccessionPatch : IPatch
         if (pActor == null || pActor.data == null) return;
 
         pClan.data.get(DataS.acting_chiefs, out string raw, string.Empty);
-        pClan.data.set(DataS.acting_chiefs, ActingChiefs.Append(raw, pActor.data.id));
+        // 按任期记：同一个人日后的合法任期不能被这一条旧账继续标成摄理。
+        pClan.data.set(DataS.acting_chiefs,
+            ActingChiefs.Append(raw, pActor.data.id, Date.getCurrentYear()));
         pClan.data.set(DataS.acting_chief_id, pActor.data.id);
 
         pClan.data.get(DataS.last_chief_id, out long previous_id, -1L);
@@ -198,8 +205,8 @@ public class ClanSuccessionPatch : IPatch
 
     /// <summary>
     /// 宗祧只在这里转一手：皇家氏族取国君、普通氏族按宗祧法度，都在 PatriarchalSystem 里。
-    /// 礼制没给出人时必须放回原版 getNextChief（族内尊长摄理），
-    /// 不能自己挑一个「族内最年长」冒充宗子。
+    /// 礼制没给出人时也由内核先按 6.4.1 选摄理，只有「连摄理人都没有」才拦下原版；
+    /// 绝不能放回原版按「族内最年长」挑人（会挑出女性，违反 6.5.1）。
     /// </summary>
     [Hotfixable]
     private static bool pick_next_chief(Clan __instance, Actor pIgnore, ref Actor __result)
@@ -246,8 +253,24 @@ public class ClanSuccessionPatch : IPatch
             if (__instance == null || pActor == null || pActor.data == null) return;
             if (!pActor.hasClan() || pActor.clan == null) return;
 
+            // 只有「这次真的立上了」才同步：本王国的 setKing prefix（复辟/性别门）可能已经拦下
+            // 这次即位，而 Harmony 在 prefix 返回 false 跳过原方法时仍会执行 postfix。
+            if (!__instance.hasKing() || __instance.king != pActor) return;
+
+            // 只同步本国皇家氏族：国王不能因为自己是国王就自动当别族宗子（宪法 6.1.3）。
             Clan clan = pActor.clan;
-            if (clan.getChief() == pActor) return;
+            if (!KinUtils.IsRoyalClanOf(__instance, clan)) return;
+
+            if (clan.getChief() == pActor)
+            {
+                // 同人转正：空位期内核扶上来的摄理者本人即位。原版 setChief 已经追加过
+                // 一条 past_chiefs，不能再 setChief 一次（同一年会出现两条同人记录）；
+                // 这里只把这一任按合法册立补齐，并撤掉该任的摄理标记。
+                if (!PatriarchalSystem.IsActingChief(clan, pActor)) return;
+                PatriarchalSystem.ClearActingTerm(clan, pActor);
+                TrackChiefSet(clan, pActor);
+                return;
+            }
 
             clan.setChief(pActor);
         }

@@ -96,9 +96,10 @@ public class KingdomSuccessionPatch : IPatch
             handled = PatriarchalSystem.CheckKinglessKingdom(pKingdom);
         }
 
-        // 内核处置了本 tick（立君 / 裂国 / Pending）→ 原版不再有决策权。
-        // 只有内核自身抛异常才放行原版基线——不能因为一个坏档把王国永久锁死；
-        // 「没有前任锚点」不算异常，内核会按改朝阶梯（领主 → 择贤 → Pending）处置。
+        // 内核处置了本 tick（立君 / 裂国 / Pending / 异常年节流）→ 原版不再有决策权。
+        // 内核异常也不放行：原版无王时会走 checkKingdomChaos，对非首都活城主城无条件裂国
+        // （不经宪法 11.11 的骰门）。CheckKinglessKingdom 内部已改成 BlockPendingRetry + true，
+        // 来年重试；只有入参缺失（Kingdom / data 为 null）才返回 false 交原版处理。
         return !handled;
     }
 

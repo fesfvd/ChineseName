@@ -6,7 +6,7 @@ namespace Chinese_Name.lineage
     /// <summary>
     /// P3 边界层的纯逻辑：一生一次即位的流水字符串与群雄逐鹿「一次门」。
     /// 只做字符串与数值比较，不碰 DataS / 游戏对象（守门脚本把本文件列为纯规则）；
-    /// 落盘键的读写在 SuccessionEffects，字符串格式与 ActingChiefs 一致（"id;id;..."）。
+    /// 落盘键的读写在 SuccessionEffects，分号分隔流水与 ActingChiefs 同格式；注意 ActingChiefs 自 D117（2026-11-09）起条目带 @起始年（"id@年"），本类仍是纯 id（"id;id;..."）。
     /// </summary>
     public static class ReignedIds
     {

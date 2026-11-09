@@ -494,11 +494,13 @@ namespace Chinese_Name.lineage
         /// 无王流程的统一入口（KingdomBehCheckKing.execute 的 prefix 转发到这里）。
         /// 组装请求 → 内核决定 → SuccessionEffects 提交。
         ///
-        /// 返回 true 表示本轮已经由内核处置（立君 / 裂国 / Pending），调用方必须拦下原版；
-        /// 返回 false 只留给内核异常，让原版基线兜底，避免一个坏档把王国永久锁死。
-        /// 没有前任锚点的旧档不返回 false：那会重新把「原版裂国 / 单城城主直上」
-        /// 放回决策链，违反宪法 11.9。改由内核按「无血亲 → 领主 → 择贤 → Pending」
-        /// 处理，既不伪造血统，也不销毁王国（方案 8.1）。
+        /// 只有入参缺失（Kingdom / data 为 null）才返回 false，其余一律返回 true，调用方必须拦下原版。
+        /// 内核异常也不放行原版：原版基线在无王时并不安全——它会走 checkKingdomChaos，
+        /// 对每个非首都活城主城无条件 makeOwnKingdom（不经宪法 11.11 的骰门，也不经 11.9 的
+        /// 领主/择贤阶梯），等于绕过内核直接裂国。异常时改为 BlockPendingRetry 年节流：
+        /// 本轮保持原状、来年再试，既不会一个坏档永久锁死，也不会在没有决定时裂国。
+        /// 没有前任锚点的旧档同样不回退：改由内核按「无血亲 → 领主 → 择贤 → Pending」处理，
+        /// 既不伪造血统，也不销毁王国（方案 8.1）。
         /// </summary>
         public static bool CheckKinglessKingdom(Kingdom pKingdom)
         {
@@ -538,9 +540,12 @@ namespace Chinese_Name.lineage
             {
                 UnityEngine.Debug.LogWarning("[CN_Lineage] 继承内核执行失败（" + pKingdom.name + "）：" + e);
 
-                // 如果异常发生在 setKing 之后，王位已经落定，绝不能再让原版 execute 跑一遍；
-                // 如果连人都没立起来，放行原版基线兜底，避免一个坏档把王国永久锁死。
-                return pKingdom.hasKing() && pKingdom.king != null && pKingdom.king.isAlive();
+                // 绝不把无王交给原版基线：原版 KingdomBehCheckKing.execute 在皇家氏族拿不到人时
+                // 会走 checkKingdomChaos，对每个非首都活城主城无条件 makeOwnKingdom（裂国），
+                // 既不经 11.11 的骰门，也不经 11.9 的领主/择贤阶梯。宁可本轮保持原状。
+                // BlockPendingRetry 只封本游戏年（OnGameYear 会清），不会永久锁死。
+                BlockPendingRetry(pKingdom);
+                return true;
             }
         }
 
@@ -677,20 +682,21 @@ namespace Chinese_Name.lineage
             request.ReignedIds = reigned;
             request.CityCount = pKingdom.countCities();
             request.NonCapitalCitiesWithLeader = CountNonCapitalLeaders(pKingdom);
-            request.FromLoad = false;
 
             // 群雄逐鹿一次门：本轮已为同一前任掷过就不再掷（含读档后，保证同一份历史）。
             // 没有前任时不掷：既没有「本轮」的键，也不能让每 tick 重试变成反复开奖。
             long rolled_for = ReadLong(pKingdom, DataS.schism_rolled_for);
-            if (pPreview || previous_id <= 0L)
+            if (pPreview || previous_id <= 0L || rolled_for == previous_id)
             {
+                // 已为同一前任掷过（或根本没有可掷的轮次）：按「不命中」交给领主/择贤/Pending。
+                // 这里不能再调 Randy.randomFloat——白掷会扰动全局随机流，而本轮结论用不到这个值。
                 request.SchismRoll = 1f;
             }
             else
             {
-                float fresh = Randy.randomFloat(0f, 1f);
-                request.SchismRoll = SchismGate.EffectiveRoll(rolled_for, previous_id, fresh);
-                pFreshRoll = rolled_for != previous_id;
+                request.SchismRoll = SchismGate.EffectiveRoll(rolled_for, previous_id,
+                    Randy.randomFloat(0f, 1f));
+                pFreshRoll = true;
             }
 
             pRequest = request;
@@ -1244,8 +1250,8 @@ namespace Chinese_Name.lineage
         /// <summary>
         /// 宗子选择的唯一入口。皇家氏族的宗子只能是本族国君；普通氏族走宗祧法度
         /// （父子相承、承重孙、侄；同辈堂亲与长辈不承继）。
-        /// 返回 false 表示礼制没给出人，调用方必须回退原版 getNextChief——
-        /// 绝不能拿「族内最年长」冒充宗子。
+        /// 返回 false 表示连合法摄理人都没有：调用方必须拦下原版 getNextChief，
+        /// 氏族进入「无宗子」，绝不能再按「族内最年长」挑人冒充宗子。
         /// </summary>
         public static bool TrySelectClanChief(Clan pClan, Actor pExcludeActor, out Actor pResult)
         {
@@ -1260,7 +1266,8 @@ namespace Chinese_Name.lineage
         /// <summary>
         /// P4 宗祧内核接线：候选池只收本族活人，血缘证明相对前任；
         /// 合法宗子由 SuccessionKernel.SelectChief 的纵向档位决定。
-        /// 无合法男性 → 记 NoChief，返回 false 交原版尊长摄理（摄理不写成合法宗子）。
+        /// 无合法宗子 → 同一内核从摄理候选里按 6.4.1 选尊长；连摄理人都没有才返回 false，
+        /// 由调用方拦下原版。摄理只记 acting_chiefs，不写成合法宗子。
         /// </summary>
         private static bool TrySelectClanChiefKernel(Clan pClan, Actor pExcludeActor,
             out Actor pResult)
@@ -1279,13 +1286,17 @@ namespace Chinese_Name.lineage
             bool preview = current_chief != null && current_chief.data != null &&
                            current_chief.isAlive();
 
-            // 皇家氏族的宗子即国君，与旧路径同一个口径：不在本族就交回原版。
+            // 皇家氏族的宗子即国君：国君在本族就是合法宗子；国君缺位则按 6.4.1
+            // 由内核出摄理，不再把选人交回原版。
             Kingdom royal = Config.RoyalChiefIsKing ? KinUtils.FindRoyalKingdom(pClan) : null;
             if (royal != null && royal.data != null)
             {
                 Actor king = royal.king;
-                if (king != null && king.data != null && !king.isRekt() &&
-                    king.hasClan() && king.clan == pClan && pClan.fitToRule(king, royal))
+                // D21：皇家氏族的宗主就是国君。这里不能再用 Clan.fitToRule——原版那条末尾是
+                // !pActor.isKing()，现任国君恒为 false，D21 的正路会被它永远挡在门外。
+                // 族属已由 FindRoyalKingdom 证成（该国的 royal_clan_id == 本族），这里只补国君自身的可用性。
+                if (king != null && king.data != null && !king.isRekt() && king.isAlive() &&
+                    king.hasClan() && king.clan == pClan)
                 {
                     // 国君是皇家氏族的唯一合法宗主；此前若留下过 NoChief 标记，
                     // 不能让它把国君记成摄理。
@@ -1294,9 +1305,63 @@ namespace Chinese_Name.lineage
                     return true;
                 }
 
-                // 国君不在本族或已不堪任：不另立一个「宗主」出来，
-                // 交回原版与王位路径；原版挑的尊长只记摄理。预览不落标记。
-                if (!preview) NoteNoChief(pClan, "ROYAL_KING_NOT_IN_CLAN");
+                // 国君死/离族 = 皇家氏族空位。以前这里 return false，原版 getNextChief
+                // 就按「族内最年长」挑人，父系法度下会挑出女性摄理（宪法 6.5.1），
+                // 记账也分不清是礼制摄理还是年龄兜底。现在把合法候选清空，只让内核
+                // 按 6.4.1 从尊长里选摄理；新王即位后 after_king_set 再把同人转正。
+                // 皇家氏族的合法宗子只有国君，所以 Candidates 必须为空。
+                long royal_previous_id = king != null && king.data != null
+                    ? king.data.id
+                    : ReadClanLong(pClan, DataS.last_chief_id);
+                if (royal_previous_id <= 0L)
+                {
+                    // 连前任都锚不住，摄理的 Direct/Collateral 证明没有起点：
+                    // 进入「无宗子」，等新王即位（6.4.5），绝不放回原版按年龄选人。
+                    if (!preview)
+                    {
+                        NoteNoChief(pClan, "ROYAL_NO_PREVIOUS");
+                        ChiefBlocked.Add(pClan.getID());
+                    }
+                    return false;
+                }
+
+                SeedClanChief(royal_previous_id, king, pClan);
+                GenderLaw royal_gender;
+                DescentLaw royal_descent;
+                ResolveClanLaws(pClan, king, out royal_gender, out royal_descent);
+
+                ChiefRequest royal_request = new ChiefRequest();
+                royal_request.PreviousId = royal_previous_id;
+                royal_request.Gender = royal_gender;
+                royal_request.Descent = royal_descent;
+                royal_request.Candidates = null;
+                royal_request.ActingCandidates = CollectActingCandidates(pClan, royal_previous_id,
+                    pClan.data.founder_actor_id, royal_gender, royal_descent);
+                royal_request.KingId = -1L;
+
+                ChiefDecision royal_decision = SuccessionKernel.SelectChief(royal_request);
+                if (royal_decision.Outcome == ChiefOutcome.Acting &&
+                    royal_decision.ActingId > 0L)
+                {
+                    Actor acting = World.world.units.get(royal_decision.ActingId);
+                    if (acting != null && acting.data != null && acting.isAlive() &&
+                        acting.hasClan() && acting.clan == pClan)
+                    {
+                        // 真交接才落 NoChief：setChief 的 postfix 据此写摄理流水。
+                        // 预览只回答「会选谁」，不能改标记，否则下一次真交接会被误记。
+                        if (!preview) NoteNoChief(pClan, "ROYAL_KING_VACANT");
+                        ChiefBlocked.Remove(pClan.getID());
+                        pResult = acting;
+                        return true;
+                    }
+                }
+
+                // 连合法摄理人都没有：拦下原版，进入「无宗子」（6.4.5）。预览不落标记。
+                if (!preview)
+                {
+                    NoteNoChief(pClan, "ROYAL_VACANT_NO_ACTING");
+                    ChiefBlocked.Add(pClan.getID());
+                }
                 return false;
             }
 
@@ -1373,7 +1438,7 @@ namespace Chinese_Name.lineage
             return false;
         }
 
-        /// <summary>本轮「无合法宗子」的族。原版会接着挑一位尊长摄理，交接时按摄理记账。</summary>
+        /// <summary>本轮「无合法宗子」的族。内核接着从尊长里选摄理，交接时按摄理记账。</summary>
         private static readonly Dictionary<long, string> NoChiefReason = new Dictionary<long, string>();
 
         // 日志只在「进入无宗子状态」时报一次；摄理交接会消费 NoChiefReason，
@@ -1391,10 +1456,10 @@ namespace Chinese_Name.lineage
 
             UnityEngine.Debug.Log("[CN_Lineage] 无合法宗子：" + pClan.data.name +
                 "，原因=" + (string.IsNullOrEmpty(pReason) ? "NO_CHIEF" : pReason) +
-                "；交原版尊长摄理，不写成合法宗子。");
+                "；由内核按礼制选尊长摄理，不写成合法宗子。");
         }
 
-        private static void ClearNoChief(Clan pClan)
+        internal static void ClearNoChief(Clan pClan)
         {
             if (pClan == null || pClan.data == null) return;
             long id = pClan.getID();
@@ -1433,6 +1498,49 @@ namespace Chinese_Name.lineage
         }
 
         /// <summary>
+        /// 这一任已按合法宗子记账：撤掉同一任期的摄理标记，并清掉「现任摄理」指针。
+        /// 只动 pChief 当前这一任（按 past_chiefs 末条起始年定位）；他早年真正摄理的
+        /// 任期仍保留标记，不能因为今天转正就把旧史一起洗白。
+        /// </summary>
+        public static void ClearActingTerm(Clan pClan, Actor pChief)
+        {
+            if (pClan == null || pClan.data == null) return;
+            if (pChief == null || pChief.data == null) return;
+
+            int start_year = ChiefTermStartYear(pClan, pChief);
+            pClan.data.get(DataS.acting_chiefs, out string raw, string.Empty);
+            string cleaned = ActingChiefs.Remove(raw, pChief.data.id, start_year);
+            if (!string.Equals(cleaned, raw ?? string.Empty, StringComparison.Ordinal))
+            {
+                pClan.data.set(DataS.acting_chiefs, cleaned);
+            }
+
+            // 现任摄理指针只服务「当前这一任」；合法册立后不能再让分宗/UI 当成摄理。
+            pClan.data.set(DataS.acting_chief_id, -1L);
+        }
+
+        /// <summary>
+        /// 现任宗子这一任在 past_chiefs 里的起始年；旧档没有任期记录时返回 -1。
+        /// 用原版 addChief 写入的 timestamp_ago 换算，与历代表的起年同一口径。
+        /// </summary>
+        private static int ChiefTermStartYear(Clan pClan, Actor pChief)
+        {
+            if (pClan == null || pClan.data == null) return -1;
+            if (pChief == null || pChief.data == null) return -1;
+
+            List<LeaderEntry> past = pClan.data.past_chiefs;
+            if (past == null) return -1;
+
+            for (int i = past.Count - 1; i >= 0; i--)
+            {
+                LeaderEntry entry = past[i];
+                if (entry == null || entry.id != pChief.data.id) continue;
+                return Date.getYear(entry.timestamp_ago);
+            }
+            return -1;
+        }
+
+        /// <summary>
         /// P4 旧宗祧路径（CHIEF_KERNEL_TAKEOVER = false 时回退）。保留原样，便于对照排错。
         /// </summary>
         private static bool TrySelectClanChiefLegacy(Clan pClan, Actor pExcludeActor,
@@ -1450,8 +1558,10 @@ namespace Chinese_Name.lineage
             if (royal != null && royal.data != null)
             {
                 Actor king = royal.king;
-                if (king != null && king.data != null && !king.isRekt() &&
-                    king.hasClan() && king.clan == pClan && pClan.fitToRule(king, royal))
+                // 同内核路径：fitToRule 末尾 !isKing() 会把现任国君判成不合格，
+                // 族属改由 FindRoyalKingdom 证成，这里只判国君是否还可用。
+                if (king != null && king.data != null && !king.isRekt() && king.isAlive() &&
+                    king.hasClan() && king.clan == pClan)
                 {
                     pResult = king;
                     return true;
@@ -1791,14 +1901,8 @@ namespace Chinese_Name.lineage
             Clan founded = World.world.clans.newClan(pCandidate, true);
             if (founded == null || founded.data == null) return false;
 
-            // 宗支关系：新族是原族的小宗，始祖从别子这一代重新起算。
-            // 同时抄下父宗名：父宗以后灭绝了，卡片上仍能写「上宗：某某（已灭）」。
-            founded.data.set(DataS.parent_clan_id, pOrigin.getID());
-            founded.data.set(DataS.parent_clan_name,
-                pOrigin.data == null ? string.Empty : (pOrigin.data.name ?? string.Empty));
-            founded.data.set(DataS.clan_tier, 2);
-            founded.data.set(DataS.founder_generation, pCandidate.data.generation);
-            pOrigin.data.set(DataS.branch_clan, founded.getID());
+            // 宗支 5 键只在 KinUtils.BindBranchClan 一处写（立族与分宗共用同一口径）。
+            KinUtils.BindBranchClan(pOrigin, founded, pCandidate.data.generation);
 
             int left = MigrateBranch(pOrigin, founded, pCandidate, pDescent);
             if (left > 0)

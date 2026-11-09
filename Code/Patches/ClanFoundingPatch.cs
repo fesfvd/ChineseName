@@ -154,18 +154,8 @@ public class ClanFoundingPatch : IPatch
         Clan founded = World.world.clans.newClan(pFounder, true);
         if (founded == null) return;
 
-        if (pOrigin != null && pOrigin.data != null)
-        {
-            pOrigin.data.set(DataS.branch_clan, founded.getID());
-
-            // 宗支关系：别子所立为小宗，始祖从别子这一代重新起算。
-            // 父宗名随族保存，父宗灭绝后还看得出上宗是谁。
-            founded.data.set(DataS.parent_clan_id, pOrigin.getID());
-            founded.data.set(DataS.parent_clan_name,
-                pOrigin.data == null ? string.Empty : (pOrigin.data.name ?? string.Empty));
-            founded.data.set(DataS.clan_tier, 2);
-            founded.data.set(DataS.founder_generation, pFounder.data.generation);
-        }
+        // 宗支 5 键只在 KinUtils.BindBranchClan 一处写（立族与分宗共用同一口径）。
+        KinUtils.BindBranchClan(pOrigin, founded, pFounder.data.generation);
 
         KinUtils.RenameAsBranch(founded, pFounder, pOrigin);
     }

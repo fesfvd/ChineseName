@@ -1,17 +1,21 @@
 using System;
 using System.Reflection;
 using Chinese_Name.debug;
+using Chinese_Name.utils;
 using HarmonyLib;
 using UnityEngine;
 
 namespace Chinese_Name;
 
 /// <summary>
-/// 君王死亡的源头钩子（Q47）。
+/// 君王死亡的源头钩子（Q47 / D108）。
 ///
 /// 挂的是 <c>Kingdom.logKingDead(Actor)</c>，不是 <c>WorldLog.logKingDead/logKingMurder</c>：
-/// 这一个方法就是「自然死 / 被弑」的唯一分发口（它内部按 attackedBy 决定调哪一个），
+/// 这一个方法就是「自然死 / 被杀」的唯一分发口（它内部按 attackedBy 决定调哪一个），
 /// 挂在一处既不会重复进作用域，也能在 Actor 还活着、城市还没被清掉的时刻取到全部事实。
+///
+/// 死因不再二值：DeathFacts 在现场按「凶手属哪个政权、两国是否在册交战」定档，
+/// 前缀只取一次证，把事实交给作用域落账。
 ///
 /// 前缀冻结事实并定谥，后置/终结器关闭作用域；<c>WorldLogMessageExtensions.add</c> 的后置
 /// 在这是中间跑的，正好把死者 unit_id 写到那一条消息上。
@@ -41,13 +45,8 @@ public class KingDeathPatch : IPatch
     {
         try
         {
-            Actor attacker = null;
-            if (__0 != null && __0.attackedBy != null && !__0.attackedBy.isRekt() && __0.attackedBy.isActor())
-            {
-                attacker = __0.attackedBy.a;
-            }
-
-            ChronicleDeath.Begin(__instance, __0, attacker);
+            DeathFact fact = DeathFacts.Collect(__instance, __0);
+            ChronicleDeath.Begin(__instance, __0, fact);
             if (ChronicleDeath.Record == null)
             {
                 long kingdomId = __instance == null || __instance.data == null ? -1L : __instance.getID();

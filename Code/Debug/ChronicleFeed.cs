@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Chinese_Name.constants;
+using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
 
@@ -126,7 +127,9 @@ internal static class ChronicleFeed
         string kind;
         if (!TryMapKind(pMessage.asset_id, out kind)) return false;
 
-        int year = Date.getCurrentYear();
+        // 年份单一来源：Observe 与 Render 都走 YearOf（消息自带 timestamp），
+        // 同一条播报的记账年与显示年才一致，读档回放也不会被「今天」改写。
+        int year = YearOf(pMessage);
         string asset = pMessage.asset_id ?? string.Empty;
 
         // 只有即位要用账本判「复国 / 旁支入继」，其余播报不需要先取记录。
@@ -197,11 +200,25 @@ internal static class ChronicleFeed
     }
 
     /// <summary>
-    /// 播报年份：优先用消息自带的 timestamp 换算；timestamp 缺失（0）时才退回当前年。
+    /// 播报年份的唯一来源：Observe 记账与 Render 显示都调这里，不许再各写一套。
+    /// 优先用消息自带的 timestamp 换算（新消息的 timestamp 即当前年，旧消息回放仍是当年）；
+    /// 只有 timestamp 缺失（0，如手工构造的消息）才退回当前年。
     /// </summary>
     private static int YearOf(WorldLogMessage pMessage)
     {
         return pMessage.timestamp > 0 ? Date.getYear(pMessage.timestamp) : Date.getCurrentYear();
+    }
+
+    /// <summary>
+    /// 播报变体的稳定种子：国 + 当事人 + 年 + 事件种类（asset_id）。
+    /// 必须带上当事人名：同一国同年可能先后两人出奔，只按「年 + 种类」会把两件事写成同一句；
+    /// 也必须带上 asset_id：同年同国「出奔都城」与「出奔他邑」是两件事，不许共用一副笔墨。
+    /// 全部取自消息自身已落盘的字段，所以重开旧档、重渲染旧行都得到同一句。
+    /// </summary>
+    private static int VariantSeed(WorldLogMessage pMessage, string pKind)
+    {
+        return ChronicleText.StableSeed(pMessage.kingdom_id, pMessage.unit_id, YearOf(pMessage),
+            (pKind ?? string.Empty) + "|" + (pMessage.special2 ?? string.Empty));
     }
 
     /// <summary>
@@ -236,14 +253,19 @@ internal static class ChronicleFeed
                 return DeathSentence(pMessage);
 
             case "king_left":
-                return ChronicleEvents.LawText(Throne(pMessage.special1, pMessage.special2) + "去位");
+                // 去位（未死）：「去位」「退位」两说，种子同上，见 VariantSeed。
+                return ChronicleText.AbdicationSentence(Throne(pMessage.special1, pMessage.special2),
+                    VariantSeed(pMessage, asset));
 
             case "king_fled_city":
-                return ChronicleEvents.LawText(Throne(pMessage.special1, pMessage.special2)
-                    + "出奔" + Name(pMessage.special3, "他邑"));
+                // special3 是出走时所在城（原版 pActor.city.name），不是都城。
+                return ChronicleText.ExileSentence(Throne(pMessage.special1, pMessage.special2),
+                    pMessage.special3, false, VariantSeed(pMessage, asset));
 
             case "king_fled_capital":
-                return ChronicleEvents.LawText(Throne(pMessage.special1, pMessage.special2) + "出奔都城");
+                // special3 是都城（原版 pKingdom.capital.name）；没有城名时只说「出奔都城」。
+                return ChronicleText.ExileSentence(Throne(pMessage.special1, pMessage.special2),
+                    pMessage.special3, true, VariantSeed(pMessage, asset));
 
             case "diplomacy_war_started":
                 return Nation(pMessage.special1) + "与" + Nation(pMessage.special2) + "构兵。";
@@ -262,7 +284,7 @@ internal static class ChronicleFeed
                 return Name(pMessage.special1, "诸侯") + "之盟散。";
 
             case "log_city_revolted":
-                return ChronicleEvents.RevoltText(Name(pMessage.special1, "城") + "叛", string.Empty);
+                return NationOf(pMessage) + ChronicleEvents.RevoltText(Name(pMessage.special1, "城") + "叛", string.Empty);
 
             case "kingdom_fractured":
                 return ChronicleEvents.RevoltText(Nation(pMessage.special1) + "裂", "诸城自立");
@@ -271,11 +293,12 @@ internal static class ChronicleFeed
                 return ChronicleEvents.RevoltText("王冠碎于" + Nation(pMessage.special1), "诸城分王");
 
             case "city_new":
-                return ChronicleEvents.BuildText(pMessage.special1, 0);
+                return NationOf(pMessage) + ChronicleEvents.BuildText(pMessage.special1, 0);
 
             case "city_destroyed":
                 // 战争胜负另有 war 通道；城毁记的是人事——城破则民散，故归 PEOPLE 而不归 WAR。
-                return ChronicleEvents.PeopleText(Name(pMessage.special1, "城") + "陷，民散", 0);
+                return NationOf(pMessage)
+                    + ChronicleEvents.PeopleText(Name(pMessage.special1, "城") + "陷，民散", 0);
 
             case "kingdom_destroyed":
                 return Nation(pMessage.special1) + "亡。";
@@ -298,8 +321,12 @@ internal static class ChronicleFeed
     /// </summary>
     private static string DeathSentence(WorldLogMessage pMessage)
     {
-        ReignRecord record;
-        if (TryDeceasedRecord(pMessage, out record) && !string.IsNullOrEmpty(record.deathNarrative))
+        // 死亡作用域在 add() 内仍然有效：原版先 newHistory → getFormatedText，
+        // 之后 WorldLogPatch.add 的后置才补死者 unit_id。此刻直接取作用域冻结的那一任，
+        // 与下方 Render 的登记路径同一事实源，绝不按凶手 id 猜死者（D107）。
+        ReignRecord record = ChronicleDeath.Active ? ChronicleDeath.Record : null;
+        if (record == null) TryDeceasedRecord(pMessage, out record);
+        if (record != null && !string.IsNullOrEmpty(record.deathNarrative))
             return record.deathNarrative;
 
         bool killed = pMessage.asset_id == "king_killed";
@@ -328,19 +355,26 @@ internal static class ChronicleFeed
     }
 
     /// <summary>
-    /// 即位：写得位来路，不只写「即位」。
+    /// 即位：主语在前、国位在后（「嬴政继位秦国国王」），不只写裸「继位」。
     /// 复国（同一人二次在位）与旁支入继都不是正常父子相传，史书要交代清楚；
-    /// 没有账本可查时退回最朴素的「即位」，不猜。
+    /// 没有账本可查时退回最朴素的「继位 + 国位」，不猜来路。
     /// </summary>
     private static string AccessionSentence(string pKingdom, string pKing, ReignRecord pRecord)
     {
-        string act = "即位";
-        if (pRecord != null)
-        {
-            if (pRecord.restored) act = "复国";
-            else if (IsCollateral(pRecord.relation)) act = "入继大统";
-        }
-        return ChronicleEvents.LawText(Throne(pKingdom, pKing) + act);
+        string name = Name(pKing, "其君");
+        string title = ThroneTitle(pKingdom);
+        if (title.Length == 0) return ChronicleEvents.LawText(name + "即位");
+
+        string act;
+        if (pRecord != null && pRecord.restored) act = "复国，即" + title + "位";
+        else if (pRecord != null && IsCollateral(pRecord.relation)) act = "入继大统，即" + title + "位";
+        // 三路都写成「即某王位」：帝号是「秦王」，不能写成「继位秦王」——那读起来像人而不是位。
+        else act = "即" + title + "位";
+
+        string era = pRecord != null && !string.IsNullOrEmpty(pRecord.era)
+            ? "，改元" + pRecord.era
+            : string.Empty;
+        return ChronicleEvents.LawText(name + act + era);
     }
 
     /// <summary>
@@ -359,13 +393,44 @@ internal static class ChronicleFeed
     }
 
     /// <summary>
-    /// 「某王某某」：国名后加王号。国名为空时只写王号，不硬凑一个国名。
+    /// 国号：从国名剥掉政权通名（「秦国」→「秦」、「商帝国」→「商」）。
+    /// 剥字表只在 RealmName 一处（§一 1.0），这里调它而不另写一份，
+    /// 否则 Nation 补「国」、Throne 追「王」就会出现两套口径（「秦国王」即由此而来）。
+    /// 国名为空返回空串，由调用方决定兜底。
+    /// </summary>
+    private static string RealmOf(string pName)
+    {
+        string name = Name(pName, string.Empty);
+        return name.Length == 0 ? string.Empty : RealmName.FromName(name);
+    }
+
+    /// <summary>
+    /// 「秦王某某」：帝号用**国号**，不用国名——国名自带通名「国」，再接「王」就成了
+    /// 「秦国王」这种国名当国号的写法（§一 1.1、§七.4）。国名缺失时只写「王某某」，
+    /// 不硬凑一个国号；正文指他国仍走 Nation（国名），两者分工不同。
     /// </summary>
     private static string Throne(string pKingdom, string pKing)
     {
-        string kingdom = Name(pKingdom, string.Empty);
+        string realm = RealmOf(pKingdom);
         string king = Name(pKing, "其君");
-        return kingdom.Length == 0 ? "王" + king : kingdom + "王" + king;
+        return realm.Length == 0 ? "王" + king : realm + "王" + king;
+    }
+
+    /// <summary>国号 + 王，不含姓名；用于「姓名 + 动词 + 国位」的主语前置句。</summary>
+    private static string ThroneTitle(string pKingdom)
+    {
+        string realm = RealmOf(pKingdom);
+        return realm.Length == 0 ? string.Empty : realm + "王";
+    }
+
+    /// <summary>地图播报里的国家名：优先运行时 kingdom，旧消息退回 special2（城叛把国名放在这里）。</summary>
+    private static string NationOf(WorldLogMessage pMessage)
+    {
+        if (pMessage == null) return string.Empty;
+        if (pMessage.kingdom != null) return Nation(pMessage.kingdom.name);
+
+        string name = Name(pMessage.special2, string.Empty);
+        return name.Length == 0 ? string.Empty : Nation(name);
     }
 
     /// <summary>

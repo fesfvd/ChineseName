@@ -520,6 +520,9 @@ internal static class ReignScore
         int popDelta = pRecord.endPopulation - pRecord.reignPopulation;
         m.people = Clamp(popDelta / Math.Max(50f, pRecord.reignPopulation), -1f, 1f);
 
+        // 「战」是净胜率（胜 1、败 -1.25），和局只说明打过、不折算胜绩：守成之君不能靠
+        // 「只余和议」抬成武功族（见 TitlingCases「户口腰斩、只余和议也是下谥」）。
+        // 参战本身记在「和」与「凡战 N 役」里，战功归因见 D114。
         int wars = pRecord.warWon + pRecord.warLost + pRecord.warPeace;
         m.war = wars > 0
             ? Clamp((pRecord.warWon - 1.25f * pRecord.warLost) / wars, -1f, 1f)

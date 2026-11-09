@@ -26,6 +26,7 @@ namespace Chinese_Name.lineage
 
         private static readonly HashSet<long> PendingLogged = new HashSet<long>();
         private static MethodInfo _makeOwnKingdom;
+        private static MethodInfo _startWar;
         private static long _transactionCounter;
 
         // ── 事务状态（供 setKing 闸门与 trySetRoyalClan 抑制查询）────
@@ -101,6 +102,12 @@ namespace Chinese_Name.lineage
 
             long actor_id = actor.data.id;
 
+            // 改朝会同时换国号与国名，旧值必须在立君／改名之前取到：
+            // InstallKing 内部的 RecordAccession 会用本任国号覆盖，RenameKingdom 会覆盖国名，
+            // 之后再读就只能拿到新值，前朝会被贴上下一朝的名字（D111）。
+            string outgoing_realm = LineageLedger.CurrentDynastyRealm(pKingdom.getID());
+            string outgoing_name = pKingdom.name ?? string.Empty;
+
             // P5：幼主辅政记录。必须在 setKing 之前写，账本交接时才能读到。
             ApplyRegentRecord(pKingdom, actor);
 
@@ -108,8 +115,8 @@ namespace Chinese_Name.lineage
             _txKingdomId = pKingdom.data.id;
             _txActorId = actor_id;
             LineageLedger.CurrentAccessionKind = pDecision.Outcome == KingdomOutcome.Heir
-                ? "LawfulAccession"
-                : "DynastyFounded";
+                ? AccessionKinds.LawfulAccession
+                : AccessionKinds.DynastyFounded;
 
             try
             {
@@ -132,6 +139,10 @@ namespace Chinese_Name.lineage
             if (reform)
             {
                 Chinese_Name.utils.RealmNamer.RenameKingdom(pKingdom);
+                // 新国号由账本从改名后的国名剥出；这里只交旧朝的国号与国名，供封朝使用。
+                LineageLedger.RecordCountryDynastyChanged(pKingdom.getID(), outgoing_realm,
+                    outgoing_name, pKingdom.name, Date.getCurrentYear(),
+                    "改朝：" + pDecision.Reason);
             }
 
             ApplyRoyalClanPolicy(pKingdom, actor, reform);
@@ -236,8 +247,9 @@ namespace Chinese_Name.lineage
         // ── 群雄逐鹿 ────────────────────────────────────────────────
 
         /// <summary>
-        /// 宪法 11.11.6：走原版同一条自立路——非首都、有活城主的城逐一 makeOwnKingdom，
-        /// 旧国保留首都，不销毁、法统不置 None。原版方法 internal，运行期经 AccessTools 调用。
+        /// 宪法 11.11.6：非首都、有活城主的城按兵力从强到弱排序，最强的 1–2 家走原版清君侧——
+        /// makeOwnKingdom(leader, pRebellion:true, pFellApart:false) + 叛乱战争；其余仍按 pFellApart:true
+        /// 和平独立。旧国保留首都，不销毁、法统不置 None。原版方法 internal，运行期经 AccessTools 调用。
         /// </summary>
         private static void PerformSchism(Kingdom pKingdom, KingdomSuccessionRequest pRequest)
         {
@@ -256,22 +268,39 @@ namespace Chinese_Name.lineage
                 rebels.Add(city);
             }
 
+            // 强藩先反：城内兵力多者先，同兵力 id 小者先（确定性，不掷骰）。
+            rebels.Sort(CompareRebelPower);
+
             List<long> city_ids = new List<long>();
             List<long> new_kingdom_ids = new List<long>();
+            int year = Date.getCurrentYear();
 
             int founded = 0;
+            int rebellions = 0;
+            int wars = 0;
             for (int i = 0; i < rebels.Count; i++)
             {
                 Actor leader = rebels[i].leader;
                 if (leader == null || !leader.isAlive()) continue;
 
                 City city = rebels[i];
-                Kingdom founded_kingdom = InvokeMakeOwnKingdom(city, leader);
+                bool rebellion = rebellions < LineageRules.SCHISM_WAR_REBELS;
+                Kingdom founded_kingdom = InvokeMakeOwnKingdom(city, leader, rebellion);
                 if (founded_kingdom == null) continue;
 
                 founded++;
                 city_ids.Add(city.getID());
                 new_kingdom_ids.Add(founded_kingdom.getID());
+
+                if (rebellion)
+                {
+                    rebellions++;
+                    if (InvokeStartRebellionWar(pKingdom, founded_kingdom)) wars++;
+                }
+
+                // 裂国关系双侧落账：母国 SplitOff、子国 SplitFrom + 子国 Founded（D103/c）。
+                LineageLedger.RecordCountrySplit(pKingdom.getID(), pKingdom.name,
+                    founded_kingdom.getID(), founded_kingdom.name, year, "群雄逐鹿");
             }
 
             if (founded > 0)
@@ -279,20 +308,36 @@ namespace Chinese_Name.lineage
                 if (pKingdom.hasAlliance()) pKingdom.getAlliance().leave(pKingdom, true);
                 WorldLog.logFracturedKingdom(pKingdom);
 
-                // 宪法 11.11.6：账本记旧王、roll、自立城清单与新国 id。
+                // 宪法 11.11.6：账本记旧王、roll、自立城清单、新国 id 与开战家数。
                 LineageLedger.RecordSchism(pKingdom,
                     pRequest != null ? pRequest.PreviousId : -1L,
                     pRequest != null ? pRequest.SchismRoll : -1f,
-                    city_ids, new_kingdom_ids);
+                    city_ids, new_kingdom_ids, wars);
                 GenealogyArchive.Flush();
             }
 
             UnityEngine.Debug.Log("[CN_Lineage] 群雄逐鹿命中（" + pKingdom.name + "）：roll=" +
                 (pRequest != null ? pRequest.SchismRoll.ToString("0.###") : "?") +
-                "，自立 " + founded + "/" + rebels.Count + " 城，旧国只余首都，下一轮按领主改朝或空位收尾。");
+                "，自立 " + founded + "/" + rebels.Count + " 城（清君侧开战 " + wars + " 家），" +
+                "旧国只余首都，下一轮按领主改朝或空位收尾。");
         }
 
-        private static Kingdom InvokeMakeOwnKingdom(City pCity, Actor pLeader)
+        /// <summary>城内兵力多者先；同兵力按 id 升序，保证同一存档反复重算次序一致。</summary>
+        private static int CompareRebelPower(City pLeft, City pRight)
+        {
+            int left = pLeft != null ? pLeft.countUnits() : 0;
+            int right = pRight != null ? pRight.countUnits() : 0;
+            if (left != right) return right.CompareTo(left);
+            long left_id = pLeft != null ? pLeft.getID() : 0L;
+            long right_id = pRight != null ? pRight.getID() : 0L;
+            return left_id.CompareTo(right_id);
+        }
+
+        /// <summary>
+        /// 和平独立走 (pRebellion:false, pFellApart:true)；清君侧走 (pRebellion:true, pFellApart:false)，
+        /// 与原版 <c>DiplomacyHelpersRebellion.startRebellion</c> 同参。
+        /// </summary>
+        private static Kingdom InvokeMakeOwnKingdom(City pCity, Actor pLeader, bool pRebellion)
         {
             if (_makeOwnKingdom == null)
             {
@@ -303,12 +348,46 @@ namespace Chinese_Name.lineage
 
             try
             {
-                return _makeOwnKingdom.Invoke(pCity, new object[] { pLeader, false, true }) as Kingdom;
+                return _makeOwnKingdom.Invoke(pCity,
+                    new object[] { pLeader, pRebellion, !pRebellion }) as Kingdom;
             }
             catch (Exception e)
             {
                 UnityEngine.Debug.LogWarning("[CN_Lineage] 诸城自立失败：" + e.Message);
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// 清君侧开战：与原版 startRebellion 同序——旧国为进攻方、新国为叛乱方，战争类型 rebellion。
+        /// startWar 是 internal，运行期经 AccessTools 调用；失败只记日志，不影响已成立的独立。
+        /// </summary>
+        private static bool InvokeStartRebellionWar(Kingdom pOld, Kingdom pNew)
+        {
+            if (pOld == null || pNew == null) return false;
+
+            if (_startWar == null)
+            {
+                _startWar = AccessTools.Method(typeof(DiplomacyManager), "startWar",
+                    new Type[] { typeof(Kingdom), typeof(Kingdom), typeof(WarTypeAsset), typeof(bool) });
+            }
+
+            if (_startWar == null)
+            {
+                UnityEngine.Debug.LogWarning("[CN_Lineage] 清君侧开战失败：找不到 DiplomacyManager.startWar。");
+                return false;
+            }
+
+            try
+            {
+                object war = _startWar.Invoke(World.world.diplomacy,
+                    new object[] { pOld, pNew, WarTypeLibrary.rebellion, true });
+                return war != null;
+            }
+            catch (Exception e)
+            {
+                UnityEngine.Debug.LogWarning("[CN_Lineage] 清君侧开战失败：" + e.Message);
+                return false;
             }
         }
 

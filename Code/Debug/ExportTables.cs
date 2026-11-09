@@ -1,0 +1,340 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using Chinese_Name.utils;
+
+namespace Chinese_Name.debug;
+
+/// <summary>
+/// 导出数据表与总览（D110）。只读账本，不碰活 Kingdom：亡国后仍能导，读档前后一致。
+///
+/// 分工：给人看的段落走 txt（<see cref="Overview"/>），给表格软件的走 csv，
+/// 完整结构不用这里再抄一遍——原始账本 json 随档导出。
+/// 全部输出按 id / 年份排序，同一档重复导出得到同一份文件，方便比对。
+/// </summary>
+internal static class ExportTables
+{
+    // ---------------------------------------------------------------- 世界总览
+
+    /// <summary>世界总览：纪年、规模、存续之国、已亡之国三段。</summary>
+    internal static string Overview(int pYear)
+    {
+        List<CountryRecord> countries = SortedCountries();
+
+        int alive = 0;
+        int dead = 0;
+        int polities = 0;
+        int reigns = 0;
+        for (int i = 0; i < countries.Count; i++)
+        {
+            CountryRecord record = countries[i];
+            List<PolityView> list = LineageLedger.PolitiesOf(record.kingdomId);
+            polities += list.Count;
+
+            bool ended = list.Count > 0 && list[list.Count - 1].endedKnown;
+            if (ended) dead++;
+            else alive++;
+
+            KingdomLedger ledger;
+            if (LineageLedger.TryGet(record.kingdomId, out ledger) && ledger != null && ledger.records != null)
+                reigns += ledger.records.Count;
+        }
+
+        IReadOnlyList<WarRecord> wars = LineageLedger.Wars();
+        int ongoing = 0;
+        for (int i = 0; i < wars.Count; i++)
+            if (wars[i] != null && !wars[i].ended) ongoing++;
+
+        StringBuilder text = new StringBuilder(2048);
+        text.Append("《世界总览》第 ").Append(pYear).Append(" 年\n");
+        text.Append("====================\n");
+        text.Append("纪年：第 ").Append(pYear).Append(" 年\n");
+        text.Append("国家：共 ").Append(countries.Count)
+            .Append("（存续 ").Append(alive).Append("，已亡 ").Append(dead).Append("）\n");
+        text.Append("政体：").Append(polities).Append('\n');
+        text.Append("君主人次：").Append(reigns).Append('\n');
+        text.Append("战事：").Append(wars.Count).Append("（未结 ").Append(ongoing).Append("）\n");
+        text.Append("体例：国祚按政体算，改朝另起元年；「之王」是账本最后记到的那位君主。\n");
+
+        AppendAlive(text, countries, pYear);
+        AppendDead(text, countries, pYear);
+        return text.ToString();
+    }
+
+    private static void AppendAlive(StringBuilder pText, List<CountryRecord> pCountries, int pYear)
+    {
+        List<PolityView> rows = new List<PolityView>();
+        for (int i = 0; i < pCountries.Count; i++)
+        {
+            List<PolityView> list = LineageLedger.PolitiesOf(pCountries[i].kingdomId);
+            if (list.Count == 0) continue;
+            PolityView current = list[list.Count - 1];
+            if (!current.endedKnown) rows.Add(current);
+        }
+        if (rows.Count == 0) return;
+
+        rows.Sort(delegate(PolityView pLeft, PolityView pRight)
+        {
+            int by_years = CountryHistoryReport.PolityYears(pRight, pYear)
+                .CompareTo(CountryHistoryReport.PolityYears(pLeft, pYear));
+            return by_years != 0 ? by_years : string.Compare(pLeft.name, pRight.name, StringComparison.Ordinal);
+        });
+
+        pText.Append("\n一、存续之国\n");
+        pText.Append("　　国名　国号　本朝起年　本朝国祚　之王\n");
+        for (int i = 0; i < rows.Count; i++)
+        {
+            PolityView row = rows[i];
+            int years = CountryHistoryReport.PolityYears(row, pYear);
+            pText.Append("　　").Append(Name(row.name)).Append("　　")
+                .Append(Name(row.realm)).Append("　　")
+                .Append(row.foundedYear > 0 ? "第 " + row.foundedYear + " 年" : "失载").Append("　　")
+                .Append(years > 0 ? years + " 年" : "失载").Append("　　")
+                .Append(Name(row.lastKingName)).Append('\n');
+        }
+    }
+
+    private static void AppendDead(StringBuilder pText, List<CountryRecord> pCountries, int pYear)
+    {
+        List<PolityView> rows = new List<PolityView>();
+        for (int i = 0; i < pCountries.Count; i++)
+        {
+            List<PolityView> list = LineageLedger.PolitiesOf(pCountries[i].kingdomId);
+            if (list.Count == 0) continue;
+            PolityView current = list[list.Count - 1];
+            if (current.endedKnown) rows.Add(current);
+        }
+        if (rows.Count == 0) return;
+
+        rows.Sort(delegate(PolityView pLeft, PolityView pRight)
+        {
+            int by_year = EndYear(pRight).CompareTo(EndYear(pLeft));
+            return by_year != 0 ? by_year : string.Compare(pLeft.name, pRight.name, StringComparison.Ordinal);
+        });
+
+        pText.Append("\n二、已亡之国\n");
+        pText.Append("　　国名　起讫　国祚　末王　终局\n");
+        for (int i = 0; i < rows.Count; i++)
+        {
+            PolityView row = rows[i];
+            int years = CountryHistoryReport.PolityYears(row, pYear);
+            string span = (row.foundedYear > 0 ? "第 " + row.foundedYear + " 年" : "失载")
+                + " — " + (row.endedYear > 0 ? "第 " + row.endedYear + " 年" : "失载");
+            pText.Append("　　").Append(Name(row.name)).Append("　　")
+                .Append(span).Append("　　")
+                .Append(years > 0 ? years + " 年" : "失载").Append("　　")
+                .Append(Name(row.lastKingName)).Append("　　")
+                .Append(EndKindText(row.endKind)).Append('\n');
+        }
+    }
+
+    // ---------------------------------------------------------------- 数据表
+
+    /// <summary>政体表：一国一朝一行（含本朝）。国祚按政体算。</summary>
+    internal static string PolitiesCsv()
+    {
+        StringBuilder text = new StringBuilder(1024);
+        text.Append("国id,国名,朝次,国号,起年,终年,国祚年,末王,终局,可考\n");
+
+        List<CountryRecord> countries = SortedCountries();
+        for (int i = 0; i < countries.Count; i++)
+        {
+            CountryRecord record = countries[i];
+            List<PolityView> list = LineageLedger.PolitiesOf(record.kingdomId);
+            for (int k = 0; k < list.Count; k++)
+            {
+                PolityView polity = list[k];
+                int years = CountryHistoryReport.PolityYears(polity, Date.getCurrentYear());
+                text.Append(record.kingdomId).Append(',')
+                    .Append(Csv(polity.name)).Append(',')
+                    .Append(polity.index).Append(',')
+                    .Append(Csv(polity.realm)).Append(',')
+                    .Append(polity.foundedYear > 0 ? polity.foundedYear.ToString() : string.Empty).Append(',')
+                    .Append(polity.endedKnown && polity.endedYear > 0 ? polity.endedYear.ToString() : string.Empty).Append(',')
+                    .Append(years > 0 ? years.ToString() : string.Empty).Append(',')
+                    .Append(Csv(polity.lastKingName)).Append(',')
+                    .Append(Csv(polity.endedKnown ? EndKindText(polity.endKind) : "存续")).Append(',')
+                    .Append(CountryHistoryReport.IsPolityPartial(polity) ? "部分" : "完整")
+                    .Append('\n');
+            }
+        }
+        return text.ToString();
+    }
+
+    /// <summary>君主表：一任一行，带朝次、在位年、死因与卒地。</summary>
+    internal static string ReignsCsv()
+    {
+        StringBuilder text = new StringBuilder(2048);
+        text.Append("国id,国名,朝次,任次,名号,姓名,即位年,去位年,在位年,死因,卒年,享年,卒地\n");
+
+        List<CountryRecord> countries = SortedCountries();
+        for (int i = 0; i < countries.Count; i++)
+        {
+            CountryRecord record = countries[i];
+            KingdomLedger ledger;
+            if (!LineageLedger.TryGet(record.kingdomId, out ledger) || ledger == null) continue;
+
+            List<ReignRecord> records = ledger.records;
+            if (records == null) continue;
+            List<DynastyEpoch> epochs = DynastyEpochs.Build(ledger);
+            string country = Name(record.Name());
+
+            for (int k = 0; k < records.Count; k++)
+            {
+                ReignRecord reign = records[k];
+                if (reign == null) continue;
+
+                int endYear = k + 1 < records.Count && records[k + 1] != null && records[k + 1].year > 0
+                    ? records[k + 1].year
+                    : (reign.deathYear > 0 ? reign.deathYear
+                        : (record.HasEnded() && record.EndedYear() > 0 ? record.EndedYear() : Date.getCurrentYear()));
+                int years = reign.year > 0 && endYear >= reign.year ? endYear - reign.year + 1 : -1;
+
+                text.Append(record.kingdomId).Append(',')
+                    .Append(Csv(country)).Append(',')
+                    .Append(EpochOf(epochs, k)).Append(',')
+                    .Append(k + 1).Append(',')
+                    .Append(Csv(reign.Regnal)).Append(',')
+                    .Append(Csv(reign.toName)).Append(',')
+                    .Append(reign.year > 0 ? reign.year.ToString() : string.Empty).Append(',')
+                    .Append(endYear > 0 ? endYear.ToString() : string.Empty).Append(',')
+                    .Append(years > 0 ? years.ToString() : string.Empty).Append(',')
+                    .Append(Csv(DeathText(reign))).Append(',')
+                    .Append(reign.deathYear > 0 ? reign.deathYear.ToString() : string.Empty).Append(',')
+                    .Append(reign.deathAge > 0 ? reign.deathAge.ToString() : string.Empty).Append(',')
+                    .Append(Csv(reign.deathCity)).Append('\n');
+            }
+        }
+        return text.ToString();
+    }
+
+    /// <summary>逐战表：一场一行，胜负与双方阵亡照账本写，不推算。</summary>
+    internal static string WarsCsv()
+    {
+        StringBuilder text = new StringBuilder(1024);
+        text.Append("战id,战名,类型,攻方,守方,起年,终年,胜负,攻方阵亡,守方阵亡\n");
+
+        IReadOnlyList<WarRecord> wars = LineageLedger.Wars();
+        List<WarRecord> rows = new List<WarRecord>();
+        for (int i = 0; i < wars.Count; i++) if (wars[i] != null) rows.Add(wars[i]);
+        rows.Sort(delegate(WarRecord pLeft, WarRecord pRight) { return pLeft.id.CompareTo(pRight.id); });
+
+        for (int i = 0; i < rows.Count; i++)
+        {
+            WarRecord war = rows[i];
+            text.Append(war.id).Append(',')
+                .Append(Csv(war.name)).Append(',')
+                .Append(Csv(war.warType)).Append(',')
+                .Append(Csv(war.attackerName)).Append(',')
+                .Append(Csv(war.defenderName)).Append(',')
+                .Append(war.startYear > 0 ? war.startYear.ToString() : string.Empty).Append(',')
+                .Append(war.endYear > 0 ? war.endYear.ToString() : string.Empty).Append(',')
+                .Append(Csv(WinnerText(war))).Append(',')
+                .Append(war.deadAttackers).Append(',')
+                .Append(war.deadDefenders).Append('\n');
+        }
+        return text.ToString();
+    }
+
+    /// <summary>国家事件表：建国、改名、改朝、裂国、城转属、亡国，一条一行。</summary>
+    internal static string CountryEventsCsv()
+    {
+        StringBuilder text = new StringBuilder(1024);
+        text.Append("国id,年,类型,旧名,新名,相关国id,城id,城名,附记\n");
+
+        List<CountryRecord> countries = SortedCountries();
+        for (int i = 0; i < countries.Count; i++)
+        {
+            long id = countries[i].kingdomId;
+            IReadOnlyList<CountryEvent> events = LineageLedger.CountryEvents(id);
+            for (int k = 0; k < events.Count; k++)
+            {
+                CountryEvent item = events[k];
+                if (item == null) continue;
+                text.Append(item.kingdomId).Append(',')
+                    .Append(item.year).Append(',')
+                    .Append(Csv(CountryHistoryReport.KindText(item.kind))).Append(',')
+                    .Append(Csv(item.oldName)).Append(',')
+                    .Append(Csv(item.newName)).Append(',')
+                    .Append(item.relatedKingdomId >= 0L ? item.relatedKingdomId.ToString() : string.Empty).Append(',')
+                    .Append(item.cityId >= 0L ? item.cityId.ToString() : string.Empty).Append(',')
+                    .Append(Csv(item.cityName)).Append(',')
+                    .Append(Csv(item.note)).Append('\n');
+            }
+        }
+        return text.ToString();
+    }
+
+    // ---------------------------------------------------------------- 小工具
+
+    /// <summary>全部国家档案，按 id 排序：同一档重复导出得到同一顺序。</summary>
+    internal static List<CountryRecord> SortedCountries()
+    {
+        List<CountryRecord> list = new List<CountryRecord>();
+        IReadOnlyList<CountryRecord> all = LineageLedger.Countries();
+        for (int i = 0; i < all.Count; i++)
+            if (all[i] != null && all[i].kingdomId >= 0L) list.Add(all[i]);
+        list.Sort(delegate(CountryRecord pLeft, CountryRecord pRight)
+        {
+            return pLeft.kingdomId.CompareTo(pRight.kingdomId);
+        });
+        return list;
+    }
+
+    private static int EndYear(PolityView pPolity)
+    {
+        if (pPolity == null || !pPolity.endedKnown || pPolity.endedYear <= 0) return int.MinValue;
+        return pPolity.endedYear;
+    }
+
+    /// <summary>某条继位流水所属的朝次；朝界与国史同源（DynastyEpochs）。</summary>
+    private static int EpochOf(List<DynastyEpoch> pEpochs, int pIndex)
+    {
+        for (int i = 0; i < pEpochs.Count; i++)
+            if (pIndex >= pEpochs[i].start && pIndex < pEpochs[i].end) return pEpochs[i].index;
+        return 0;
+    }
+
+    private static string DeathText(ReignRecord pReign)
+    {
+        if (pReign.deathYear <= 0) return "在位";
+        string word = ChronicleText.DeathCauseWord(pReign.deathCause);
+        return string.IsNullOrEmpty(word) ? "卒" : word;
+    }
+
+    private static string WinnerText(WarRecord pWar)
+    {
+        if (!pWar.ended) return "未结";
+        switch (pWar.winner)
+        {
+            case LineageLedger.WAR_WINNER_ATTACKERS: return "攻方胜";
+            case LineageLedger.WAR_WINNER_DEFENDERS: return "守方胜";
+            case LineageLedger.WAR_WINNER_PEACE: return "和";
+            case LineageLedger.WAR_WINNER_MERGED: return "并";
+            case LineageLedger.WAR_WINNER_NOBODY: return "无胜负";
+            default: return "失载";
+        }
+    }
+
+    private static string EndKindText(string pKind)
+    {
+        if (pKind == CountryEndKind.Removed) return "国除";
+        if (pKind == CountryEndKind.DynastyFall) return "改朝";
+        return string.IsNullOrEmpty(pKind) ? "失载" : pKind;
+    }
+
+    private static string Name(string pName)
+    {
+        return string.IsNullOrEmpty(pName) ? "—" : pName.Trim();
+    }
+
+    /// <summary>CSV 转义：含逗号、引号、换行的值加引号，内部引号翻倍。</summary>
+    private static string Csv(string pValue)
+    {
+        string value = pValue ?? string.Empty;
+        bool quote = value.IndexOf(',') >= 0 || value.IndexOf('"') >= 0
+                     || value.IndexOf('\n') >= 0 || value.IndexOf('\r') >= 0;
+        if (!quote) return value;
+        return "\"" + value.Replace("\"", "\"\"") + "\"";
+    }
+}

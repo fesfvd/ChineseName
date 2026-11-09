@@ -6,13 +6,14 @@ using UnityEngine;
 namespace Chinese_Name;
 
 /// <summary>
-/// 王国的胜、败、和三个收场回调，用来给「在位纪略」记战事数与战损。
+/// 战事收场采集：王国的胜、败、和三个逐国回调，加上 WarManager.endWar 的统一收场钩子。
 ///
-/// 为什么挂这三个而不是挂 WarManager.endWar：
-///   endWar 里还没有逐国广播胜负，且 Peace / Merged 两种收场走的不是 win/lose 分支；
-///   而 War.endForSides 对参战双方逐个调 checkEndWar + wonWar/lostWar/madePeace，
-///   每调一次我们都能拿到「本国 + 这场 war + 本方胜负」，不需要自己判谁是赢家。
-/// 重复计数风险：一场战事里同一国只会收到一次对应回调（它在 hashset 里只有一份）。
+/// 两路都要挂（D114）：
+///   · 逐国回调（wonWar/lostWar/madePeace）给出「本国 + 这场 war + 本方胜负」，不用自己判赢家；
+///     但它只覆盖收场时仍在 War 的 hashset 里的参战国，离战/被移除的一方拿不到；
+///     endForSides 传 Nobody 时更是一个回调都不发（save22 的建制之役即此）。
+///   · endWar 的 postfix 在收场落定后按逐战事实里的参战国名单逐国补记，漏掉的人由它补上。
+/// 重复计数由账本侧 ReignRecord.warIds 去重，两路都调也只记一次。
 /// </summary>
 public class KingdomWarPatch : IPatch
 {
@@ -29,7 +30,11 @@ public class KingdomWarPatch : IPatch
         harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.madePeace), new Type[] { typeof(War) }),
             postfix: new HarmonyMethod(GetType(), nameof(after_peace)));
 
-        Debug.Log("[CN_Lineage] 战事采集已挂接：wonWar / lostWar / madePeace");
+        harmony.Patch(AccessTools.Method(typeof(WarManager), nameof(WarManager.endWar),
+                new Type[] { typeof(War), typeof(WarWinner) }),
+            postfix: new HarmonyMethod(GetType(), nameof(after_war_closed)));
+
+        Debug.Log("[CN_Lineage] 战事采集已挂接：wonWar / lostWar / madePeace / endWar");
     }
 
     private static void after_won(Kingdom __instance, War pWar)
@@ -48,5 +53,11 @@ public class KingdomWarPatch : IPatch
     {
         try { LineageLedger.RecordWarOutcome(__instance, pWar, LineageLedger.WAR_PEACE); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 记录和议失败：" + e); }
+    }
+
+    private static void after_war_closed(War pWar)
+    {
+        try { LineageLedger.RecordWarClosed(pWar); }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 记录战事收场失败：" + e); }
     }
 }

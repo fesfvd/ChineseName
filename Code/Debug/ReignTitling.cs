@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.constants;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
@@ -105,12 +106,15 @@ internal static class ReignTitling
         get { return FallbackTemples.Length; }
     }
 
-    /// <summary>本王朝已用过的年号。</summary>
-    internal static HashSet<string> UsedEras(KingdomLedger pLedger)
+    /// <summary>某一朝区间 [pStart, pEnd) 内已用过的年号。</summary>
+    internal static HashSet<string> UsedEras(KingdomLedger pLedger, int pStart, int pEnd)
     {
         HashSet<string> used = new HashSet<string>();
         if (pLedger == null || pLedger.records == null) return used;
-        for (int i = 0; i < pLedger.records.Count; i++)
+
+        int start = pStart < 0 ? 0 : pStart;
+        int end = pEnd > pLedger.records.Count ? pLedger.records.Count : pEnd;
+        for (int i = start; i < end; i++)
         {
             string era = pLedger.records[i] == null ? null : pLedger.records[i].era;
             if (!string.IsNullOrEmpty(era)) used.Add(era);
@@ -118,12 +122,15 @@ internal static class ReignTitling
         return used;
     }
 
-    /// <summary>本王朝已用过的庙号。</summary>
-    internal static HashSet<string> UsedTemples(KingdomLedger pLedger)
+    /// <summary>某一朝区间 [pStart, pEnd) 内已用过的庙号。</summary>
+    internal static HashSet<string> UsedTemples(KingdomLedger pLedger, int pStart, int pEnd)
     {
         HashSet<string> used = new HashSet<string>();
         if (pLedger == null || pLedger.records == null) return used;
-        for (int i = 0; i < pLedger.records.Count; i++)
+
+        int start = pStart < 0 ? 0 : pStart;
+        int end = pEnd > pLedger.records.Count ? pLedger.records.Count : pEnd;
+        for (int i = start; i < end; i++)
         {
             string temple = pLedger.records[i] == null ? null : pLedger.records[i].temple;
             if (!string.IsNullOrEmpty(temple)) used.Add(temple);
@@ -131,17 +138,36 @@ internal static class ReignTitling
         return used;
     }
 
-    /// <summary>本王朝已用过的谥号。传给 ReignScore 是为了不再给出同一个号。</summary>
-    internal static HashSet<string> UsedPosthumous(KingdomLedger pLedger)
+    /// <summary>某一朝区间 [pStart, pEnd) 内已用过的谥号。传给 ReignScore 是为了不再给出同一个号。</summary>
+    internal static HashSet<string> UsedPosthumous(KingdomLedger pLedger, int pStart, int pEnd)
     {
         HashSet<string> used = new HashSet<string>();
         if (pLedger == null || pLedger.records == null) return used;
-        for (int i = 0; i < pLedger.records.Count; i++)
+
+        int start = pStart < 0 ? 0 : pStart;
+        int end = pEnd > pLedger.records.Count ? pLedger.records.Count : pEnd;
+        for (int i = start; i < end; i++)
         {
             string word = pLedger.records[i] == null ? null : pLedger.records[i].posthumous;
             if (!string.IsNullOrEmpty(word)) used.Add(word);
         }
         return used;
+    }
+
+    /// <summary>取某条记录所在朝已用过的庙号；找不到朝时退回全表。</summary>
+    internal static HashSet<string> UsedTemples(KingdomLedger pLedger, ReignRecord pRecord)
+    {
+        DynastyEpoch epoch = DynastyEpochs.EpochOf(pLedger, pRecord);
+        if (epoch != null) return UsedTemples(pLedger, epoch.start, epoch.end);
+        return UsedTemples(pLedger, 0, pLedger == null || pLedger.records == null ? 0 : pLedger.records.Count);
+    }
+
+    /// <summary>取某条记录所在朝已用过的谥号；找不到朝时退回全表。</summary>
+    internal static HashSet<string> UsedPosthumous(KingdomLedger pLedger, ReignRecord pRecord)
+    {
+        DynastyEpoch epoch = DynastyEpochs.EpochOf(pLedger, pRecord);
+        if (epoch != null) return UsedPosthumous(pLedger, epoch.start, epoch.end);
+        return UsedPosthumous(pLedger, 0, pLedger == null || pLedger.records == null ? 0 : pLedger.records.Count);
     }
 
     /// <summary>
@@ -256,16 +282,36 @@ internal static class ReignTitling
     {
         if (pLedger == null || pRecord == null) return;
 
-        HashSet<string> usedEras = UsedEras(pLedger);
+        // 名号池按朝取：改朝后新朝太祖重新从「太祖」起，前朝已用不占新朝位子。
+        List<DynastyEpoch> epochs = DynastyEpochs.Build(pLedger);
+        DynastyEpoch newEpoch = DynastyEpochs.Find(epochs, pLedger.records.IndexOf(pRecord));
+        int newStart = newEpoch != null ? newEpoch.start : 0;
+        int newEnd = newEpoch != null ? newEpoch.end : pLedger.records.Count;
+
+        int previousStart = newStart;
+        int previousEnd = newEnd;
+        if (pPrevious != null)
+        {
+            DynastyEpoch previousEpoch = DynastyEpochs.Find(epochs, pLedger.records.IndexOf(pPrevious));
+            if (previousEpoch != null)
+            {
+                previousStart = previousEpoch.start;
+                previousEnd = previousEpoch.end;
+            }
+        }
+        bool sameEpoch = previousStart == newStart && previousEnd == newEnd;
+
+        HashSet<string> usedEras = UsedEras(pLedger, newStart, newEnd);
         int seed = (int)(pRecord.toId & 0xFFFF) * 31 + pRecord.seq * 17 + pRecord.dynastyGeneration * 7;
         pRecord.era = NextEra(seed, usedEras);
 
-        // 先给上一任补庙号（旧存档只有年号），再给新君定——新君取位子时才知道哪些号已经用过
-        HashSet<string> usedTemples = UsedTemples(pLedger);
+        // 先给上一任补庙号（旧存档只有年号），再给新君定——新君取位子时才知道哪些号已经用过。
+        // 跨朝时上一任用前朝池，新君用本朝池：新朝太祖可以是自己的太祖。
+        HashSet<string> usedTemples = UsedTemples(pLedger, newStart, newEnd);
         if (pPrevious != null && string.IsNullOrEmpty(pPrevious.temple))
         {
-            pPrevious.temple = Temple(pPrevious, usedTemples);
-            if (!string.IsNullOrEmpty(pPrevious.temple)) usedTemples.Add(pPrevious.temple);
+            pPrevious.temple = Temple(pPrevious, UsedTemples(pLedger, previousStart, previousEnd));
+            if (sameEpoch && !string.IsNullOrEmpty(pPrevious.temple)) usedTemples.Add(pPrevious.temple);
         }
         pRecord.temple = Temple(pRecord, usedTemples);
 
@@ -274,7 +320,7 @@ internal static class ReignTitling
 
         if (pPrevious != null && !pPrevious.posthumousFinalized)
         {
-            HashSet<string> usedPosthumous = UsedPosthumous(pLedger);
+            HashSet<string> usedPosthumous = UsedPosthumous(pLedger, previousStart, previousEnd);
             string reason;
             pPrevious.posthumous = Posthumous(pPrevious, pPreviousEndYear, usedPosthumous, out reason);
             pPrevious.posthumousReason = reason;
@@ -282,8 +328,8 @@ internal static class ReignTitling
             if (pPrevious.endCities != pPrevious.reignCities || pPrevious.endPopulation != pPrevious.reignPopulation)
             {
                 pPrevious.events.Add(new ReignEvent(pPreviousEndYear, ReignEvent.TERRITORY,
-                    "城" + pPrevious.reignCities + "→" + pPrevious.endCities
-                    + "，民" + pPrevious.reignPopulation + "→" + pPrevious.endPopulation + "。"));
+                    "城由" + pPrevious.reignCities + "至" + pPrevious.endCities
+                    + "，民由" + pPrevious.reignPopulation + "至" + pPrevious.endPopulation + "。"));
             }
         }
     }
@@ -298,7 +344,7 @@ internal static class ReignTitling
 
         if (pRecord.regentId > 0L) return "幼主即位" + era + "，设辅政。";
         if (pRecord.restored) return "复国" + era + "。";
-        if (pRecord.accessionKind == "DynastyFounded")
+        if (pRecord.accessionKind == AccessionKinds.DynastyFounded)
         {
             string realm = string.IsNullOrEmpty(pRecord.realm) ? string.Empty : "，国号" + pRecord.realm;
             return "改朝" + realm + era + "。";
@@ -308,19 +354,55 @@ internal static class ReignTitling
         return "即位" + era + "。";
     }
 
-    /// <summary>在位期间的一次战事收场。</summary>
+    // 战事立场：攻方 / 守方 / 盟友或第三方 / 未知。
+    // 旧事件没有这个字段，读出来一律按 Unknown 处理；新事件在写入时定死文案。
+    internal const int STANCE_ATTACKER = 0;
+    internal const int STANCE_DEFENDER = 1;
+    internal const int STANCE_ALLY = 2;
+    internal const int STANCE_UNKNOWN = 3;
+
+    /// <summary>在位期间的一次战事收场；不知道攻守时只写「与某战」，不冒充攻方。</summary>
     internal static void AddWarEvent(ReignRecord pRecord, int pYear, int pOutcome, string pOpponent,
                                      int pOurs, int pTheirs)
+    {
+        AddWarEvent(pRecord, pYear, pOutcome, pOpponent, pOurs, pTheirs, STANCE_UNKNOWN);
+    }
+
+    /// <summary>
+    /// 按立场写战事句。守方获胜不能写「伐 X」——那是事实错误，不只是文风问题。
+    /// </summary>
+    internal static void AddWarEvent(ReignRecord pRecord, int pYear, int pOutcome, string pOpponent,
+                                     int pOurs, int pTheirs, int pStance)
     {
         if (pRecord == null) return;
 
         string name = string.IsNullOrEmpty(pOpponent) ? "邻国" : pOpponent;
         string text;
-        if (pOutcome == LineageLedger.WAR_WON) text = "伐" + name + "，克之。";
-        else if (pOutcome == LineageLedger.WAR_LOST) text = "与" + name + "战，败绩。";
-        else text = "与" + name + "和，罢兵。";
+        if (pOutcome == LineageLedger.WAR_PEACE)
+        {
+            text = "与" + name + "罢兵。";
+        }
+        else
+        {
+            bool won = pOutcome == LineageLedger.WAR_WON;
+            switch (pStance)
+            {
+                case STANCE_ATTACKER:
+                    text = "王伐" + name + (won ? "，克之。" : "，败绩。");
+                    break;
+                case STANCE_DEFENDER:
+                    text = name + "来伐，王御之" + (won ? "，克。" : "，王师败绩。");
+                    break;
+                case STANCE_ALLY:
+                    text = "王与" + name + "战，" + (won ? "克之。" : "败绩。");
+                    break;
+                default:
+                    text = "与" + name + "战，" + (won ? "克之。" : "败绩。");
+                    break;
+            }
+        }
 
-        if (pOurs > 0 || pTheirs > 0) text += "我折" + pOurs + "，彼折" + pTheirs + "。";
+        if (pOurs > 0 || pTheirs > 0) text += "我折 " + pOurs + "，彼折 " + pTheirs + "。";
 
         pRecord.events.Add(new ReignEvent(pYear, ReignEvent.WAR, text));
     }

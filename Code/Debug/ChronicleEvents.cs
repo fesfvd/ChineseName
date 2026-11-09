@@ -301,7 +301,11 @@ internal static class ChronicleEvents
         }
         if (pCount >= 10)
         {
-            text.Append(DigitText[pCount / 10]).Append("十");
+            int tens = pCount / 10;
+            // 十至十九写「十八」不写「一十八」；百位以上按汉语习惯补「一」
+            // （一百一十、一千零一十）。D107/P2。
+            if (tens > 1 || text.Length > 0) text.Append(DigitText[tens]);
+            text.Append("十");
             pCount %= 10;
         }
         if (pCount > 0) text.Append(DigitText[pCount]);
@@ -328,11 +332,13 @@ internal static class ChronicleEvents
         return disaster + "，" + pRelief + "。";
     }
 
-    /// <summary>营建：「筑城于东鄙，徙民三百。」</summary>
+    /// <summary>营建：「筑新城东鄙，徙民三百。」新城建在荒地上，城名是宾语；城名已带「城」时不重复。</summary>
     public static string BuildText(string pPlace, int pMovedPeople)
     {
         string place = Clean(pPlace, string.Empty);
-        string text = string.IsNullOrEmpty(place) ? "筑城" : "筑城于" + place;
+        if (place.Length > 1 && place.EndsWith("城", StringComparison.Ordinal))
+            place = place.Substring(0, place.Length - 1);
+        string text = string.IsNullOrEmpty(place) ? "筑新城" : "筑新城" + place;
         if (pMovedPeople > 0) text += "，徙民" + CountText(pMovedPeople);
         return text + "。";
     }
@@ -369,22 +375,22 @@ internal static class ChronicleEvents
 
     // ── 原版播报没有 kingdom 的源头钩子 ──────────────────────────
 
-    /// <summary>宣战（攻方）：「兴兵伐南越。」</summary>
+    /// <summary>宣战（攻方）：「王兴兵伐南越。」</summary>
     public static string AttackText(string pOther)
     {
-        return "兴兵伐" + Clean(pOther, "邻国") + "。";
+        return "王兴兵伐" + Clean(pOther, "邻国") + "。";
     }
 
-    /// <summary>受战（守方）：「南越来伐。」</summary>
+    /// <summary>受战（守方）：「南越来伐，王御之。」</summary>
     public static string DefendText(string pOther)
     {
-        return Clean(pOther, "邻国") + "来伐。";
+        return Clean(pOther, "邻国") + "来伐，王御之。";
     }
 
-    /// <summary>总体战：「尽起国中兵。」</summary>
+    /// <summary>总体战：「王尽起国中兵。」</summary>
     public static string TotalWarText()
     {
-        return "尽起国中兵。";
+        return "王尽起国中兵。";
     }
 
     /// <summary>同盟解散：「东吴之盟散。」</summary>
@@ -393,34 +399,34 @@ internal static class ChronicleEvents
         return Clean(pName, "其盟") + "之盟散。";
     }
 
-    /// <summary>城陷（攻方）：「取长安城。」不重复叠「城」。</summary>
+    /// <summary>城陷（攻方）：「王取长安城。」不重复叠「城」。</summary>
     public static string CityTakenText(string pCity)
     {
-        return "取" + CityName(pCity) + "。";
+        return "王取" + CityName(pCity) + "。";
     }
 
-    /// <summary>城陷（守方）：「失长安城。」</summary>
+    /// <summary>城陷（守方）：「长安城陷。」不把失城写成王的主动行为。</summary>
     public static string CityLostText(string pCity)
     {
-        return "失" + CityName(pCity) + "。";
+        return CityName(pCity) + "陷。";
     }
 
-    /// <summary>营建（有名建筑）：「起章华观于长安。」</summary>
+    /// <summary>营建（有名建筑）：「于长安起章华观。」先地后物。</summary>
     public static string BuildStructureText(string pName, string pCity)
     {
-        return "起" + Clean(pName, "宫室") + "于" + Clean(pCity, "其城") + "。";
+        return "于" + Clean(pCity, "其城") + "起" + Clean(pName, "宫室") + "。";
     }
 
-    /// <summary>宗子更替：「某某立为宗子。」</summary>
+    /// <summary>宗子更替：「王立某某为宗子。」</summary>
     public static string ClanChiefText(string pChief)
     {
-        return Clean(pChief, "宗子") + "立为宗子。";
+        return "王立" + Clean(pChief, "宗子") + "为宗子。";
     }
 
-    /// <summary>分宗：「别子某某出为小宗（新族）。」</summary>
+    /// <summary>分宗：「王命别子某某出为小宗，别族曰某。」</summary>
     public static string BranchSplitText(string pBranch, string pNewClan)
     {
-        return "别子" + Clean(pBranch, "宗子") + "出为小宗（" + Clean(pNewClan, "别族") + "）。";
+        return "王命别子" + Clean(pBranch, "宗子") + "出为小宗，别族曰" + Clean(pNewClan, "别族") + "。";
     }
 
     /// <summary>王位空悬：「王位空悬，待续。」</summary>
@@ -520,16 +526,16 @@ internal static class ChronicleEvents
         return "起" + Clean(pName, "离宫") + "，极土木之丽。";
     }
 
-    /// <summary>凿渠：「凿渠于其地，引水溉田。」</summary>
+    /// <summary>凿渠：「于其地凿渠，引水溉田。」</summary>
     public static string BuildCanalText(string pPlace)
     {
-        return "凿渠于" + Clean(pPlace, "其地") + "，引水溉田。";
+        return "于" + Clean(pPlace, "其地") + "凿渠，引水溉田。";
     }
 
-    /// <summary>置仓：「置仓于其地，以蓄粮饷。」</summary>
+    /// <summary>置仓：「于其地置仓，以蓄粮饷。」</summary>
     public static string BuildGranaryText(string pPlace)
     {
-        return "置仓于" + Clean(pPlace, "其地") + "，以蓄粮饷。";
+        return "于" + Clean(pPlace, "其地") + "置仓，以蓄粮饷。";
     }
 
     /// <summary>筑城：「城其地，浚隍，以为守备。」</summary>
@@ -592,10 +598,10 @@ internal static class ChronicleEvents
 
     // ── 法理 ──────────────────────────────────────────────────────
 
-    /// <summary>入继：「宗子入继大统。」</summary>
+    /// <summary>入继：「王命宗子入继大统。」</summary>
     public static string EntryText(string pHeir)
     {
-        return Clean(pHeir, "宗子") + "入继大统。";
+        return "王命" + Clean(pHeir, "宗子") + "入继大统。";
     }
 
     /// <summary>过继：「以宗子为嗣，入承先君之祀。」</summary>

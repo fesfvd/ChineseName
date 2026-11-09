@@ -9,7 +9,6 @@ public class KingdomNamePatch : IPatch
 {
     public void Initialize()
     {
-        //KingdomSetupListener.RegisterHandler(new RenameKingdom());
         new Harmony(nameof(set_kingdom_name)).Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.newCivKingdom)),
             postfix: new HarmonyMethod(AccessTools.Method(GetType(), nameof(set_kingdom_name))));
         new Harmony(nameof(set_kingdom_motto)).Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.getMotto)),
@@ -19,7 +18,7 @@ public class KingdomNamePatch : IPatch
 private static void set_kingdom_name(Kingdom __instance, Actor pActor)
 {
     // 国号生成收口到 RealmNamer：建国与 P3 改朝共用同一套模板与参数（宪法 11.9.1(1)）。
-    RealmNamer.RenameKingdom(__instance);
+    RealmNamer.RenameKingdom(__instance, true);
 }
     private static bool set_kingdom_motto(Kingdom __instance)
     {
@@ -35,33 +34,5 @@ private static void set_kingdom_name(Kingdom __instance, Actor pActor)
         __instance.data.motto = generator.GenerateName(para);
         return true;
     }
-/*
-    class RenameKingdom : KingdomSetupHandler
-    {
-        public override void Handle(Kingdom pKingdom, bool pCiv)
-        {
-            if (!pCiv) return;
-            if (!string.IsNullOrWhiteSpace(pKingdom.data.name)) return;
 
-            string name_generator_id = "human_kingdom";
-            if (pKingdom.race == null)
-            {
-                ModClass.LogWarning(
-                    $"No found race for kingdom {pKingdom.id} at {pKingdom.location}, use default name generator(human).");
-            }
-            else
-            {
-                name_generator_id = pKingdom.race.name_template_kingdom;
-            }
-
-            var asset = CN_NameGeneratorLibrary.Instance.get(name_generator_id);
-            if (asset == null) return;
-
-            var para = new Dictionary<string, string>();
-
-            ParameterGetters.GetKingdomParameterGetter(asset.parameter_getter)(pKingdom, para);
-
-            pKingdom.data.name = asset.GenerateName(para);
-        }
-    }*/
 }

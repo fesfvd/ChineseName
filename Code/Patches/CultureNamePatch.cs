@@ -8,7 +8,6 @@ public class CultureNamePatch : IPatch
 {
     public void Initialize()
     {
-        //CultureCreateListener.RegisterHandler(new RenameCulture());
         new Harmony(nameof(set_culture_name)).Patch(AccessTools.Method(typeof(Culture), nameof(Culture.createCulture)),
             postfix: new HarmonyMethod(GetType(), nameof(set_culture_name)));
 

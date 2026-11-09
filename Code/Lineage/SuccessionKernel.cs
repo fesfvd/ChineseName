@@ -31,7 +31,6 @@ namespace Chinese_Name.lineage
         public const int ChiefTierNextGeneration = 5;
 
         private const int ConsortPrimary = 1;
-        private const int ConsortOther = 2;
         private const int UnknownOrder = 0;
 
         // ── 王位 ────────────────────────────────────────────────────
@@ -99,6 +98,18 @@ namespace Chinese_Name.lineage
                 reform.TierName = "Lord";
                 reform.NextPolity = PolityState.Dynastic(lord.Id);
                 return reform;
+            }
+
+            // 宪法 11.10.4 / 11.9.1(4)：举国择贤只在「本国连一个城主都没有」时兜底。
+            // 有城主但一个都不合格（幼主、已即位过、性别不合）时不再抓个路人异姓改朝——
+            // 那正是用户否掉的「和平取贤继承」；改为 Pending 等事件（成年、城主更替）重试。
+            if (pRequest.Lords != null && pRequest.Lords.Count > 0)
+            {
+                KingdomDecision waiting = KingdomDecision.Of(KingdomOutcome.Pending,
+                    "LORDS_NOT_ELIGIBLE");
+                waiting.NextPolity = pRequest.Polity;
+                waiting.FounderId = pRequest.Polity.DynastyFounderId;
+                return waiting;
             }
 
             SageCandidate sage = PickSage(pRequest);
@@ -297,29 +308,46 @@ namespace Chinese_Name.lineage
             return CompareBirth(pLeft.BirthOrder, pRight.BirthOrder);
         }
 
-        /// <summary>
-        /// 房秩（承重序）：沿证明路径从根往下一层层比「该层祖先是否嫡出 → 出生序 → id」，
-        /// 第一个可判定的层决定胜负；路径完全相同才轮到候选人自己（由调用方补）。
-        /// 任一层证据不足即跳过该层，不得拿 id 硬分。
-        /// </summary>
+        /// <summary>王位房秩：承重序口径见 <see cref="CompareHouseCore"/>。</summary>
         private static int CompareHouse(KingdomCandidate pLeft, KingdomCandidate pRight)
         {
-            int left_length = PathLength(pLeft.Proof);
-            int right_length = PathLength(pRight.Proof);
+            return CompareHouseCore(pLeft.Proof.Path, pLeft.PathConsort, pLeft.PathBirthOrder,
+                pRight.Proof.Path, pRight.PathConsort, pRight.PathBirthOrder);
+        }
+
+        /// <summary>
+        /// 房秩（承重序）：沿证明路径从根往下一层层比「该层祖先是否嫡出 → 出生序」，
+        /// 第一个可判定的层决定胜负；路径完全相同才轮到候选人自己（由调用方补）。
+        /// 任一层证据不足即跳过该层；只有嫡庶与出生序都判不出来时才用节点 id 定序——
+        /// 那只是确定性的稳定次序，不冒充礼制证据（同一次比较里保证可复现，不代表优先级）。
+        /// 王位与宗祧共用本核心：D22 的用途差异在档位与后续补键，不在房秩。
+        /// </summary>
+        private static int CompareHouseCore(long[] pLeftPath, int[] pLeftConsort, int[] pLeftBirth,
+            long[] pRightPath, int[] pRightConsort, int[] pRightBirth)
+        {
+            int left_length = pLeftPath == null ? 0 : pLeftPath.Length;
+            int right_length = pRightPath == null ? 0 : pRightPath.Length;
             int length = Math.Min(left_length, right_length);
 
             for (int i = 1; i < length - 1; i++)
             {
-                if (!NodeFacts(pLeft, i, out int left_consort, out int left_birth)) continue;
-                if (!NodeFacts(pRight, i, out int right_consort, out int right_birth)) continue;
+                if (pLeftConsort == null || i >= pLeftConsort.Length) continue;
+                if (pLeftBirth == null || i >= pLeftBirth.Length) continue;
+                if (pRightConsort == null || i >= pRightConsort.Length) continue;
+                if (pRightBirth == null || i >= pRightBirth.Length) continue;
 
+                int left_consort = pLeftConsort[i];
+                int right_consort = pRightConsort[i];
                 if (left_consort != right_consort) return left_consort < right_consort ? -1 : 1;
 
+                int left_birth = pLeftBirth[i];
+                int right_birth = pRightBirth[i];
                 if (left_birth > UnknownOrder && right_birth > UnknownOrder && left_birth != right_birth)
                     return left_birth < right_birth ? -1 : 1;
 
-                long left_node = pLeft.Proof.Path[i];
-                long right_node = pRight.Proof.Path[i];
+                // 嫡庶与出生序都没分出胜负时才比节点 id：只为排序确定性，不是礼制判据。
+                long left_node = pLeftPath[i];
+                long right_node = pRightPath[i];
                 if (left_node != right_node) return left_node < right_node ? -1 : 1;
             }
 
@@ -413,11 +441,6 @@ namespace Chinese_Name.lineage
             return pProof.Kind == RelationKind.Direct || pProof.Kind == RelationKind.Collateral;
         }
 
-        private static int PathLength(GenealogyProof pProof)
-        {
-            return pProof.Path == null ? 0 : pProof.Path.Length;
-        }
-
         // ── 宗祧档位与排序 ──────────────────────────────────────────
 
         private static bool ChiefEligible(ChiefCandidate pCandidate, ChiefRequest pRequest)
@@ -496,25 +519,11 @@ namespace Chinese_Name.lineage
             return CompareBirth(pLeft.BirthOrder, pRight.BirthOrder);
         }
 
+        /// <summary>宗祧房秩：与王位同口径，见 <see cref="CompareHouseCore"/>。</summary>
         private static int CompareChiefHouse(ChiefCandidate pLeft, ChiefCandidate pRight)
         {
-            int length = Math.Min(PathLength(pLeft.Proof), PathLength(pRight.Proof));
-            for (int i = 1; i < length - 1; i++)
-            {
-                if (!ChiefNodeFacts(pLeft, i, out int left_consort, out int left_birth)) continue;
-                if (!ChiefNodeFacts(pRight, i, out int right_consort, out int right_birth)) continue;
-
-                if (left_consort != right_consort) return left_consort < right_consort ? -1 : 1;
-
-                if (left_birth > UnknownOrder && right_birth > UnknownOrder && left_birth != right_birth)
-                    return left_birth < right_birth ? -1 : 1;
-
-                long left_node = pLeft.Proof.Path[i];
-                long right_node = pRight.Proof.Path[i];
-                if (left_node != right_node) return left_node < right_node ? -1 : 1;
-            }
-
-            return 0;
+            return CompareHouseCore(pLeft.Proof.Path, pLeft.PathConsort, pLeft.PathBirthOrder,
+                pRight.Proof.Path, pRight.PathConsort, pRight.PathBirthOrder);
         }
 
         private static int CompareChiefBranch(ChiefCandidate pLeft, ChiefCandidate pRight)
@@ -554,16 +563,20 @@ namespace Chinese_Name.lineage
 
         // ── 改朝阶梯 ────────────────────────────────────────────────
 
-        /// <summary>群雄逐鹿三条门槛：血亲为空由调用点保证；这里只判城、城主、读档、骰值。</summary>
+        /// <summary>
+        /// 群雄逐鹿三条门槛（宪法 11.11.3）：血亲为空由调用点保证，这里只判城、城主、骰值。
+        /// 概率按城数分档（宪法 11.11.4）：2–3 城 0.70、≥4 城 0.85；请求显式给 >0 的值时以请求为准。
+        /// 请求永远来自运行时决策（无王 tick / UI 预览），不从读档恢复，所以没有「读档不掷」分支；
+        /// 上一轮的骰值由边界层持久化成 schism_rolled_for，再由 SchismGate 换算成有效 roll 传进来。
+        /// </summary>
         private static bool CanSchism(KingdomSuccessionRequest pRequest)
         {
-            if (pRequest.FromLoad) return false;
             if (pRequest.CityCount < 2) return false;
             if (pRequest.NonCapitalCitiesWithLeader < 1) return false;
 
             float chance = pRequest.SchismChance > 0f
                 ? pRequest.SchismChance
-                : LineageRules.SCHISM_CHANCE;
+                : LineageRules.SchismChance(pRequest.CityCount);
             float roll = pRequest.SchismRoll;
             if (roll < 0f) roll = 0f;
             if (roll > 1f) roll = 1f;

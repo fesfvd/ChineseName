@@ -8,7 +8,6 @@ public class ClanNamePatch : IPatch
 {
     public void Initialize()
     {
-       // ClanCreateListener.RegisterHandler(new RenameClan());
        new Harmony(nameof(set_clan_name)).Patch(AccessTools.Method(typeof(Clan), nameof(Clan.newClan)),
            postfix: new HarmonyMethod(AccessTools.Method(GetType(), nameof(set_clan_name))));
        new Harmony(nameof(set_clan_motto)).Patch(AccessTools.Method(typeof(Clan), nameof(Clan.getMotto)),
@@ -56,28 +55,5 @@ public class ClanNamePatch : IPatch
 
         __instance.data.name = generator.GenerateName(para);
     }
-/*
-    class RenameClan : ClanCreateHandler
-    {
-        private static readonly HashSet<string> vanilla_postfix = new()
-        {
-            "ak", "an", "ok", "on", "uk", "un"
-        };
 
-        public override void Handle(Clan pClan, Actor pFounder)
-        {
-            if (!string.IsNullOrWhiteSpace(pClan.data.name) &&
-                !vanilla_postfix.Contains(pClan.data.name.Trim())) return;
-            if (pFounder == null) return;
-
-            var asset = CN_NameGeneratorLibrary.Instance.get(pFounder.race.name_template_clan);
-            if (asset == null) return;
-
-            var para = new Dictionary<string, string>();
-
-            ParameterGetters.GetClanParameterGetter(asset.parameter_getter)(pClan, pFounder, para);
-
-            pClan.data.name = asset.GenerateName(para);
-        }
-    }*/
 }

@@ -26,6 +26,7 @@ internal static class ChronicleDeath
     private static long _kingdomId = -1L;
     private static long _actorId = -1L;
     private static ReignRecord _record;
+    private static DeathFact _fact;
     private static string _narrative = string.Empty;
 
     internal static bool Active { get { return _active; } }
@@ -40,8 +41,11 @@ internal static class ChronicleDeath
     /// <summary>冻结时写定的最终句；没有记录时为空。</summary>
     internal static string Narrative { get { return _active ? _narrative : string.Empty; } }
 
-    /// <summary>进入死亡路径。pAttacker 非空表示被弑，否则按自然死亡处理（与原版分发一致）。</summary>
-    internal static void Begin(Kingdom pKingdom, Actor pActor, Actor pAttacker)
+    /// <summary>本次死亡冻结的死因事实；不在作用域内时为空结构。</summary>
+    internal static DeathFact Fact { get { return _active ? _fact : default(DeathFact); } }
+
+    /// <summary>进入死亡路径。事实由 DeathFacts 在 Actor 还活着时取齐，这里只落账。</summary>
+    internal static void Begin(Kingdom pKingdom, Actor pActor, DeathFact pFact)
     {
         End();
         if (pActor == null || pActor.data == null) return;
@@ -49,11 +53,11 @@ internal static class ChronicleDeath
         _active = true;
         _actorId = pActor.data.id;
         _kingdomId = pKingdom == null || pKingdom.data == null ? -1L : pKingdom.getID();
+        _fact = pFact;
 
-        string cause = pAttacker != null ? ChronicleText.DeathCauseKilled : ChronicleText.DeathCauseNatural;
         try
         {
-            if (_kingdomId >= 0L) _record = LineageLedger.FreezeDeath(pKingdom, pActor, cause);
+            if (_kingdomId >= 0L) _record = LineageLedger.FreezeDeath(pKingdom, pActor, pFact);
         }
         catch (Exception e)
         {
@@ -69,6 +73,7 @@ internal static class ChronicleDeath
         _kingdomId = -1L;
         _actorId = -1L;
         _record = null;
+        _fact = default(DeathFact);
         _narrative = string.Empty;
     }
 }

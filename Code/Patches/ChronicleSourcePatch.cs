@@ -127,7 +127,12 @@ public class ChronicleSourcePatch : IPatch
     {
         try
         {
-            if (!__3 || __result == null) return;
+            if (__result == null) return;
+
+            // 逐战事实先落：pLog=false 的静默战争也要进国史（D107）。
+            LineageLedger.RecordWarStart(__0, __1, __result);
+
+            if (!__3) return;
 
             int year = Date.getCurrentYear();
 
@@ -264,6 +269,11 @@ public class ChronicleSourcePatch : IPatch
 
             int year = Date.getCurrentYear();
             string city = __instance.name;
+
+            // 国家史的城池归属是结构事实，与编年播报分开记：叛乱也要记双侧转属。
+            LineageLedger.RecordCountryCityTransfer(__instance.getID(), city,
+                oldKingdom.getID(), oldKingdom.name, newKingdom.getID(), newKingdom.name,
+                year, pRebellion ? "叛乱易主" : "城陷易主");
 
             if (pRebellion)
             {

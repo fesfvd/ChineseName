@@ -152,8 +152,28 @@ public static class LineageRules
     // ── 改朝：群雄逐鹿（宪法 11.11）────────────────────────────
     // 血亲档位为空、要靠领主或择贤改朝时，先掷一次；命中则非首都诸城按原版
     // checkKingdomChaos 各自立国，旧国只余首都。这不是继承档位，是改朝的分支。
-    /// <summary>群雄逐鹿概率。单一常量，暂不按国势/城数修正。</summary>
-    public static readonly float SCHISM_CHANCE = 0.25f;
+    // 概率按城数分档（宪法 11.11.4，v1.9）：疆域越大、城越多，和平交接越不可能。
+    /// <summary>群雄逐鹿概率：≥4 城（多城之国，兵强马壮）。</summary>
+    public static readonly float SCHISM_CHANCE_MANY = 0.85f;
+
+    /// <summary>群雄逐鹿概率：2–3 城（小国，尚有可裂之城）。</summary>
+    public static readonly float SCHISM_CHANCE_FEW = 0.70f;
+
+    /// <summary>
+    /// 群雄逐鹿概率分档（宪法 11.11.4）：1 城无城可裂记 0；2–3 城 <see cref="SCHISM_CHANCE_FEW"/>；
+    /// ≥4 城 <see cref="SCHISM_CHANCE_MANY"/>。城数取当前王国城数，不按国势另调。
+    /// </summary>
+    public static float SchismChance(int pCityCount)
+    {
+        if (pCityCount >= 4) return SCHISM_CHANCE_MANY;
+        if (pCityCount >= 2) return SCHISM_CHANCE_FEW;
+        return 0f;
+    }
+
+    /// <summary>
+    /// 清君侧开战的最多强藩家数（宪法 11.11.6）：按城内兵力取最强的 1–2 家真开战，其余和平独立。
+    /// </summary>
+    public static readonly int SCHISM_WAR_REBELS = 2;
 
     /// <summary>每次宗子更替最多分出几支，防止一次炸出十几个小族。</summary>
     public static readonly int MAX_BRANCH_SPLIT_PER_CHIEF = 1;

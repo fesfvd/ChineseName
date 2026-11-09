@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using ai.behaviours;
 using Chinese_Name.constants;
+using Chinese_Name.debug;
 using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
@@ -213,6 +214,11 @@ public class KingdomFoundingPatch : IPatch
     private static void after_new_civ_kingdom(Kingdom __result)
     {
         if (__result == null || __result.data == null) return;
+
+        // 建国事实与开国礼制分开：无王的国家也可以先有档案（D103/g 源头钩子）。
+        LineageLedger.RecordCountryFounded(__result.getID(), __result.name,
+            Date.getCurrentYear(), "开国");
+
         if (!__result.hasKing()) return;
 
         Actor king = __result.king;

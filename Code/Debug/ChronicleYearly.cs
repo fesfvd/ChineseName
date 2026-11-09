@@ -57,9 +57,13 @@ internal static class ChronicleYearly
     private static void Observe(Kingdom pKingdom, int pYear)
     {
         long id = pKingdom.getID();
-        int population = SafePopulation(pKingdom);
-        long starvation = SafeDeaths(pKingdom, AttackType.Starvation);
-        long plague = SafeDeaths(pKingdom, AttackType.Plague);
+
+        // 读数不可考时不能拿 0 兜底：0 会被当成「今年没人饿死」，把一年灾异记成无事，
+        // 次年又凭空算出一笔巨量增量。三项读数都拿到才记账（口径同 LineageLedger 的 statsKnown）。
+        int population = SafePopulation(pKingdom, out bool populationKnown);
+        long starvation = SafeDeaths(pKingdom, AttackType.Starvation, out bool starvationKnown);
+        long plague = SafeDeaths(pKingdom, AttackType.Plague, out bool plagueKnown);
+        if (!populationKnown || !starvationKnown || !plagueKnown) return; // 保留上一年基线，不产生假事件
 
         Snapshot previous;
         if (!_last.TryGetValue(id, out previous))
@@ -116,16 +120,18 @@ internal static class ChronicleYearly
         previous.plague = plague;
     }
 
-    private static int SafePopulation(Kingdom pKingdom)
+    /// <summary>人口读数：读不到时 pKnown=false、返回 0；调用方必须把 0 当「不可考」，不得当事实。</summary>
+    private static int SafePopulation(Kingdom pKingdom, out bool pKnown)
     {
-        try { return pKingdom.getPopulationPeople(); }
-        catch { return 0; }
+        try { pKnown = true; return pKingdom.getPopulationPeople(); }
+        catch { pKnown = false; return 0; }
     }
 
-    private static long SafeDeaths(Kingdom pKingdom, AttackType pType)
+    /// <summary>死亡计数：读不到时 pKnown=false、返回 0；调用方必须把 0 当「不可考」，不得当事实。</summary>
+    private static long SafeDeaths(Kingdom pKingdom, AttackType pType, out bool pKnown)
     {
-        try { return pKingdom.getDeaths(pType); }
-        catch { return 0L; }
+        try { pKnown = true; return pKingdom.getDeaths(pType); }
+        catch { pKnown = false; return 0L; }
     }
 
     /// <summary>换世界/读档时清空年度基线。</summary>

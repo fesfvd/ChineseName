@@ -285,12 +285,14 @@ namespace Chinese_Name.lineage
     }
 
     /// <summary>
-    /// 摄理者流水（DataS.acting_chiefs，格式 "id;id;..."）。
+    /// 摄理者流水（DataS.acting_chiefs）。两代编码并存：
+    ///   "id@起始年" — 当前口径，按「任期」标记；同一人后来合法继位时只撤那一任，
+    ///                 更早的摄理任期仍是摄理，不再「一人摄理终身」。
+    ///   "id"        — 旧档（D58）没有任期信息，只能按「整个人」标记。读旧档仍能
+    ///                 识别；合法继位时整条让位（旧记录没有任期可拆），这是旧格式
+    ///                 不可逆的代价，新格式不会再产生这种歧义。
     ///
-    /// 宗祧不立女：合法线断了以后由原版 getNextChief 选族内尊长摄理，选出的人可能
-    /// 是女性。她照旧执掌族务，却不是合法宗子，所以不写宗子流水，只在氏族数据里
-    /// 记一条；「历代宗子」表按这份流水把她们排除。
-    ///
+    /// 宗祧不立女：合法线断了以后由内核按 6.4.1 选尊长摄理；摄理者记在这里，不写宗子流水。
     /// 纯字符串逻辑，与 Tools/ledger-sim 共用同一份实现，脱开游戏程序集也能推演。
     /// </summary>
     public static class ActingChiefs
@@ -298,10 +300,18 @@ namespace Chinese_Name.lineage
         /// <summary>与原版 past_chiefs 的 30 条上限对齐，最早的先丢。</summary>
         public const int Capacity = 30;
 
+        /// <summary>旧调用只写裸 id：仅旧档兼容/推演路径使用，生产代码必须带起始年。</summary>
         public static string Append(string pRaw, long pId)
         {
+            return Append(pRaw, pId, -1);
+        }
+
+        public static string Append(string pRaw, long pId, int pStartYear)
+        {
+            if (pId <= 0L) return pRaw ?? string.Empty;
+
+            string target = Token(pId, pStartYear);
             List<string> parts = new List<string>();
-            string target = pId.ToString();
 
             if (!string.IsNullOrEmpty(pRaw))
             {
@@ -310,7 +320,7 @@ namespace Chinese_Name.lineage
                 {
                     string item = split[i].Trim();
                     if (item.Length == 0) continue;
-                    // 同一人重复就任（读档补设、复位）只留一条，别把流水撑满
+                    // 同一任期重复就任（读档补设、复位）只留一条；不同年份是不同任期，不能合并。
                     if (item == target) continue;
                     parts.Add(item);
                 }
@@ -321,17 +331,60 @@ namespace Chinese_Name.lineage
             return string.Join(";", parts.ToArray());
         }
 
+        /// <summary>任一任期曾摄理即命中（旧档裸 id 也在此列）。</summary>
         public static bool Contains(string pRaw, long pId)
+        {
+            return Contains(pRaw, pId, -1);
+        }
+
+        /// <summary>
+        /// 按任期判断：裸 id（旧档）仍按整个人匹配；"id@年" 只匹配该起始年。
+        /// pStartYear &lt; 0 表示任期未知，按「任一任期」保守匹配。
+        /// </summary>
+        public static bool Contains(string pRaw, long pId, int pStartYear)
         {
             if (string.IsNullOrEmpty(pRaw) || pId <= 0L) return false;
 
-            string target = pId.ToString();
             string[] split = pRaw.Split(';');
             for (int i = 0; i < split.Length; i++)
             {
-                if (split[i].Trim() == target) return true;
+                long id;
+                int year;
+                if (!TryParse(split[i], out id, out year)) continue;
+                if (id != pId) continue;
+                if (year < 0 || pStartYear < 0 || year == pStartYear) return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// 撤掉某一任的摄理标记。裸 id 没有任期可拆，合法继位时整条撤掉；
+        /// pStartYear &lt; 0（没有 past_chiefs 任期证据）时撤掉该人全部 id@ 标记，
+        /// 宁可让旧任期的摄理少标，也不能让合法任期继续挂摄理。
+        /// </summary>
+        public static string Remove(string pRaw, long pId, int pStartYear)
+        {
+            if (string.IsNullOrEmpty(pRaw) || pId <= 0L) return pRaw ?? string.Empty;
+
+            List<string> parts = new List<string>();
+            string[] split = pRaw.Split(';');
+            for (int i = 0; i < split.Length; i++)
+            {
+                string item = split[i].Trim();
+                if (item.Length == 0) continue;
+
+                long id;
+                int year;
+                if (!TryParse(item, out id, out year) || id != pId)
+                {
+                    parts.Add(item); // 坏段与他人标记原样保留，不能因一次清理丢历史
+                    continue;
+                }
+
+                if (year < 0) continue; // 旧档裸 id：无法定位任期，只整条让位
+                if (pStartYear >= 0 && year != pStartYear) parts.Add(item);
+            }
+            return string.Join(";", parts.ToArray());
         }
 
         public static int Count(string pRaw)
@@ -345,6 +398,34 @@ namespace Chinese_Name.lineage
                 if (split[i].Trim().Length > 0) count++;
             }
             return count;
+        }
+
+        private static string Token(long pId, int pStartYear)
+        {
+            return pStartYear >= 0 ? pId + "@" + pStartYear : pId.ToString();
+        }
+
+        private static bool TryParse(string pItem, out long pId, out int pYear)
+        {
+            pId = -1L;
+            pYear = -1;
+
+            string item = pItem == null ? string.Empty : pItem.Trim();
+            if (item.Length == 0) return false;
+
+            int at = item.IndexOf('@');
+            string id_part = at >= 0 ? item.Substring(0, at) : item;
+            if (!long.TryParse(id_part, out pId) || pId <= 0L)
+            {
+                pId = -1L;
+                return false;
+            }
+
+            if (at < 0) return true; // 旧档裸 id
+
+            int year;
+            if (int.TryParse(item.Substring(at + 1), out year) && year >= 0) pYear = year;
+            return true;
         }
     }
 }

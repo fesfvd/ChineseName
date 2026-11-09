@@ -121,12 +121,11 @@ namespace Chinese_Name.lineage
 
         public int CityCount;
         public int NonCapitalCitiesWithLeader;
-        public bool FromLoad;
 
         /// <summary>0..1；边界层未掷时传 1f，等价于「不命中」。</summary>
         public float SchismRoll = 1f;
 
-        /// <summary>可覆写的概率；<= 0 时用 LineageRules.SCHISM_CHANCE。</summary>
+        /// <summary>可覆写的概率；&lt;= 0 时用 LineageRules.SchismChance(CityCount) 分档。</summary>
         public float SchismChance;
     }
 

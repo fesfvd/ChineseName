@@ -1,0 +1,412 @@
+using System;
+using System.Collections.Generic;
+
+namespace Chinese_Name.debug;
+
+/// <summary>国家史里的关系边：分裂的母国/子国，名称在出报告时解析。</summary>
+internal sealed class CountryRelation
+{
+    public string kind = string.Empty;       // SplitFrom / SplitOff
+    public long kingdomId = -1L;
+    public string name = string.Empty;
+    public int year;
+    public bool current;                     // 对方是否仍存续
+}
+
+/// <summary>
+/// 国家史只读模型（D103/D）。只认账本，不读活 Kingdom：
+/// 亡国后仍能按 kingdomId 打开，现任统计不混进历史快照。
+/// </summary>
+internal sealed class CountryHistoryReport
+{
+    public long kingdomId = -1L;
+    public string firstName = string.Empty;
+    public string lastName = string.Empty;
+    public List<string> nameHistory = new List<string>();
+    public int firstSeenYear = -1;
+    public int foundedYear = -1;
+    public bool foundedKnown;
+    public int endedYear = -1;
+    public bool endedKnown;
+    public string endKind = string.Empty;
+    public long lastKingId = -1L;
+    public string lastKingName = string.Empty;
+    public int endCities = -1;
+    public int endPopulation = -1;
+    public bool endStatsKnown;
+    public int currentYear;
+
+    public List<CountryEvent> events = new List<CountryEvent>();
+    public List<CountryRelation> relations = new List<CountryRelation>();
+    public List<DynastyEpoch> epochs = new List<DynastyEpoch>();
+    // 整国朝表（不随政体切片）：国号沿革要按整国铺，切了只剩本朝的名字。
+    public List<PolityView> polities = new List<PolityView>();
+    public List<ReignRecord> reigns = new List<ReignRecord>();
+    // v10 逐战事实；旧档为空时国史战事回退 ReignEvent.WAR 平铺（D107）。
+    public List<WarRecord> warRecords = new List<WarRecord>();
+
+    /// <summary>本次报告覆盖的朝次（1 起）；0 = 未指定（等于本朝）。</summary>
+    public int polityIndex;
+    /// <summary>该国政体总数（已终政体 + 本朝）；0 = 无档案。</summary>
+    public int polityCount;
+    /// <summary>所览政体的国名（前朝与今名可能不同）。</summary>
+    public string polityName = string.Empty;
+    /// <summary>世系切片前被略过的任数：国史仍按全史排「第 N 任」，不从每朝重新数。</summary>
+    public int reignOffset;
+
+    // 国势统计：只数账本里已有的 kind，不解析文本。
+    public int wars;
+    public int diplomacy;
+    public int disasters;
+    public int territory;
+    public int revolts;
+    public int laws;
+    public int people;
+    public int builds;
+
+    // 在位纪略汇总：只累计有快照的记录，失载不按 0 算。
+    public int warWon;
+    public int warLost;
+    public int warPeace;
+    public int deadOurs;
+    public int deadTheirs;
+
+    /// <summary>国祚起点：建国年可考用建国年，否则退到始见年（并标部分可考）。</summary>
+    public int SpanStart { get { return foundedKnown && foundedYear > 0 ? foundedYear : firstSeenYear; } }
+
+    /// <summary>国祚终点：已亡用终结年，存续算到今年。</summary>
+    public int SpanEnd { get { return endedKnown && endedYear > 0 ? endedYear : currentYear; } }
+
+    /// <summary>国祚年数（元年算一年）；起点不可考返回 -1。</summary>
+    public int SpanYears
+    {
+        get
+        {
+            int start = SpanStart;
+            if (start <= 0) return -1;
+            int years = SpanEnd - start + 1;
+            return years > 0 ? years : 1;
+        }
+    }
+
+    /// <summary>部分可考：建国年或终局统计缺失时显示标记，不伪装完整（D103/f）。</summary>
+    public bool PartialKnown
+    {
+        get { return !foundedKnown || (endedKnown && !endStatsKnown); }
+    }
+
+    public string SpanText()
+    {
+        return SpanText(SpanStart, SpanEnd, endedKnown);
+    }
+
+    /// <summary>目录行用的轻量存续文本：只读一个政体，不建报告、不扫事件。</summary>
+    public static string SpanText(PolityView pPolity, int pCurrentYear)
+    {
+        if (pPolity == null) return "始见不可考";
+
+        int start = pPolity.foundedYear > 0 ? pPolity.foundedYear : pPolity.firstSeenYear;
+        int end = pPolity.endedKnown && pPolity.endedYear > 0 ? pPolity.endedYear : pCurrentYear;
+        return SpanText(start, end, pPolity.endedKnown);
+    }
+
+    private static string SpanText(int pStart, int pEnd, bool pEnded)
+    {
+        if (pStart <= 0) return pEnded ? "第 " + pEnd + " 年亡国（始见不可考）" : "始见不可考";
+
+        int years = pEnd - pStart + 1;
+        if (years < 1) years = 1;
+        return pEnded
+            ? "第 " + pStart + " 年 — 第 " + pEnd + " 年（" + years + " 年）"
+            : "第 " + pStart + " 年 — 今（" + years + " 年）";
+    }
+
+    /// <summary>
+    /// 政体国祚年数（元年算一年）：起年不可考时退到始见年当地下限，仍不可考返回 -1。
+    /// 前朝与本朝同一口径；目录与详情都只认这一个。
+    /// </summary>
+    public static int PolityYears(PolityView pPolity, int pCurrentYear)
+    {
+        if (pPolity == null) return -1;
+
+        int start = pPolity.foundedYear > 0 ? pPolity.foundedYear : pPolity.firstSeenYear;
+        if (start <= 0) return -1;
+
+        int end = pPolity.endedKnown && pPolity.endedYear > 0 ? pPolity.endedYear : pCurrentYear;
+        int years = end - start + 1;
+        return years > 0 ? years : 1;
+    }
+
+    /// <summary>
+    /// 政体可考性：起年不可考，或该前朝是按证据推导补出来的（无当时的城/民快照）。
+    /// 不把「前朝本来就不存城民」当成失载——那会把每个前朝都标成部分。
+    /// </summary>
+    public static bool IsPolityPartial(PolityView pPolity)
+    {
+        if (pPolity == null) return true;
+        return pPolity.foundedYear <= 0 || pPolity.derived;
+    }
+
+    /// <summary>
+    /// 目录行/导出共用的末王名：冻结名优先，退最后一条继位记录，最后用调用方给的缺载文案。
+    /// 文案由调用方传入，UI 可走双语键，导出仍写「失载」。
+    /// </summary>
+    public static string LastKingName(CountryRecord pRecord, string pFallback)
+    {
+        if (pRecord == null) return pFallback;
+        if (!string.IsNullOrEmpty(pRecord.lastKingName)) return pRecord.lastKingName;
+
+        KingdomLedger ledger;
+        if (LineageLedger.TryGet(pRecord.kingdomId, out ledger) && ledger != null)
+            return LastKingName(string.Empty, ledger.records, pFallback);
+
+        return pFallback;
+    }
+
+    /// <summary>报告/导出共用的末王名：冻结名优先，退最后一条继位记录。</summary>
+    public static string LastKingName(string pFrozen, IReadOnlyList<ReignRecord> pReigns,
+                                      string pFallback)
+    {
+        if (!string.IsNullOrEmpty(pFrozen)) return pFrozen;
+        if (pReigns != null)
+        {
+            for (int i = pReigns.Count - 1; i >= 0; i--)
+            {
+                ReignRecord record = pReigns[i];
+                if (record != null && !string.IsNullOrEmpty(record.toName)) return record.toName;
+            }
+        }
+        return pFallback;
+    }
+
+    /// <summary>从账本组装本朝国史；国家从未入档时返回空报告，不抛。</summary>
+    public static CountryHistoryReport Build(long pKingdomId, int pCurrentYear)
+    {
+        return Build(pKingdomId, pCurrentYear, 0);
+    }
+
+    /// <summary>
+    /// 从账本组装某一政体的国史（D109）。pPolityIndex 自 1 起，0 或越界一律取本朝。
+    /// 政体数对不上朝数（旧档裁剪）时不做切片，退化为整国，宁可多写也不写错。
+    /// </summary>
+    public static CountryHistoryReport Build(long pKingdomId, int pCurrentYear, int pPolityIndex)
+    {
+        CountryHistoryReport report = new CountryHistoryReport
+        {
+            kingdomId = pKingdomId,
+            currentYear = pCurrentYear
+        };
+
+        CountryRecord record;
+        if (!LineageLedger.TryGetCountry(pKingdomId, out record) || record == null) return report;
+
+        List<PolityView> polities = LineageLedger.PolitiesOf(pKingdomId);
+        report.polityCount = polities.Count;
+        PolityView polity = null;
+        if (polities.Count > 0)
+        {
+            int index = pPolityIndex;
+            if (index <= 0 || index > polities.Count) index = polities.Count;
+            polity = polities[index - 1];
+            report.polityIndex = polity.index;
+            report.polityName = polity.name ?? string.Empty;
+        }
+
+        report.firstName = record.FirstName();
+        report.lastName = record.Name();
+        report.nameHistory.AddRange(record.nameHistory);
+        report.polities.AddRange(LineageLedger.PolitiesOf(pKingdomId));
+        report.firstSeenYear = record.firstSeenYear;
+        report.foundedYear = record.CurrentFoundedYear();
+        report.foundedKnown = record.CurrentFoundedYear() > 0;
+        report.endedYear = record.EndedYear();
+        report.endedKnown = record.HasEnded();
+        report.endKind = record.EndKind();
+        report.lastKingId = record.lastKingId;
+        report.lastKingName = record.lastKingName ?? string.Empty;
+        report.endCities = record.endCities;
+        report.endPopulation = record.endPopulation;
+        report.endStatsKnown = record.endStatsKnown;
+
+        if (polity != null)
+        {
+            report.foundedYear = polity.foundedYear;
+            report.foundedKnown = polity.foundedYear > 0;
+            report.endedYear = polity.endedYear;
+            report.endedKnown = polity.endedKnown;
+            report.endKind = polity.endKind ?? string.Empty;
+            report.lastKingId = -1L;
+            report.lastKingName = polity.lastKingName ?? string.Empty;
+            if (polity.current)
+            {
+                report.lastKingId = record.lastKingId;
+                report.lastKingName = record.lastKingName ?? string.Empty;
+                report.endCities = record.endCities;
+                report.endPopulation = record.endPopulation;
+                report.endStatsKnown = record.endStatsKnown;
+            }
+            else
+            {
+                // 前朝不存城/民：不拿本朝的数字冒充。
+                report.endCities = -1;
+                report.endPopulation = -1;
+                report.endStatsKnown = false;
+            }
+        }
+
+        report.AddEvents(pKingdomId);
+
+        KingdomLedger ledger;
+        if (LineageLedger.TryGet(pKingdomId, out ledger) && ledger != null)
+        {
+            report.epochs.AddRange(DynastyEpochs.Build(ledger));
+            report.AddReigns(ledger, polity);
+        }
+
+        // 逐战事实优先；旧档没有 wars 时为空，导出层回退旧事件平铺（D107）。
+        report.warRecords.AddRange(LineageLedger.GetWarsForKingdom(pKingdomId));
+        report.TrimToPolity();
+
+        report.events.Sort(CompareEvents);
+        report.BuildRelations();
+
+        report.Summarize();
+        return report;
+    }
+
+    /// <summary>一国全部国家级事件（不裁，裁在 TrimToPolity 统一做）。</summary>
+    private void AddEvents(long pKingdomId)
+    {
+        IReadOnlyList<CountryEvent> source = LineageLedger.CountryEvents(pKingdomId);
+        for (int i = 0; i < source.Count; i++)
+        {
+            if (source[i] != null) events.Add(source[i]);
+        }
+    }
+
+    /// <summary>
+    /// 世系只取本政体那一段。朝数与政体数对不上（旧档裁剪、迁移失败）时铺全部，
+    /// 不猜某一任属于哪一朝。
+    /// </summary>
+    private void AddReigns(KingdomLedger pLedger, PolityView pPolity)
+    {
+        if (pLedger == null || pLedger.records == null) return;
+
+        if (pPolity == null || epochs.Count != polityCount)
+        {
+            reigns.AddRange(pLedger.records);
+            return;
+        }
+
+        DynastyEpoch epoch = epochs[pPolity.index - 1];
+        reignOffset = epoch.start < 0 ? 0 : epoch.start;
+
+        int end = epoch.end > pLedger.records.Count ? pLedger.records.Count : epoch.end;
+        for (int i = epoch.start; i < end; i++) reigns.Add(pLedger.records[i]);
+    }
+
+    /// <summary>
+    /// 按政体年窗口裁事件与逐战事实。单朝国家不动：窗口等于整国，裁了只会丢东西。
+    /// 起年失载的旧战事不硬塞进某一朝。
+    /// </summary>
+    private void TrimToPolity()
+    {
+        if (polityCount <= 1) return;
+
+        int from = SpanStart;
+        int to = SpanEnd;
+        if (from <= 0 || to < from) return;
+
+        events.RemoveAll(delegate(CountryEvent pEvent)
+        {
+            return pEvent == null || pEvent.year < from || pEvent.year > to;
+        });
+
+        warRecords.RemoveAll(delegate(WarRecord pWar)
+        {
+            return pWar == null || pWar.startYear < 0 || pWar.startYear < from || pWar.startYear > to;
+        });
+    }
+
+    /// <summary>编年按 kind 计数；在位纪略只累计有快照的记录，失载不按 0 算。</summary>
+    private void Summarize()
+    {
+        for (int i = 0; i < reigns.Count; i++)
+        {
+            ReignRecord record = reigns[i];
+            if (record == null) continue;
+
+            if (record.events != null)
+            {
+                for (int k = 0; k < record.events.Count; k++)
+                {
+                    ReignEvent entry = record.events[k];
+                    if (entry == null) continue;
+                    switch (entry.kind)
+                    {
+                        case ReignEvent.WAR: wars++; break;
+                        case ReignEvent.DIPLOMACY: diplomacy++; break;
+                        case ReignEvent.DISASTER: disasters++; break;
+                        case ReignEvent.TERRITORY: territory++; break;
+                        case ReignEvent.REVOLT: revolts++; break;
+                        case ReignEvent.LAW: laws++; break;
+                        case ReignEvent.PEOPLE: people++; break;
+                        case ReignEvent.BUILD: builds++; break;
+                    }
+                }
+            }
+
+            if (!record.statsKnown) continue;
+            warWon += record.warWon;
+            warLost += record.warLost;
+            warPeace += record.warPeace;
+            deadOurs += record.deadOurs;
+            deadTheirs += record.deadTheirs;
+        }
+    }
+
+    private void BuildRelations()
+    {
+        for (int i = 0; i < events.Count; i++)
+        {
+            CountryEvent item = events[i];
+            if (item == null) continue;
+            if (item.kind != CountryEventKind.SplitFrom && item.kind != CountryEventKind.SplitOff) continue;
+
+            CountryRecord other;
+            LineageLedger.TryGetCountry(item.relatedKingdomId, out other);
+            relations.Add(new CountryRelation
+            {
+                kind = item.kind,
+                kingdomId = item.relatedKingdomId,
+                name = other == null ? string.Empty : other.Name(),
+                year = item.year,
+                current = other == null || !other.HasEnded()
+            });
+        }
+    }
+
+    private static int CompareEvents(CountryEvent pLeft, CountryEvent pRight)
+    {
+        int result = pLeft.year.CompareTo(pRight.year);
+        return result != 0 ? result : pLeft.id.CompareTo(pRight.id);
+    }
+
+    /// <summary>国家事件类型的中文标签（UI 与导出共用）。</summary>
+    public static string KindText(string pKind)
+    {
+        switch (pKind)
+        {
+            case CountryEventKind.Founded: return "建国";
+            case CountryEventKind.Renamed: return "改名";
+            case CountryEventKind.DynastyChanged: return "改朝";
+            case CountryEventKind.SplitFrom: return "自母国分出";
+            case CountryEventKind.SplitOff: return "分出子国";
+            case CountryEventKind.CityLost: return "失城";
+            case CountryEventKind.CityTaken: return "得城";
+            case CountryEventKind.Ended: return "亡国";
+            case CountryEventKind.Note: return "附记";
+            default: return string.IsNullOrEmpty(pKind) ? "—" : pKind;
+        }
+    }
+}

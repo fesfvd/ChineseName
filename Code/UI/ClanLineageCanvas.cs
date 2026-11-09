@@ -54,8 +54,19 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private readonly Dictionary<int, int> _layerExtra = new Dictionary<int, int>();
     private long _lastClickId = -1L;
     private float _lastClickTime;
+
+    // 单击换焦点会重排布局，节点在指针下移走：延后一拍执行，双击才打得中同一个人
+    // （AGENTS 十二节的 0.28 秒约定；改单击/双击/换焦点要一起动）。
+    private const float ClickDelay = 0.28f;
+
+    // 双击判定窗口不得超过延迟：0.28 秒之后才来的第二击，单击已经执行、节点已经移走，
+    // 落在原位的第二击拾取不到同一个人。旧版这里写 0.4f，等于留了一段永远用不上的窗口。
+    private const float DoubleClickWindow = ClickDelay;
+
     private long _pendingClickId = -1L;
     private float _pendingClickTime;
+    // 延迟动作是从画布空间拾取（缩略态）来的：收尾要「定位到可读档位」，而不是只换焦点。
+    private bool _pendingFromCanvas;
     private Clan _clan;
     private KinGraph _archive;
     private ClanLineageGraph _graph;
@@ -139,57 +150,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private static UiUnitAvatarElement _avatarPrefab;
     private static bool _avatarLoaded;
 
+    /// <summary>
+    /// 兼容入口：世系图内几十处调用都走它。真正的取词与兜底在 UiKit.Localize，
+    /// 这里保留一层只是不想为一个改名动几十行调用点（2026-11-08 审查：六份 L() 收到一处）。
+    /// </summary>
     internal static string L(string pKey, string pFallback)
     {
-        // key 为 null 时 LocalizedTextManager.getText 会拿 null 去查 Dictionary，
-        // 直接抛 ArgumentNullException；调用方给的是字面量，但复制粘贴漏 key 不该崩游戏。
-        if (string.IsNullOrEmpty(pKey)) return pFallback;
-
-        string value = LocalizedTextManager.getText(pKey);
-        return string.IsNullOrEmpty(value) || value == pKey ? pFallback : value;
+        return UiKit.Localize(pKey, pFallback);
     }
 
-    /// <summary>
-    /// 清理克隆来的原版页签。WindowMetaTab 模板是从原版页签整棵复制出来的，
-    /// 里面带着两样会在激活时「自己动手」的组件：
-    /// 1) DragOrderElement 在 Start 里给宿主再加一个 Canvas + GraphicRaycaster——页签本来就在
-    ///    Canvas 下，重复挂会刷警告并打乱排序，页签也不需要拖动排序；
-    /// 2) LocalizedText 的 key 若为空，激活时 Start → LocalizedTextManager.getText(null)
-    ///    抛 ArgumentNullException，异常穿过 MapBox.Update，整局卡死。
-    /// 所以一律先关掉整棵对象，拆干净再交回给调用方激活，最后才 Configure。
-    /// </summary>
-    internal static void SanitizeTabObject(GameObject pTabObject)
-    {
-        if (pTabObject == null) return;
-
-        // 先关：关掉之后 Start 不会再跑，OnDisable 也能把 DragOrderElement 的拖拽状态收尾
-        pTabObject.SetActive(false);
-
-        DragOrderElement[] drags = pTabObject.GetComponentsInChildren<DragOrderElement>(true);
-        for (int i = 0; i < drags.Length; i++)
-        {
-            if (drags[i] == null) continue;
-            drags[i].enabled = false;
-            UnityEngine.Object.Destroy(drags[i]);
-        }
-
-        LocalizedText[] texts = pTabObject.GetComponentsInChildren<LocalizedText>(true);
-        for (int i = 0; i < texts.Length; i++)
-        {
-            LocalizedText text = texts[i];
-            if (text == null) continue;
-
-            // key 是 public 字段（反编译 LocalizedText.cs：public string key = "??????"），
-            // 不必反射；默认占位值 "??????" 同样会刷一次缺文本，一起清掉。
-            string key = text.key;
-            if (!string.IsNullOrEmpty(key) && key != "??????") continue;
-
-            // 双保险：先让 autoField 失效（Start 里就是它触发 getText），再禁用并销毁组件
-            text.autoField = false;
-            text.enabled = false;
-            UnityEngine.Object.Destroy(text);
-        }
-    }
 
     /// <summary>工具栏总高：搜索行 / 五个按钮 / 三个按钮 / 焦点行，四行各 20 + 4 间距。</summary>
     // 四行工具栏：搜索 / 导航 / 代际 / 亲属与开关。原 92 是三行的高度。
@@ -778,7 +747,14 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         return start + "–" + end;
     }
 
-    private void Click(long pId)
+    // 卡片只交单击：画布点击带 pFromCanvas 收尾，方法组带可选参数转不成 Action<long>，
+    // 所以这里留一层单参数适配，节点绑定统一用它。
+    private void NodeClick(long pId)
+    {
+        Click(pId);
+    }
+
+    private void Click(long pId, bool pFromCanvas = false)
     {
         // 「…」不是人：点它把这一层再放出一批，而不是换焦点。
         if (_collapse != null && _collapse.IsMarker(pId))
@@ -788,7 +764,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         }
     
         if (_dragging || _pinching || Time.unscaledTime < _suppressClickUntil) return;
-        bool doubleClick = _lastClickId == pId && Time.unscaledTime - _lastClickTime <= 0.4f;
+        bool doubleClick = _lastClickId == pId && Time.unscaledTime - _lastClickTime <= DoubleClickWindow;
         _lastClickId = pId;
         _lastClickTime = Time.unscaledTime;
         // 配偶是卫星卡，不在主图里：单击只选中看资料，双击才打开人物面板。
@@ -813,7 +789,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         }
         // 单击换焦点会重排布局，节点在手指下会移走；延后一拍执行，双击才打得中同一个人。
         _pendingClickId = pId;
-        _pendingClickTime = Time.unscaledTime + 0.28f;
+        _pendingClickTime = Time.unscaledTime + ClickDelay;
+        _pendingFromCanvas = pFromCanvas;
         _selected = pId;
         Describe(pId);
         _dirty = true;
@@ -1186,7 +1163,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         // 族名放在状态行（DescribeSpouse）里看。
         string state = L("cn_kin_spouse", "配偶");
         string years = known ? Years(pId, snapshot) : YearsOfActor(actor);
-        pNode.Bind(pId, actor, Name(pId), years, state, female, Click, false, true);
+        pNode.Bind(pId, actor, Name(pId), years, state, female, NodeClick, false, true);
     }
 
     /// <summary>
@@ -1460,8 +1437,10 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         }
         if (id >= 0L)
         {
-            if (IsSpouseId(id)) Click(id);
-            else Locate(id);
+            // 缩略态也走 Click：旧版这里直接 Locate，双击永远开不了人物面板。
+            // 单击仍由 Click 的延迟分支收尾——pFromCanvas 让它改成「定位并拉到可读档位」，
+            // 否则换完焦点还停在 0.4 倍，玩家看不到人。
+            Click(id, true);
         }
         pEvent.Use();
     }
@@ -1479,7 +1458,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         {
             long pending = _pendingClickId;
             _pendingClickId = -1L;
-            FocusOn(pending);
+            if (_pendingFromCanvas) Locate(pending);
+            else FocusOn(pending);
         }
         if (_fitPending && _viewport.rect.width > 1f && _viewport.rect.height > 1f) Fit();
         if (_dirty) { _dirty = false; RenderVisible(); }
@@ -1777,7 +1757,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                 }
                 else if (_collapse != null && _collapse.IsMarker(id))
                 {
-                    node.BindMarker(id, _collapse.MarkerCount(id), Click);
+                    node.BindMarker(id, _collapse.MarkerCount(id), NodeClick);
                 }
                 else
                 {
@@ -1789,10 +1769,10 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                         string state = NodeState(id, snapshot);
                         if (_siblingTerms.TryGetValue(id, out sibling)) state = sibling + " · " + state;
                         node.Bind(id, actor, Name(id), Years(id, snapshot), state,
-                            Female(id, snapshot), Click, _siblingTerms.ContainsKey(id));
+                            Female(id, snapshot), NodeClick, _siblingTerms.ContainsKey(id));
                     }
                     else
-                        node.Bind(id, actor, Name(id), string.Empty, string.Empty, Female(id, new KinNode()), Click,
+                        node.Bind(id, actor, Name(id), string.Empty, string.Empty, Female(id, new KinNode()), NodeClick,
                             _siblingTerms.ContainsKey(id));
                 }
                 _active.Add(id, node);

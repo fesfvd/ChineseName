@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using Chinese_Name.ui;
+using Chinese_Name.ui.kit;
 using HarmonyLib;
 using UnityEngine;
 
@@ -55,7 +56,7 @@ public class ClanWindowTabPatch : IPatch
         {
             "大宗小宗",
             "查看",
-            "#E8C87A",
+            UiPalette.GoldHex,
             MetaType.None,
             -1L,
             false,

@@ -118,9 +118,10 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         Destroy(host);
     }
 
+    /// <summary>取词统一走 UiKit.Localize（原先是转调画布，绕了一层）。</summary>
     private static string L(string pKey, string pFallback)
     {
-        return ClanLineageCanvas.L(pKey, pFallback);
+        return UiKit.Localize(pKey, pFallback);
     }
 
     private void Show()

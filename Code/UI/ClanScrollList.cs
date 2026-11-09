@@ -31,8 +31,11 @@ internal sealed class ClanScrollList : MonoBehaviour
     private const float BarEdgeGap = 2f;
 
     /// <summary>
-    /// 轨道命中区宽度。原来只有 14px 且贴着最右缘，玩家必须把鼠标怼到屏幕边上；
-    /// 20px 让可视条左右两侧都能抓，又不至于把行内容压得按不到。
+    /// 命中区的最大宽度。指针要能抓着 4px 的手柄，所以命中区必须比手柄宽；
+    /// 但它只允许盖住「右侧预留槽 + 2px 余量」，不能像 2026-11-08 审查报告指出的旧版那样
+    /// 固定 20px 压到行内容上：行尾定位图钉（图钉中心约在右缘 18px）、往昔之国徽章、
+    /// 传承页页脚按钮都曾被那条 20px 带吞掉点击，表现为「点了没反应」。
+    /// 命中区还只在真需要滚动时启用，见 SyncBar。
     /// </summary>
     private const float HitWidth = 20f;
 
@@ -44,6 +47,7 @@ internal sealed class ClanScrollList : MonoBehaviour
     private RectTransform _viewport;
     private Image _bar;
     private Image _track;
+    private Image _hit;
     private RectTransform _source;
     private float _reserved;
     private float _rightReserve = BarWidth + BarEdgeGap;
@@ -145,8 +149,11 @@ internal sealed class ClanScrollList : MonoBehaviour
         bar.raycastTarget = false;
         bar.enabled = false;
 
-        // 轨道命中区：不可见的 20px 竖条，盖住手柄两侧。点它 = 把手柄移到指针处，
+        // 轨道命中区：贴着右侧预留槽的透明竖条。点它 = 把手柄移到指针处，
         // 拖它 = 手柄跟着指针走，拖到顶/底自动夹住（几何在 ScrollThumbMath）。
+        // 宽度只覆盖「右侧预留槽 + 2px 余量」（手柄 4 + 贴边 2 都在预留槽里），
+        // 不再像旧版那样固定 20px 压到行内容上（见 HitWidth 注释）。
+        float hit_width = Mathf.Clamp(rightReserve + 2f, BarWidth + 4f, HitWidth);
         GameObject hit_object = new GameObject("cn_scroll_bar_hit",
             typeof(RectTransform), typeof(Image));
         hit_object.transform.SetParent(host.transform, false);
@@ -155,7 +162,7 @@ internal sealed class ClanScrollList : MonoBehaviour
         hit_rect.anchorMax = new Vector2(1f, 1f);
         hit_rect.pivot = new Vector2(1f, 1f);
         hit_rect.anchoredPosition = Vector2.zero;
-        hit_rect.sizeDelta = new Vector2(HitWidth, 0f);
+        hit_rect.sizeDelta = new Vector2(hit_width, 0f);
         Image hit_image = hit_object.GetComponent<Image>();
         hit_image.color = new Color(0f, 0f, 0f, 0.001f);
         hit_image.raycastTarget = true;
@@ -168,6 +175,7 @@ internal sealed class ClanScrollList : MonoBehaviour
         list._viewport = viewport_rect;
         list._bar = bar;
         list._track = track;
+        list._hit = hit_image;
         list._source = pSource;
         list._reserved = pReserved;
         list._rightReserve = Mathf.Max(0f, rightReserve);
@@ -265,6 +273,11 @@ internal sealed class ClanScrollList : MonoBehaviour
 
         if (_bar.enabled != show) _bar.enabled = show;
         if (_track != null && _track.enabled != show) _track.enabled = show;
+
+        // 命中区跟手柄同开同关：内容没溢出时不滚动，这条透明条却仍会吃掉
+        // 行尾的点击（2026-11-08 审查报告：定位图钉/徽章/页脚按钮点了没反应）。
+        // 交给父项目而不是改 raycastTarget：禁用 Image 组件同时关掉绘制与命中，且便宜。
+        if (_hit != null && _hit.enabled != show) _hit.enabled = show;
         if (!show) return;
 
         RectTransform rect = _bar.rectTransform;

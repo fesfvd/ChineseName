@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.lineage;
@@ -66,6 +65,13 @@ internal static class ClanHistoryTab
     private static Button _tree_button;
     private static Button _clan_tree_button;
 
+    // 宗谱卡「已记录 N 人 · 传 M 世」的口径：按账本谱系算，不读 clan.units 脏缓存
+    // （setClan 只置脏标记，刚建族/刚收族时名单是旧的，Q1）。构图与世系图同源，
+    // 按 KinGraph.Revision 缓存，切页签不重复扫全账本。
+    private static ClanLineageGraph _graph_cache;
+    private static long _graph_cache_founder = -1L;
+    private static int _graph_cache_revision = -1;
+
     private static bool _show_tree;
     private static bool _retrying;
     private static float _panel_width = PanelWidth;
@@ -82,7 +88,7 @@ internal static class ClanHistoryTab
 
         _window = pWindow;
 
-        WindowMetaTab existing = FindOurTab(scroll.tabs);
+        WindowMetaTab existing = LineageTabKit.FindTab(scroll.tabs, TabName);
         if (existing != null)
         {
             _tab = existing;
@@ -93,9 +99,9 @@ internal static class ClanHistoryTab
 
         // 优先复用原版未启用的页签：它留在原版排好的空槽里，位置天然正确，
         // 不会追加到图标条末端、掉到窗口外（实测踩过）。没有空槽才克隆。
-        WindowMetaTab template = FindTemplate(scroll.tabs);
+        WindowMetaTab template = LineageTabKit.FindTemplate(scroll.tabs, TabName);
         bool reused = false;
-        WindowMetaTab tab = TryUseHiddenTab(scroll.tabs);
+        WindowMetaTab tab = LineageTabKit.TryUseHiddenTab(scroll.tabs, TabName, true);
 
         if (tab != null)
         {
@@ -105,20 +111,20 @@ internal static class ClanHistoryTab
         {
             if (template == null) return;
 
-            if (!HasUsableRect(template.transform as RectTransform))
+            if (!LineageTabKit.HasUsableRect(template.transform as RectTransform))
             {
                 StartRetry(pWindow);
                 return;
             }
 
-            tab = CloneTab(template, scroll.tabs);
+            tab = LineageTabKit.CloneTab(template, scroll.tabs, TabName, "克隆氏族世系页签失败: ");
         }
 
         if (tab == null) return;
 
         ConfigureTab(tab, scroll.tabs);
 
-        if (!reused) PlaceTab(tab, template);
+        if (!reused) LineageTabKit.PlaceTab(tab, template, null);
 
         Transform content_parent = template != null && template.tab_elements != null
                                    && template.tab_elements.Count > 0
@@ -140,36 +146,6 @@ internal static class ClanHistoryTab
         _tab = tab;
     }
 
-    /// <summary>
-    /// 原版侧栏里有未启用的条件页签，它们留下的空槽就在图标条上部。
-    /// 复用最靠上的一个：位置天然正确，不会把新按钮追加到条末端掉出窗口。
-    /// 条件页签可能自带内容元素，ConfigureTab 会清掉，只挂我们自己的。
-    /// </summary>
-    private static WindowMetaTab TryUseHiddenTab(WindowMetaTabButtonsContainer pContainer)
-    {
-        WindowMetaTab[] tabs = pContainer.GetComponentsInChildren<WindowMetaTab>(true);
-        WindowMetaTab best = null;
-        float best_y = float.MinValue;
-
-        foreach (WindowMetaTab tab in tabs)
-        {
-            if (tab == null || tab.name == TabName) continue;
-            if (tab.gameObject.activeSelf) continue;
-            if (tab.tab_elements != null && tab.tab_elements.Count > 0) continue;
-
-            RectTransform rect = tab.transform as RectTransform;
-            if (!HasUsableRect(rect)) continue;
-
-            if (best == null || rect.anchoredPosition.y > best_y)
-            {
-                best = tab;
-                best_y = rect.anchoredPosition.y;
-            }
-        }
-
-        return best;
-    }
-
     private static void ConfigureTab(WindowMetaTab pTab, WindowMetaTabButtonsContainer pContainer)
     {
         pTab.name = TabName;
@@ -177,7 +153,7 @@ internal static class ClanHistoryTab
         // 复用的原版条件页签同样带着 DragOrderElement / LocalizedText，
         // 而且从未经过 CloneTab 的清理：直接激活会在 Start 里重复挂 Canvas、
         // 并以空 key 调 getText(null)，异常穿过 MapBox.Update 把整局卡死。
-        ClanLineageCanvas.SanitizeTabObject(pTab.gameObject);
+        LineageTabKit.SanitizeTabObject(pTab.gameObject);
         pTab.gameObject.SetActive(true);
 
         if (pTab.tab_action == null) pTab.tab_action = new WindowMetaTabEvent();
@@ -189,15 +165,9 @@ internal static class ClanHistoryTab
         });
 
         pTab.tab_elements.Clear();
-        ApplyIcon(pTab.gameObject);
+        LineageTabKit.ApplyIcon(pTab.gameObject, "ui/Icons/iconClanList");
 
-        TipButton tip = pTab.GetComponent<TipButton>();
-        if (tip != null)
-        {
-            tip.enabled = true;
-            tip.textOnClick = "cn_clan_history_tab_name";
-            tip.textOnClickDescription = "cn_clan_history_tab_desc";
-        }
+        LineageTabKit.ConfigureTooltip(pTab, "cn_clan_history_tab_name", "cn_clan_history_tab_desc");
     }
 
     private static void StartRetry(ClanWindow pWindow)
@@ -240,176 +210,6 @@ internal static class ClanHistoryTab
         _retrying = false;
     }
 
-    private static WindowMetaTab FindOurTab(WindowMetaTabButtonsContainer pContainer)
-    {
-        WindowMetaTab[] tabs = pContainer.GetComponentsInChildren<WindowMetaTab>(true);
-        foreach (WindowMetaTab tab in tabs)
-        {
-            if (tab != null && tab.name == TabName) return tab;
-        }
-
-        return null;
-    }
-
-    private static WindowMetaTab FindTemplate(WindowMetaTabButtonsContainer pContainer)
-    {
-        WindowMetaTab[] tabs = pContainer.GetComponentsInChildren<WindowMetaTab>(true);
-        WindowMetaTab fallback = null;
-
-        foreach (WindowMetaTab tab in tabs)
-        {
-            if (tab == null || tab.name == TabName) continue;
-            if (fallback == null) fallback = tab;
-            if (tab.gameObject.activeSelf && HasUsableRect(tab.transform as RectTransform)) return tab;
-        }
-
-        return fallback;
-    }
-
-    private static bool HasUsableRect(RectTransform pRect)
-    {
-        return pRect != null && pRect.rect.width >= 1f && pRect.rect.height >= 1f;
-    }
-
-    private static WindowMetaTab CloneTab(WindowMetaTab pTemplate, WindowMetaTabButtonsContainer pContainer)
-    {
-        GameObject go = null;
-        try
-        {
-            go = UnityEngine.Object.Instantiate(pTemplate.gameObject, pTemplate.transform.parent);
-            go.name = TabName;
-
-            // 克隆体会原样继承模板里的 DragOrderElement 与 LocalizedText：
-            // 前者激活时给自己再加一个 Canvas（警告 + 打乱排序），后者 key 为空时
-            // 激活即 getText(null) 抛异常、整局卡死在 MapBox.Update。
-            // 所以先关掉、拆干净，再重新激活交给 ConfigureTab。
-            ClanLineageCanvas.SanitizeTabObject(go);
-            go.SetActive(true);
-
-            WindowMetaTab tab = go.GetComponent<WindowMetaTab>();
-            if (tab == null)
-            {
-                UnityEngine.Object.Destroy(go);
-                return null;
-            }
-
-            RegisterTab(pContainer, tab);
-            return tab;
-        }
-        catch (Exception exception)
-        {
-            // 克隆中途出错就把半成品清掉，别让它留在页签栏里当僵尸
-            ModClass.LogWarning("克隆氏族世系页签失败: " + exception);
-            if (go != null) UnityEngine.Object.Destroy(go);
-            return null;
-        }
-    }
-
-    private static void ApplyIcon(GameObject pTabObject)
-    {
-        Sprite sprite = SpriteTextureLoader.getSprite("ui/Icons/iconClanList");
-        if (sprite == null) return;
-
-        Image root = pTabObject.GetComponent<Image>();
-        Image[] images = pTabObject.GetComponentsInChildren<Image>(true);
-
-        foreach (Image image in images)
-        {
-            if (image == null || image == root) continue;
-            image.sprite = sprite;
-            image.enabled = true;
-            return;
-        }
-
-        GameObject icon = new GameObject("cn_tab_icon", typeof(RectTransform), typeof(Image));
-        icon.transform.SetParent(pTabObject.transform, false);
-
-        RectTransform rect = icon.GetComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = Vector2.zero;
-        rect.sizeDelta = new Vector2(16f, 16f);
-
-        Image icon_image = icon.GetComponent<Image>();
-        icon_image.sprite = sprite;
-        icon_image.raycastTarget = false;
-    }
-
-    /// <summary>
-    /// 竖排按钮容器没有 LayoutGroup，克隆体默认与模板重叠，必须自己往下挪一格。
-    ///
-    /// 步距不能拿模板高度猜——不同页签高度不一样，按高度加 2px 会算出偏大的间距，
-    /// 按钮会落到窗口下沿外面（王国页签实测踩过同一个坑）。
-    /// 这里量两个现存页签之间的真实间距，再用它推下一格。
-    /// </summary>
-    private static void PlaceTab(WindowMetaTab pTab, WindowMetaTab pTemplate)
-    {
-        Transform parent = pTab.transform.parent;
-        if (parent == null) return;
-
-        pTab.transform.SetSiblingIndex(Mathf.Max(0, parent.childCount - 1));
-
-        LayoutElement layout = pTab.GetComponent<LayoutElement>();
-        if (layout == null) layout = pTab.gameObject.AddComponent<LayoutElement>();
-        layout.ignoreLayout = true;
-
-        RectTransform tab_rect = pTab.transform as RectTransform;
-        RectTransform template_rect = pTemplate.transform as RectTransform;
-        if (tab_rect == null || template_rect == null) return;
-
-        float lowest = float.MaxValue;
-        float second = float.MaxValue;
-
-        for (int i = 0; i < parent.childCount; i++)
-        {
-            Transform child = parent.GetChild(i);
-            if (child == pTab.transform || !child.gameObject.activeSelf) continue;
-
-            RectTransform rect = child as RectTransform;
-            if (rect == null || rect.rect.height < 1f) continue;
-
-            float y = rect.anchoredPosition.y;
-            if (y < lowest)
-            {
-                second = lowest;
-                lowest = y;
-            }
-            else if (y < second)
-            {
-                second = y;
-            }
-        }
-
-        float step = template_rect.rect.height + 2f;
-        if (lowest < float.MaxValue && second < float.MaxValue && Mathf.Abs(lowest - second) > 1f)
-        {
-            step = Mathf.Abs(lowest - second);
-        }
-
-        float target = lowest < float.MaxValue ? lowest - step : template_rect.anchoredPosition.y - step;
-        tab_rect.anchoredPosition = new Vector2(template_rect.anchoredPosition.x, target);
-    }
-
-    private static void RegisterTab(WindowMetaTabButtonsContainer pContainer, WindowMetaTab pTab)
-    {
-        try
-        {
-            FieldInfo tabs_field = typeof(WindowMetaTabButtonsContainer).GetField("_tabs",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            List<WindowMetaTab> tabs = tabs_field == null ? null : tabs_field.GetValue(pContainer) as List<WindowMetaTab>;
-            if (tabs != null && !tabs.Contains(pTab)) tabs.Add(pTab);
-
-            FieldInfo owner = typeof(WindowMetaTab).GetField("container",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            if (owner != null) owner.SetValue(pTab, pContainer);
-        }
-        catch (Exception e)
-        {
-            ModClass.LogWarning("注册氏族世系页签失败: " + e.Message);
-        }
-    }
-
     private static void BindExisting(WindowMetaTab pTab)
     {
         _tab = pTab;
@@ -449,9 +249,7 @@ internal static class ClanHistoryTab
         root.transform.SetParent(pParent, false);
 
         RectTransform rect = root.GetComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0f, 1f);
-        rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 1f);
+        UiKit.AnchorTopLeft(rect);
         rect.anchoredPosition = Vector2.zero;
         rect.sizeDelta = new Vector2(_panel_width, 0f);
 
@@ -492,9 +290,7 @@ internal static class ClanHistoryTab
         GameObject tree_host = new GameObject("cn_tree_host", typeof(RectTransform));
         tree_host.transform.SetParent(root.transform, false);
         RectTransform tree_rect = tree_host.GetComponent<RectTransform>();
-        tree_rect.anchorMin = new Vector2(0f, 1f);
-        tree_rect.anchorMax = new Vector2(0f, 1f);
-        tree_rect.pivot = new Vector2(0f, 1f);
+        UiKit.AnchorTopLeft(tree_rect);
         tree_rect.sizeDelta = new Vector2(_panel_width, TreeHostHeight);
         LayoutElement tree_layout = tree_host.AddComponent<LayoutElement>();
         tree_layout.preferredHeight = TreeHostHeight;
@@ -559,9 +355,7 @@ internal static class ClanHistoryTab
             ClanPanelUi.GoldColor, inner, 18f);
         title.raycastTarget = false;
         RectTransform titleRect = title.rectTransform;
-        titleRect.anchorMin = new Vector2(0f, 1f);
-        titleRect.anchorMax = new Vector2(0f, 1f);
-        titleRect.pivot = new Vector2(0f, 1f);
+        UiKit.AnchorTopLeft(titleRect);
         titleRect.anchoredPosition = new Vector2(8f, -4f);
         titleRect.sizeDelta = new Vector2(inner, 18f);
 
@@ -644,8 +438,8 @@ internal static class ClanHistoryTab
         int founder_generation = GetFounderGeneration(pClan);
         int previous_rank = -1;
 
-        // 宗祧不立女（D58）：女性只在合法线断绝时由原版选出摄理，原版 past_chiefs
-        // 照旧记她一笔。历代表不列摄理者，序号按剩下的合法宗子重排。
+        // 宗祧不立女（D58）：合法线断绝时由内核选尊长摄理，原版 past_chiefs 照旧记他一笔。
+        // 历代表把摄理者也列出来（否则整段摄理会被误读成丢记录），但不占宗子序号。
         pClan.data.get(DataS.acting_chiefs, out string acting_raw, string.Empty);
         int shown = 0;
         int acting_shown = 0;
@@ -659,13 +453,6 @@ internal static class ClanHistoryTab
             // 「历代宗子」只剩始祖一条就会被误读成记录丢了（Q2）。摄理不占宗子序号、
             // 名字压暗、名前标「摄理」。摄理与合法宗子按年代混排（不重排时间线），
             // 所以提示语是「图例」而不是「以下」——它只解释标记，不划分段落。
-            bool acting = ActingChiefs.Contains(acting_raw, entry.id);
-            if (acting && acting_shown == 0)
-            {
-                ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_acting_note", "「摄理」＝摄政 · 不占宗子序号"),
-                    8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 16f);
-            }
-
             string name = entry.name;
             Actor actor = ClanLineageCanvas.Live(entry.id);
             if (actor != null) name = actor.getName();
@@ -673,6 +460,15 @@ internal static class ClanHistoryTab
 
             bool dead = actor == null;
             int start_year = Date.getYear(entry.timestamp_ago);
+            // 按「任期」认摄理：同一人后来合法继位的那一行不能再挂摄理标记；
+            // 旧档裸 id 没有任期信息，仍按整个人命中（工具类里做兼容）。
+            bool acting = ActingChiefs.Contains(acting_raw, entry.id, start_year);
+            if (acting && acting_shown == 0)
+            {
+                ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_acting_note", "「摄理」＝摄政 · 不占宗子序号"),
+                    8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 16f);
+            }
+
             int end_year = entry.timestamp_end > entry.timestamp_ago ? Date.getYear(entry.timestamp_end) : current_year;
 
             int generation = LookupGeneration(pClan, entry.id, actor);
@@ -722,7 +518,8 @@ internal static class ClanHistoryTab
             else shown++;
         }
 
-        // 整族只出过摄理者时表里一行也不该有：照旧给空态，别留一张只有表头的空表。
+        // 只有连摄理者都没有时才给空态；只出过摄理者的族仍要把那些行列出来，
+        // 否则「有记录」会被显示成「尚无宗子记录」。
         if (shown == 0 && acting_shown == 0)
         {
             ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"), 8,
@@ -748,9 +545,7 @@ internal static class ClanHistoryTab
         row.transform.SetParent(_list_column, false);
 
         RectTransform rect = row.GetComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0f, 1f);
-        rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 1f);
+        UiKit.AnchorTopLeft(rect);
         rect.sizeDelta = new Vector2(pWidth, 14f);
 
         LayoutElement row_layout = row.GetComponent<LayoutElement>();
@@ -813,9 +608,7 @@ internal static class ClanHistoryTab
         row.transform.SetParent(_list_column, false);
 
         RectTransform rect = row.GetComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0f, 1f);
-        rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 1f);
+        UiKit.AnchorTopLeft(rect);
         rect.sizeDelta = new Vector2(pWidth, ChiefRowHeight);
 
         Image background = row.GetComponent<Image>();
@@ -883,9 +676,7 @@ internal static class ClanHistoryTab
             typeof(RectTransform), typeof(Image));
         icon_object.transform.SetParent(pParent, false);
         RectTransform rect = icon_object.transform as RectTransform;
-        rect.anchorMin = new Vector2(0f, 1f);
-        rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 1f);
+        UiKit.AnchorTopLeft(rect);
         rect.anchoredPosition = new Vector2(pX, -pY);
         rect.sizeDelta = new Vector2(pSize, pSize);
 
@@ -955,6 +746,26 @@ internal static class ClanHistoryTab
         SelectedUnit.clear();
         SelectedUnit.select(actor, true);
         ScrollWindow.showWindow("unit");
+    }
+
+    /// <summary>
+    /// 宗谱统计用的后代图：与「世系图」页同源（始祖闭包），不读 clan.units 脏缓存。
+    /// 按 KinGraph.Revision 缓存：只有账本真变了才重建，切页签/重开窗口不重复扫。
+    /// </summary>
+    private static ClanLineageGraph CachedClanGraph(Clan pClan)
+    {
+        KinGraph archive = LineageLedger.Graph;
+        if (pClan == null || pClan.data == null || archive == null) return null;
+
+        long founder = pClan.data.founder_actor_id;
+        if (_graph_cache != null && _graph_cache_founder == founder &&
+            _graph_cache_revision == archive.Revision)
+            return _graph_cache;
+
+        _graph_cache = ClanLineageGraph.Build(archive, founder);
+        _graph_cache_founder = founder;
+        _graph_cache_revision = archive.Revision;
+        return _graph_cache;
     }
 
     internal static int GetFounderGeneration(Clan pClan)
@@ -1035,18 +846,38 @@ internal static class ClanHistoryTab
 
         if (_card_span != null)
         {
-            int count = pClan.units == null ? 0 : pClan.units.Count;
             int founderGeneration = GetFounderGeneration(pClan);
+            int count;
             int deepest = 0;
-            if (pClan.units != null)
+            ClanLineageGraph graph = CachedClanGraph(pClan);
+            if (graph != null && graph.nodes.Count > 0)
             {
-                foreach (Actor unit in pClan.units)
+                // 始祖闭包：与「世系图」页画的是同一批人，数字不会两套。
+                count = graph.nodes.Count;
+                foreach (KinNode node in graph.nodes.Values)
                 {
-                    if (unit == null || unit.data == null) continue;
+                    int generation = node.generation - founderGeneration + 1;
+                    if (generation > deepest) deepest = generation;
+                }
+            }
+            else
+            {
+                // 旧档没记始祖节点，取不到闭包：退回现役族人（与 PatriarchalSystem.CountMembers
+                // 同口径），既不用脏缓存，也不把一支有人的族写成「已记录 0 人」。
+                count = 0;
+                List<Actor> alive = World.world.units.units_only_alive;
+                for (int i = 0; i < alive.Count; i++)
+                {
+                    Actor unit = alive[i];
+                    if (unit == null || unit.data == null || unit.isRekt()) continue;
+                    if (unit.clan != pClan) continue;
+
+                    count++;
                     int generation = unit.data.generation - founderGeneration + 1;
                     if (generation > deepest) deepest = generation;
                 }
             }
+
             _card_span.text = string.Format(
                 ClanLineageCanvas.L("cn_lineage_card_summary", "已记录 {0} 人 · 传 {1} 世"),
                 count, Mathf.Max(1, deepest));

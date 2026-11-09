@@ -4,6 +4,7 @@ using System.Reflection;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.ui;
+using Chinese_Name.ui.kit;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
@@ -59,6 +60,11 @@ public class KingdomWindowLedgerPatch : IPatch
 
         try
         {
+            // 旧档/模组安装前已存在的国家：打开国家页时补一次被动观测（不伪造建国）。
+            Kingdom selected = SelectedMetas.selected_kingdom;
+            if (selected != null && selected.data != null)
+                LineageLedger.ObserveCountry(selected.getID(), selected.name);
+
             KingdomLineageTab.Ensure(kingdom_window);
         }
         catch (Exception e)
@@ -97,7 +103,7 @@ public class KingdomWindowLedgerPatch : IPatch
         {
             "传承纪略",             // pLocalize = false，直接当文字用
             "查看",
-            "#E8C87A",
+            UiPalette.GoldHex,
             MetaType.None,
             -1L,
             false,
@@ -141,7 +147,7 @@ public class KingdomWindowLedgerPatch : IPatch
         {
             "年号",
             era,
-            "#E8C87A",
+            UiPalette.GoldHex,
             MetaType.None,
             -1L,
             false,
@@ -182,7 +188,7 @@ public class KingdomWindowLedgerPatch : IPatch
         {
             "王位",
             value,
-            "#E8C87A",
+            UiPalette.GoldHex,
             MetaType.None,
             -1L,
             false,

@@ -429,7 +429,7 @@ namespace Chinese_Name.ui
             string sub = string.IsNullOrEmpty(clan) ? years : (string.IsNullOrEmpty(years) ? clan : clan + " · " + years);
 
             UiKit.TextAt(_fixed, name, UiPalette.TitleSize + 4, TextAnchor.MiddleLeft, UiPalette.Gold,
-                RailWidth + 2f, 0f, _width - RailWidth - 120f, 26f);
+                RailWidth + 2f, 0f, _width - RailWidth - 120f, 26f, UiFontRole.Title);
 
             if (sub.Length > 0)
             {
@@ -721,10 +721,10 @@ namespace Chinese_Name.ui
             ShowFocus(next, next == selected_id ? selected : ClanLineageCanvas.Live(next));
         }
 
+        /// <summary>取词统一走 UiKit.Localize；旧版没挡 null key，漏 key 会抛异常崩窗口。</summary>
         private static string L(string pKey, string pFallback)
         {
-            string text = LocalizedTextManager.getText(pKey);
-            return string.IsNullOrEmpty(text) || text == pKey ? pFallback : text;
+            return UiKit.Localize(pKey, pFallback);
         }
     }
 }

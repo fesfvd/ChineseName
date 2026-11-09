@@ -66,7 +66,8 @@ namespace Chinese_Name.ui
             Vector2 local;
             if (!LocalPoint(pEvent.position, pEvent.pressEventCamera, out local)) return;
 
-            content.anchoredPosition = _origin + (local - _start);
+            // 夹住谱面：旧版无条件跟指针，能把整张谱拖出视口、只剩空白且没有归位键。
+            content.anchoredPosition = Clamp(_origin + (local - _start));
             pEvent.eligibleForClick = false;
         }
 
@@ -81,8 +82,63 @@ namespace Chinese_Name.ui
         internal void ResetPan()
         {
             if (content == null) return;
-            content.anchoredPosition = Vector2.zero;
+            content.anchoredPosition = Clamp(Vector2.zero);
             _dragging = false;
+        }
+
+        /// <summary>
+        /// 把谱面平移夹在「内容还留在视口里」的范围内。
+        /// content 的矩形永远等于 viewport（卡片是绝对定位的，可以画到矩形外），
+        /// 所以不能拿 content.rect 算，要按子物体的实际包围盒：
+        /// 不满一屏的轴锁 0（维持顶部对齐的观感，也不许拖出空白）；
+        /// 超过一屏的轴只允许在「顶边/底边刚好贴住视口」之间移动。
+        /// </summary>
+        private Vector2 Clamp(Vector2 pPosition)
+        {
+            if (viewport == null || content == null) return pPosition;
+
+            float viewWidth = viewport.rect.width;
+            float viewHeight = viewport.rect.height;
+            if (viewWidth < 1f || viewHeight < 1f) return pPosition;
+
+            bool any = false;
+            float minX = 0f, maxX = 0f, minY = 0f, maxY = 0f;
+            for (int i = 0; i < content.childCount; i++)
+            {
+                RectTransform child = content.GetChild(i) as RectTransform;
+                if (child == null) continue;
+
+                // 卡片是中心锚点 + localScale（NodeScale）定位的：包围盒要按缩放后的
+                // 实际尺寸算，否则会多留一圈空白（80×104 的卡片缩到 0.78 才 62×81）。
+                Rect rect = child.rect;
+                Vector3 scale = child.localScale;
+                float left = child.anchoredPosition.x + rect.xMin * scale.x;
+                float right = child.anchoredPosition.x + rect.xMax * scale.x;
+                float bottom = child.anchoredPosition.y + rect.yMin * scale.y;
+                float top = child.anchoredPosition.y + rect.yMax * scale.y;
+                if (!any)
+                {
+                    minX = left;
+                    maxX = right;
+                    minY = bottom;
+                    maxY = top;
+                    any = true;
+                    continue;
+                }
+
+                if (left < minX) minX = left;
+                if (right > maxX) maxX = right;
+                if (bottom < minY) minY = bottom;
+                if (top > maxY) maxY = top;
+            }
+
+            if (!any) return Vector2.zero;
+
+            // 视口坐标：顶边 0、左边 0；向右、向下为正负各半（x∈[0,W]，y∈[-H,0]）。
+            // content 左上锚定，平移量就是 anchoredPosition。
+            float x = maxX - minX > viewWidth ? Mathf.Clamp(pPosition.x, viewWidth - maxX, -minX) : 0f;
+            float y = maxY - minY > viewHeight ? Mathf.Clamp(pPosition.y, -maxY, -viewHeight - minY) : 0f;
+            return new Vector2(x, y);
         }
 
         private bool LocalPoint(Vector2 pScreen, Camera pCamera, out Vector2 pPoint)

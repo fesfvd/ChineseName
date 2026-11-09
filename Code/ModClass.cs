@@ -39,6 +39,7 @@ namespace Chinese_Name
             WordLibraryManager.Instance.init();
             CN_NameGeneratorLibrary.Instance.init();
             LoadLocales();
+            Chinese_Name.ui.kit.UiFont.Prime();
             NameModeSettings.Initialize(GetConfig());
             CN_NameGeneratorLibrary.Instance.ApplyProfile(NameModeSettings.HumanWestern,
                                                            NameModeSettings.OtherSpeciesAssimilation);

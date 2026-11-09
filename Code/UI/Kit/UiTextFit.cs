@@ -27,6 +27,7 @@ namespace Chinese_Name.ui.kit
             for (int i = 0; i < pText.Length; i++)
             {
                 units += pText[i] < 0x80 ? AsciiWidth : 1f;
+                if (char.IsSurrogatePair(pText, i)) i++;
             }
 
             return units * pFontSize;
@@ -51,10 +52,12 @@ namespace Chinese_Name.ui.kit
             if (string.IsNullOrEmpty(pText)) return string.Empty;
             if (pWidth <= 0f || pFontSize <= 0f) return pText;
 
+            int minimumKeep = char.IsSurrogatePair(pText, 0) ? 2 : 1;
             int keep = pText.Length;
-            while (keep > 1 && Estimate(pText.Substring(0, keep) + EllipsisMark, pFontSize) > pWidth)
+            while (keep > minimumKeep && Estimate(pText.Substring(0, keep) + EllipsisMark, pFontSize) > pWidth)
             {
                 keep--;
+                if (keep > 0 && char.IsSurrogatePair(pText, keep - 1)) keep--;
             }
 
             if (keep >= pText.Length && Estimate(pText, pFontSize) <= pWidth) return pText;

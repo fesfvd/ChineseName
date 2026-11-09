@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -22,6 +23,16 @@ namespace Chinese_Name.ui.kit
 
         /// <summary>整窗距画布边缘：留 10 才是「全屏级」，但不至于顶到屏幕边。</summary>
         private const float Edge = 10f;
+
+        /// <summary>当前浮层集合；原版返回边界按实际显示层级关闭最上层。</summary>
+        private static readonly List<UiWindow> _open = new List<UiWindow>();
+
+        /// <summary>开启序号：越大越靠上（后开的窗盖住先开的）。</summary>
+        private static int _open_seq;
+
+        private int _open_order;
+        private bool _closing;
+        private static int _backFrame = -1;
 
         private RectTransform _frame;
         private Text _title;
@@ -48,7 +59,7 @@ namespace Chinese_Name.ui.kit
         internal float ContentWidth { get; private set; }
         internal float ContentHeight { get; private set; }
 
-        /// <summary>当前窗口相对 1180×880 设计稿的缩放系数；内饰按设计像素排版时乘它。</summary>
+        /// <summary>框根相对设计坐标的缩放系数；内容、字号和间距均不再乘它。</summary>
         internal float DesignScale { get; private set; }
 
         /// <summary>
@@ -57,17 +68,7 @@ namespace Chinese_Name.ui.kit
         /// </summary>
         internal static UiWindow Open(Transform pAnchor, string pTitle, UnityAction pOnClose)
         {
-            return Open(pAnchor, pTitle, pOnClose, 0f, 0f);
-        }
-
-        /// <summary>
-        /// 定尺窗：人物家谱这种「一张小谱」不该铺满屏幕，但壳、遮罩、标题牌仍要与其他浮层一致，
-        /// 所以复用同一个壳，只把框的尺寸收到 pWidth × pHeight（不超出画布）。
-        /// </summary>
-        internal static UiWindow OpenCard(Transform pAnchor, string pTitle, float pWidth, float pHeight,
-                                          UnityAction pOnClose)
-        {
-            return Open(pAnchor, pTitle, pOnClose, pWidth, pHeight);
+            return Open(pAnchor, pTitle, pOnClose, 0f, 0f, false);
         }
 
         /// <summary>
@@ -77,13 +78,11 @@ namespace Chinese_Name.ui.kit
         internal static UiWindow OpenCardDesign(Transform pAnchor, string pTitle, float pWidthDesign,
                                                 float pHeightDesign, UnityAction pOnClose)
         {
-            UiWindow window = Open(pAnchor, pTitle, pOnClose, pWidthDesign, pHeightDesign);
-            if (window != null) window._designUnits = true;
-            return window;
+            return Open(pAnchor, pTitle, pOnClose, pWidthDesign, pHeightDesign, true);
         }
 
         private static UiWindow Open(Transform pAnchor, string pTitle, UnityAction pOnClose,
-                                     float pWidth, float pHeight)
+                                     float pWidth, float pHeight, bool pDesignUnits)
         {
             if (pAnchor == null) return null;
             Canvas canvas = pAnchor.GetComponentInParent<Canvas>();
@@ -104,6 +103,9 @@ namespace Chinese_Name.ui.kit
             window._onClose = pOnClose;
             window._fixedWidth = pWidth;
             window._fixedHeight = pHeight;
+            window._designUnits = pDesignUnits;
+            window._open_order = ++_open_seq;
+            _open.Add(window);
             window.Build(pTitle);
             return window;
         }
@@ -116,10 +118,13 @@ namespace Chinese_Name.ui.kit
 
         internal void Close()
         {
+            if (_closing) return;
+            _closing = true;
             UnityAction callback = _onClose;
             _onClose = null;
+            gameObject.SetActive(false);
+            Destroy(gameObject);
             if (callback != null) callback();
-            if (this != null) Destroy(gameObject);
         }
 
         private void Build(string pTitle)
@@ -142,50 +147,14 @@ namespace Chinese_Name.ui.kit
             dismiss.transition = Selectable.Transition.None;
             dismiss.onClick.AddListener(delegate { Close(); });
 
-            // 等比系数按高度算：行高、字号都是纵向节奏，横着多出来的宽度留给列，不拉字。
-            float designScale = UiDesign.ScaleByHeight(Mathf.Max(220f, canvasHeight - Edge * 2f));
-
-            float frameWidth;
-            float frameHeight;
-            float availableWidth = Mathf.Max(240f, canvasWidth - Edge * 2f);
-            float availableHeight = Mathf.Max(220f, canvasHeight - Edge * 2f);
-            if (_designUnits)
-            {
-                // 设计单位定尺窗（人物家谱）：尺寸照 1180×880 的样稿给，整块窗等比缩放。
-                float fit = Mathf.Min(1f, Mathf.Min(availableWidth / Mathf.Max(1f, _fixedWidth),
-                                                   availableHeight / Mathf.Max(1f, _fixedHeight)));
-                designScale = Mathf.Clamp(designScale * fit, 0.35f, 2f);
-
-                // Q39：不管 fit 怎么算，框面最终都必须落在画布内。之前只夹了系数，
-                // 极端宽高比下 frame 仍可能比画布宽，最右一列（在位年数）被画到屏幕外。
-                frameWidth = Mathf.Min(availableWidth, Mathf.Max(240f, _fixedWidth * designScale));
-                frameHeight = Mathf.Min(availableHeight, Mathf.Max(220f, _fixedHeight * designScale));
-
-                // 框被画布夹小后，内容系数跟着收，保证 960 设计宽仍完整落在框内。
-                float widthScale = frameWidth / Mathf.Max(1f, _fixedWidth);
-                float heightScale = frameHeight / Mathf.Max(1f, _fixedHeight);
-                designScale = Mathf.Clamp(Mathf.Min(designScale, Mathf.Min(widthScale, heightScale)),
-                    0.35f, 2f);
-                frameWidth = Mathf.Max(240f, _fixedWidth * designScale);
-                frameHeight = Mathf.Max(220f, _fixedHeight * designScale);
-            }
-            else if (_fixedWidth > 0f || _fixedHeight > 0f)
-            {
-                // 定尺窗（屏幕单位）：尺寸由内容算，只夹在画布内。
-                frameWidth = availableWidth;
-                frameHeight = availableHeight;
-                if (_fixedWidth > 0f) frameWidth = Mathf.Min(frameWidth, Mathf.Max(240f, _fixedWidth));
-                if (_fixedHeight > 0f) frameHeight = Mathf.Min(frameHeight, Mathf.Max(220f, _fixedHeight));
-                designScale = UiDesign.ScaleByHeight(frameHeight);
-            }
-            else
-            {
-                // 整屏浮层：铺满画布（用户 2026-11-06 要求）。
-                // 上一版收成 1180:880 留黑边，世系图那种大谱被压成一小块，还不如铺满。
-                frameWidth = availableWidth;
-                frameHeight = availableHeight;
-            }
-
+            // 框、标题和内容使用同一设计坐标；只在框根缩放一次。
+            float availableWidth = Mathf.Max(1f, canvasWidth - Edge * 2f);
+            float availableHeight = Mathf.Max(1f, canvasHeight - Edge * 2f);
+            float designScale = UiDesign.ScaleByHeight(availableHeight);
+            float frameWidth = _designUnits ? _fixedWidth : Mathf.Max(240f, availableWidth / designScale);
+            float frameHeight = _designUnits ? _fixedHeight : Mathf.Max(220f, availableHeight / designScale);
+            designScale = Mathf.Min(designScale, Mathf.Min(availableWidth / frameWidth,
+                availableHeight / frameHeight));
             DesignScale = designScale;
 
             GameObject frame = new GameObject("cn_window_frame", typeof(RectTransform));
@@ -195,6 +164,7 @@ namespace Chinese_Name.ui.kit
             _frame.pivot = new Vector2(0.5f, 0.5f);
             _frame.anchoredPosition = Vector2.zero;
             _frame.sizeDelta = new Vector2(frameWidth, frameHeight);
+            _frame.localScale = new Vector3(designScale, designScale, 1f);
 
             Image frameImage = frame.AddComponent<Image>();
             bool chrome = false;
@@ -227,33 +197,14 @@ namespace Chinese_Name.ui.kit
             AddPaper(_frame, frameWidth, frameHeight);
             if (!chrome) AddFrameRules(_frame, frameWidth, frameHeight);
 
-            // 整屏浮层把内容区换成「设计空间」：尺寸除以系数、子树整体乘系数。
-            // 这样窗里的 9 号字、17 高的行、80 宽的卡片都按 1180×880 那份样稿的比例出现，
-            // 屏幕再大也只是等比放大，不会出现「框很大、字很小、卡片挤成一排」。
-            // 定尺窗（人物家谱）仍按屏幕单位排版：它的尺寸本来是内容算出来的，不该被放大。
-            bool designSpace = (_designUnits || (_fixedWidth <= 0f && _fixedHeight <= 0f)) && designScale > 0.01f;
             float contentWidth = frameWidth - Margin * 2f;
             float contentHeight = frameHeight - TitleHeight - Margin;
-            if (designSpace)
-            {
-                if (_designUnits)
-                {
-                    // 定尺窗的内容区仍是设计单位：边距与标题条是屏幕像素，换成设计单位要除以系数。
-                    contentWidth = _fixedWidth - Margin * 2f / designScale;
-                    contentHeight = _fixedHeight - (TitleHeight + Margin) / designScale;
-                }
-                else
-                {
-                    contentWidth /= designScale;
-                    contentHeight /= designScale;
-                }
-            }
 
             ContentWidth = contentWidth;
             ContentHeight = contentHeight;
 
             // 标题牌：黑漆小匾 + 金发丝线，压在框顶正中。不用朱印（用户明确不要印）。
-            float plateWidth = Mathf.Min(UiDesign.Px(designScale, 380f), frameWidth - 150f);
+            float plateWidth = Mathf.Max(22f, Mathf.Min(380f, frameWidth - 150f));
             float plateX = (frameWidth - plateWidth) * 0.5f;
             GameObject plate = new GameObject("cn_window_plate", typeof(RectTransform), typeof(Image));
             plate.transform.SetParent(frame.transform, false);
@@ -269,8 +220,8 @@ namespace Chinese_Name.ui.kit
             UiKit.Hairline(plate.transform, 0f, 21f, plateWidth, UiPalette.Rule);
 
             _title = UiKit.AnchoredText(plate.transform, pTitle,
-                UiDesign.FontSize(designScale, UiPalette.TitleSize + 2), TextAnchor.MiddleCenter,
-                UiPalette.Gold, 4f, 0f, plateWidth - 8f, 22f);
+                UiPalette.TitleSize + 2, TextAnchor.MiddleCenter,
+                UiPalette.Gold, 4f, 0f, plateWidth - 8f, 22f, UiFontRole.Title);
             _title.raycastTarget = false;
 
             // 关闭键放在标题牌右侧，压住框沿：与内容区不重叠，也不再和工具区的「搜索」抢位置（D29 教训）。
@@ -285,7 +236,7 @@ namespace Chinese_Name.ui.kit
             content.transform.SetParent(frame.transform, false);
             Content = content.transform as RectTransform;
             UiKit.TopLeft(Content, Margin, TitleHeight, contentWidth, contentHeight);
-            if (designSpace) Content.localScale = new Vector3(designScale, designScale, 1f);
+            // 调用方直接使用 ContentWidth/Height，不再乘缩放系数。
             if (closeButton != null) closeButton.transform.SetAsLastSibling();
         }
 
@@ -361,7 +312,53 @@ namespace Chinese_Name.ui.kit
 
             // 原版窗口被切走时一并收起，避免浮层悬空。
             if (_owner != null && !_owner.gameObject.activeInHierarchy) Close();
-            else if (Input.GetKeyDown(KeyCode.Escape)) Close();
+            // Esc/返回由原版导航边界统一分派，不能再独立轮询同一次按键。
+        }
+
+        // 屏幕/UI 缩放变化时保留逻辑布局、滚动与焦点，仅重算根缩放；重开整屏窗再取新宽高比。
+        private void OnRectTransformDimensionsChange()
+        {
+            if (_frame == null) return;
+            RectTransform host = transform as RectTransform;
+            float width = Mathf.Max(1f, host.rect.width - Edge * 2f);
+            float height = Mathf.Max(1f, host.rect.height - Edge * 2f);
+            DesignScale = Mathf.Min(UiDesign.ScaleByHeight(height),
+                Mathf.Min(width / _frame.rect.width, height / _frame.rect.height));
+            _frame.localScale = new Vector3(DesignScale, DesignScale, 1f);
+            UiDrag drag = _frame.GetComponentInChildren<UiDrag>();
+            if (drag != null) drag.ClampToArea();
+        }
+
+        internal static bool TryCloseTopmost()
+        {
+            if (_backFrame == Time.frameCount) return true;
+            UiWindow top = Topmost();
+            if (top == null) return false;
+            _backFrame = Time.frameCount;
+            top.Close();
+            return true;
+        }
+
+        private bool IsTopmost() { return Topmost() == this; }
+
+        private static UiWindow Topmost()
+        {
+            UiWindow top = null;
+            foreach (UiWindow other in _open)
+            {
+                if (other == null || other._closing || !other.isActiveAndEnabled) continue;
+                if (top == null || (other._canvas == top._canvas
+                    ? other.transform.GetSiblingIndex() > top.transform.GetSiblingIndex()
+                    : other._canvas.sortingOrder > top._canvas.sortingOrder ||
+                      (other._canvas.sortingOrder == top._canvas.sortingOrder && other._open_order > top._open_order)))
+                    top = other;
+            }
+            return top;
+        }
+
+        private void OnDestroy()
+        {
+            _open.Remove(this);
         }
     }
 }

@@ -103,7 +103,7 @@ internal static class UiTabs
             : pButton.transform.Find("cn_tab_label").GetComponent<Text>();
         if (label != null)
         {
-            if (label.font == null) label.font = LocalizedTextManager.current_font;
+            UiFont.Bind(label, UiFontRole.Body);
             label.color = pActive ? UiPalette.Gold : UiPalette.Muted;
         }
 

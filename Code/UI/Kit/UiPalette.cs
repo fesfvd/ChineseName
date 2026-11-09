@@ -14,6 +14,9 @@ internal static class UiPalette
 {
     // ---------------------------------------------------------------- 色
 
+    /// <summary>透明：只用于「这一行不画底」的列表空行，不拿它当遮罩或填充。</summary>
+    internal static readonly Color Transparent = new Color(0f, 0f, 0f, 0f);
+
     /// <summary>正文米白。</summary>
     internal static readonly Color Text = new Color(0.96f, 0.93f, 0.84f, 1f);
 
@@ -22,6 +25,12 @@ internal static class UiPalette
 
     /// <summary>名号、选中标签、重点。只做文字色，不做底色。</summary>
     internal static readonly Color Gold = new Color(1f, 0.79f, 0.36f, 1f);
+
+    /// <summary>
+    /// 金色十六进制：原版 KeyValueField 的 value_color 只吃字符串（反射调用），
+    /// 补丁加统计行时从这里取，别再在调用处写裸字面量。
+    /// </summary>
+    internal const string GoldHex = "#E8C87A";
 
     /// <summary>普通分隔线。</summary>
     internal static readonly Color Line = new Color(1f, 1f, 1f, 0.20f);
@@ -94,49 +103,30 @@ internal static class UiPalette
     /// <summary>T4：注、脚标、折叠提示。</summary>
     internal const int NoteSize = 7;
 
+    /// <summary>设计空间阅读档（880 高母本）；原生页签仍使用上方原生字号。</summary>
+    internal const int ReaderTitleSize = 26;
+    internal const int ReaderBodySize = 18;
+    internal const int ReaderDetailSize = 16;
+    internal const int ReaderNoteSize = 14;
+    internal const float ReaderLineSpacing = 1.5f;
+
     // ---------------------------------------------------------------- 行高
 
-    internal const float TitleLine = 20f;
-    internal const float BodyLine = 16f;
     internal const float DetailLine = 14f;
-    internal const float NoteLine = 12f;
-
-    /// <summary>单行行高：列头、页脚、工具条按钮。</summary>
-    internal const float SingleLine = 22f;
-
-    /// <summary>两行行高：主文 + 次文（传承核查页）。</summary>
-    internal const float RowHeight = 30f;
 
     /// <summary>宗子行高：一行姓名与代际，第二行年份。</summary>
     internal const float ListRowHeight = 28f;
 
     // ---------------------------------------------------------------- 间距
 
-    /// <summary>面板内边距：内容距窗口框内缘。</summary>
-    internal const float PanelPadding = 8f;
-
-    /// <summary>区块间距：页签行与列表之间。</summary>
-    internal const float BlockGap = 4f;
-
-    /// <summary>行内左右缩进。</summary>
-    internal const float RowInset = 8f;
-
-    /// <summary>行首图标槽：姓名一律从这里起排，左缘才齐。</summary>
-    internal const float IconSlot = 20f;
-
-    /// <summary>图标尺寸，槽内居中。</summary>
-    internal const float IconSize = 14f;
-
-    /// <summary>定位键：22×22 的透明命中区。</summary>
-    internal const float LocateSize = 22f;
+    // 行首图标槽、图标尺寸、定位键大小已按页内版式落地：各页的列宽与图标槽必须一起改，
+    // 抽到公共层反而多一道「改了两处才对得上」的隐患（2026-11-08 审查：删零引用死令牌）。
+    // 需要画布/字号时仍从本文件取。
 
     /// <summary>发丝线高度。</summary>
     internal const float LineHeight = 1f;
 
     // ---------------------------------------------------------------- 控件
-
-    /// <summary>漆底键 / 页签的高度。</summary>
-    internal const float PlateHeight = 20f;
 
     internal const float TabWidth = 66f;
     internal const float TabHeight = 22f;
@@ -144,9 +134,6 @@ internal static class UiPalette
 
     /// <summary>页签行整体高度：页签 22 + 上下各 2，给触屏留一点余量。</summary>
     internal const float TabRowHeight = 26f;
-
-    /// <summary>最小命中区。</summary>
-    internal const float HitSize = 22f;
 
     // ---------------------------------------------------------------- 反馈
 

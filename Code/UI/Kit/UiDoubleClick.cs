@@ -11,7 +11,7 @@ namespace Chinese_Name.ui.kit
     /// 为什么单击要延迟：本纪的单击会展开/收起整卷并重建行，第一次点击立刻重建，
     /// 第二次就点不到同一个物体了（与 ClanLineageCanvas 的 0.28 秒延迟同一取舍）。
     /// </summary>
-    internal sealed class UiDoubleClick : MonoBehaviour, IPointerClickHandler
+    internal sealed class UiDoubleClick : MonoBehaviour, IPointerDownHandler, IPointerClickHandler
     {
         private const float DoubleClickWindow = 0.3f;
 
@@ -30,6 +30,10 @@ namespace Chinese_Name.ui.kit
             handler._double = pDouble;
             handler._pending = false;
         }
+
+        // UGUI 必须让按下和点击命中同一个物体；否则外层 Button 会夺走 pointerPress。
+        // 不实现拖动接口，ScrollRect 仍接管拖动并取消本次点击。
+        public void OnPointerDown(PointerEventData pEvent) { }
 
         public void OnPointerClick(PointerEventData pEvent)
         {

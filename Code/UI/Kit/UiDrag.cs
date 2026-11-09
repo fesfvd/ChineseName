@@ -9,15 +9,14 @@ namespace Chinese_Name.ui.kit
     ///
     /// UGUI 没有内置拖动：拖拽事件只发给「自己实现了 IDragHandler、并且挂了可射线 Graphic」的物体，
     /// 所以由标题牌接事件，再去搬框的 anchoredPosition。框在画布中心锚定，搬的是相对位移。
-    /// 位移用「像素差 ÷ canvas.scaleFactor」换算，刘海屏/不同分辨率下手感一致。
+    /// 指针在目标父级坐标里求差，同时适配画布缩放与事件相机。
     /// </summary>
     internal sealed class UiDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
         /// <summary>拖到边上时至少留这么多（参考单位）在画布内，免得窗被推到屏幕外找不回来。</summary>
-        private const float KeepVisible = 96f;
+        private const float KeepVisible = 22f;
 
         private RectTransform _target;
-        private Canvas _canvas;
         private Vector2 _pointer;
         private bool _dragging;
 
@@ -32,7 +31,6 @@ namespace Chinese_Name.ui.kit
             UiDrag drag = pHandle.gameObject.GetComponent<UiDrag>();
             if (drag == null) drag = pHandle.gameObject.AddComponent<UiDrag>();
             drag._target = pTarget;
-            drag._canvas = pTarget.GetComponentInParent<Canvas>();
             drag._pointer = Vector2.zero;
             drag._dragging = false;
         }
@@ -42,28 +40,38 @@ namespace Chinese_Name.ui.kit
             if (_target == null) return;
             _dragging = true;
             _pointer = eventData.position;
-            _target.SetAsLastSibling();
+            _target.parent.SetAsLastSibling();
         }
 
         public void OnDrag(PointerEventData eventData)
         {
             if (!_dragging || _target == null) return;
 
-            float scale = _canvas != null && _canvas.scaleFactor > 0.01f ? _canvas.scaleFactor : 1f;
-            Vector2 delta = (eventData.position - _pointer) / scale;
-            _pointer = eventData.position;
-
-            Vector2 next = _target.anchoredPosition + delta;
             RectTransform area = _target.parent as RectTransform;
-            if (area != null)
-            {
-                float limitX = Mathf.Max(0f, (area.rect.width + _target.rect.width) * 0.5f - KeepVisible);
-                float limitY = Mathf.Max(0f, (area.rect.height + _target.rect.height) * 0.5f - KeepVisible);
-                next.x = Mathf.Clamp(next.x, -limitX, limitX);
-                next.y = Mathf.Clamp(next.y, -limitY, limitY);
-            }
+            Vector2 previous, current;
+            if (area == null || !RectTransformUtility.ScreenPointToLocalPointInRectangle(area, _pointer,
+                    eventData.pressEventCamera, out previous) ||
+                !RectTransformUtility.ScreenPointToLocalPointInRectangle(area, eventData.position,
+                    eventData.pressEventCamera, out current)) return;
+            _pointer = eventData.position;
+            _target.anchoredPosition += current - previous;
+            ClampToArea();
+        }
 
-            _target.anchoredPosition = next;
+        internal void ClampToArea()
+        {
+            if (_target == null) return;
+            RectTransform area = _target.parent as RectTransform;
+            if (area == null) return;
+            // 把手必须完整留在纵向范围，横向至少保留一个可点区域。只夹框边会丢失把手。
+            Bounds handle = RectTransformUtility.CalculateRelativeRectTransformBounds(area, transform);
+            float visible = Mathf.Min(KeepVisible * _target.localScale.x, handle.size.x, area.rect.width);
+            Vector2 shift = Vector2.zero;
+            if (handle.max.x < area.rect.xMin + visible) shift.x = area.rect.xMin + visible - handle.max.x;
+            else if (handle.min.x > area.rect.xMax - visible) shift.x = area.rect.xMax - visible - handle.min.x;
+            if (handle.min.y < area.rect.yMin) shift.y = area.rect.yMin - handle.min.y;
+            else if (handle.max.y > area.rect.yMax) shift.y = area.rect.yMax - handle.max.y;
+            _target.anchoredPosition += shift;
         }
 
         public void OnEndDrag(PointerEventData eventData)

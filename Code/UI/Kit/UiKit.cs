@@ -82,13 +82,14 @@ internal static class UiKit
     /// 所以每次 Refresh 都要补挂一次，否则整块字一直空白（D35 教训）。
     /// </summary>
     internal static Text Label(Transform pParent, string pText, int pSize, TextAnchor pAnchor,
-                               Color? pColor = null, float pWidth = 0f, float pHeight = UiPalette.DetailLine)
+                               Color? pColor = null, float pWidth = 0f, float pHeight = UiPalette.DetailLine,
+                               UiFontRole pRole = UiFontRole.Body)
     {
         GameObject go = new GameObject("cn_label", typeof(RectTransform), typeof(Text));
         go.transform.SetParent(pParent, false);
 
         Text label = go.GetComponent<Text>();
-        label.font = LocalizedTextManager.current_font;
+        UiFont.Bind(label, pRole);
         label.fontSize = pSize;
         label.color = pColor ?? UiPalette.Text;
         label.alignment = pAnchor;
@@ -113,9 +114,10 @@ internal static class UiKit
     /// 不会因为某列写长了就压到旁边一列上。
     /// </summary>
     internal static Text AnchoredText(Transform pParent, string pText, int pSize, TextAnchor pAnchor,
-                                      Color pColor, float pX, float pY, float pWidth, float pHeight)
+                                      Color pColor, float pX, float pY, float pWidth, float pHeight,
+                                      UiFontRole pRole = UiFontRole.Body)
     {
-        Text label = Label(pParent, pText, pSize, pAnchor, pColor, pWidth, pHeight);
+        Text label = Label(pParent, pText, pSize, pAnchor, pColor, pWidth, pHeight, pRole);
 
         RectTransform rect = label.rectTransform;
         AnchorTopLeft(rect);
@@ -163,8 +165,20 @@ internal static class UiKit
 
         for (int i = pParent.childCount - 1; i >= 0; i--)
         {
-            Object.Destroy(pParent.GetChild(i).gameObject);
+            GameObject child = pParent.GetChild(i).gameObject;
+            child.SetActive(false);
+            Object.Destroy(child);
         }
+    }
+
+    /// <summary>
+    /// 刷新根下显式绑定的模组文本字体。窗口可先于字体就绪，建完行后补刷（D35）；
+    /// 未绑定的原生 Text 保留原版字体。
+    /// </summary>
+    internal static void ApplyFont(Transform pRoot)
+    {
+        // 按绑定的正文/标题角色取字体（bundle → 系统宋体/楷体 → 游戏字体）。
+        UiFont.Apply(pRoot);
     }
 
     /// <summary>锚点与 pivot 都压到左上：之后只需给 anchoredPosition 与 sizeDelta。</summary>
@@ -209,9 +223,23 @@ internal static class UiKit
     /// 家谱的卡名、生卒就是这么整行飘到卡上方的。新页面一律用这一个。
     /// </summary>
     internal static Text TextAt(Transform pParent, string pText, int pSize, TextAnchor pAnchor,
-                                Color pColor, float pX, float pY, float pWidth, float pHeight)
+                                Color pColor, float pX, float pY, float pWidth, float pHeight,
+                                UiFontRole pRole = UiFontRole.Body)
     {
-        return AnchoredText(pParent, pText, pSize, pAnchor, pColor, pX, -pY, pWidth, pHeight);
+        return AnchoredText(pParent, pText, pSize, pAnchor, pColor, pX, -pY, pWidth, pHeight, pRole);
+    }
+
+    /// <summary>
+    /// 取本地化文本，缺键时用调用方给的中文兜底。
+    /// 各页面原有五份复制的 L()，其中三份没挡 null key：LocalizedTextManager.getText(null)
+    /// 会拿 null 去查字典直接抛 ArgumentNullException，复制粘贴漏一个 key 就崩窗口。
+    /// 这里统一挡空 key，判定与旧版一致（空串或原样返还 key 都算缺键），可见文案不变。
+    /// </summary>
+    internal static string Localize(string pKey, string pFallback)
+    {
+        if (string.IsNullOrEmpty(pKey)) return pFallback;
+        string text = LocalizedTextManager.getText(pKey);
+        return string.IsNullOrEmpty(text) || text == pKey ? pFallback : text;
     }
 
     /// <summary>原版的年份写法：1–13 年。</summary>

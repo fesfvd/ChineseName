@@ -124,8 +124,16 @@ public sealed class ModGuideEntry : IPatch
                     : "未找到介绍页：" + path + "\n请检查模组目录下的「" + PageFolder + "」是否完整。");
                 return;
             }
-            // file:// 下中文与空格必须走 AbsoluteUri 转义，否则浏览器拿到的是残缺路径。
-            Application.OpenURL(new Uri(path).AbsoluteUri);
+            // 不走 Application.OpenURL：file:/// 加百分号编码的中文路径在 Windows Shell 下会静默失败，
+            // 无返回值、不抛异常，日志里什么都看不到。改把原生路径交给 ShellExecute，
+            // 由 .html 文件关联决定打开程序。不用 using System.Diagnostics：会与 UnityEngine.Debug 撞 CS0104。
+            var start = new System.Diagnostics.ProcessStartInfo(path)
+            {
+                UseShellExecute = true
+            };
+            System.Diagnostics.Process.Start(start);
+            // 系统是否真的弹出了浏览器，代码判断不了；至少把「已请求」与路径留痕，便于区分。
+            Debug.Log("[CN_ModGuide] 已请求打开介绍页：" + path);
         }
         catch (Exception error)
         {

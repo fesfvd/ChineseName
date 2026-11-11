@@ -29,8 +29,8 @@ internal static class ExtinctionFinder
         HashSet<long> spouses = CollectSpouses(pKingdom, pPrevious, pPreviousId);
         List<long> cityIds = CollectCityCandidateIds(pKingdom, spouses, pPreviousId);
 
-        // D62：城主摄政也要先挑合于法度性别的人。男系国里若有男性城主，就绝不让女性摄政；
-        // 一个男性城主都没有（或法度平权/母系）时保持原列表，国家不能因为性别门而无人接。
+        // D62：城主摄政也要合于法度性别。男系国里没有男性城主时就是没有继承人，
+        // 不许拿女性城主填空；平权/母系照各自方向收窄。收窄为空时下面的搜索自然返回 null。
         cityIds = PreferLawfulSex(cityIds, pKingdom, pGender);
 
         LineageExtinctionSearch search = new LineageExtinctionSearch(GenealogyArchive.Graph);
@@ -91,7 +91,9 @@ internal static class ExtinctionFinder
     }
 
     /// <summary>
-    /// 按法度性别收窄城主名单；收窄后会空就原样返回（宁可让异性临时执政，也不让国家无人）。
+    /// 按法度性别收窄城主名单；收窄后为空就返回空。
+    /// 父系国里连一个合法男性城主都没有时，宁可不立君（交内核走裂国/空位），
+    /// 也不让女性以城主身份即位——城主摄政同样是王位，不属于「非继承」的例外。
     /// </summary>
     private static List<long> PreferLawfulSex(List<long> pIds, Kingdom pKingdom, GenderLaw pGender)
     {
@@ -109,7 +111,7 @@ internal static class ExtinctionFinder
             }
         }
 
-        return lawful.Count > 0 ? lawful : pIds;
+        return lawful;
     }
 
     private static List<long> CollectCityCandidateIds(Kingdom pKingdom, HashSet<long> pSpouses,

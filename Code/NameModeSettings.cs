@@ -1,3 +1,4 @@
+using System;
 using Chinese_Name.constants;
 using NeoModLoader.api;
 
@@ -5,76 +6,133 @@ namespace Chinese_Name;
 
 public static class NameModeSettings
 {
-    internal static bool HumanWestern { get; private set; }
-    internal static bool OtherSpeciesAssimilation { get; private set; }
-    internal static bool RealisticWordLibraries { get; private set; }
-
-    internal static void Initialize(ModConfig config)
+    private const string SchemaVersion = "1";
+    private static readonly string[] Races = { "human", "elf", "orc", "dwarf" };
+    private static readonly string[] Keys =
     {
-        if (config == null) return;
-        HumanWestern = ReadSwitch(config, "name_mode.human_western", false);
-        OtherSpeciesAssimilation = ReadSwitch(config, "name_mode.other_species_assimilation", false);
-        RealisticWordLibraries = ReadSwitch(config, "name_mode.word_style_realistic", true);
-        LineageRules.CHRONICLE_TAKEOVER = ReadSwitch(config, "chronicle.takeover", true);
-        ApplyWordStyle();
+        DataS.name_style_human, DataS.name_style_elf, DataS.name_style_orc, DataS.name_style_dwarf
+    };
+    private static readonly string[] Groups = { "命名模式", "词库风格", "编年与史官", "Modset" };
+    private static readonly string[] Styles = { "realistic", "realistic", "realistic", "realistic" };
+    private static ModConfig _config;
+
+    /// <summary>仅供缓存失效使用；持久迁移版本在 DataS.name_style_schema。</summary>
+    public static int Version { get; private set; }
+
+    public static void Initialize()
+    {
+        Initialize(ModClass.Instance.GetConfig());
     }
 
-    public static void SetHumanWestern(bool value)
+    /// <summary>NML 已合并默认 schema 后、命名 catalog 加载前调用；不触发运行适配器。</summary>
+    public static void Initialize(ModConfig config)
     {
-        HumanWestern = value;
-        ApplyProfile();
+        if (config == null) throw new ArgumentNullException(nameof(config));
+        _config = config;
+        bool changed = false;
+        bool migrated = false;
+        ModConfigItem schema = Find(DataS.name_style_group, DataS.name_style_schema);
+        bool needsMigration = schema == null || schema.TextVal != SchemaVersion;
+        bool western = ReadSwitch(DataS.name_legacy_human, false);
+        bool assimilation = ReadSwitch(DataS.name_legacy_assimilation, false);
+        bool realistic = ReadSwitch(DataS.name_legacy_realistic, true);
+        for (int i = 0; i < Races.Length; i++)
+        {
+            ModConfigItem item = Find(DataS.name_style_group, Keys[i]);
+            string value = item == null ? null : item.TextVal;
+            if (!IsValid(Races[i], value))
+            {
+                // 只有未迁移的空哨兵读取旧值；已迁移后的非法值回到本族默认。
+                value = needsMigration && string.IsNullOrEmpty(value)
+                    ? (i == 0 ? (western ? "fantasy" : realistic ? "realistic" : "oriental_fantasy")
+                              : assimilation ? "sinicized" : realistic ? "realistic" : "fantasy")
+                    : "realistic";
+                Store(Keys[i], value);
+                migrated = true;
+            }
+            changed |= Styles[i] != value;
+            Styles[i] = value;
+        }
+        if (needsMigration)
+        {
+            Store(DataS.name_style_schema, SchemaVersion);
+            migrated = true;
+        }
+        LineageRules.CHRONICLE_TAKEOVER = ReadSwitch(DataS.chronicle_takeover_config, true);
+        if (migrated) _config.Save();
+        if (changed) Version++;
     }
 
-    public static void SetOtherSpeciesAssimilation(bool value)
+    public static string GetStyle(string race)
     {
-        OtherSpeciesAssimilation = value;
-        ApplyProfile();
+        int index = Array.IndexOf(Races, race);
+        return index < 0 ? null : Styles[index];
     }
 
-    public static void SetRealisticWordLibraries(bool value)
+    public static void SetStyle(string race, string style)
     {
-        RealisticWordLibraries = value;
-        ApplyWordStyle();
+        int index = Array.IndexOf(Races, race);
+        if (index < 0) throw new ArgumentException("Unknown naming race", nameof(race));
+        if (!IsValid(race, style)) throw new ArgumentException("Invalid style for naming race", nameof(style));
+        if (_config == null) throw new InvalidOperationException("NameModeSettings is not initialized");
+        if (Styles[index] == style) return;
+        string previous = Styles[index];
+        Store(Keys[index], style);
+        try { _config.Save(); }
+        catch
+        {
+            Store(Keys[index], previous);
+            throw;
+        }
+        Styles[index] = style;
+        Version++;
+        NameStyleRuntime.ApplySettings();
     }
 
-    /// <summary>
-    /// 历史播报文言开关。只影响显示：新播报与重开历史窗时走 ChronicleFeed.Render；
-    /// 已经显示过的旧行不会回头改写（HistoryHud 重排旧播报时仍按原版文本）。
-    /// </summary>
+    internal static bool Owns(ModConfig config) { return ReferenceEquals(_config, config); }
+
+    private static bool IsValid(string race, string style)
+    {
+        return style == "realistic" || style == "fantasy" ||
+               style == (race == "human" ? "oriental_fantasy" : "sinicized");
+    }
+
+    private static ModConfigItem Find(string group, string id)
+    {
+        try
+        {
+            ModConfigItem item;
+            return _config[group].TryGetValue(id, out item) ? item : null;
+        }
+        catch (System.Collections.Generic.KeyNotFoundException) { return null; }
+    }
+
+    private static void Store(string key, string value)
+    {
+        ModConfigItem item = Find(DataS.name_style_group, key);
+        if (item == null)
+            _config.AddConfigItem(DataS.name_style_group, key, ConfigItemType.TEXT, value, pSkipCallback: true);
+        else
+            item.SetValue(value, pSkipCallback: true);
+    }
+
+    private static bool ReadSwitch(string id, bool fallback)
+    {
+        foreach (string group in Groups)
+        {
+            ModConfigItem item = Find(group, id);
+            if (item != null) return item.BoolVal;
+        }
+        return fallback;
+    }
+
+    // 保留旧配置回调签名；NML 在 OnModLoad 前 ApplyCallbacks，旧值只由显式迁移读取。
+    public static void SetHumanWestern(bool value) { }
+    public static void SetOtherSpeciesAssimilation(bool value) { }
+    public static void SetRealisticWordLibraries(bool value) { }
+
     public static void SetChronicleTakeover(bool value)
     {
         LineageRules.CHRONICLE_TAKEOVER = value;
-    }
-
-    private static void ApplyProfile()
-    {
-        CN_NameGeneratorLibrary.Instance.ApplyProfile(HumanWestern, OtherSpeciesAssimilation);
-    }
-
-    /// <summary>写实开关只影响取词层，不需要重载生成器；切换后新生成的名称立刻换词表。</summary>
-    private static void ApplyWordStyle()
-    {
-        WordLibraryManager.SetStyleTag(RealisticWordLibraries ? WordLibraryManager.StyleRealistic : WordLibraryManager.StyleBase);
-    }
-
-    /// <summary>设置面板的分组名即 default_config.json 的顶层键；读取时按序探测，兼容旧版单一 "Modset" 分组。</summary>
-    private static readonly string[] SwitchGroupNames = { "命名模式", "词库风格", "编年与史官", "Modset" };
-
-    /// <summary>读取开关；旧存档/旧配置文件里没有该项时用代码默认值，不让缺键变成异常。</summary>
-    private static bool ReadSwitch(ModConfig pConfig, string pId, bool pDefault)
-    {
-        foreach (string groupName in SwitchGroupNames)
-        {
-            try
-            {
-                return pConfig[groupName][pId].BoolVal;
-            }
-            catch (System.Exception)
-            {
-                // 分组不存在或该分组里没有这一项，继续探测下一个分组。
-            }
-        }
-
-        return pDefault;
     }
 }

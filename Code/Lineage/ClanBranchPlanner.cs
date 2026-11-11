@@ -20,7 +20,7 @@ namespace Chinese_Name.lineage
         }
 
         public static Plan Build(IReadOnlyList<long> pOrderedDescendants, int pCurrentMembers,
-            int pMaxMembers)
+            int pMaxMembers, System.Func<long, bool> pEligible = null)
         {
             var plan = new Plan();
             plan.Move = new List<long>();
@@ -33,7 +33,7 @@ namespace Chinese_Name.lineage
             for (int i = 0; i < pOrderedDescendants.Count; i++)
             {
                 long id = pOrderedDescendants[i];
-                if (id <= 0L) continue;
+                if (id <= 0L || (pEligible != null && !pEligible(id))) continue;
 
                 if (pMaxMembers > 0 && total >= pMaxMembers)
                 {

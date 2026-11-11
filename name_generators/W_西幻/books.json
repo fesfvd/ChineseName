@@ -3,10 +3,6 @@
     "id": "book_name_love_story",
     "templates": [
       {
-        "format": "{修仙}",
-        "weight": 4
-      },
-      {
         "format": "$author$<love_story作者后缀>",
         "weight": 1.5
       },

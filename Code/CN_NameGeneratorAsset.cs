@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.naming;
 using Newtonsoft.Json;
 using Random = UnityEngine.Random;
 
@@ -69,14 +70,19 @@ public class CN_NameGeneratorAsset : Asset
     /// <remarks>你也可以override这个方法, 然后用单个提交的方式:Submit, 来提交派生的<see cref="CN_NameGeneratorAsset"/></remarks>
     public virtual string GenerateName(Dictionary<string, string> pParameters)
     {
+        return GenerateName(pParameters, null);
+    }
+
+    internal string GenerateName(Dictionary<string, string> pParameters, NameContext context)
+    {
         ClearTemplateGetter();
         int max_try = 10;
         while (max_try-- > 0)
         {
-            string name = GetTemplate(pParameters).GenerateName(pParameters);
+            string name = GetTemplate(pParameters).GenerateName(pParameters, context);
             if (!string.IsNullOrEmpty(name)) return name;
         }
 
-        return default_template.GenerateName(pParameters);
+        return default_template.GenerateName(pParameters, context);
     }
 }

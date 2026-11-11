@@ -5,7 +5,6 @@ using System.Reflection;
 using Chinese_Name.debug;
 using Chinese_Name.ui.kit;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace Chinese_Name.ui
@@ -18,12 +17,17 @@ namespace Chinese_Name.ui
     /// 窗口壳、标题栏、页签、返回、滚动与 Tooltip 生命周期全部交给原版 ScrollWindow。
     ///
     /// 行按原版国家列表的骨架排：左侧盾徽、国名、下排三格带底色的数值胶囊、
-    /// 右端金框徽章卡片；状态只写「已亡 / 部分可考」，不写与国祚打架的年份。
+    /// 右端原版像素死国图标；状态只写「已亡 / 部分可考」，不写与国祚打架的年份。
     /// 盾徽只从 DeadKingdom 取**视觉**（颜色/纹章），
     /// 取不到时退回通用死国盾徽；目录事实仍只读账本，不拿 DB 当历史来源。
     ///
     /// 内容根不下到 viewport 顶端：顶部偏移由 `UiNativeListHeader.NativeTopOffset`
     /// 读原版标题栏的实际位置得出，给窗口公共插图留出原来的高度。
+    ///
+    /// D122 统一（形态 B，与国史/本纪同一条做法）：原版页签不删，骨架与窄页签字号
+    /// 10/9/8/7 保留；文字色与徽章收到本轮 `Reader*` 暖色语义档，标题栏下补目录口径说明，
+    /// 列表底补国祚下限注并在页脚给一扇独立宽窗的入口（CountryIndexWindow）。
+    /// 目录数据与文本口径全部走 CountryIndexData，与宽窗共用一份。
     /// </summary>
     internal static class CountryIndexTab
     {
@@ -34,6 +38,17 @@ namespace Chinese_Name.ui
 
         private const float HeaderTopGap = 4f;
         private const float HeaderBottomGap = 4f;
+        // 说明与页脚都不进滚动列：它们固定在标题栏下与列表底，跟着窗口走，
+        // 不会因为国家多而滚走，也不占行宽。
+        private const float NoteTopGap = 2f;
+        private const float NoteHeight = 20f;      // 7 号字两行
+        private const float NoteBottomGap = 4f;
+        private const float FooterTopGap = 4f;
+        private const float FooterHeight = 20f;
+        private const float FooterBottomGap = 2f;
+        private const float ChromePad = 4f;
+        private const float WideButtonWidth = 46f;
+        private const float WideButtonHeight = 18f;
         private const float RowHeight = 58f;
         private const float EmptyRowHeight = UiPalette.ListRowHeight;
         private const float BannerSize = 54f;
@@ -62,9 +77,11 @@ namespace Chinese_Name.ui
         private static RectTransform _window_viewport;
         private static RectTransform _header;
         private static Text _header_count;
+        private static Text _note;
+        private static RectTransform _footer;
+        private static Button _wide_button;
         private static float _header_height = 22f;
         private static float _content_top;
-        private static GameObject _banner_prefab;
         private static bool _retrying;
         private static bool _logged_no_tab;
         private static bool _logged_no_container;
@@ -163,6 +180,9 @@ namespace Chinese_Name.ui
                         _column = null;
                         _header = null;
                         _header_count = null;
+                        _note = null;
+                        _footer = null;
+                        _wide_button = null;
                     }
                     ConfigureTab(existing, pWindow, container);
                     BuildContent(pWindow);
@@ -206,7 +226,7 @@ namespace Chinese_Name.ui
             float width = _scroll != null ? _scroll.ListWidth : Mathf.Max(200f, target_width - 8f);
             if (width < 80f) width = 200f;
 
-            List<IndexRow> rows = GatherRows();
+            List<CountryIndexData.Row> rows = CountryIndexData.Gather();
             if (_header_count != null)
                 _header_count.text = rows.Count.ToString();
 
@@ -411,7 +431,9 @@ namespace Chinese_Name.ui
                 out _header_count, out _header_height);
             if (_header == null) BuildFallbackHeader(root.transform, width);
 
-            float top = HeaderTopGap + _header_height + HeaderBottomGap;
+            BuildChrome(root.transform, width);
+
+            float top = ListTop();
             // 用默认右侧预留：滚动条占 6f，列表内容不再铺到窗口右缘被 mask 裁掉。
             _scroll = ClanScrollList.Create(root.transform, viewport, width, top, 0f,
                 "cn_country_index_scroll");
@@ -432,34 +454,116 @@ namespace Chinese_Name.ui
         /// <summary>
         /// 从原版 list_kingdoms 的 _list_element_prefab 里取「Kingdom Banner」子物体，
         /// 只借它的盾徽视觉；行本身仍是账本数据排出来的。
+        /// 取料与页签/宽窗共用，不各自维护一份反射。
         /// </summary>
         private static void CacheBannerPrefab(ScrollWindow pWindow)
         {
-            if (_banner_prefab != null) return;
+            if (pWindow == null) return;
+            CountryIndexData.CacheBanner(pWindow.transform);
+        }
 
-            try
-            {
-                ListWindow list = pWindow.GetComponentInChildren<ListWindow>(true);
-                if (list != null)
-                {
-                    FieldInfo field = typeof(ListWindow).GetField("_list_element_prefab",
-                        BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                    GameObject row = field == null ? null : field.GetValue(list) as GameObject;
-                    Transform banner = row == null ? null : row.transform.Find("Kingdom Banner");
-                    if (banner != null) _banner_prefab = banner.gameObject;
-                }
+        // ------------------------------------------------------------ 说明与页脚
 
-                if (_banner_prefab == null)
-                {
-                    GameObject row = Resources.Load<GameObject>("ui/list_element_kingdom");
-                    Transform banner = row == null ? null : row.transform.Find("Kingdom Banner");
-                    if (banner != null) _banner_prefab = banner.gameObject;
-                }
-            }
-            catch (Exception e)
+        /// <summary>
+        /// 标题栏下的目录口径说明与列表底的国祚下限注。两块都不进滚动列：
+        /// 说明随窗口固定，页脚兼作独立宽窗入口，国家再多也不会把入口滚出视野。
+        /// </summary>
+        private static void BuildChrome(Transform pParent, float pWidth)
+        {
+            float inner = Mathf.Max(20f, pWidth - ChromePad * 2f);
+
+            _note = UiKit.TextAt(pParent, L("cn_country_index_note",
+                    "依终年由近及远排列；终年未载者列后。点击条目查看该国国史。"),
+                UiPalette.NoteSize, TextAnchor.UpperLeft, UiPalette.ReaderMuted,
+                ChromePad, ListTop() - NoteBottomGap - NoteHeight, inner, NoteHeight);
+            _note.name = "cn_country_index_note";
+            _note.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _note.verticalOverflow = VerticalWrapMode.Truncate;
+            _note.raycastTarget = false;
+
+            GameObject bar = new GameObject("cn_country_index_footer",
+                typeof(RectTransform), typeof(Image));
+            bar.transform.SetParent(pParent, false);
+            _footer = bar.transform as RectTransform;
+            Image background = bar.GetComponent<Image>();
+            background.color = UiPalette.RowAlt;
+            background.raycastTarget = false;
+            UiKit.Hairline(bar.transform, 0f, 0f, pWidth, UiPalette.RuleDim);
+
+            Text caption = UiKit.TextAt(bar.transform,
+                L("cn_country_index_footer", "国祚带 + 表示始见以来的下限"),
+                UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.ReaderMuted,
+                ChromePad, 0f, Mathf.Max(20f, inner - WideButtonWidth - 6f), FooterHeight);
+            caption.name = "cn_country_index_footer_text";
+            caption.horizontalOverflow = HorizontalWrapMode.Wrap;
+            caption.verticalOverflow = VerticalWrapMode.Truncate;
+            caption.raycastTarget = false;
+
+            _wide_button = UiKit.Plate(bar.transform, "cn_country_index_wide",
+                L("cn_country_index_wide", "宽窗"),
+                0f, (FooterHeight - WideButtonHeight) * 0.5f, WideButtonWidth, WideButtonHeight,
+                OpenWide, UiPalette.ReaderText, UiPalette.NoteSize);
+            if (_wide_button != null)
             {
-                Debug.LogWarning("[CN_Lineage] 读取原版国家行 prefab 失败：" + e);
+                // 不调 StyleButton：它会把字抬到阅读档（16），46×18 的小按钮装不下；
+                // 窄页签按规范继续用 8 号字与原版窗内的漆底键。
+                UiRowTip.Attach(_wide_button.gameObject, L("cn_country_index_wide", "宽窗"),
+                    L("cn_country_index_wide_hint", "独立大窗 · 全目录"));
             }
+        }
+
+        /// <summary>说明与页脚跟着窗口宽度重放；两块都贴内容根右缘，不压住滚动条。</summary>
+        private static void ArrangeChrome(float pWidth)
+        {
+            if (_content == null || _window_viewport == null) return;
+
+            float area = Mathf.Max(80f, _window_viewport.rect.height - _content_top);
+            float inner = Mathf.Max(20f, pWidth - ChromePad * 2f);
+
+            if (_note != null)
+            {
+                _note.rectTransform.sizeDelta = new Vector2(inner, NoteHeight);
+                UiKit.TopLeft(_note.rectTransform, ChromePad,
+                    ListTop() - NoteBottomGap - NoteHeight, inner, NoteHeight);
+            }
+
+            if (_footer == null) return;
+            float footer_y = Mathf.Max(ListTop(), area - FooterBottomGap - FooterHeight);
+            UiKit.TopLeft(_footer, ChromePad, footer_y, inner, FooterHeight);
+
+            if (_wide_button != null)
+            {
+                RectTransform button_rect = _wide_button.transform as RectTransform;
+                UiKit.TopLeft(button_rect, inner - WideButtonWidth,
+                    (FooterHeight - WideButtonHeight) * 0.5f, WideButtonWidth, WideButtonHeight);
+            }
+
+            Transform caption = _footer.Find("cn_country_index_footer_text");
+            if (caption != null)
+                UiKit.TopLeft(caption as RectTransform, ChromePad, 0f,
+                    Mathf.Max(20f, inner - WideButtonWidth - 6f), FooterHeight);
+        }
+
+        /// <summary>列表顶端：标题栏 + 说明块之下。</summary>
+        private static float ListTop()
+        {
+            return HeaderTopGap + _header_height + HeaderBottomGap + NoteTopGap + NoteHeight;
+        }
+
+        /// <summary>页脚占掉的高度：列表高度必须让开它，否则末行被压在页脚下面。</summary>
+        private static float FooterBand()
+        {
+            return FooterTopGap + FooterHeight + FooterBottomGap;
+        }
+
+        /// <summary>
+        /// 独立宽窗入口（形态 B）：页签原样留着，另开一扇同数据的大窗。
+        /// 与大页入口同一层级，不抢行点击。
+        /// </summary>
+        private static void OpenWide()
+        {
+            if (_content == null) return;
+            CountryIndexWindow.Open(_content.transform);
         }
 
         private static void BuildFallbackHeader(Transform pParent, float pWidth)
@@ -508,11 +612,14 @@ namespace Chinese_Name.ui
                     Mathf.Max(80f, _window_viewport.rect.height - _content_top));
             }
 
-            float top = HeaderTopGap + _header_height + HeaderBottomGap;
+            float top = ListTop();
+            float area = Mathf.Max(80f, _window_viewport.rect.height - _content_top);
             RectTransform scroll_host = _scroll == null ? null : _scroll.transform as RectTransform;
             if (scroll_host != null)
                 UiKit.TopLeft(scroll_host, 0f, top, pWidth,
-                    Mathf.Max(80f, _window_viewport.rect.height - _content_top - top));
+                    Mathf.Max(80f, area - top - FooterBand()));
+
+            ArrangeChrome(pWidth);
         }
 
         private static float ResolveWidth()
@@ -529,156 +636,9 @@ namespace Chinese_Name.ui
             return 360f;
         }
 
-        // ------------------------------------------------------------ 数据
-
-        /// <summary>目录一行：一个政体（前朝一行政体，已亡国的本朝一行）。</summary>
-        private sealed class IndexRow
-        {
-            internal PolityView polity;
-            internal int firstSeenYear = -1;
-        }
-
-        /// <summary>
-        /// 目录数据源 = 各国政体摊平（D109）：存续国的本朝不进目录，其前朝进；
-        /// 已亡国的本朝与前朝都进。一国一行的旧口径会让前朝凭空消失。
-        /// </summary>
-        private static List<IndexRow> GatherRows()
-        {
-            List<IndexRow> rows = new List<IndexRow>();
-            IReadOnlyList<CountryRecord> all = LineageLedger.Countries();
-            for (int i = 0; i < all.Count; i++)
-            {
-                CountryRecord record = all[i];
-                if (record == null || record.kingdomId < 0L) continue;
-
-                bool gone = IsPast(record);
-                List<PolityView> polities = LineageLedger.PolitiesOf(record.kingdomId);
-                for (int k = 0; k < polities.Count; k++)
-                {
-                    PolityView polity = polities[k];
-                    if (polity == null) continue;
-                    if (polity.current && !gone) continue;
-                    rows.Add(new IndexRow { polity = polity, firstSeenYear = record.firstSeenYear });
-                }
-            }
-
-            rows.Sort(CompareRows);
-            return rows;
-        }
-
-        /// <summary>
-        /// 已亡判定：账本有 Ended 事件优先；旧档没有 Ended 时，用活国存在性做保守判断。
-        /// 这里不查原版 DeadKingdom 的 SQLite，不依赖 <c>Config.disable_db</c>。
-        /// </summary>
-        private static bool IsPast(CountryRecord pRecord)
-        {
-            if (pRecord == null) return false;
-            if (pRecord.HasEnded()) return true;
-
-            try
-            {
-                Kingdom live = World.world == null || World.world.kingdoms == null
-                    ? null
-                    : World.world.kingdoms.get(pRecord.kingdomId);
-                return live == null || live.isRekt() || live.hasDied();
-            }
-            catch
-            {
-                // 世界正在切换/对象已释放：保守地留在目录里，避免旧档亡国凭空消失。
-                return true;
-            }
-        }
-
-        private static int CompareRows(IndexRow pLeft, IndexRow pRight)
-        {
-            PolityView left = pLeft == null ? null : pLeft.polity;
-            PolityView right = pRight == null ? null : pRight.polity;
-            if (left == null || right == null) return left == null ? 1 : -1;
-
-            if (left.endedKnown != right.endedKnown) return left.endedKnown ? -1 : 1;
-
-            if (left.endedKnown)
-            {
-                int left_year = left.endedYear > 0 ? left.endedYear : int.MinValue;
-                int right_year = right.endedYear > 0 ? right.endedYear : int.MinValue;
-                int by_end = right_year.CompareTo(left_year);
-                if (by_end != 0) return by_end;
-            }
-
-            int by_seen = pRight.firstSeenYear.CompareTo(pLeft.firstSeenYear);
-            if (by_seen != 0) return by_seen;
-            return string.Compare(left.name, right.name, StringComparison.Ordinal);
-        }
-
-        private static string CountryName(PolityView pPolity)
-        {
-            return string.IsNullOrEmpty(pPolity.name)
-                ? L("cn_country_unnamed", "无名之国")
-                : pPolity.name;
-        }
-
-        private static string LastKingText(PolityView pPolity)
-        {
-            return string.IsNullOrEmpty(pPolity.lastKingName)
-                ? L("cn_country_lost", "失载")
-                : pPolity.lastKingName;
-        }
-
-        private static string AgeText(PolityView pPolity)
-        {
-            int years = CountryHistoryReport.PolityYears(pPolity, Date.getCurrentYear());
-            if (years <= 0) return L("cn_country_lost", "失载");
-
-            // 起年不可考时只能给「始见以来」的下限，不能写成完整国祚。
-            // 用 ASCII 的 N+ 而不是 ≥N：232 宽下年龄格只有约 19px，≥ 按全角算会挤出省略号。
-            bool exact = pPolity.foundedYear > 0;
-            return exact ? years.ToString() : years + "+";
-        }
-
-        /// <summary>
-        /// 右上角只写状态，不写亡国年：年数在下排国祚格，两个数字并排语义打架。
-        /// 亡国年由目录倒序体现，详情与国史里都有完整起讫。
-        /// </summary>
-        private static string StatusText(PolityView pPolity)
-        {
-            if (!pPolity.endedKnown) return L("cn_country_partial", "部分可考");
-            if (!CountryHistoryReport.IsPolityPartial(pPolity)) return L("cn_country_dead", "已亡");
-            return L("cn_country_dead", "已亡") + " · " + L("cn_country_partial_short", "部分");
-        }
-
-        /// <summary>下排终局格：国除（整国被移除）与前朝之亡（改朝）分开写。</summary>
-        private static string EndKindText(PolityView pPolity)
-        {
-            if (!pPolity.endedKnown) return L("cn_country_lost", "失载");
-            if (string.Equals(pPolity.endKind, CountryEndKind.Removed, StringComparison.Ordinal))
-                return L("cn_country_end_removed", "国除");
-            if (string.Equals(pPolity.endKind, CountryEndKind.DynastyFall, StringComparison.Ordinal))
-                return L("cn_country_end_dynastyfall", "改朝");
-            return string.IsNullOrEmpty(pPolity.endKind)
-                ? L("cn_country_lost", "失载")
-                : pPolity.endKind;
-        }
-
-        /// <summary>
-        /// 盾徽只借 DeadKingdom 的视觉（颜色/纹章/国徽），不读它做历史事实；
-        /// DB 被禁用或旧档无记录时返回 null，行会退回通用死国盾徽。
-        /// </summary>
-        private static Kingdom GetDeadKingdom(long pKingdomId)
-        {
-            try
-            {
-                if (Config.disable_db || World.world == null || World.world.kingdoms == null) return null;
-                return World.world.kingdoms.db_get(pKingdomId);
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
         // ------------------------------------------------------------ 行
 
-        private static void AddRow(float pWidth, IndexRow pRow, bool pEven)
+        private static void AddRow(float pWidth, CountryIndexData.Row pRow, bool pEven)
         {
             PolityView polity = pRow.polity;
             long id = polity.kingdomId;
@@ -688,8 +648,8 @@ namespace Chinese_Name.ui
                 delegate { CountryHistoryWindow.Open(id, index, _content.transform); });
 
             // 死国对象只查一次：盾徽视觉与国名的国家色共用。
-            Kingdom dead = GetDeadKingdom(id);
-            AddBanner(row, dead);
+            Kingdom dead = CountryIndexData.DeadKingdom(id);
+            CountryIndexData.AddBanner(row, dead, 2f, (RowHeight - BannerSize) * 0.5f, BannerSize);
 
             float right_edge = pWidth - RightPad;
             float badge_x = right_edge - BadgeWidth;
@@ -697,7 +657,7 @@ namespace Chinese_Name.ui
             float content_right = badge_x - BadgeGap;
 
             // 上排：国名 + 状态。两列都收在内容右缘内，状态不越过徽章卡片。
-            string status = StatusText(polity);
+            string status = CountryIndexData.Status(polity);
             float status_max = Mathf.Max(StatusMinWidth, content_right * StatusMaxShare);
             float status_width = Mathf.Clamp(
                 UiTextFit.Estimate(status, UiPalette.NoteSize) + 4f,
@@ -705,17 +665,17 @@ namespace Chinese_Name.ui
             float status_x = Mathf.Max(NameX + NameMinWidth + 6f, content_right - status_width);
             float name_width = Mathf.Max(NameMinWidth, status_x - NameX - 6f);
 
-            string name = CountryName(polity);
+            string name = CountryIndexData.Name(polity);
             Text name_text = UiKit.TextAt(row,
                 UiTextFit.Fit(name, string.Empty, name_width, UiPalette.BodySize),
                 UiPalette.BodySize, TextAnchor.MiddleLeft, CountryNameColor(dead),
-                NameX, NameY, name_width, 18f);
+                NameX, NameY, name_width, 18f, UiFontRole.Title);
             FitText(name_text);
 
             Text status_text = UiKit.TextAt(row,
                 UiTextFit.Fit(status, string.Empty, status_width, UiPalette.NoteSize),
                 UiPalette.NoteSize, TextAnchor.MiddleRight,
-                polity.endedKnown ? UiPalette.Muted : UiPalette.Hint,
+                polity.endedKnown ? UiPalette.ReaderMuted : UiPalette.ReaderGold,
                 status_x, NameY, status_width, 18f);
             FitText(status_text);
 
@@ -726,11 +686,11 @@ namespace Chinese_Name.ui
             float king_width = unit * KingCellShare;
             float king_x = NameX + unit + CellGap;
             float end_x = king_x + king_width + CellGap;
-            AddMetric(row, NameX, StatY, unit, "ui/Icons/iconAge", AgeText(polity), "—");
+            AddMetric(row, NameX, StatY, unit, "ui/Icons/iconAge", CountryIndexData.Age(polity), "—");
             AddMetric(row, king_x, StatY, king_width,
-                "ui/Icons/iconKings", LastKingText(polity), "—");
+                "ui/Icons/iconKings", CountryIndexData.LastKing(polity), "—");
             AddMetric(row, end_x, StatY, unit,
-                "ui/Icons/iconDeadKingdom", EndKindText(polity), "—");
+                "ui/Icons/iconDeadKingdom", CountryIndexData.EndKind(polity), "—");
         }
 
         /// <summary>文本一律关在自身 Rect 内，不许横向溢出到邻列或窗口 mask 外。</summary>
@@ -763,8 +723,9 @@ namespace Chinese_Name.ui
         }
 
         /// <summary>
-        /// 行右端的金框徽章：原版国家行的视觉配重与点击锚点。
-        /// 实际点击仍由整行 Button 接，这里只负责看。
+        /// 行右端的徽章位：原版像素死国图标压在 ReaderSheet 半透明底上，左缘一根金发丝线收边。
+        /// 原先用 UiChrome.Frame() 自绘九宫格——那是整屏浮层的框面语言，塞进 34×40 的小格子
+        /// 只剩一圈脏边；这一轮统一回原版像素素材。实际点击仍由整行 Button 接，这里只负责看。
         /// </summary>
         private static void AddBadge(RectTransform pRow, float pX)
         {
@@ -773,97 +734,25 @@ namespace Chinese_Name.ui
             RectTransform rect = go.GetComponent<RectTransform>();
             UiKit.TopLeft(rect, pX, (RowHeight - BadgeHeight) * 0.5f, BadgeWidth, BadgeHeight);
 
-            Image frame = go.GetComponent<Image>();
-            frame.sprite = UiChrome.Frame();
-            frame.type = Image.Type.Sliced;
-            frame.raycastTarget = false;
+            Image plate = go.GetComponent<Image>();
+            plate.color = UiPalette.ReaderSheet;
+            plate.raycastTarget = false;
+            UiKit.VLine(go.transform, 0f, 0f, BadgeHeight, UiPalette.Rule);
 
             Sprite icon = SpriteTextureLoader.getSprite("ui/Icons/iconDeadKingdom");
             if (icon == null) return;
+
+            float size = BadgeIconSize + 4f;
             GameObject icon_object = new GameObject("cn_country_badge_icon",
                 typeof(RectTransform), typeof(Image));
             icon_object.transform.SetParent(go.transform, false);
             RectTransform icon_rect = icon_object.GetComponent<RectTransform>();
-            UiKit.TopLeft(icon_rect, (BadgeWidth - BadgeIconSize) * 0.5f,
-                (BadgeHeight - BadgeIconSize) * 0.5f, BadgeIconSize, BadgeIconSize);
+            UiKit.TopLeft(icon_rect, (BadgeWidth - size) * 0.5f,
+                (BadgeHeight - size) * 0.5f, size, size);
             Image icon_image = icon_object.GetComponent<Image>();
             icon_image.sprite = icon;
             icon_image.preserveAspect = true;
             icon_image.raycastTarget = false;
-        }
-
-        private static void AddBanner(RectTransform pRow, Kingdom pDead)
-        {
-            if (_banner_prefab != null && pDead != null)
-            {
-                GameObject go = null;
-                try
-                {
-                    go = UnityEngine.Object.Instantiate(_banner_prefab, pRow, false);
-                    go.name = "cn_country_banner";
-
-                    RectTransform rect = go.transform as RectTransform;
-                    UiKit.TopLeft(rect, 2f, (RowHeight - BannerSize) * 0.5f, BannerSize, BannerSize);
-
-                    KingdomBanner banner = go.GetComponentInChildren<KingdomBanner>(true);
-                    if (banner == null)
-                    {
-                        UnityEngine.Object.Destroy(go);
-                        AddFallbackBanner(pRow);
-                        return;
-                    }
-                    banner.load(pDead);
-
-                    // 盾徽只负责看：点击、Tooltip、EventTrigger 与射线全部让给整行按钮。
-                    foreach (Button button in go.GetComponentsInChildren<Button>(true))
-                        button.enabled = false;
-                    foreach (TipButton tip in go.GetComponentsInChildren<TipButton>(true))
-                        tip.enabled = false;
-                    EventTrigger[] triggers = go.GetComponentsInChildren<EventTrigger>(true);
-                    for (int i = 0; i < triggers.Length; i++)
-                        UnityEngine.Object.Destroy(triggers[i]);
-                    Graphic[] graphics = go.GetComponentsInChildren<Graphic>(true);
-                    for (int i = 0; i < graphics.Length; i++)
-                        graphics[i].raycastTarget = false;
-                    return;
-                }
-                catch (Exception e)
-                {
-                    Debug.LogWarning("[CN_Lineage] 亡国盾徽加载失败：" + e);
-                    if (go != null) UnityEngine.Object.Destroy(go);
-                }
-            }
-
-            AddFallbackBanner(pRow);
-        }
-
-        private static void AddFallbackBanner(RectTransform pRow)
-        {
-            GameObject go = new GameObject("cn_country_banner_fallback",
-                typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(pRow, false);
-
-            RectTransform rect = go.transform as RectTransform;
-            UiKit.TopLeft(rect, 2f, (RowHeight - BannerSize) * 0.5f, BannerSize, BannerSize);
-
-            Image background = go.GetComponent<Image>();
-            background.color = UiPalette.Lacquer;
-            background.raycastTarget = false;
-
-            Sprite icon = SpriteTextureLoader.getSprite("ui/Icons/iconDeadKingdom");
-            if (icon == null) icon = SpriteTextureLoader.getSprite("ui/Icons/iconKingdomList");
-            if (icon == null) return;
-
-            GameObject icon_object = new GameObject("cn_country_banner_icon",
-                typeof(RectTransform), typeof(Image));
-            icon_object.transform.SetParent(go.transform, false);
-            RectTransform icon_rect = icon_object.GetComponent<RectTransform>();
-            UiKit.TopLeft(icon_rect, (BannerSize - 28f) * 0.5f, (BannerSize - 28f) * 0.5f, 28f, 28f);
-
-            Image image = icon_object.GetComponent<Image>();
-            image.sprite = icon;
-            image.preserveAspect = true;
-            image.raycastTarget = false;
         }
 
         private static void AddMetric(RectTransform pRow, float pX, float pY, float pWidth,
@@ -900,7 +789,7 @@ namespace Chinese_Name.ui
             float text_width = Mathf.Max(8f, pX + pWidth - MetricPad - inner_x);
             string display = UiTextFit.Fit(pValue, pShort, text_width, UiPalette.DetailSize);
             Text label = UiKit.TextAt(pRow, display, UiPalette.DetailSize, TextAnchor.MiddleLeft,
-                UiPalette.Text, inner_x, pY, text_width, StatHeight);
+                UiPalette.ReaderText, inner_x, pY, text_width, StatHeight);
             FitText(label);
         }
 
@@ -908,7 +797,7 @@ namespace Chinese_Name.ui
         {
             RectTransform row = NewRow(pWidth, EmptyRowHeight, UiPalette.Transparent, null);
             UiKit.TextAt(row, pText, UiPalette.DetailSize, TextAnchor.MiddleLeft,
-                UiPalette.Muted, 6f, 0f, Mathf.Max(20f, pWidth - 8f), EmptyRowHeight);
+                UiPalette.ReaderMuted, 6f, 0f, Mathf.Max(20f, pWidth - 8f), EmptyRowHeight);
         }
 
         private static RectTransform NewRow(float pWidth, float pHeight, Color pColor,

@@ -34,6 +34,8 @@ internal static partial class Program
             ChronicleHasEventYear);
         yield return ("Each kind has a per-year admission cap that resets next year",
             ChronicleYearlyCap);
+        yield return ("A capital move bypasses the yearly build cap",
+            ChronicleMoveCapitalBypassesCap);
         yield return ("A kingdom without a matching reigning record is not chronicled",
             ChronicleRejectsUnknownKing);
         yield return ("Years and counts read as classical Chinese numerals",
@@ -208,6 +210,25 @@ internal static partial class Program
         Check(ChronicleEvents.Register(kingdom, 251, ReignEvent.DISASTER, "灾五。"),
             "the next year opens a fresh quota");
         Equal(6, record.events.Count, "next-year entry is recorded");
+    }
+
+    private static void ChronicleMoveCapitalBypassesCap(string folder)
+    {
+        Kingdom kingdom;
+        ReignRecord record = ReignKingdom(631, 6311, out kingdom);
+
+        for (int i = 1; i <= 3; i++)
+            Check(ChronicleEvents.Register(kingdom, 250, ReignEvent.BUILD, "起观" + i + "。"),
+                "ordinary build " + i + " fills the yearly build cap");
+
+        Check(!ChronicleEvents.Register(kingdom, 250, ReignEvent.BUILD, "起观四。"),
+            "the fourth ordinary build in the same year is refused");
+        int before = record.events.Count;
+
+        Check(ChronicleEvents.Register(kingdom, 250, ReignEvent.BUILD, "自甲迁都乙。",
+                ReignTag.MoveCapital),
+            "a capital move is admitted even when the build cap is full");
+        Equal(before + 1, record.events.Count, "the capital move reaches the ledger");
     }
 
     private static void ChronicleRejectsUnknownKing(string folder)

@@ -10,8 +10,8 @@ namespace Chinese_Name;
 
 /// <summary>
 /// 宗子继承。族长走宗祧法度：嫡子 → 庶子 → 承重孙 → 侄 → 下代其余；
-/// 昭穆必须相当，同辈的兄弟堂亲、长辈、女子都不承继，无人可立时退回原版尊长摄理。
-/// 皇家氏族的宗子即国君（大宗即君统），走的是王位那套君统法度，见 KingdomSuccessionPatch。
+/// 旁支须恰低一辈；性别依族法，无人可立由内核选摄理或保空位。
+/// 皇家氏族同样依宗祧法度独立处理，国王不强制兼任。
 /// </summary>
 public class ClanSuccessionPatch : IPatch
 {
@@ -20,13 +20,20 @@ public class ClanSuccessionPatch : IPatch
         Harmony harmony = new Harmony(nameof(ClanSuccessionPatch));
 
         harmony.Patch(AccessTools.Method(typeof(Clan), nameof(Clan.setChief)),
+            prefix: new HarmonyMethod(GetType(), nameof(before_chief_set)),
             postfix: new HarmonyMethod(GetType(), nameof(on_chief_set)));
         harmony.Patch(AccessTools.Method(typeof(Clan), nameof(Clan.getNextChief)),
             prefix: new HarmonyMethod(GetType(), nameof(pick_next_chief)));
 
-        // 大宗即君统：国王一换，皇家氏族的宗子跟着换
+        // 非内核直接即位时刷新宗祧；内核事务由 Effects 完整提交后统一刷新。
         harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.setKing)),
             postfix: new HarmonyMethod(GetType(), nameof(after_king_set)));
+    }
+
+    // 同人重复设置和摄理同人转正不重开原版 past_chiefs 任期；postfix 仍消费本轮显式结果。
+    private static bool before_chief_set(Clan __instance, Actor __0)
+    {
+        return __instance == null || __0 == null || __instance.getChief() != __0;
     }
 
     // 记下上一任宗子的血缘，供继承时判断「子」「弟」「侄」
@@ -47,24 +54,11 @@ public class ClanSuccessionPatch : IPatch
         if (__instance == null || __instance.data == null) return;
         if (pActor == null || pActor.isRekt() || pActor.data == null) return;
 
-        // 宗祧不立女（C21/D58）：合法线断了由内核按 6.4.1 从尊长里选摄理。
-        // 摄理者照旧执掌族务，但不是合法宗子——不写宗子流水，只记一条摄理。
-        // 平权种族（精灵）的女性宗子是合法的，不能按性别一刀切成摄理。
-        bool no_chief = PatriarchalSystem.ConsumeNoChief(__instance, pActor);
-
-        // 皇家氏族的宗主就是国君：国君即位即合法宗子，空位期留下的 NoChief
-        // 不能把新王记成摄理。
-        if (pActor.isKing() && pActor.hasClan() && pActor.clan == __instance)
+        if (__instance.getChief() != pActor) return;
+        ChiefOutcome outcome = PatriarchalSystem.ConsumeChiefTransfer(__instance, pActor);
+        if (outcome != ChiefOutcome.Chief)
         {
-            no_chief = false;
-        }
-
-        bool female_illegal = pActor.data.sex == ActorSex.Female &&
-            !PatriarchalSystem.SexMatchesLaw(
-                PatriarchalSystem.ResolveClanGender(__instance, pActor), true);
-
-        if (no_chief || female_illegal)
-        {
+            PatriarchalSystem.ConsumeNoChief(__instance, pActor);
             NoteActingChief(__instance, pActor);
             return;
         }
@@ -78,6 +72,7 @@ public class ClanSuccessionPatch : IPatch
 
         // 前任 id 必须在覆盖之前读：写入后只剩现任，关系词就再也算不出来了。
         __instance.data.get(DataS.last_chief_id, out long previous_id, -1L);
+        if (previous_id == pActor.data.id) return;
         // 原版 addChief 已把现任追加进 past_chiefs，只有一条记录才算真正的首任。
         // 旧档没有 last_chief_id 时是「无记录」，不能拿它冒充首任。
         bool first_chief = __instance.data.past_chiefs == null
@@ -86,8 +81,10 @@ public class ClanSuccessionPatch : IPatch
         __instance.data.set(DataS.last_chief_id, pActor.data.id);
         LineageLedger.RecordClanEvent(__instance, "ChiefAccession", previous_id, pActor.data.id,
             "合法宗子");
-        ChronicleEvents.RegisterForRoyalClan(__instance, Date.getCurrentYear(), ReignEvent.LAW,
-            ChronicleEvents.ClanChiefText(pActor.getName()));
+        int chief_year = Date.getCurrentYear();
+        ChronicleEvents.RegisterForRoyalClan(__instance, chief_year, ReignEvent.LAW,
+            ChronicleEvents.ClanChiefText(pActor.getName(), pActor.isKing(),
+                ChronicleEvents.ActorSeed(pActor.getID(), chief_year, "clan_chief")));
         __instance.data.set(DataS.last_chief_father, KinUtils.GetFatherId(pActor));
         __instance.data.set(DataS.last_chief_mother, KinUtils.GetMotherId(pActor));
         __instance.data.set(DataS.last_chief_partner, KinUtils.GetPrimaryPartnerId(pActor));
@@ -112,10 +109,21 @@ public class ClanSuccessionPatch : IPatch
         pClan.data.set(DataS.acting_chief_id, pActor.data.id);
 
         pClan.data.get(DataS.last_chief_id, out long previous_id, -1L);
+        // 文案按族法性别出（宪法 6.5，v1.12）：平权氏族没有「男性宗子」这回事，
+        // 母系氏族缺的是女性宗子；写死「男性」会让这两类氏族的事件记录全部失实。
+        Actor previous = previous_id > 0L ? World.world.units.get(previous_id) : null;
+        GenderLaw gender = PatriarchalSystem.ResolveClanGender(pClan, previous);
+        string no_chief_reason = gender == GenderLaw.Equal
+            ? "无合法宗子，尊长摄理"
+            : gender == GenderLaw.FemaleOnly
+                ? "无合法女性宗子，尊长摄理"
+                : "无合法男性宗子，尊长摄理";
         LineageLedger.RecordClanEvent(pClan, "NoChief", previous_id, pActor.data.id,
-            "无合法男性宗子，尊长摄理");
+            no_chief_reason);
+        // 「宗子」是宗法身份，「摄政」是代行政务（§四 F2）。原句「无合法宗子，X 摄理」
+        // 把两件事压成一句，还带出「摄理」这个内部术语；改成因果直写。
         ChronicleEvents.RegisterForRoyalClan(pClan, Date.getCurrentYear(), ReignEvent.LAW,
-            ChronicleEvents.LawText("无合法宗子，" + pActor.getName() + "摄理"));
+            ChronicleEvents.LawText("国无宗子，" + pActor.getName() + "摄政"));
     }
 
     /// <summary>
@@ -204,9 +212,10 @@ public class ClanSuccessionPatch : IPatch
     }
 
     /// <summary>
-    /// 宗祧只在这里转一手：皇家氏族取国君、普通氏族按宗祧法度，都在 PatriarchalSystem 里。
-    /// 礼制没给出人时也由内核先按 6.4.1 选摄理，只有「连摄理人都没有」才拦下原版；
-    /// 绝不能放回原版按「族内最年长」挑人（会挑出女性，违反 6.5.1）。
+    /// 宗祧只在这里转一手：宗子、摄理与空位均由 PatriarchalSystem 显式给出。
+    /// 所有已处理结果均拦下原版；
+    /// 绝不能放回原版按「族内最年长」挑人：原版不看族法性别，父系氏族会挑出女性，
+    /// 平权氏族则会把合法女性宗子漏成摄理。
     /// </summary>
     [Hotfixable]
     private static bool pick_next_chief(Clan __instance, Actor pIgnore, ref Actor __result)
@@ -216,63 +225,30 @@ public class ClanSuccessionPatch : IPatch
             if (__instance == null || __instance.data == null) return true;
 
             Actor pick;
-            if (!PatriarchalSystem.TrySelectClanChief(__instance, pIgnore, out pick))
-            {
-                // 内核判定「无合法宗子、也无合法摄理人」：拦下原版，避免它按年龄
-                // 随便挑一个女性/无谱系的人当宗子或摄理（宪法 6.4.5、6.5.1）。
-                if (PatriarchalSystem.IsChiefBlocked(__instance))
-                {
-                    __result = null;
-                    return false;
-                }
-
-                return true;
-            }
-
+            PatriarchalSystem.TrySelectClanChief(__instance, pIgnore, out pick);
             __result = pick;
             return false;
         }
         catch (System.Exception e)
         {
-            UnityEngine.Debug.LogWarning("[CN_Lineage] 宗子选人异常，放行原版：" + e);
-            return true;
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 宗子选人异常，保留空位：" + e);
+            __result = null;
+            return false;
         }
     }
 
     /// <summary>
-    /// 国王一换，皇家氏族的宗子跟上。否则国王被废、让位之后，
-    /// 族谱上还挂着上一个国王当宗主，要等他死才纠正。
-    /// 读档时不动：那会在每家氏族的历任宗子里塞一堆「读档当上的宗子」。
+    /// 真实立君后刷新皇家氏族的空位或摄理，不覆盖在位合法宗子。
+    /// 读档不产生新宗祧任期；事务期由 Effects 在皇家族策略完成后处理。
     /// </summary>
     private static void after_king_set(Kingdom __instance, Actor pActor, bool pFromLoad)
     {
         try
         {
-            if (!PatriarchalSystem.RoyalChiefIsKing) return;
-            if (pFromLoad) return;
-            if (__instance == null || pActor == null || pActor.data == null) return;
-            if (!pActor.hasClan() || pActor.clan == null) return;
-
-            // 只有「这次真的立上了」才同步：本王国的 setKing prefix（复辟/性别门）可能已经拦下
-            // 这次即位，而 Harmony 在 prefix 返回 false 跳过原方法时仍会执行 postfix。
-            if (!__instance.hasKing() || __instance.king != pActor) return;
-
-            // 只同步本国皇家氏族：国王不能因为自己是国王就自动当别族宗子（宪法 6.1.3）。
-            Clan clan = pActor.clan;
-            if (!KinUtils.IsRoyalClanOf(__instance, clan)) return;
-
-            if (clan.getChief() == pActor)
-            {
-                // 同人转正：空位期内核扶上来的摄理者本人即位。原版 setChief 已经追加过
-                // 一条 past_chiefs，不能再 setChief 一次（同一年会出现两条同人记录）；
-                // 这里只把这一任按合法册立补齐，并撤掉该任的摄理标记。
-                if (!PatriarchalSystem.IsActingChief(clan, pActor)) return;
-                PatriarchalSystem.ClearActingTerm(clan, pActor);
-                TrackChiefSet(clan, pActor);
-                return;
-            }
-
-            clan.setChief(pActor);
+            if (pFromLoad || __instance == null || pActor == null || pActor.data == null) return;
+            if (__instance.king != pActor) return;
+            if (SuccessionEffects.RoyalClanSuppressed(__instance)) return;
+            PatriarchalSystem.RefreshRoyalClanAfterCommit(__instance);
         }
         catch (System.Exception e)
         {

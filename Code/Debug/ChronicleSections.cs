@@ -18,7 +18,7 @@ internal static class ChronicleSections
 
     // 本纪三卷（国史不铺，但阅读窗口要能认出并加粗）。
     internal const string Kings = "卷一　诸王";
-    internal const string Annals = "卷二　编年";
+    internal const string Supplement = "卷二　补编";
     internal const string Genealogy = "附卷　世系";
 
     /// <summary>国史标题后缀：「《国名》国家史」。UI 靠它判书名行，不另抄字面量。</summary>
@@ -30,6 +30,6 @@ internal static class ChronicleSections
         if (string.IsNullOrEmpty(pLine)) return false;
         return pLine == Preamble || pLine == CountryNames || pLine == Dynasties
             || pLine == Timeline || pLine == Relations || pLine == Power
-            || pLine == Kings || pLine == Annals || pLine == Genealogy;
+            || pLine == Kings || pLine == Supplement || pLine == Genealogy;
     }
 }

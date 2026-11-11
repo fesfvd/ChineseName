@@ -39,7 +39,7 @@ namespace Chinese_Name.utils
         public static string Absolute(int pGeneration)
         {
             if (pGeneration <= 0) return string.Empty;
-            return pGeneration == 1 ? Founder : "第 " + pGeneration + " 世";
+            return pGeneration == 1 ? Founder : "第" + ChronicleText.Count(pGeneration) + "世";
         }
 
         /// <summary>

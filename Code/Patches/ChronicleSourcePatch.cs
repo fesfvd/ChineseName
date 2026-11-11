@@ -61,11 +61,15 @@ public class ChronicleSourcePatch : IPatch
             prefix: nameof(before_join_another_kingdom),
             postfix: nameof(after_join_another_kingdom))) _failedHooks++;
 
+        if (!Patch(harmony, typeof(Kingdom), "setCapital", new[] { typeof(City) },
+            prefix: nameof(before_set_capital),
+            postfix: nameof(after_set_capital))) _failedHooks++;
+
         if (!Patch(harmony, typeof(BuildingManager), "addBuilding",
             new[] { typeof(BuildingAsset), typeof(WorldTile), typeof(bool), typeof(bool), typeof(BuildPlacingType) },
             postfix: nameof(after_add_building))) _failedHooks++;
 
-        string summary = "[CN_Chronicle] 事件源头钩子已挂接：灾异/宣战/同盟/城陷/营建";
+        string summary = "[CN_Chronicle] 事件源头钩子已挂接：灾异/宣战/同盟/城陷/迁都/营建";
         if (_failedHooks > 0) summary += "（" + _failedHooks + " 个失败，见日志）";
         Debug.Log(summary);
     }
@@ -109,11 +113,11 @@ public class ChronicleSourcePatch : IPatch
 
             string asset_id = __0 == null ? string.Empty : (__0.world_log ?? string.Empty);
             if (string.IsNullOrEmpty(asset_id)) return;
-            string disaster = ChronicleFeed.DisasterName(asset_id);
+            // 与播报共用同一个模板函数，地名拼接只有一处口径（§四 G 组实现要点）。
             string text = ChronicleEvents.DisasterText(
-                disaster + (string.IsNullOrEmpty(city.name) ? string.Empty : "于" + city.name), string.Empty);
+                ChronicleFeed.DisasterLine(asset_id, city.name), string.Empty);
 
-            ChronicleEvents.Register(kingdom, Date.getCurrentYear(), ReignEvent.DISASTER, text);
+            ChronicleEvents.Register(kingdom, Date.getCurrentYear(), ReignEvent.DISASTER, text, ReignTag.OtherDisaster);
         }
         catch (Exception e)
         {
@@ -140,13 +144,15 @@ public class ChronicleSourcePatch : IPatch
             {
                 if (IsRealKingdom(__0))
                 {
-                    ChronicleEvents.Register(__0, year, ReignEvent.WAR, ChronicleEvents.TotalWarText());
+                    ChronicleEvents.Register(__0, year, ReignEvent.WAR,
+                        ChronicleEvents.TotalWarText(ChronicleEvents.Seed(__0, year, "total_war")));
 
                     foreach (Kingdom defender in __result.getDefenders())
                     {
                         if (defender == null || defender == __0 || !IsRealKingdom(defender)) continue;
                         ChronicleEvents.Register(defender, year, ReignEvent.WAR,
-                            ChronicleEvents.DefendText(__0.name));
+                            ChronicleEvents.DefendText(__0.name,
+                                ChronicleEvents.Seed(defender, year, "war_defend|" + __0.getID())));
                     }
                 }
                 return;
@@ -156,7 +162,9 @@ public class ChronicleSourcePatch : IPatch
 
             if (IsRealKingdom(__0))
             {
-                string text = ChronicleEvents.AttackText(__1 == null ? "邻国" : __1.name);
+                long other_id = __1 == null ? -1L : __1.getID();
+                string text = ChronicleEvents.AttackText(__1 == null ? "邻国" : __1.name,
+                    ChronicleEvents.Seed(__0, year, "war_attack|" + other_id));
                 ChronicleEvents.Register(__0, year, ReignEvent.WAR, text);
             }
 
@@ -164,7 +172,9 @@ public class ChronicleSourcePatch : IPatch
             // 否则同一场叛乱会在旧国本纪里出现两行。
             if (IsRealKingdom(__1) && !rebellion)
             {
-                string text = ChronicleEvents.DefendText(__0 == null ? "邻国" : __0.name);
+                long other_id = __0 == null ? -1L : __0.getID();
+                string text = ChronicleEvents.DefendText(__0 == null ? "邻国" : __0.name,
+                    ChronicleEvents.Seed(__1, year, "war_defend|" + other_id));
                 ChronicleEvents.Register(__1, year, ReignEvent.WAR, text);
             }
         }
@@ -185,11 +195,15 @@ public class ChronicleSourcePatch : IPatch
 
             if (IsRealKingdom(__0) && __1 != null)
                 ChronicleEvents.Register(__0, year, ReignEvent.DIPLOMACY,
-                    ChronicleEvents.AllianceText(__1.name));
+                    ChronicleEvents.AllianceText(__1.name,
+                        ChronicleEvents.Seed(__0, year, "alliance|" + __1.getID())),
+                    ReignTag.AllianceCreate);
 
             if (IsRealKingdom(__1) && __0 != null)
                 ChronicleEvents.Register(__1, year, ReignEvent.DIPLOMACY,
-                    ChronicleEvents.AllianceText(__0.name));
+                    ChronicleEvents.AllianceText(__0.name,
+                        ChronicleEvents.Seed(__1, year, "alliance|" + __0.getID())),
+                    ReignTag.AllianceCreate);
         }
         catch (Exception e)
         {
@@ -208,9 +222,13 @@ public class ChronicleSourcePatch : IPatch
             // 离开后同盟散掉（原成员 <=2）时给离盟者记一笔；同盟仍存续（>2）也记离盟。
             if (__instance.kingdoms_hashset == null || __instance.kingdoms_hashset.Count <= 0) return;
 
-            string name = string.IsNullOrEmpty(__instance.name) ? "其盟" : __instance.name;
-            ChronicleEvents.Register(__0, Date.getCurrentYear(), ReignEvent.DIPLOMACY,
-                ChronicleEvents.AllianceEndText(name));
+            // 空名交给 AllianceEndText 统一兜底，避免占位词「其盟」被当成专名括起。
+            string name = __instance.name ?? string.Empty;
+            int year = Date.getCurrentYear();
+            ChronicleEvents.Register(__0, year, ReignEvent.DIPLOMACY,
+                ChronicleEvents.AllianceEndText(name,
+                    ChronicleEvents.Seed(__0, year, "alliance_end|" + name)),
+                ReignTag.AllianceDestroy);
         }
         catch (Exception e)
         {
@@ -223,14 +241,16 @@ public class ChronicleSourcePatch : IPatch
         try
         {
             if (pAlliance == null || pAlliance.kingdoms_hashset == null) return;
-            string name = string.IsNullOrEmpty(pAlliance.name) ? "其盟" : pAlliance.name;
+            string name = pAlliance.name ?? string.Empty;
             int year = Date.getCurrentYear();
 
             foreach (Kingdom kingdom in pAlliance.kingdoms_hashset)
             {
                 if (!IsRealKingdom(kingdom)) continue;
                 ChronicleEvents.Register(kingdom, year, ReignEvent.DIPLOMACY,
-                    ChronicleEvents.AllianceEndText(name));
+                    ChronicleEvents.AllianceEndText(name,
+                        ChronicleEvents.Seed(kingdom, year, "alliance_end|" + name)),
+                    ReignTag.AllianceDestroy);
             }
         }
         catch (Exception e)
@@ -278,18 +298,49 @@ public class ChronicleSourcePatch : IPatch
             if (pRebellion)
             {
                 ChronicleEvents.Register(oldKingdom, year, ReignEvent.REVOLT,
-                    ChronicleEvents.RevoltText(city + "叛", string.Empty));
+                    ChronicleEvents.CityRevoltText(city,
+                        ChronicleEvents.Seed(oldKingdom, year, "city_revolt|" + city)),
+                    ReignTag.CityRevolt);
                 return;
             }
 
             ChronicleEvents.Register(oldKingdom, year, ReignEvent.TERRITORY,
-                ChronicleEvents.CityLostText(city));
+                ChronicleEvents.CityLostText(city,
+                    ChronicleEvents.Seed(oldKingdom, year, "city_lost|" + city)));
             ChronicleEvents.Register(newKingdom, year, ReignEvent.TERRITORY,
-                ChronicleEvents.CityTakenText(city));
+                ChronicleEvents.CityTakenText(city, RealmName.Derive(newKingdom.name),
+                    ChronicleEvents.Seed(newKingdom, year, "city_taken|" + city)));
         }
         catch (Exception e)
         {
             Debug.LogWarning("[CN_Chronicle] 城陷入账失败：" + e.Message);
+        }
+    }
+
+    // ── 迁都 ──────────────────────────────────────────────────────
+
+    private static void before_set_capital(Kingdom __instance, out City __state)
+    {
+        __state = __instance == null ? null : __instance.capital;
+    }
+
+    private static void after_set_capital(Kingdom __instance, City pCity, City __state)
+    {
+        try
+        {
+            // 初次设都没有旧都；清空都城没有新都。两者都不算迁都。
+            if (__instance == null || __state == null || pCity == null) return;
+            if (__state == pCity) return;
+            if (!IsRealKingdom(__instance)) return;
+
+            int year = Date.getCurrentYear();
+            string text = ChronicleEvents.MoveCapitalText(__state.name, pCity.name,
+                ChronicleEvents.Seed(__instance, year, "move_capital|" + __state.name + "|" + pCity.name));
+            ChronicleEvents.Register(__instance, year, ReignEvent.BUILD, text, ReignTag.MoveCapital);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[CN_Chronicle] 迁都入账失败：" + e.Message);
         }
     }
 
@@ -314,9 +365,14 @@ public class ChronicleSourcePatch : IPatch
             Kingdom kingdom = __result.kingdom ?? city.kingdom;
             if (!IsRealKingdom(kingdom)) return;
 
+            int buildYear = Date.getCurrentYear();
+            int buildType = ChronicleEvents.BuildType(asset.type);
             string text = ChronicleEvents.BuildStructureText(
-                ChronicleEvents.BuildingName(asset.type), city.name);
-            ChronicleEvents.Register(kingdom, Date.getCurrentYear(), ReignEvent.BUILD, text);
+                ChronicleEvents.BuildingName(buildType), city.name,
+                ChronicleEvents.Seed(kingdom, buildYear, "build|" + city.name + asset.type));
+            // 细类落 tag：本纪按十年聚合普通营建时据此计数，不再从成文里抠建筑名。
+            ChronicleEvents.Register(kingdom, buildYear, ReignEvent.BUILD, text,
+                ReignTag.WithBuildType(ReignTag.None, buildType));
         }
         catch (Exception e)
         {

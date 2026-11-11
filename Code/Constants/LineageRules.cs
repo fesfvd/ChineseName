@@ -105,7 +105,8 @@ public static class LineageRules
     /// <summary>
     /// 开国之君须为男性。原版五条建国路径都没有性别门槛（裂国、破碎王冠、叛乱、神启、开局第一文明），
     /// 女性开国等于女子为太祖，其后代也从母族，王朝第一代就错。
-    /// 关闭则回到原版：谁当城主谁就能建国。
+    /// 关闭即禁止一切开国（门禁只认 Dynastic；Provision 不算），世界将不再产生新文明，
+    /// 仅供紧急回退/测试，不是「回到原版」。
     /// </summary>
     public static readonly bool MALE_ONLY_FOUNDING = true;
 
@@ -133,47 +134,23 @@ public static class LineageRules
     // ── 继承内核接管（P3）───────────────────────────────────────
     /// <summary>
     /// 王位继承总开关。开启：无王流程由 KingdomBehCheckKing.execute 的 prefix 整体接管，
-    /// 按宪法 11.9–11.11 由纯规则内核（SuccessionKernel）决定，SuccessionEffects 统一写世界；
+    /// 按宪法 11.9–11.11、11.18、11.21 由纯规则内核（SuccessionKernel）决定，SuccessionEffects 统一写世界；
     /// 两个 SuccessionTool 退化为只读适配器，setKing 加闸门，trySetRoyalClan 受控，
     /// 女性 veto 不再承担最终决策。关闭：完整回退旧路径（pick_king + veto + 城主兜底），
     /// 不允许停在「veto 继续空转」的半状态。
     /// 必须是 static readonly 而不是 const：const 会被编译期折叠成无法访问的分支（CS0162）。
     /// 补丁层不许直接读本文件（守门脚本会拦），一律经 PatriarchalSystem.KernelTakeover。
+    /// 关闭时的旧路径（PatriarchalSystem.TrySelectKing / TrySelectFromLeaders / ExtinctionFinder /
+    /// KingdomSuccessionPatch 旧 wiring）只作对照实现，发布配置下不可达，也不再随宪法演进（11.18 起新旧口径不同）。
     /// </summary>
     public static readonly bool SUCCESSION_KERNEL_TAKEOVER = true;
 
     /// <summary>
     /// 宗祧内核总开关（P4）。开启：`Clan.getNextChief` 走 `SuccessionKernel.SelectChief`，
-    /// 合法宗子只按纵向档位出人；没有合法男性宗子时记 NoChief、由原版尊长摄理，
-    /// 不把摄理者写成合法宗子。关闭：回退旧 `PatriarchalConstitution` 宗祧路径。
+    /// 合法宗子只按纵向档位与族法性别出人；没有合法宗子时记 NoChief、由内核按 6.4.1
+    /// 选尊长摄理，不把摄理者写成合法宗子。关闭：回退旧 `PatriarchalConstitution` 宗祧路径。
     /// </summary>
     public static readonly bool CHIEF_KERNEL_TAKEOVER = true;
-
-    // ── 改朝：群雄逐鹿（宪法 11.11）────────────────────────────
-    // 血亲档位为空、要靠领主或择贤改朝时，先掷一次；命中则非首都诸城按原版
-    // checkKingdomChaos 各自立国，旧国只余首都。这不是继承档位，是改朝的分支。
-    // 概率按城数分档（宪法 11.11.4，v1.9）：疆域越大、城越多，和平交接越不可能。
-    /// <summary>群雄逐鹿概率：≥4 城（多城之国，兵强马壮）。</summary>
-    public static readonly float SCHISM_CHANCE_MANY = 0.85f;
-
-    /// <summary>群雄逐鹿概率：2–3 城（小国，尚有可裂之城）。</summary>
-    public static readonly float SCHISM_CHANCE_FEW = 0.70f;
-
-    /// <summary>
-    /// 群雄逐鹿概率分档（宪法 11.11.4）：1 城无城可裂记 0；2–3 城 <see cref="SCHISM_CHANCE_FEW"/>；
-    /// ≥4 城 <see cref="SCHISM_CHANCE_MANY"/>。城数取当前王国城数，不按国势另调。
-    /// </summary>
-    public static float SchismChance(int pCityCount)
-    {
-        if (pCityCount >= 4) return SCHISM_CHANCE_MANY;
-        if (pCityCount >= 2) return SCHISM_CHANCE_FEW;
-        return 0f;
-    }
-
-    /// <summary>
-    /// 清君侧开战的最多强藩家数（宪法 11.11.6）：按城内兵力取最强的 1–2 家真开战，其余和平独立。
-    /// </summary>
-    public static readonly int SCHISM_WAR_REBELS = 2;
 
     /// <summary>每次宗子更替最多分出几支，防止一次炸出十几个小族。</summary>
     public static readonly int MAX_BRANCH_SPLIT_PER_CHIEF = 1;

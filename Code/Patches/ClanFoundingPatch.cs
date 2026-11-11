@@ -43,8 +43,9 @@ public class ClanFoundingPatch : IPatch
         }
         catch (System.Exception e)
         {
-            UnityEngine.Debug.LogWarning("[CN_Lineage] 建族闸门异常，放行原版：" + e);
-            return true;
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 建族闸门异常，取消本次建族：" + e);
+            __result = null;
+            return false;
         }
     }
 

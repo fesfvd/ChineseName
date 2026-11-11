@@ -15,13 +15,19 @@ public class LineageLedgerPatch : IPatch
     {
         public long id;
         public string name;
+        public Actor actor;
     }
 
+    private static bool _initialized;
     private static bool _logged_first;
 
     public void Initialize()
     {
+        if (_initialized) return;
         Harmony harmony = new Harmony(nameof(LineageLedgerPatch));
+        harmony.Patch(AccessTools.Method(typeof(Kingdom), "removeKing", Type.EmptyTypes),
+            prefix: new HarmonyMethod(GetType(), nameof(before_remove_king)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_remove_king)));
         harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.setKing)),
             prefix: new HarmonyMethod(GetType(), nameof(before_set_king)),
             postfix: new HarmonyMethod(GetType(), nameof(after_set_king)));
@@ -38,7 +44,20 @@ public class LineageLedgerPatch : IPatch
             prefix: new HarmonyMethod(GetType(), nameof(before_new_map)));
         harmony.Patch(AccessTools.Method(typeof(MapBox), nameof(MapBox.finishMakingWorld)),
             postfix: new HarmonyMethod(GetType(), nameof(after_world_ready)));
-        Debug.Log("[CN_Lineage] 传承采集已挂接：setKing / 销毁前快照 / 存档生命周期 / 世界就绪");
+        _initialized = true;
+        Debug.Log("[CN_Lineage] 传承采集已挂接：setKing / removeKing / 国除 / 销毁前快照 / 存档生命周期 / 世界就绪");
+    }
+
+    private static void before_remove_king(Kingdom __instance, out Actor __state)
+    {
+        __state = LineageLedger.WorldReady && __instance != null ? __instance.king : null;
+    }
+
+    private static void after_remove_king(Kingdom __instance, Actor __state)
+    {
+        if (__state == null || __state.data == null || __instance.king == __state) return;
+        try { LineageLedger.EndReign(__instance, __state, __state.isAlive() ? "Abdicated" : "Death"); }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 去位入账失败：" + e.Message); }
     }
 
     private static void before_actor_destroy(Actor pActor)
@@ -65,6 +84,7 @@ public class LineageLedgerPatch : IPatch
             if (KinUtils.IsAvailable(previous))
             {
                 __state.id = previous.data.id;
+                __state.actor = previous;
                 __state.name = previous.getName();
                 GenealogyArchive.CaptureAncestry(previous);
                 return;
@@ -86,6 +106,8 @@ public class LineageLedgerPatch : IPatch
             if (!__instance.hasKing() || __instance.king == null || __instance.king.data == null ||
                 pActor == null || pActor.data == null || __instance.king.data.id != pActor.data.id) return;
 
+            if (!pFromLoad && __state.actor != null && __state.id != pActor.data.id)
+                LineageLedger.EndReign(__instance, __state.actor, "Replaced");
             LineageLedger.RecordAccession(__instance, __state.id, __state.name, pActor, pFromLoad);
 
             // setKing 内部先 trySetRoyalClan() 再返回；公族新建/更替的播报早于新王记录。

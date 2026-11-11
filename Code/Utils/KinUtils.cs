@@ -87,6 +87,20 @@ internal static class KinUtils
         return id;
     }
 
+    public static long GetEvidencedPrimaryPartnerId(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return -1L;
+        pActor.data.get(DataS.primary_partner_evidence_version, out int version, 0);
+        return version > 0 ? GetPrimaryPartnerId(pActor) : -1L;
+    }
+
+    /// <summary>makeBaby 返回时 countMakeChild 已记数；原版 births 含已死子女并统一两性。</summary>
+    public static int GetUnifiedBirthOrder(Actor pBaby, Actor pParent)
+    {
+        if (pBaby == null || pBaby.data == null || pParent == null || pParent.data == null) return 0;
+        return pParent.data.births > 0 ? pParent.data.births : 0;
+    }
+
     public static int GetGeneration(Actor pActor)
     {
         if (pActor == null || pActor.data == null) return 1;

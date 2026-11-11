@@ -51,8 +51,8 @@ public class ActorNamePatch : IPatch
 
         string race_id = __instance.asset.id;
         string template_id = $"{race_id}_name";
-        var generator = CN_NameGeneratorLibrary.Instance.get(template_id);
-        if (generator == null)
+        var generator = NameStyleRuntime.GetGenerator(race_id, "person", template_id, out var context);
+        if (generator == null && context == null)
         {
             template_id = __instance.asset.civ ? "human_name" : "default_name";
             generator = CN_NameGeneratorLibrary.Instance.get(template_id);
@@ -64,7 +64,9 @@ public class ActorNamePatch : IPatch
         string family_name = ResolveSurname(__instance);
         para[DataS.family_name_in_template] = family_name;
 
-        __instance.data.name = generator.GenerateName(para);
+        string name = NameStyleRuntime.Generate(generator, para, context);
+        if (string.IsNullOrEmpty(name)) return true;
+        __instance.data.name = name;
 
         // 模板可能在没有传入姓氏时自行从词库抽一个，取回真正用掉的那个存下来
         para.TryGetValue(DataS.family_name_in_template, out family_name);

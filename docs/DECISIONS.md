@@ -1056,6 +1056,8 @@
 - **为什么不在选人层加一道「女性一律不选」**：那会让 `getNextChief` 返回 null，族内彻底无人执掌（原版会卡在无族长状态）。摄理是原版既有的兜底，保留它、只把「名分」改对，才是 C21「不立女」的原意。
 - **纯逻辑可推演**：`ActingChiefs`（`Code/Lineage/PatriarchalTypes.cs`）只做字符串流水，已链进 `Tools/ledger-sim`，新增 4 条用例（追加/去重/30 条上限/id 精确匹配）。
 
+> **后续修订（D117，2026-11-09）**：摄理记录已改 `id@起始年` 任期编码，`Append/Contains/Remove` 带起始年，UI 改按任期判定；本条的「按人判定 + 从此表跳过」口径已被 D63/D117 取代，数据键 `acting_chiefs` 不变。
+
 ### 验证（D58）
 
 - `SUCCESSION_SPEC.md` 第三节补「摄理与宗子分开记」四条，用例对照表加一行。
@@ -1163,6 +1165,8 @@
 - `dotnet build Tools/build/ModBuildCheck.csproj`：0 error / 0 warning CS（只剩既有 MSB3277）。
 - `Tools/scripts/run-checks.ps1` 退出 0：推演 795、账本 60 用例 1455 断言、资源 451 词库、架构 0 违例、`all checks passed`。
 - 未实机（须重启游戏重编 DLL）。
+
+> **后续修订（D117，2026-11-09）**：本节「按人 Contains 判定是否标摄理」已改为按 `start_year` 判任期；分隔提示、摄理行不占号、姓名压暗、空态规则不变。
 
 ## D64 五服别族为什么一次都没分过：世次差一 + 守卫静默跳过（2026-11-06）
 
@@ -1400,7 +1404,7 @@ Q10/Q16 是同一件事的两面：范围（上下两代）用户已经定死不
 - **第二接管点两个 `SuccessionTool`**：`getKingFromRoyalClan` / `getKingFromLeaders` 退化为只读适配器，只回内核命中的血亲继承人；内核无结果时返回受控 `null`，不再放行原版排序（UI 的 `findNextHeir` 走这里）。
 - **第三接管点 `Kingdom.setKing`**：闸门只放行事务内立君、`pFromLoad` 读档、`total_kings == 0` 开国；其余调用按法度性别与 `reigned_ids` 审查，拦下时写日志、王位继续空悬等内核重选。postfix 仍负责 `last_king_*` / `last_dynastic_*` 快照。
 - **`trySetRoyalClan` 受控**：事务期内 prefix 抑制原版自动改皇家氏族，立君后由 `SuccessionEffects.ApplyRoyalClanPolicy` 显式写；改朝的新太祖若无氏族，清 `royal_clan_id = -1`，不沿袭旧朝氏族。
-- **群雄逐鹿**：`SuccessionBoundary.SchismGate` 做「每轮继承只掷一次」的持久化门（`schism_rolled_for`），`SuccessionEffects.PerformSchism` 走原版同一条 `City.makeOwnKingdom(leader,false,true)`，旧国保留首都、法统不置 None。
+- **群雄逐鹿**：`SuccessionBoundary.SchismGate` 做「每轮继承只掷一次」的持久化门（`schism_rolled_for`），`SuccessionEffects.PerformSchism` 走原版同一条 `City.makeOwnKingdom(leader,false,true)`，旧国保留首都、法统不置 None。**本条已被 v1.13 起 11.18 的确定性规划取代，`SchismGate` 类 v1.16 已删，见 D141**；旧档 `schism_rolled_for` 仅作只读兼容。
 - **一生一次即位**：`SuccessionBoundary.ReignedIds`（`"id;id;..."`）落 `DataS.reigned_ids`；内核事务、开国、读档恢复、闸门放行的直接 `setKing` 都记（`on_set_king` 统一补记，临时法统不计），候选池按 `reigned_ids` 排除。
 - **改朝国号**：`RealmNamer.RenameKingdom` 抽出建国时的模板/参数逻辑，`KingdomNamePatch` 与 P3 改朝共用；改朝在立君之后调用，保证 `getActorAsset()` 取到新太祖的种族模板。
 - **总开关**：`LineageRules.SUCCESSION_KERNEL_TAKEOVER = true`。关掉即完整恢复旧 `pick_king` + 女性 veto + 城主兜底，不允许停在「veto 继续空转」的半状态。
@@ -1447,6 +1451,8 @@ Q10/Q16 是同一件事的两面：范围（上下两代）用户已经定死不
 **为什么候选池用「活人 + actor.clan」**：`Clan.units` 是脏缓存（Q1 根因，D80）；「相对前任」而非「相对始祖」是 P2 内核 `ChiefTier` 的硬要求（`Path[0] == PreviousId`），也避免把兄弟堂亲误算进宗祧。
 
 **回滚**：`LineageRules.CHIEF_KERNEL_TAKEOVER = false` 回到旧 `PatriarchalConstitution` 宗祧路径；脏集/年度处理无独立开关，但不改礼制结果，只影响分宗尝试频率。
+
+> **后续修订（D117，2026-11-09）**：皇家空位期不再一律 `return false` 交原版——内核先按 6.4.1 出摄理，连摄理人都没有才 `ChiefBlocked`（6.4.5）；本段「让原版挑族内尊长」对普通氏族仍成立。
 
 **验证**：整树 build 0 error / 0 warning；推演 899 / 0 失败；账本 66 用例 / 1488 断言 / 0 失败；架构 0 违例。**未实机**：宗子更替、NoChief 摄理、分宗（Q1）需按 `CHECKLIST_INGAME.md` §10 复验。
 
@@ -1787,7 +1793,7 @@ if (proof.UpDepth != 1) return 0;
 - **入口收束**：删掉每卷 22×22「谱」按钮；工具条新增「宗谱」总按钮（按当今/最后一任君主打开快照宗谱），君主格改为**单击展开、双击进宗谱**。新增 `Kit/UiDoubleClick`：单击延后 0.3 秒执行，第二次点击落在同一格才判双击，避免第一次单击重建行后第二次点空；透明命中区悬停用 `UiHover` 提亮。
 - 补录行的 `toId` 改为 `-1`，避免默认值 `0` 被当作有效账本 ID。
 
-**验证**：`Tools/sim/ChronicleTextSim.cs` 新增卷次/世次与非常规承继断言；整树 build 0 error / 0 warning；`run-checks.ps1` 全绿（推演 1038 / 0，账本 84 用例 / 1666 断言 / 0 失败）。**未实机**：双击手感与 0.3 秒延迟、滚动/拖动时双击命中、工具条「宗谱」入口、行高变化后的卷面密度。
+**验证**：`Tools/sim/ChronicleTextSim.cs` 新增卷次/世次与非常规承继断言；整树 build 0 error / 0 warning；`run-checks.ps1` 全绿（推演 1041 / 0，账本 84 用例 / 1666 断言 / 0 失败）。**未实机**：双击手感与 0.3 秒延迟、滚动/拖动时双击命中、工具条「宗谱」入口、行高变化后的卷面密度。
 
 ## D102 文档收口：三份权威文档与代码总纪律（2026-11-08）
 
@@ -1804,3 +1810,1012 @@ if (proof.UpDepth != 1) return 0;
 **放弃的方案**：保留 BACKLOG/ISSUES/SPEC 三份并行记录、靠手工同步维持一致——已经多次出现数字漂移与同一缺陷两处状态不一致。
 
 **后果**：D74 的文档分层表与 D74 之后新增文档的入口描述由本决定取代；旧路径对照见 `docs/archive/README.md`。
+
+## D103 国家史与往昔之国：国家身份、终结事实与账本 v9（2026-11-08）
+
+**决定来源**：用户要求实施 `docs/reference/2026-11-08-country-history-plan.md` 的阶段 A（口径冻结）与阶段 B（账本数据层），并确认第三节 D-a…D-h 全部按建议值执行。本轮不做源头采集、报告与 UI（阶段 C–G）。
+
+**口径（D-a…D-h）**：
+- **D-a 国家身份**：同一存档内的 `kingdomId` 即国家身份，不另造全局国家 ID。原版 `map_stats.getNextId` 世界级发号、同档不重号，账本字典即命名空间（G3）。
+- **D-b 改朝**：改朝不终结国家，只产生 `DynastyChanged`；`DynastyEnded` 是朝代事件，不能当亡国（宪法 11.9）。
+- **D-c 裂国**：每个新 `kingdomId` 是独立国家，母国记 `SplitOff`、子国记 `SplitFrom`，双侧都落；`newKingdoms` 分号串只作兼容，不作 UI 唯一源。
+- **D-d 终结**：只认 `KingdomManager.removeObject` 正式移除；无王、无城、播报缺失、同名一律不得推定亡国（G1）。采集层须经 `WorldReady` 与 `isCiv()` 双门过滤换图清理与野国（阶段 C 落地）。
+- **D-e 复国**：首版不合并。同 ID 不会复活；同名新国只是另一个国家，关系记「同名」不记「复国」；`ReignRecord.restored` 语义不动。
+- **D-f 旧档/未覆盖期**：账本启用前或事件未采集的时段标「始见 / 部分可考」。`firstSeenYear` 在首次观测时写入，有更早证据时可前移，但不伪称建国；v8 旧档不补猜创建/终结。
+- **D-g 事实来源**：国家级结构事实只从源头钩子写（建国、改名、改朝事务、分裂事务、城池转属、正式移除）；播报文本只作显示/叙述，不反推结构。
+- **D-h 数据保留**：国家实体、名称沿革、分裂关系、终结事实独立成集合，不随 400 条继位/法统流水裁剪。
+
+**阶段 A 源码查证（2026-11-08）**：
+- **V1 换图清理**：`KingdomManager.clear()` → `CoreSystemManager.clear()` 只 `setAlive(false)`、调度释放并清空集合，**不**逐个走 `removeObject`；`MetaSystemManager.checkDeadObjects` 才是 `removeObject` 的唯一驱动。故终结钩子不会把换图误判为亡国，`WorldReady` 门仍作兜底。
+- **V2 快照时机**：`removeObject` 全程持有有效 `Kingdom.data`（方法末尾 `DBInserter.insertData(pKingdom.data, ...)` 仍在用），且 `makeSurvivorsToNomads`、退战、退盟都在方法内；终结快照用 **prefix**，在城池/人口被清理前冻结。
+- **V4 裂国双触发**：`City.makeOwnKingdom` 内部调用 `KingdomManager.makeNewCivKingdom`（`City.cs:2340`），会触发 `KingdomFoundingPatch` 的建国后置。故分裂事务写的子国 `Founded` 必须与建国回调同键（`relatedKingdomId=-1`），靠幂等键吸收，不能依赖调用方去重。
+- **V5 原版补录**：`KingdomData.past_rulers` 存在，`DBInserter.insertData` 随 `KingdomData` 落库，`DeadKingdom.db_get` 在 `!Config.disable_db` 时可取回；模组国家史不依赖它，仅作后续「原版补录」展示参考。
+- **V3 工具栏/prefab 落点**：需实机/解包确认，留到阶段 F；首版入口优先放模组自己的国家史页，不依赖原版 `list_wars` 按钮 prefab。
+
+**账本 v9 实现（阶段 B）**：
+- `LedgerFileDto.version` 8 → 9；新增顶层 `countries: List<CountryRecord>` 与 `countryEvents: List<CountryEvent>`。v8 及更早旧档缺集合按空表读入，保存时升级 v9，不补猜。
+- `CountryRecord`：`kingdomId`、`firstName`、`lastName`、`nameHistory`、`firstSeenYear`、`foundedYear(-1)`/`foundedKnown`、`endedYear(-1)`/`endedKnown`、`endKind`、终局快照 `lastKingId/lastKingName/endCities/endPopulation/endStatsKnown`（统计不可考保持 -1）。
+- `CountryEvent`：全局自增 `id`（落盘，Load 取最大 +1）、`year`、`kind`、`kingdomId`、`relatedKingdomId`、`cityId`、`cityName`、`oldName`、`newName`、`note`。kind 常量在 `CountryEventKind`，终结类型在 `CountryEndKind`。
+- 幂等键 `(kingdomId, kind, year, relatedKingdomId, cityId, oldName, newName)`，`note` 不参与；`CountryEventKey` 按 Ordinal 比较字符串。重复投递返回 null，不落第二条。
+- 写入口：`ObserveCountry`（只观测，不写事件）、`RecordCountryEvent`、`RecordCountryFounded`、`RecordCountryRenamed`（旧名不可考不写改名，只当观测）、`RecordCountryDynastyChanged`、`RecordCountrySplit`（母 `SplitOff` + 子 `SplitFrom` + 子 `Founded`）、`RecordCountryCityTransfer`（旧 `CityLost` + 新 `CityTaken`，任一侧 -1 时只记存在侧）、`RecordCountryEnded`（首次终结即冻结，重复不改写）。
+- 只读 API：`Countries()`、`TryGetCountry(long)`、`CountryEvents(long)`。国家档案与事件不随 `MAX_RECORDS/MAX_LEDGER_EVENTS` 裁剪；`Reset` 清空，`BeginWorldChange` 期间写入一律拒绝，`Load` 重建幂等键集合与 id 计数器。
+- `nameHistory` 只在真正落新事实后追加：建国事件在历史为空时写入初始名，改名事件写入旧名与新名；重复投递不会反复追加，被动 `ObserveCountry` 不写 `nameHistory`。
+
+**放弃的方案**：
+- 另造全局国家 ID：只是把 `kingdomId` 转抄一层，多一次映射多一类错（G3）。
+- 以 `DynastyEnded`/无王/无城/播报推断亡国：全是暂时状态或朝代事件，会把改朝和空位误判成国亡（D-b/D-d）。
+- 解析播报文本反推国家关系：编年去重键撑不起身份关系，且文本会被改写（D-g）。
+- 把国家档案并进 400 条流水：关系端点被裁掉等于历史失真（D-h）。
+- 首版合并同名复国：无同 ID 复活证据，猜测会把两个国家写成一段历史（D-e）。
+
+**验证（2026-11-08）**：阶段 B 已加 `Tools/ledger-sim/CountryHistoryCases.cs` 10 条用例（v8→v9、字段往返、幂等与 id 续号、裂国双侧、城池转属、终结冻结、400 条裁剪、换世界门禁、观测不伪造历史、只读过滤），全部通过；已有旧档用例的版本断言（v7/v3/通用保存）同步改为 9。架构守门新增规则：`Code/UI` 与 `Code/Debug`（除 `LineageLedger.cs` 自身）不得调用 `ObserveCountry` / `RecordCountry*`，写入只允许采集层。`run-checks.ps1` 全量复跑全绿：build 0 error / 0 warning、succession-sim 1041 通过 / 0 失败、ledger-sim 94 用例 / 1870 断言 / 0 失败、assets 451 词库 / 42 文件 / 604 生成器、name-quality 0 error、architecture 0 违例。**实机未跑**：阶段 B 只涉及账本读写；阶段 C–G（源头钩子、ledger-only 报告、本纪脱活王国、两个 UI 入口、实机矩阵）未实施。
+
+## D104 改朝断代：本纪按朝切分，名号池按朝重置（2026-11-08）
+
+**决定来源**：用户 2026-11-08 指示——「改朝换代是直接继承了原先国家的君主本纪和国家历史，直接有了 300 年历史。改朝换代应该是这个国家就直接换从头开始纪年了。断代了，就是亡国了。」同日要求把 D103 国家史与 D104 改朝断代放在同一轮、由同一小队实施。交接方案见 `docs/reference/2026-11-08-dynasty-epoch-handoff.md` 与 `2026-11-08-dynasty-epoch-plan.md`。
+
+**口径（D104-a…g）**：
+- **D104-a 朝界**：`accessionKind == "DynastyFounded"`；P5 前旧档按 `degree == Unrelated && !sameClan && dynastyGeneration <= 1 && !restored` 推；推不出视作一朝。
+- **D104-b 本纪默认**：只列本朝。
+- **D104-c 前朝**：全史视图保留，分组标题「前朝（已亡）」「本朝」，卷次每朝重置。
+- **D104-d 纪年**：太祖即位年为元年；卷首「本朝 N 年」「第 N 朝」；元年算一年。
+- **D104-e 名号池**：年号、庙号、谥号按朝区间取用；前朝已用不占新朝位子。
+- **D104-f 国家**：不换 id、不销毁、不记 `CountryEventKind.Ended`；改朝只记 `DynastyChanged`。
+- **D104-g 旧档**：不重写 JSON；朝界读取时派生。
+
+**实现**：
+- **朝纪单一事实源**：新增 `Code/Debug/DynastyEpochs.cs`。`DynastyEpochs.Build(KingdomLedger)` 按 `accessionKind` 切连续区间；`DynastyEpoch` 带 `index/start/end/startYear/endYearExclusive/current/inferred/realm/founderId/founderName` 与 `Duration(currentYear)`（元年算一年，最小 1）。`DynastyScope` 只有 Current/All，仅决定显示范围，不落盘。
+- **名号池按朝**：`ReignTitling.UsedEras/UsedTemples/UsedPosthumous` 改为区间重载 `[start, end)`；新增按 `ReignRecord` 取所在朝的重载。`Grant` 用本朝池给新君年号/庙号，跨朝时上一任用前朝池定谥；`LineageLedger.FreezeDeath` 的两处池调用改为按记录所在朝取。前朝已用号不再占用新朝「太祖」。
+- **报告范围**：`LineageReport.Build(Kingdom, out summary, DynastyScope)` 新增；`BuildHistory(long kingdomId, out summary, DynastyScope)` 是 ledger-only 路径，不读活 Kingdom、不显示 `past_rulers`，末任止于 `CountryRecord.endedYear`，`currentKing` 回退到最后一条账本记录。`LedgerRow` 增 `volume/dynastyIndex/dynastyFirst/dynastyCurrent/dynastyRealm/dynastyStartYear`；`LedgerSummary` 增 `dynasties/totalDynasties/dynastyIndex/dynastyStartYear/dynastyEndYear/dynastyYears/years`。
+- **导出**：`ChronicleExport` 卷首增「历朝/本朝」，`AppendReigns` 每朝重置任序并插「前朝/本朝 · 国号」标题；`MarkerText` 把 `DynastyFounded` 标「改朝」，其余异姓仍标「篡位」。
+- **文本**：`ChronicleText.DynastyStats`（单朝时与旧 `Stats` 完全一致，多朝时「第 N 朝 … 本朝 N 年」）与 `AllStats`（「历 N 朝　主 N　年 N」）。
+- **UI**：`ChronicleWindow` 默认本朝，工具条「全史/本朝」切换；全史每朝插朝标题、卷次每朝重起；新增 `OpenHistory(long kingdomId, anchor)` 历史模式，不依赖 `SelectedMetas`，仅换图（`WorldReady=false`）时关窗。`KingdomLineageTab` 默认本朝，页脚「范围：本朝/历代全史」，头部「本朝 N 任/历代 N 任」，全史每朝插朝标题。
+- **与 D103 的边界**：D103 阶段 C–G 与本决定同批实施。国家史 `CountryEventKind.DynastyChanged` 在 `SuccessionEffects.Install` 改朝事务内写一次；朝界仍只由 `DynastyEpochs` 派生，事件只作显示/叙述。`CountryRecord` 未加 `dynastyIndex/dynastyList`，账本 DTO 未升 v10。
+
+**放弃的方案**：
+- 新增落盘 `dynastyIndex`：`accessionKind` 已是不可逆事实，再存一份就是第二份真相（D104-a/g）。
+- 只在 UI 过滤：名号池仍是全表，新朝太祖会变成高祖，数据层与显示层两份真相（D104-e）。
+- 改朝新建 Kingdom：违反宪法 11.9，丢失城池/人口/氏族连续性（D104-f）。
+- 把改朝记成 `CountryEventKind.Ended`：亡的是前朝，不是国家（D104-f、D103 D-b）。
+
+**验证（2026-11-08）**：`Tools/ledger-sim/DynastyEpochCases.cs` 新增 8 条（切朝、旧档推导、复辟/兄终弟及不切、存读往返、名号池按朝、本朝/全史报告、亡国 ledger-only 本纪、世界切换）。`Tools/sim/ChronicleTextSim.cs` 新增 3 条文本断言。全量 `run-checks.ps1` 全绿：build 0 error / 0 warning、succession-sim 1041 通过 / 0 失败、ledger-sim 104 用例 / 1976 断言 / 0 失败、assets 451 词库 / 42 文件 / 604 生成器、name-quality 0 error / 239 warning、architecture 0 违例。**待实机**：save16 回溯、活局改朝、名号池、滚动/切换、亡国本纪与往昔之国目录、窄屏与简繁文案。
+
+## D105 往昔之国并入原版国家列表窗：原版 UI 优先（2026-11-08）
+
+**决定来源**：用户 2026-11-08 指示——「`docs/reference/ORIGINAL_UI_MODDING_GUIDE.md` 我们做的过往国家的 UI 呈现形式就应该和这个一样，我要追求原版的 UI。」并选定：并入原版国家列表窗；只改往昔之国目录，国史详情保留现有浮层。
+
+**决定**：
+- 「往昔之国」不再由 `CountryHistoryWindow` 的独立 `UiWindow` 目录模式承载，改为原版 `windows/list_kingdoms` 左侧页签栏的第二个页签；复用 0.51.2 中未启用的 `Dead` 槽位（`WindowMetaTab`），页签名 `cn_country_index_tab`，图标 `iconDeadKingdom`。
+- 页签注入点挂 `ScrollWindow.clickShow` postfix；只在 `screen_id == "list_kingdoms"` 时执行，`FindTab` 幂等，重复显示不叠加。
+- 目录内容使用 `ClanScrollList` + 原版 `title_list` 标题栏克隆（`UiNativeListHeader`，标题 9、计数纯数字）；行按原版国家列表骨架：左侧 54×54 盾徽、上排国名 10 + 右侧亡国状态、下排人口/城/年祚/末王四格（末王格略宽）；行高 58、斑马纹 `TableRow/TableRowAlt`、`UiTextFit` 截断、整行可点、`UiHover` 悬停。
+- 盾徽只从 `DeadKingdom` 取视觉（颜色/纹章），取不到（`disable_db`/旧档）退回通用死国盾徽；目录事实仍只读账本，不拿 DB 当历史来源。
+- 目录只列已亡/失载国家：`endedKnown` 优先；旧档没有 Ended 事件时用活国存在性保守判断（活国不存在即视为已亡），不伪造建国/终结年。年祚/人口/城不可考写「失载」，状态写「部分可考」；复用 `Dead` 槽位时清空原页签的旧 Text 标签。年祚、末王与可考性统一走 `CountryHistoryReport.EndedSpanYears/LastKingName/IsPartialKnown`：建国年不可考时年祚写「N+」下限，已亡但部分可考时状态带「· 部分」，末王缺失写「失载」，与国史详情/导出一致。
+- `Open` 在 `ScrollWindow` 过渡动画期间会等待动画结束，再切到「往昔之国」并等一帧按真实 viewport 重排；行创建后补挂当前语言字体。
+- 国史详情仍是 `CountryHistoryWindow`（`UiWindow` 定尺浮层 + `ClanScrollList`）；「返回目录」先关详情，再打开原版国家列表窗并切到「往昔之国」页签。
+- 传承页移除旧「往昔之国」页脚入口，统一从原版国家列表窗页签进入；传承页页脚不再整块染金，可点行用 `UiPalette.Row` 底 + 整行 hover，标签 `Muted`、值 `Text`/`Gold`（仅「范围」保留金色）。
+- 不碰原版 `list_wars`；不新增 DataS 键；不改账本 DTO；目录只读 `LineageLedger.Countries()`。
+
+**质量小队修正（2026-11-08）**：
+- 默认 `list_kingdoms` viewport 232 下，原「三格统计 + 右侧末王栏」会压住状态文字；改为上排国名 + 右侧状态、下排人口/城/年祚/末王四格，末王格按 1.35 份宽度，状态宽度按文字实测估算，不再固定吃 82–132 的 king 栏。
+- 年祚/末王/可考性收回 `CountryHistoryReport` 轻量口径：`EndedSpanYears`、`LastKingName`、`IsPartialKnown`；`CountryIndexTab` 与 `ChronicleExport` 共用。建国年不可考时年祚写「N+」，已亡部分可考时状态带「· 部分」，末王缺失写「失载」。
+- 复用 Dead 页签时 `TipButton` 文案改在 `SetActive(true)` 之前写入，避免 `WindowMetaTab.Awake` 缓存旧的「死亡」WorldTip；页签容器兜底只选含 `Dead` 的左侧 `Tabs`，异常路径清理 `UiNativeListHeader` 的 temp/clone。
+- `FindFont` 收敛到 `UiKit.ApplyFont`，本纪/国史/往昔之国共用；补 `CountryIndexLightRules` 用例（ledger-sim）。
+
+**放弃的方案**：
+- 独立原版列表窗（克隆 `list_kingdoms` 成新窗）：会复制原版窗口历史/缓存，入口与返回链多一层，用户已选并入原版。
+- 保留 `CountryHistoryWindow` 目录模式只改配色：窗口壳仍是独立浮层，不符合 `ORIGINAL_UI_MODDING_GUIDE` §3/§12「优先复用 ScrollWindow」。
+- 直接读 `DeadKingdom` SQLite 补条目：受 `Config.disable_db` 影响，且原版 DB 不承载模组国家史（D103 非目标）。
+
+**验证（2026-11-08）**：`run-checks.ps1` 全绿（build 0 error / 0 warning、succession-sim 1041 通过 / 0 失败、ledger-sim 105 用例 / 1993 断言 / 0 失败、assets 451 词库 / 42 文件 / 604 生成器、双语各 196 键、name-quality 0 error / 239 warning、architecture 0 违例）。**未实机**：页签注入/切页/点行/返回目录/空态/窄屏/简繁文案、冷启动字体、盾徽 DB/回退、默认 232 行布局与四格/状态、触屏页签提示，均见 `docs/CHECKLIST_INGAME.md` §23，待实机验收。
+
+
+## D106 编年文风：事件第三人称、本纪王视角、国史叙事化（2026-11-08）
+
+**决定来源**：用户 2026-11-08 口述六条问题，并确认五点——事件提示去庙号；国史补世系/战事、去数据罗列与「（原版移除）」；本纪以君王为施事；本纪正文也去庙号；即位句接受润色但主语在前；旧档冻结文本不迁移；国史八节。
+
+**决定**：
+- 世界播报称谓用「国家名+谥号+王+姓名」（国家名优先；`Regnal` 的国号取都城名时按国家名替换，如「亳武王」→「商武王」），不用庙号；庙号只保留在本纪卷首/卷题的信息位。
+- 即位句主语在前、国位在后（「嬴政继位秦国国王」），不写裸「继位」；可润色动词，不回退到「秦国国王嬴政即位」。**后续修正见 D115**：国名不接「王」（「秦国国王」是拿国名当国号），帝号用国号，写作「嬴政即秦王位」。
+- 本纪正文事件以「王/上」为施事（「王立某为宗子」「王命别子某出为小宗」），不用「某某立为宗子」的被动句。
+- 国史固定八节：卷首/国号沿革/朝代/世系/战事/邦国关系/大事/国势；卷首叙事化，世系逐王（含正常继承），战事写攻守双方与胜负；内部枚举映射为史书语汇（Removed→国除）。
+- 营建：新城写「筑新城 X」（X 是新城名），既有地点营建写「于 X 起 Y」；不写「筑城于 X」「于 X 筑城」或箭头；城新建/城毁/城叛播报带国家名。
+- 战事攻守在写入 `AddWarEvent` 时决定文案；`RecordWarOutcome` 已有 `attacker/defender`，不新增落盘字段、不升 DTO。
+- 允许事实触发的固定史书套语（「国除」「克之」「遂亡」）；不写「史臣曰」式评价，不编事实。
+- 旧档 `deathNarrative` 与已写入 `ReignEvent.text` 不重写；新规则只作用于新写记录。
+
+**放弃的方案**：
+- 事件句保留庙号：庙号是子孙称谓，不符合第三人称世界事件视角。
+- 国史继续键值罗列：没有叙事与继承线索，玩家读不到国家兴衰。
+- 解析旧战事文本反推攻守：文本已冻结且可能写错，解析只会把错放大；旧档标「攻守失载」。
+- 迁移旧档文本：等于重写历史，风险高于收益。
+
+**依据**：`docs/reference/CHRONICLE_STYLE.md`（体例单一事实源）、`docs/reference/2026-11-08-chronicle-style-plan.md`（实施计划）、`.workbuddy/tasks/T-20261108-003.md`（任务卡）。
+
+**实施（2026-11-08）**：
+- 播报：`LineageLedger.FreezeDeath` 用 `ChronicleText.WorldTitle`（国家名 + 谥号 + 王，不含庙号）；`ChronicleFeed.AccessionSentence` 改主语前置（「嬴政继位秦国国王」；**D115 起改为「嬴政即秦王位」**）；`ThroneTitle` 拆出国号 + 王。
+- 本纪：`ChronicleEvents` 宗法/战事/城陷模板改王为施事；`ReignTitling.AddWarEvent` 增立场参数，`RecordWarOutcome` 传 attacker/defender/ally，守方获胜不再写「伐 X」。
+- 国史：`ChronicleExport` 八节（卷首/国号沿革/朝代/世系/战事/邦国关系/大事/国势）；世系逐王含正常继承，战事写攻守双方，终结原因改「国除」；`CountryHistoryWindow.IsSection` 同步。
+- 验证：`run-checks.ps1` all checks passed（build 0 error / 0 warning、succession-sim 1047/0、ledger-sim 106 用例 / 2019 断言 / 0 失败、assets 451/42/604、双语 196、name-quality 15300/0/239、architecture 0）。
+- **待实机**：世界播报/本纪/国史文案、旧档混合文风、720×1280、简繁；见 `CHECKLIST_INGAME.md` §24。未提交/未打包。
+
+## D107 逐战事实与审计修复（2026-11-08）
+
+**决定来源**：save17 文本审查（`_tmp/text_audit/文本审查_第332年.txt`）暴露亡国本纪起讫/在位/本朝错误、死亡播报仍回退、附卷「｜改朝」与「一十八年」等残留；用户同日追加：国史不能把整国历史与战事平铺，必须逐战写清「哪一任王发动、战名、每战摘要」。
+
+**决定**：
+- 账本 DTO v9 → v10：新增顶层 `wars` 与 `WarRecord`。开战（`DiplomacyManager.startWar` postfix）落战名（`War.data.name`）、开战年、主攻/主守、发动者（`started_by_actor_* / started_by_kingdom_*`）与参战者；收场（`wonWar/lostWar/madePeace`）补结束年、`WarWinner`、双方阵亡与全部参战者；按 `War.data.id` 幂等，不随 `MAX_RECORDS` 裁剪，`pLog=false` 的静默战争也记。
+- 国史「战事」逐战成段：战名、开战年在位王、起止、攻守、胜负、本战伤亡；「国势」只做总账（凡战 N 役），不替代逐战。
+- 旧档 v9 缺 `wars` 按空表读入；国史战事回退旧 `ReignEvent.WAR` 平铺，不反推战名/发动者、不给旧档补猜 `WarRecord`。
+- 死亡播报：死亡作用域激活时 `ChronicleFeed.DeathSentence` 直接取 `ChronicleDeath.Record`。原版 `add()` 内先 `getFormatedText`、后由 `add` 后置补死者 `unit_id`，只按 `unit_id` 找记录会拿到凶手。
+- 亡国本纪：`ChronicleExport.Build` 取 `CountryRecord.endedYear/endedKnown`，贯穿起讫/在位/`EndYear`；最后一朝写「末朝」；在位年数含头尾，与国史世系同一口径。
+- 文风：附卷史笔去「｜」与重复「改朝」；`我折 N / 彼折 M` 补空格；十至十九写「十八/十一」不写「一十八/一十一」；「六子」补「第六子」；未定谥王号回退「国名+王」。
+- 存档级审查工具的可疑模式补 `｜` 与 `一十`，下次审计能直接抓到。
+
+**放弃的方案**：
+- 解析旧战事文本反推战名/发动者：旧文本已冻结且可能错，解析只会把错放大。
+- 继续用「凡战 N 胜败和」当逐战摘要：那是整国总账，读者看不到哪一任王打了哪一仗。
+- 给旧档补猜 `WarRecord`：开战前没有钩子，起年与发动者不可考，宁写「起年失载 / 发动者失载」。
+- 在 UI 层拼战事摘要：事实必须先进账本，周史/本纪/导出共用同一事实源。
+
+**依据**：`docs/reference/CHRONICLE_STYLE.md` §3.3.1 / §五 / §九、`docs/reference/CHRONICLE_DATA.md` 逐战事实、`.workbuddy/tasks/T-20261108-004.md`。
+
+**待实机**：`DiplomacyManager.startWar` / `Kingdom.wonWar/lostWar/madePeace` 的真实战名与参战者、逐战国史、死亡播报、亡国本纪；见 `CHECKLIST_INGAME.md` §25。未提交/未打包。
+
+## D108 死因分类与史书句式（2026-11-08）
+
+**决定来源**：用户反馈——「君主死亡提示太单调，全都是被弑，感觉像被刺杀，其实大部分是被帝国军队砍死」；同日追加：史书写「谁杀了他」写的是政权，不是具体哪只手，人名可以做限定语，但要前缀「某国之兵」。
+
+**决定**：
+- 死因从二值扩为七档，常量仍在 `ChronicleText`（与 D100 同处）：`自然死亡` / `被弑`（本国之兵、部曲） / `战殁`（他国之兵且在册交战） / `兵害`（他国之兵、无在册交战） / `兽害`（非人物凶手） / `疫` / `未知`。`自然死亡` 与 `被弑` 的字符串值不变，旧档口径不动。
+- 取证集中在新文件 `Code/Utils/DeathFacts.cs`，与 `LineageRanker` 同构：游戏类型只在这里出现，一次 `Collect` 取齐死因、施加暴力的政权名（当时快照）、凶手姓名、在册战名、是否死在都城之外。判据只认现场可证事实：凶手所属国、两国是否在册交战（`war.isAttacker` 两侧比对）、是否人物、疫病状态；任何一步取不到只降级，不抛。
+- 文案改为「按死因生成候选句 → 稳定种子在类内选一句」：主语仍是「国号+谥号王+姓名」，他杀一律写成「为{某国}兵（姓名）所杀/所弑」，战殁优先写战名（「殁于某役」），自然死在都城之外才可用「行在」。缺城不写「于」，缺年不写「享年」，缺国名不硬凑。
+- **不加落盘字段**：战名、凶手、敌国只在造句那一刻用，`deathNarrative` 冻结后无人再读；`ReignRecord` 只沿用 `deathCause` 一个字符串。包 A 因此零 DTO 变更。
+- 国史世系行改用 `ChronicleText.DeathCauseWord` 出短词（崩 / 殁于阵 / 遇弑 / 遇疫 / 为兽所害 / 为兵所害 / 卒），「于某城」只接单字或短动词，避免「于江州殁于阵」。
+
+**放弃的方案**：
+- 给 `ReignRecord` 加 `deathWar/deathKiller/deathEnemy/deathAway`：死亡句一次成型，加字段等于让存档背着没人读的事实。
+- 在 `ChronicleFeed` 渲染层按凶手名字猜死因：那是第二事实源，读档回放时无从取证。
+- 无条件写「败绩」「王师溃」：需要战果证据，账本没有。
+- 按物种编猛兽名：只能证「不是人物」，不能证是哪一种兽。
+
+**依据**：`_tmp/text_audit/文本审查_第332年.txt`（连续五任「于江州遇弑」）、`docs/reference/2026-11-08-death-variants-and-polity-plan.md` §四、`.workbuddy/tasks/T-20261108-008.md`。
+
+**验证**：`run-checks.ps1` all checks passed（build 0 error / 0 warning、succession-sim 1058/0、ledger-sim 118 用例 / 2147 断言 / 0 失败）。`Tools/sim/ChronicleTextSim` 增 8 条句式断言（战名、敌国兵前缀、姓名、兽害、疫、行在、无战名不硬凑）。
+
+**待实机**：`plague` / `infected` 特质能否被 `hasTrait` 命中（原版 `isSick` 同源）；`war.isAttacker` 能否稳定判出交战；五类死因是否都能自然出现。见 `CHECKLIST_INGAME.md` §26。未提交/未打包。
+
+## D109 政体断代与国祚重启（2026-11-08）
+
+**决定来源**：用户反馈——「因为无后代继承被改朝换代的国家没有被记录为灭亡国家；它们不能算连续政体，已经是两个政体；新王朝太祖的国家年龄应从元年开始重算。」
+
+**决定**：
+- 新增**政体**粒度。`CountryRecord` 顶层字段继续描述本朝（语义不变），新增 `pastPolities` 只存**已终政体**，两段互不重叠、不是镜像；对外只经 `LineageLedger.PolitiesOf(kingdomId)` 一条读路径摊平（已终在前、本朝在末）。
+- 改朝记账（`RecordCountryDynastyChanged`）先取旧政体国名快照再写事件——写事件会 `EnsureCountry` 用新名覆盖 `lastName`，顺序反了前朝就会顶着新朝国号进目录；随后把本朝归档为前朝（`CountryEndKind.DynastyFall`），再把本朝 `foundedYear` 重置于改朝年。事件表的幂等键即闸门，重复投递不改档案、不重复入表。
+- 国祚按政体算：新朝太祖即位年为元年，前朝国祚止于改朝年。目录「往昔之国」按政体出行（存续国的本朝不进，前朝进；已亡国的本朝与前朝都进），终局格新增「改朝」；点击进入的国史按政体切片（世系、战事、大事、卷首传主数均只算该政体），导出的文件名带朝次。
+- 旧档（v10 及更早）读档时按 `accessionKind` 派生的朝界补出前朝，标记 `derived`，本朝起年重锚到末朝元年；只补结构、不改既有字段，一次读档只做一遍。
+- `CountryEventKind.Ended` 仍只由 `KingdomManager.removeObject` 写；宪法 11.12.1 不破，只由 11.13.1 补一句「旧政体本身是终结的，但亡的是政体」。账本 DTO v10 → v11，版本号改由 `LineageLedger.FILE_VERSION` 单点维护。
+
+**放弃的方案**：
+- 单一 `polities` 列表（末项为本朝）+ 计算属性：Newtonsoft 会把计算属性一起序列化，除非到处挂 `[JsonIgnore]`；还要改 10 余处读点。收益只是形状更齐。
+- 把改朝写成 `CountryEventKind.Ended`：与宪法 11.12.1 正面冲突，且会让「亡国」这个词同时指政体与国家。
+- 前朝也存城池/人口快照：那些由继位流水按年窗口派生，存了就是第二份事实；且改朝时并没有「亡国」快照可拍。
+- 只靠 `DynastyEpochs` 派生前朝、不落盘：`MAX_RECORDS = 400` 会裁剪继位流水，长档里前朝会凭空消失。
+
+**依据**：`docs/reference/2026-11-08-death-variants-and-polity-plan.md` §五、`.workbuddy/tasks/T-20261108-009.md`、宪法 11.12 / 11.13。
+
+**验证**：`run-checks.ps1` all checks passed；新增 4 条用例（两次改朝分三段、改朝后灭国、国史切片、v10 迁移只补一遍），并反转 D103 的「改朝不终结国家」断言为「不终结国家、但终结政体」。
+
+**待实机**：改朝后目录出现前朝、本朝国祚归 1、导出切片；旧档迁移在 save19 上的表现。见 `CHECKLIST_INGAME.md` §27。未提交/未打包。
+
+## D110 导出体系：分类目录、格式分工与索引（2026-11-08）
+
+**决定来源**：用户反馈——「模组运行后大部分数据都应该可以导出；现在有必要管理导出文件的输出路径与格式；按分发包那样分类、整理好的输出」。
+
+**决定**：
+- 统一根目录 `<存档目录>/中文名导出/`（没存过档时退到游戏根目录）。所有导出件按编号分类落子目录，不再往存档目录扔裸文件：`01-世界总览`、`02-国史`、`03-本纪`、`04-传承核查`、`05-数据表`、`06-原始账本`。**2026-11-11 修订**：根目录与入口已改（模组目录下按存档号与时间戳分包、入口移到世界全史窗），见 D142；本条的格式分工、命名规则、索引/清单与内容覆盖仍然有效。
+- 格式按用途定死，不做成选项：文档 txt（UTF-8 带 BOM，记事本可读）、数据表 csv、完整快照 json。一条规则替代一堆开关。
+- 命名只有一处决定：`<标题>_第N年.<ext>`；标题里的路径非法字符换全角下划线；一国多朝时标题带「（第K朝）」，同国两朝不互相覆盖；同年同名重导直接覆盖，不产生 `(2)` 这类垃圾。
+- 一次整档导出写 `00-索引.txt`（人读：时间、纪年、文件数、体例、按类清单）与 `manifest.json`（机器读：kind/file）。索引与清单只在 Run 收尾时写，单件导出不碰。
+- 内容覆盖：世界总览（纪年/规模/存续之国/已亡之国）、每国每朝国史、每国本纪、存续国的传承核查、四张数据表（政体/君主/战事/国家事件）、原始账本副本。一国建导出失败只丢这一国，不打断整次导出（导出一百多个文件时不能一颗脏档案全灭）。
+- 入口：`CountryHistoryWindow` 工具条新增「全部导出」；原「导出」按钮改走同一套路径与命名，不再各自拼文件名。**2026-11-11 修订**：「全部导出」已移到世界全史窗（D142），国史窗只留单件导出。
+
+**放弃的方案**：
+- 加「导出格式」配置开关：格式是规则不是偏好，多一个开关就多一份解释成本与错配可能。
+- 默认写 Markdown：玩家用记事本打开，txt 才是阅读面（用户既定口径）；md 仅保留在单件导出的内部参数上。
+- 写到模组目录：分发打包会把导出物带进包里，且模组目录常是只读。
+- 每次存档自动导出：存档频率高，整档导出是 O(国×朝) 的文件写入，手动触发更可控。
+- 数据表塞进总览 txt：表格软件读 csv 才有意义，txt 里再排一次列是重复劳动。
+
+**依据**：`docs/CHECKLIST_INGAME.md` §29；`Code/Debug/ExportCenter.cs`（路径/命名/写入/索引）、`ExportTables.cs`（总览与 CSV）、`ExportRun.cs`（整档驱动）。
+
+**验证**：`run-checks.ps1` all checks passed（build 0/0、ledger-sim 120 用例 / 2172 断言 / 0 失败、assets OK、architecture 0）。新增 2 条用例：整档导出按分类落地且索引/清单同源、命名规则唯一。
+
+**待实机**：中文路径与中文文件名在 Windows/手机上的实际表现、"全部导出"按钮的位置与点击反馈、真实长档（数百国史文件）的耗时。未提交/未打包。
+
+## D111 朝实体化：国号与国名的分界（2026-11-08）
+
+**决定来源**：用户指出「无论是表述还是账本，都无法表述出国号和改朝之间的区别」，要求系统性修复而非补文案，并追加「游戏内也要按这种时间线排」。
+
+**事实基础**（两档实测：`saves/save21` 第 551 年、`autosaves/1794142920` 第 518 年）：
+
+- **四套描述同一时期的实现并存**：`PolityState`（内存法统）、`ReignRecord.realm + accessionKind`（流水）、`PolityRecord/pastPolities`（档案）、`DynastyEpoch`（派生），靠三条未写成代码的约定对齐。
+- **13 个前朝政体 13 个全错名**。`SuccessionEffects.Install` 在 `RenameKingdom` 之后才取旧名，`RecordCountryDynastyChanged` 拿到的 `pRealm` 已是新名，`pastPolities[i].name` 全部等于第 i+1 朝国名。对照 `nameHistory` 可 100% 还原。
+- **在位末任疆域归零**。`ReignRecord.endCities/endPopulation` 只在下一任接位或死亡时写回，末任活着就是 int 默认 0 而 `statsKnown=true`（东瓯国黎千嶂：即位 6 城 595 民，导出写「城由 6 至 0」）。
+- **新朝国号取错时机**。改朝时朝表尚未切换，`CurrentDynastyRealm` 读到的是旧朝国号，新朝被记成与前朝同号。
+
+**决定**：
+
+- 新增 `DynastyRecord`（`index / realm / firstName / lastName / founderId / founderName / foundedYear / endedYear / endKind / inferred`），落盘于 `CountryRecord.dynasties`，末项恒为本朝。**这是朝的唯一事实源。**
+- 删除 `PolityRecord` / `pastPolities`，删除 `CountryRecord` 的 `firstName / lastName / foundedYear / foundedKnown / endedYear / endedKnown / endKind`；读法改为 `Current()` / `Root()` / `Name()` / `FirstName()` / `Realm()` / `FoundedYear()` / `CurrentFoundedYear()` / `EndedYear()` / `HasEnded()` / `EndKind()`（方法不参与序列化，不留计算属性写回存档）。
+- `PolityView` 与 `DynastyEpoch` 保留为视图，只换数据源：前者摊平朝表给 UI，后者把朝表转成继位流水区间。`PolityState` 保留作运行时决策，明确不进史。
+- 改朝写入点改为**先取旧值再改名**：`SuccessionEffects` 在 `InstallKing` 之前取 `outgoing_realm`（朝表）与 `outgoing_name`（`Kingdom.name`），`RenameKingdom` 之后用 `LastReignRealm` 取新国号（此时朝表还停在旧朝）。`RecordCountryDynastyChanged` 签名扩为 `(id, oldRealm, oldName, newRealm, newName, year, note)`，同时把旧名写进事件的 `oldName`。
+- 迁移：v11 及更早的 `pastPolities` 由 `LegacyPolity` 承接，读档时按 `nameHistory[i]` 一一定名（每朝恰好一次改名，两表等长），标 `inferred`；本朝国号若与前一朝相同（旧档未算出新号），留空写「国号失载」，不显示错值。迁移后 `ClearLegacy()`，保存不再写出旧字段。
+- DTO v11 → **v12**，不向下兼容。
+- 顺带修：`EnsureCountry` 不再把国名写进沿革（观测不等于改名，D103/f 不破）；沿革段改由朝表生成（原先按事件拼，被政体切片后只剩本朝几个名字）。
+
+**放弃的方案**：
+
+- 保留 `firstName/lastName` 等顶层字段作缓存同步：那是第二份事实，下次改朝还会在同一个缝里错。
+- 单一 `polities` 列表（末项本朝）替代 `dynasties`：只是改名，形状收益；`dynasties` 语义更直。
+- 给迁移加 `accessionKind` 兜底推导：`nameHistory` 的对齐关系已足够且可逐项断言，再加第二套推导只会掩盖不等长的情形。
+- 旧档战名（「东瓯国伐波」）一并重拼：属 P4 范围，与数据结构解耦。
+
+**依据**：`docs/reference/2026-11-08-polity-dynasty-narrative-plan.md` §二/§四、`.workbuddy/tasks/T-20261108-011.md`、宪法 11.13（v1.8）。
+
+**验证**：`run-checks.ps1` all checks passed（build 0 error / 0 warning、ledger-sim **120 用例 / 2175 断言 / 0 失败**、assets OK、name-quality 0 error、architecture 0）。真实档回归：`--dump-text saves/save21 551`，乌秅国六朝沿革逐项正确（周朝→漏卧国→隋朝→梁国→元帝国→乌秅国），东瓯国四朝逐项正确（乌贪訾离国→顿逊国→吴哥国→东瓯国），旧档本朝国号写「失载」而非错值。
+
+**待实机**：新档改朝后前朝国名、国号、太祖是否正确；旧档（save19 / save21）载入后朝表行数与沿革是否与手算一致；v12 档用旧版模组打开会丢朝表（已确认不兼容）。见 `CHECKLIST_INGAME.md` §30。未提交/未打包。
+
+## D112 国号定义修正：只从国名剥出，不取族姓与都城（2026-11-08）
+
+**决定来源**：用户指出「我们自己文档里对于国号的定义表述不能自洽，同样，真实历史上也找不到例子来支撑」。
+
+**核对结论**：用户判断成立，而且错误在规则层，不在文案。
+
+- 宪法原表述「国号：一朝的自称，1–2 字，取族姓或都城名」与实现不一致：`RealmName.Derive` 改朝取族姓、开国取都城名、都缺才退国名，三条路径互不相干。
+- **史实不支撑「以族姓为国号」**。刘裕封宋王故号宋、萧道成封齐王故号齐、陈霸先封陈公故号陈，形制上全部是封爵与封地；姓与号同字是封地与姓氏偶合。没有「因为姓刘所以号宋」的成例。
+- 后果可测：save21 的 10 个政体里，国号与国名专名只有 2 个对得上，其余是「国号玉门、国名吴哥国」这类组合，史书中不存在；同一份国史里帝号与国名指着两个东西。
+- 长度上限 2 字也不成立：吐谷浑、吐火罗、乌贪訾离都是真实存在的多字国号。
+
+**决定**：
+
+- `RealmName` 只保留一条规则：**国号 = 国名剥掉政权通名，不截断**。删 `Derive(usurped, place, kingdom, surname)` 四参版本、删 `FromSurname`、删 `MaxLength` 与「大」字特殊处理。
+- 改朝时国号由**新国名**算出（`RenameKingdom` 之后），并回填本条 `ReignRecord.realm`；`RecordAccession` 时刻新国名未知，先按现国名算暂值，由改朝覆盖。
+- 迁移：旧档 `pastPolities[].realm` 是族姓时代的产物，一律作废，按该朝**起始国名**重算；同时把继位流水的 `realm` 按朝对齐（`RebaseReignRealms`），否则帝号仍会显示旧号。
+- 帝号 `WorldTitle` 不再把国号前缀替换成国名，原样返回 `Regnal`（史书「宋太祖」用国号）。
+- 宪法 11.13.2 术语表与 11.13.4 修订；`CHRONICLE_STYLE.md` §1 增「国号从国名剥出」与史实理由。
+
+**放弃的方案**：
+
+- 保留「以姓为号」但补一段「史有先例」的说明：补不出来，因为先例不存在。
+- 截断到 2 字以维持旧观感：会把吐火罗读成「吐火」，且截断本身没有依据。
+- 国号与国名彻底合并（国号即国名）：游戏国名带通名，剥掉才像国号，合并会让帝号变成「元帝国太祖」。
+
+**依据**：用户指正、`RealmName.cs` 旧实现、save21 十组国号与国名对照、宪法 11.13（v1.8）。
+
+**验证**：`run-checks.ps1` all checks passed（build 0/0、succession-sim 1059/0、ledger-sim 120 用例 / 2176 断言 / 0 失败、architecture 0）。真实档回归 `--dump-text saves/save21 551`：乌秅国六朝变「周 / 漏卧 / 隋 / 梁 / 元 / 乌秅」，东瓯国四朝变「乌贪訾离 / 顿逊 / 吴哥 / 东瓯」，帝号变「东瓯昭襄王」「乌秅荒王」「吐火罗荒王」，国号与国名逐项自洽。
+
+**待实机**：新档改朝后国号是否等于国名剥通名；帝号是否随国号而非国名；旧档迁移后帝号是否全部换新号。见 `CHECKLIST_INGAME.md` §30.5。未提交/未打包。
+
+## D113 国号写入顺序修正：先改名再定号，读档按国名自愈（2026-11-08）
+
+**决定来源**：用户提供真实 v12 存档 save22 验证新审计器。审计报 13 处 `DYNASTY_REALM_MISMATCH`、9 国国号为空（`REALM_EMPTY`）。
+
+**根因**（两处，都在写路径）：
+
+- 改朝时先 `RecordAccession`（此刻未改名，D112 让账本按现国名算暂值），再 `RenameKingdom`，最后 `RecordCountryDynastyChanged(..., pNewRealm = LastReignRealm)`——外部传进来的是改名之前的旧号，而旧实现「非空外部号优先于按新国名派生」，新朝于是继承上一朝国号，整国朝表错位一朝（save22 国家 1：秦/秦王朝、秦/哀牢国、哀牢/隋朝）。
+- `EnsureCountry` 首见某国建档只写 firstName/lastName，不写 realm；从未改朝的国家国号恒空（save22 有 9 国）。
+
+**决定**：
+
+- 国号唯一来源仍是国名（宪法 11.13.2），写入点也照此：`EnsureCountry` 建档即 `RealmName.FromName(pName)`；`RecordCountryDynastyChanged` 删掉 `pNewRealm` 参数，只按 `pNewName` 派生——调用方不必、也不许传号（能传的必是旧号）。
+- 读档自愈：`MigrateDynasties` 每次都跑 `NormalizeDynastyRealms`，按该朝 firstName（缺则 lastName）重算 realm，不一致则写回、`ModClass.LogWarning` 一次，并 `RebaseReignRealms` 对齐继位流水（帝号由 realm 派生，故一并修正）。只改 realm，不动国名/朝次/年份，幂等。
+- 改名即改起始国名时国号同步重算：`RecordCountryRenamed` 在「这条改名就是本朝最早证据」分支把 `firstName` 回填成旧名，`realm` 也随 `RealmName.FromName(旧名)` 一起改——否则建档时按新名算的号会与旧名起始自相矛盾（D103/f 场景，回填后读档就会被 Normalize 判成不一致）。
+- 审计口径：`--audit-save` 走生产 Load，看到的是自愈后的内存态；落盘陈旧以 `LEDGER_LOAD_WARNING` 呈现，游戏内再存一次即消失。
+
+**放弃的方案**：写入时先改名再记账（要动 `SuccessionEffects` 与账本的调用次序，而 `RecordAccession` 那一刻确实还没有新国名）；审计器直接读原始 JSON 判国号（绕开生产读档，且复用不了迁移逻辑，会与游戏内表现脱节）。
+
+**依据**：宪法 11.13.2 / 11.13.3 / 11.13.7；save22 原始朝表；`Tools/ledger-sim/AuditSave.cs` `CheckCountries`。
+
+**验证**：ledger-sim `RESULT 134 cases, 2227 assertions, 0 failures`（新增 D113 载入自愈用例；D111 往返用例补「新朝国号由新国名派生」断言）。save22 副本 `--audit-save` 退出码 0：**错误 0、警告 31**（17 条读档修正 + 14 条国除提示），修复前同档为 13 错误 + 22 警告。全量门禁 `run-checks.ps1` **all checks passed**（build 0 error / 0 warning、succession-sim 全 PASS、ledger-sim 134/2227/0、assets / name-quality / architecture 全绿）。
+
+**待实机**：改朝后新朝国号是否等于新国名剥通名；读档是否不再出现「国号与国名不一致」；存档重开后朝表与帝号是否保持。见 `CHECKLIST_INGAME.md` §30。未提交/未打包。
+
+## D114 战事记在开战年在位的君主名下，收场按参战国名单补记（2026-11-08）
+
+**决定来源**：用户看国史与谥号明细，问「王朝第一任是起兵造反的，为什么他死后谥号里战和损都是零」。真实 v12 档 save22 交趾国（id 17）三任 `warWon/warLost/warPeace/deadOurs/deadTheirs` 全 0，而它确实参与了 375–401 年的建制之役（`wars[14]`：attacker 漏卧国、defender 大明/后秦国、`defenderIds` 含交趾 17、`deadAttackers` 585、`deadDefenders` 787、`winner=0`）。
+
+**根因**（三层，缺一不可）：
+
+- 归因点错：`RecordWarOutcome` 原先把整场战事记在**收场时在位**的那一任名下（`TryGetReigningRecord`）。起兵者建国在 396 年、收场在 401 年，战功落到第二代，开国君主明细自然是零。旧注释把这当成有意口径（「跨任的战争分不出哪位王死了多少人」），但它与国史时间线自相矛盾：时间线的开战条目按 `ReignAtYear(startYear)` 指向开国君主，统计却记在别人头上。
+- 收场不发回调：`War.endForSides` 只遍历 `_hashset_attackers/_hashset_defenders`，且 `switch(winner)` 只有 Attackers/Defenders/Peace 三支；`setWinner(Nobody)` 早退、`endForSides` 对 Nobody 一个回调都不发。save22 的 `winner=0` 正是这种收场。离战/被移出 hashset 的参战国也拿不到回调。
+- 联军不逐国记账：双方阵亡只有两个总数（`getDeadAttackers/getDeadDefenders`），只记在主攻/主守身上；save22 里整侧伤亡 787 全算给主守师子国，联合方交趾为零。
+
+**决定**：
+
+- **归因**：战事记在**开战年**在位的那一任名下（`WarReign`：取最后一个 `record.year <= startYear` 的记录）；开战年早于该国首任即位年时归首任（起兵时还没有国）。编年行与成败计数共用同一个归因年，国史开战条目与谥号统计从此指向同一人。
+- **补记**：新增 `WarManager.endWar` 的 postfix（`RecordWarClosed`），按逐战事实 `WarRecord.attackerIds/defenderIds` 逐国补记；原先 `wonWar/lostWar/madePeace` 三路 postfix 保留，两路并存。
+- **去重**：`ReignRecord` 新增 `List<long> warIds`，一场战事在一个任上只记一次。离战时的 `madePeace`、收场钩子、逐国回调会重复触发同一场战，旧档没有该列表按空表处理（旧档重算时不会重复补记）。
+- **胜负口径不变**：`winner` 为 Nobody/Peace 时双方都记「和」，不记胜败；Merged/Unknown 只落事实不记胜负。
+- **ReignScore 公式不变**：`m.war = (warWon - 1.25*warLost)/wars`，和局不折算胜绩。曾试加 `0.25*warPeace`，会让 `TitlingCases`「户口腰斩、只余和议也是下谥」（cities 10→7、pop 100→40、peace 1）从 38.3 分升到 42.3 分、档位由下谥变中谥，破坏既有「和议不能抬成武功」规则；改在 `ReignScore` 注释里写清：战=净胜率，和局只说明打过，参战记在「和」与「凡战 N 役」。
+- **伤亡读取**：逐战事实落不下（`War.data.id` 缺失，测试夹具即此类）时，伤亡仍从 `War` 本体 `getDeadAttackers/getDeadDefenders` 读，不再「记了胜负却丢伤亡」。
+
+**放弃的方案**：
+
+- 把战功按双方阵亡比例摊到多任（没有逐任/逐日账，摊出来的年份是编的）。
+- 只挂 `endWar` 钩子、删掉三路回调（Many 正常收场路径本就逐国广播，删了会把常规战事延后到收场年，且 `lostWar` 可能在收场前就发生）。
+- 给 `m.war` 加和局分（见上，会破既有谥法用例）。
+
+**已知局限**：联军伤亡仍只有两边总数，非主攻/主守的参战国只记胜负与「和」，伤亡记 0（`pAttacker || pDefender` 之外的成员不读数字）；要逐国伤亡须改游戏侧 `War` 的数据，不在本模组范围。
+
+**依据**：save22 `wars[14]` 与交趾三任记录；`WarManager.cs:313-330`、`War.cs:806-843`、`War.cs:1060-1067`；宪法 11.9 / 11.11（战事记入本纪）。
+
+**验证**：`WarRecordCases` 新增两条：起兵早于建国归首任（且 `warIds` 存读往返）、Nobody 收场按参战国名单逐国补记且重复收场不重复计数。全量门禁与真实档复验见任务卡 T-20261108-019。
+
+**待实机**：交趾这类起兵建国的开国君主，谥号明细是否出现「和 1.00、损非零」；常规胜/败战是否仍只记一次；旧档载入后是否重复补记。
+## D115 播报与国史用国号称谓：出奔/去位给变体，死法不变体（2026-11-09）
+
+**决定来源**：用户看播报与国史记事（m01210 第二项）：「秦国王苏翰笙出奔都城」读起来应是「秦王苏翰笙」，「国」字要抹掉；出奔、去位这类事件可以换 3–4 种说法增加丰富度；「享年」用法要统一。
+
+**根因**：
+
+- 称谓把「国名」当成了头衔的一部分：国名是「秦国」，王号应是国号「秦」+「王」，旧实现直接拼 `国名 + 王`，于是出现「秦国王」。国号本身只应由 `RealmName.FromName` 从国名剥通名得到，不能在调用点再拼一次。
+- 播报与国史各写一套句式：`ChronicleFeed` 里 `king_fled_city/capital` 是固定串，`king_left` 与国史的「去位」也各写各的，无法共用变体池。
+- 年龄词混用「春秋」「享年」，同一份文本里不统一。
+
+**决定**：
+
+- **称谓只用国号**：`ChronicleText.WorldTitle(prefix, countryName, realm)` 在无谥号时回退「国号 + 王」；`ChronicleFeed.RealmOf` 走 `RealmName.FromName`；`ChronicleExport.KingTitle` 同样回退到 `WorldTitle(string.Empty, countryName, record.realm)`，不再拼「国名 + 王」。剥通名的规则只在 `RealmName.TitleSuffixes` 一处（顺序：都护府/自治领/伯爵领/亲王国/王朝/帝国/王国/公国/汗国/联邦/国/朝；`亲王国` 必须排在 `王国` 前，否则「黑水靺鞨亲王国」会被剥成「黑水靺鞨亲」）。
+- **变体池按事件种类分开**：`ChronicleText.ExileSentence`（都城：出奔都城/弃都南迁/南渡/出奔〈都城名〉；他邑：出奔/奔/走/南奔〈城〉）、`AbdicationSentence`（去位/退位）。选择用稳定种子 `VariantSeed(kingdom_id, unit_id, year, kind|special2)`，同一事件重读同年同人得同一句，不因刷新跳变。
+- **能变体的只有「出奔/去位」这类中性动作；死法不变体**：殁于阵、为某国兵所斫、崩于某地是事实陈述，换说法会变成另一种死因，属史实失真。
+- **主语是人不是国**：播报的主语始终是君主本人，「秦国亡」这类国体事件才以国为主语。
+- **年龄统一「享年」**：`DeathSentence` 删「春秋」，与国史、谥号明细一致。
+- **国史崩逝句的词序**：`CountryAbdicationText` 固定 `body = cause + place + age`（「崩于亳，享年五十」），不写「于亳崩」。
+
+**放弃的方案**：
+
+- 在调用点各自拼国号：国号规则会分叉，改一处漏一处（D111/D112 的教训）。
+- 用随机数选变体：读档/重开同一事件会换句，史书不再是可复核的记录；改用稳定种子。
+- 给死法也做变体：会把「殁于阵」写成「战死」「阵亡」尚可，但连「为漏卧国兵所斫」也换就会丢执行者，属史实篡改。
+- 一次做全事件变体（含 `city_destroyed` / `kingdom_destroyed`）：会破 `ChronicleFeedCases` 现有断言（:102、:296），本轮只做用户点名的出奔/去位，其余暂缓。
+
+**验证**：`Tools/sim/ChronicleTextSim.cs` 新增 33 条（称谓、出奔/去位变体、稳定种子、享年）；`Tools/ledger-sim` 的 `ChronicleExportCases`/`TextFitCases` 全过；`verify-build` 0 error / 0 warning；`run-checks.ps1` 全绿（账本 141 用例 / 2290 断言）。
+
+**待实机**：真实档里出奔、去位播报是否按国号称谓且同年稳定；国史无谥号君主是否显示「秦王」而非「秦国王」。
+
+## D116 国史纪年合流：世系、战事、大事并成一条时间轴（2026-11-09）
+
+**决定来源**：用户（m01210 第二项）：「战事和大事不应该分开……因为打了仗，所以有战损、夺得了土地或者失去了土地，然后战争结束记录了输和赢」，要求按发生顺序合成一条线。
+
+**根因**：旧国史按「世系/战事/大事」分三段各排各的，同一场战争的开战、失城、收场被拆到不同段；读者无法从文本还原因果，也看不出某次得失城属于哪场战。
+
+**决定**：
+
+- **六节固定**：卷首 / 国号沿革 / 朝代 / 纪年 / 邦国关系 / 国势；删「世系」「战事」「大事」三节（`ChronicleSections` 同步，`IsSection` 收录「纪年」）。
+- **纪年唯一时间轴**：即位、开战、城池转属、原版事件、收场、去位全部落到同一 `List<ChronicleLine>`，统一 `lines.Sort(CompareChronicle)`。
+- **同年次序按 rank**：即位 0 < 开战 1 < 城池 2 < 事件 3 < 收场 4 < 去位 5；`seq` 为同年内的稳定序。这样「第 105 年，失郢于周。」排在「牧野之战罢，克之」之前。
+- **不重复叙述**：有逐战记录时跳过 `ReignEvent.WAR`（战事已由开战/收场两条覆盖）；`TERRITORY`/`ACCESSION` 不入事件轴（它们已有纪年条目）。
+- **同年开战+收场合并一条**：不产生「第 N 年至第 N 年」的零跨度行。
+- **在位年数含即位当年**：与谥号明细、本纪口径一致。
+- **无年份的事件不占行**：宁缺不编年。
+
+**放弃的方案**：
+
+- 保留三段、段内再排序：读者仍要跨段找因果，且同一事件会出现两次。
+- 只按年份排序、同年用插入顺序：插入顺序取决于补丁触发次序，读档重放会变；用显式 rank 才能稳定。
+- 把战事压成一条跨度行（旧「第 375 年至第 401 年……」）：丢失开战年归因，与 D114 的「记在开战年在位君主名下」冲突。
+
+**验证**：`CountryHistoryCases` 改写 D103（六节、含「纪年」、无世系/战事/大事）、D106（纪年段次序）、新增 D116（880 商开国、881 周伐商、第 105 年失郢、牧野收场折 10/20；断言开战 < 失城 < 收场、无跨度句、无重复「王伐周」、国势仍「凡战 1 役」）；`WarRecordCases` 同步拆分跨度断言；`run-checks.ps1` 全绿。
+
+**待实机**：真实档国史是否只余六节、纪年是否按因果顺序、旧档（无逐战事实）是否回退为开战/收场两条而不是缺段。
+
+## D117 宗祧摄理任期化：皇家空位期由内核出人，补王后同人转正（2026-11-09）
+
+**决定来源**：用户（m01210 第四项）问「宗子的继承逻辑是怎么样的？为什么会有这么多的摄理」，截图里广陵郡殷家历代宗子表每一任后都跟一条「摄理 · 当年更替」，第 2 世反复出现。
+
+**根因**（四条，互相叠加）：
+
+- 皇家空位期把选人交回原版：`PatriarchalSystem` 无合法宗子时 `NoteNoChief + return false`，且不置 `ChiefBlocked`；`ClanSuccessionPatch` 见未阻断即放行原版 `Clan.getNextChief`，原版按「族内最年长」取人（会挑女性、非法理）。
+- 同人即位短路：`ClanSuccessionPatch.on_chief_set` 里 `if (clan.getChief() == pActor) return;`——尊长被原版扶上族长位后，等他合法即位时补丁直接返回，永不转正，摄理标记跟他一辈子。
+- 摄理记录只增不减、无任期：`acting_chiefs` 只写裸 id，一个人摄理过就永久在列；没有起始年，无法只撤某一任。
+- UI 按人判定：`ClanHistoryTab` 用 `ActingChiefs.Contains(raw, id)`（按整个人）决定是否标「摄理」，同一人后来合法继位仍被标。
+
+**决定**：
+
+- **A 皇家空位期交内核出摄理**：`Candidates = null`、只跑 `ActingCandidates = CollectActingCandidates` 走宪法 6.4.1；选出人则清 `ChiefBlocked`、`NoteNoChief("ROYAL_KING_VACANT")` 并返回该摄理者；连摄理人都没有才 `NoteNoChief("ROYAL_VACANT_NO_ACTING") + ChiefBlocked` 拦原版（宪法 6.4.5）。保留「国君活着且在本族即宗子」。
+- **B 同人转正**：`after_king_set` 发现 `IsActingChief` 时先 `ClearActingTerm` 再 `TrackChiefSet`（不重复 `setChief`，避免多一条 `past_chiefs`），补写 `last_chief_*`、`ChiefAccession`、关系与世系。
+- **C 任期编码**：`ActingChiefs` 条目改 `id@起始年`；`Append/Contains/Remove` 带 `startYear`；旧档裸 id 仍可读、按人命中，合法继位时整条让位（旧格式没有任期可拆，这是不可逆代价）。`ClearActingTerm` 按该任 `past_chiefs.timestamp_ago` 精确撤当前任期。
+- **D UI 按任期**：`ClanHistoryTab` 用 `start_year` 判据决定该行是否标「摄理」，版式与图例不动。
+
+**放弃的方案**：
+
+- **B 案「等新王即位再补摄理」**：长空位期会完全没有摄理者，违 6.4.1「宗祧不可久虚」；且 UI 表出现断档。
+- 在选人层硬加「女性一律不选」：会让选人返回 null，族内彻底无人执掌；摄理本就是原版兜底，应改「名分」而非删兜底（承 D58/D63 的判断）。
+- 只改 UI 不改数据：同一个人的历史任期无法区分，刷新/读档后仍错。
+
+**已知局限**：跨继承窗口仍可能留一条 0 年摄理行（已是合法男性尊长，不是非法理人选）；`FemaleOnly` 下男性对称缺口本轮未动；旧档不回溯重算（旧摄理不补起始年）。
+
+**验证**：`Tools/ledger-sim/ActingChiefCases.cs` 新增 4 条 D117（皇家空位期男性摄理 + 同年转正后不再标；同人两任只撤当前；旧档裸 id 可读且清理不误伤；普通氏族照旧）；`ledger-sim` 141 用例 / 2290 断言 / 0 失败；`verify-build` 0 error / 0 warning；`run-checks.ps1` 全绿。
+
+**待实机**：皇家空位期日志是否出现 `ROYAL_KING_VACANT`、原版是否不再挑女性；补王即位后历代宗子表那条「摄理」是否消失；旧档摄理行是否仍显示。
+
+## D118 群雄逐鹿分档概率 + 清君侧开战 + 择贤收紧（2026-11-09，宪法 1.9）
+
+**决定来源**：用户（m02855）拍板——「用 0.85 / 0.70 / 0  只让最强的 1–2 家开战、其余和平独立 择贤收紧到「无城主」+ 宪法订正」。此前判断（用户原话）：「我感觉目前我们这个群雄逐鹿机制设置的不好，你想想古代历史中皇族绝嗣了，哪有这么和平的交接，直接取贤就继承了。大部分时间都是要各地打着清君侧的名义争夺的」。
+
+**定量证据**（save14，79 次继位）：`LawfulAccession` 59、`DynastyFounded` 20，其中真绝嗣（无血缘）13、有共同祖先但非法定档位 7；群雄逐鹿命中 1 次 → 实际 1/13 ≈ 7.7%，名义 25%。三处根因：①概率过低；②绝嗣国多为单城，触发门槛（≥2 城，见 `SuccessionKernel.CanSchism`）常不成立；③命中后 `makeOwnKingdom(leader,false,true)` 走和平解体，且无合格领主时无条件 `PickSage` 四维择贤——合起来仍是「和平交接」。
+
+**决定**：
+
+- **A 概率按城数分档**：`LineageRules.SchismChance(n)`——`n ≥ 4` → `SCHISM_CHANCE_MANY = 0.85f`；`2 ≤ n ≤ 3` → `SCHISM_CHANCE_FEW = 0.70f`；`n < 2` → 0。旧 `SCHISM_CHANCE = 0.25f` 废止。请求显式 `SchismChance > 0` 仍覆盖（测试/复盘用）。
+- **B 最强 1–2 家清君侧**：`PerformSchism` 把非首都候选城按 `city.countUnits()` 降序、id 升序排序；前 `SCHISM_WAR_REBELS = 2` 家调 `makeOwnKingdom(leader, pRebellion:true, pFellApart:false)`，再按原版 `DiplomacyHelpersRebellion.startRebellion` 同序声明 `WarTypeLibrary.rebellion` 战争（旧国进攻方、新国叛乱方；`DiplomacyManager.startWar` 为 internal，经 AccessTools 调用，失败只记日志）。其余城维持 `pFellApart:true` 和平独立。账本 `DynasticSchism` 增记开战家数（`RecordSchism` 新可选参 `pWarCount`）。
+- **C 择贤收紧为「无城主」兜底**：`SelectKing` 在 `PickSage` 前判断 `Lords.Count > 0`——有城主（哪怕全不合格）就返回 `Pending / LORDS_NOT_ELIGIBLE`，保王国等事件重试；只有连一个城主都没有才举国择贤（宪法 11.10.4、11.9.1(5)③）。
+- **D 宪法订正**：11.11.3(c) 「不是读档恢复」按实现订正为持久化一次门 `schism_rolled_for`；11.11.4/11.11.6 重写为分档与清君侧；11.9.1(5)③、11.10.4、附录 B 同步；变更记录加 1.9 行；新增 §11.14 记录理由与代价。
+
+**放弃的方案**：
+
+- **退回原版 `getKingFromLeaders` 掷骰**：违宪法 11.9/11.11「继承由内核决定」。
+- **只把概率从 0.25 调到 0.85**：单城绝嗣国仍不触发门槛，「和平取贤」主路径不变。
+- **降触发门槛到单城也能裂**：单城无可裂之城，`NonCapitalCitiesWithLeader < 1` 本就无候选，降门槛只改判断不改结果。
+- **全部候选城一致开战**：用户明确要「只让最强的 1–2 家开战、其余和平独立」，避免小城全境内战式的数值爆炸。
+
+**已知代价**：有城主但全不合格时王位可能空悬数年（`LORDS_NOT_ELIGIBLE`），靠成年/城主更替事件重试；这是宪法 11.9.1(4) 已定义的退化状态，显式接受，不设年限上限（超限交回原版会违反「不国除」）。
+
+**验证**：`Tools/sim/SuccessionKernelSim.cs` 新增 5 用例（分档 1→0/2→70/3→70/4→85/10→85；4 城 roll 0.84 命中、0.86 不命中；2 城 roll 0.69 命中、0.71 不命中；无城主才择贤；掌城者全不合格 → Pending 且 `!HasKing`）；`dotnet run --project Tools/sim` 1098 通过 0 失败；`verify-build.ps1` 0 error / 0 warning。
+
+**待实机**：群雄逐鹿触发率是否显著上升；清君侧战争是否真实开打（日志键值 `schism kingdom=… rebellion=N` 与战争面板）；旧国首都改朝顺序是否正常；单城绝嗣是否仍走领主/择贤。
+
+## D119 史书与播报变体、清君侧纪年行（2026-11-09，宪法 1.10）
+
+**决定来源**：用户（m03198）看到群雄逐鹿的开发日志与账本 note 写「清君侧开战 N 家」，批评「这么记载太儿戏了，谁会这么记载啊？世界事件怎么写的」；随后（m03252）要求「给大部分的史书、世界事件都增加几种变体，包括宣战、攻城、讲和等等之类，不只是一两种类型搞变体」。
+
+**问题**（三处表面 + 一处结构性）：
+
+- 开发日志与账本 note 用内部计数口径（「N 家」「roll」），既是实现细节进了可导出文本，也不像任何史书会写的句子。
+- 清君侧只落在账本字段与战争面板：世界播报仍是「{国}裂，诸城自立。」，史书读不出「打着清君侧旗号」这一层——正是 D118 要补的东西。
+- 变体只覆盖出奔／去位（D115）；宣战、攻城、讲和、亡国、开国等高频句各只一句，长篇国史读来机械。
+
+**决定**：
+
+- **A 高频事件句走 2–4 说稳定变体**：新增 `ChronicleText.Pick(int seed, params string[] options)`（`seed & 0x7FFFFFFF` 取模，空候选返回空串）；`ChronicleEvents` 新增 `Seed(Kingdom, year, key)` / `ActorSeed(actorId, year, key)`，各句函数加 `int pSeed = 0` 尾参；`ChronicleFeed.Compose` 用既有 `VariantSeed`；`ChronicleExport` 的开战／收场／得失城按 `StableSeed(kingdomId, 0, year, kind|城名或对手)` 取句。覆盖宣战、受战、总力战、役罢、城陷、失城、结盟、散盟、城叛、裂国、碎国、亡国、开国、公族立/易/绝、宗子立、分宗、空位、营建、饥荒、瘟疫、人口增减、国史得失城。
+- **B 候选[0] 恒为改造前旧句**：`seed = 0` 与旧版逐字一致，旧档回放、历史断言、导出对照不受影响。
+- **C 账本 note 改史官口径**：「国无嗣，诸城自立」，有开战时追加「；强藩举兵，声言清君侧」；计数仍存 `roll` / `cities` / `newKingdoms` 字段，由国史与审计渲染。开发日志改纯键值 `[CN_Lineage] schism kingdom=… roll=… self=… rebellion=…`。
+- **D 清君侧纪年行**：开战成功后给旧国记一条 `CountryEventKind.REVOLT`，句「{城}守臣举兵，声言清君侧。」（3 说）。原版 `City.makeOwnKingdom` 内部不调 `joinAnotherKingdom`，故不会与 `after_join_another_kingdom` 的城转属重复记账。「声言」是史官转述旗号，不担保此举合法。
+- **E 定式不设变体**：即位（含改元）与死亡句式保持单一；死因档位按 D108 各有其句，不因渲染次数换句。
+
+**放弃的方案**：
+
+- **只改措辞（原 A 案）**：史书仍看不见「清君侧」，D118 的诉求只落在账本字段。
+- **C 案：造专属世界播报句并拦原版「{国}与{国}构兵。」**：要拦截／去重 `diplomacy_war_started` 全链路，风险与播报噪音不成正比；纪年行已让史书读出旗号，先不做。
+- **用 `Random` / `GetHashCode` 选句**：读档、重渲染、跨平台都不稳定，违背 CHRONICLE_STYLE §零.4。
+- **给即位／死亡加变体**：定式一换，任数、谥法与帝号就对不上。
+
+**验证**：`Tools/ledger-sim/ChronicleVariantCases.cs` 新增 4 用例——seed=0 等于旧句且同 seed 稳定、候选可穷举；每条候选都带原句事实；国史开战／收场／得失城按种子挑句而事实与纪年不变；账本 note 不含「家」「roll」「/」。既有 `ChronicleFeedCases` / `CountryHistoryCases` / `WarRecordCases` 的精确断言改为候选集断言（`OneOf` / `LineWith`），未放宽成非空。`run-checks.ps1` all checks passed：build 0 error / 0 warning、inheritance 1098/0、ledger-sim **149 用例 / 2681 断言 / 0 失败**、assets OK、name-quality 0 error / 239 既存 warning、vanilla 77 处一致、architecture 0。
+
+**待实机**：播报／本纪／国史里的变体读着是否自然、同一事件重开窗口是否不换句、清君侧纪年行是否出现在旧国国史、群雄逐鹿日志是否只剩键值。
+
+## D120 审查修复：稳定身份与事实生命周期（2026-11-09，宪法 v1.11）
+
+**依据**：用户要求开始修复，并批准跨层修复计划；原始问题和反例保留于 [审查报告](audit/2026-11-09-code-quality-review.md)，实施证据归 [修复任务](../.workbuddy/tasks/T-20261109-014.md)。
+
+**取舍理由**：保留纯规则、谱系仓储和账本结构，在事实关联与共同入口修根因。朝表下标不能代替裁剪后王任身份，列表序号也不能作为战争归因键；因此新增稳定外键及王任身份。迁移进入加载，查询保持只读，避免打开界面改变历史。缺据保留未知，不依据朝数相等、同名或当前配偶猜过去。
+
+**规范冲突处置**：承重采用4.5的具体示例，王祧分离采用11.9的较新裁决；同胞组统一降级不可比维度，避免逐对跳过未知造成比较循环。平权换线和多路径择房未有唯一含义，保留现状，后续单独裁决。
+
+**生命周期取舍**：逐国退出不封整战，战争现场固定归因身份；任期末快照不随晚到战果刷新。退休死亡是人物终局，不能延长旧任期；死亡时冻结的评价不随未来战果重判。对应规则只在宪法11.16与文风规范维护，本文不复制实现状态。
+
+**边界**：旧档已经丢失或被改写的事实不能仅凭新结构恢复；真实Harmony时序和游戏行为须实机。验证状态与剩余项只记HANDOVER及任务卡。
+
+## D121 宽窗三件套与宽窗字号分层（2026-11-10，UI 规范 v2.1）
+
+**依据**：用户批准复盘建议 A+B+C，并要求两扇可放大窗口「字体没有放大，显得字儿太小了」。国史阅读窗已先行迁入；传承核查与氏族宗谱沿用同一形态。
+
+**问题**：两扇宽窗若复制窄页签的渲染器，就会继承 `UiPalette.DetailSize` 8 号字与 26/28 行高；窗口放大后正文占比反而更小，与国史窗 `ReaderBodySize` 18 的阅读尺度割裂。
+
+**决定**：
+- **A 形态 B（加性宽窗）**：原页签保留现有内容与导航，只在页脚增加「宽窗」入口，另开独立大窗；不把页签改成纯入口，也不放大原窗内容冒充宽窗。理由是可加性改动、现有入口不迁移、失败可删除新文件回滚。
+- **B 共享表渲染**：表格的取数、排序、格式化与列宽收进 `KingdomLineageTable` / `ClanChiefTable`，窄页签与宽窗共用同一 `Writer`；窄页签走默认档，宽窗显式传宽档，禁止复制第二份行渲染。
+- **C 原版窗框**：宽窗沿用 `UiWindow.OpenCardDesign` + `UiNativeReader.Apply`，直接借原版 `windowBig` 精灵做九宫格；不用 `Sprite.Create` 重取样，不自造框面，不克隆 `TabbedWindow`。
+- **D 字号分层**：宽窗表格行用 `UiPalette.ReaderDetailSize`（16），表头/页脚用 `ReaderNoteSize`（14），行高 38（传承核查）/52（宗谱）；窄页签仍用 `DetailSize`（8）与 26/28 行高。阅读窗正文仍用 `ReaderBodySize`（18）。放大靠语义令牌与行高，不靠整体缩放。
+- **E 宽窗状态契约**：同类型单例，重开先关旧窗；换选国家/氏族自动关窗；空数据保留表头与可解释空态；亡国导出只读；表体只有一个 `ScrollRect`；关闭走 `TryCloseTopmost`/Esc 最上层。
+
+**放弃的方案**：
+- **A 形态：页签只作入口**——原页签会留白，现有导航被迫迁移。
+- **C 形态：只放大原窗内容**——受原窗宽度与页签空间限制，不是真正的宽表。
+- **按屏宽整体缩放窗口**——字仍小，且破坏原版控件比例。
+- **为宽窗复制一套行渲染**——两份列宽与文案必然漂移。
+
+**验证边界**：静态门禁（`verify-build` 0/0、架构 0 违例）与隔离 Unity 探针可证框体、行高、字号、滚动与空态；真实鼠标/触控、真实存档和手机端仍须实机。具体数字与证据只记 HANDOVER 与任务卡。
+
+## D122 往昔之国双入口：页签保留 + 独立宽窗，单元格高度当硬约束（2026-11-10，UI 规范 v2.2）
+
+**依据**：用户先要求「继续把往昔之国的UI也统一做了」，随后定口径「还是和国史和本纪一样的做法吧，原版的不删除，同样优化，然后也做一个独立宽窗」。即把 D121 的形态 B 从「宽窗三件套」扩到第四扇：原版页签不动骨架，另开一扇同型的独立宽窗。
+
+**问题**：往昔之国只有 `list_kingdoms` 里的一个窄页签（58 行高、8 号字），放不下起终年份；若只做视觉统一，阅读尺度仍与已迁的四扇窗割裂（页签 8 号字 vs 阅读档 16/18）。若把页签改成纯入口，会动 D105 确立的既有导航路径。
+
+**决定**：
+- **A 双入口**：原版页签保留并同样优化，页脚加「宽窗」入口，另开独立宽窗（`UiWindow.OpenCardDesign` + `UiNativeReader.Apply` → 原版 `windowBig` 九宫格 → `Reader*` 暖色档 + 显式 Title/Body 字体角色）。两处不是两套实现：目录取数、排序、文本口径（国名、末君、国祚、终局、状态、起讫、盾徽）全部收进 `CountryIndexData`，页签与宽窗只负责排版。
+- **B 宽窗多一列「起讫」**：窄页签放不下起终年份，点进国史才知道；宽窗补上，页签不加第四列（窄窗里四列会把末君挤成一个字，T-20261108-006 已踩过）。
+- **C 单元格高度是硬约束**：行内每个文本框的矩形高必须容得下一行（≥ 字号 ×1.3，行高按此反推）。理由见 AGENTS.md 陷阱表：Truncate 下不足一行会生成 0 个顶点，对象与 bounds 全正常、画面全空，静态检查与断言都看不出来，只有截图能发现。宽窗行高因此定 80（国号 29 高 / 标签 21 高 / 值 24 高）。
+- **D 竖屏自适应**：起讫列按比例分但设 96 宽下限（按 19% 分只够 77，`1220—1280` 被截成 `1220—1…`，等于没写）；状态字与起讫列分处上下两行，各占自己的横向区间，不互相让位（否则竖屏国号被挤成「梁氏山河一统长…」，白丢两个字）。
+
+**放弃的方案**：
+- **页签只作入口**——原页签留白，现有导航被迫迁移，违背「原版的不删除」。
+- **给窄页签强行加第四列**——窄窗四列必然截断，且会重演 T-20261108-006 的挤字问题。
+- **把 `verticalOverflow` 改成 `Overflow` 绕过高度约束**——字会溢出到相邻列，实机曾出现「8伊」式叠字（`UiTextFit` 注释里的原始事故）。
+- **宽窗复制一套取数与文案**——两份口径必然漂移，与 D121-B「共享表渲染」相悖。
+
+**验证边界**：静态门禁（`verify-build` 0/0、`run-checks` 全绿、架构 0 违例）与隔离 Unity 探针可证框体、列宽、字号、行高、滚动、空态与点行跳转；探针新增「每格文本框至少一行高」断言，防该缺陷复发。真实鼠标/触控、真实存档、简繁整页切换与手机端手感仍须实机。具体数字与证据只记 HANDOVER 与任务卡。
+
+## D123 史书文本落地的三条硬规矩：纪元只用汉字、零不记、先事后终（2026-11-10）
+
+**依据**：用户定调「我要追求太史公，史书的风格呀，但是又得兼顾现代白话文」；随后逐条裁决——「纪年全部采用汉字纪年」、「自己和自己是宗子可以，但不能那么写」、「只改写错的、礼制与国体不对的、信息量不足的，其他变体留着」。规范落在 `docs/CHRONICLE_VOICE.md`（笔法）与 `docs/CHRONICLE_STYLE.md`（口径），本轮把句层接上代码。
+
+**问题**：规范齐备而实现各写各的——三套纪年函数并存（阿拉伯、汉字、混合）；`DeathSentence` 的 `default` 分支把在位君主写成「卒」；同年事件靠「卒一律排最前」排序，遇到「本年即位、本年崩」就写成先崩后立；胜负总账写成「零胜一败零和」，是报表不是史笔；卷首八行标签（「国名：」「终域：」）念不成句；灾异直译西幻（魔法师、亡灵）。
+
+**决定**：
+- **A 纪年只有一个出口**：`ChronicleText.Year(int)` 出汉字绝对年，`ChronicleText.Count(int)` 出汉字计数（亿/万/千/百全范围）。`ChronicleEvents.YearText`／`CountText` 只作转发，不许再写本地数字表。统计数字（城、民、伤亡）仍用阿拉伯，两者不可在同一量上混用。
+- **B 死亡按身份定词，不按死因**：在位君主一律「崩」，死因失载也写「崩」——死因失载不等于身份失载。退位之主与臣写「卒」，庶人写「死」。`DeathCauseBattle` 删「，地在X」后置语，改「殁于某城之阵」。
+- **C 零不记**：史书只列所有，不列所无。「零胜一败零和」改「败一」；双方都没折兵就不写「我折 0，彼折 0」；疆域自始至终没变的量只报终值，不写「城由 0 至 0」。三处（卷首、国势、单任）共用 `WarTallyText`，不各写一套。
+- **D 同年次序用「年＋任序＋相位」双键**，不用全局「卒在前」：任序指这条事归在哪一任名下，相位指一任之内先事后终（即位 0 → 开战 1 → 得失城 2 → 人事 3 → 收场 4 → 去位 8 → 卒 9）。先王任序小，其卒自然排在新王即位之前；同一个人同一年即位又崩，任序相同，相位让即位在前。旧写法把「卒」压到全局最前，正好在这一种情形上写出「死而复立」。
+- **E 国史纪年补主语，用「王」不用国号**：国号会与他国重名——本国号「明」、对手「明国」，「明国失琅琊城，明取之」读起来像同一家。本纪早以王为施事，国史沿用。「取陈留于明国」这类无主句不再生成。
+- **F 换外衣不换本体**：灾异先定本体属性（凶物／怪形／人祸／天象／疫），再找中国体系里的同类说法：会杀人的凶物写煞、妖、孽、魅；有形之怪写异兽、异肉、巨瘤；邪术写妖人、尸；天象写地动、星陨、大风、亢旱。寒冰恶魔与炎魔同层级，作「冰煞／火煞」成对，不得把凶物降格成天气。未收录的灾异打 `asset_id` 警告，不静默吞掉。
+
+**改而不断的两条边界**：
+- **已落盘文本不重算**。`ReignEvent` 只有 `year/kind/text`，城池名、国名、死因都没单独落字段，按设计「文本在发生那一刻拼好存下」。旧档里的「魏王朝国国除」「，地在汴京」「王师败绩」照原样留着，改的是此后新写的事件与所有重算路径（卷首、纪年、导出表格、纪年前缀）。因此不能拿旧档 dump 当「改后效果」的证据，必须分两类口径报数。
+- **变体继续轮换**。只改三类：写错的句子、不合礼制与国体的说法、信息量不足的译名。其余变体保留，候选[0] 仍是旧句，`StableSeed` 保证同一事件重渲染不换句。
+
+**放弃的方案**：
+- **把旧档编年整体重渲染求统一**——`ReignEvent` 没有还原当时称谓所需的字段，重渲染只能拿今天的名字写昨天的事，等于替史书编故事。
+- **胜负总账统一写成「A胜B败C和」**——零项照样出现，问题没解决，只是换了个位置难看。
+- **灾异按字面直译（冰族、炎魔、亡灵法师）**——世界观穿帮；按天气写（「大寒，人畜多毙」）又把凶物降格。两者都丢本体。
+- **城池句用国号作主语求简洁**——与他国国号重合时读成同一家，不如「王」。
+
+**验证边界**：`verify-build` 0 error 0 warning；`run-checks` 168 用例 / 3627 断言 / 0 failures；save15 第 319 年 dump 6199 行复核，重算路径的阿拉伯纪年、零项总账、「城由 0 至 0」、悬空「末王 X。」均 0 命中，已落盘残留单列成表。文风读感、变体轮换的实际观感、灾异文案在播报里的呈现，仍须进游戏目视。
+
+## D124 精灵平权宗祧配套：条文缝、文案与回归用例（2026-11-10，宪法 v1.12）
+
+**依据**：用户 2026-11-10 指出「我发现精灵的法度中，我们貌似没有给他们做配套的女性平权宗子继承制」，并选定「证明层 + 条文缝一起收口」。触发症状是实机/事件文案仍写「无合法男性宗子，尊长摄理」。
+
+**核查结论**：内核与边界层自 D81 起已支持精灵女性当宗子——`ResolveClanLaws` 按种族给出 `GenderLaw.Equal`，`SuccessionKernel.SexAllowed` 在 `Equal` 下恒放行，`CollectClanChiefCandidates` 不按性别过滤，`CollectActingCandidates` 按族法过滤。缺的是证明层与文案：没有 `Equal` 女性宗子用例、六处注释仍写「宗祧不立女」、NoChief 原因写死「男性」、宪法 C21 引用了从未写入的 C18。
+
+**决定**：
+- **A 条文**（宪法 v1.12，见 11.17）：C21 删「C18 不立女」悬空引用，改指向 6.2.1/6.5，并把精灵平权从「暂不受约束、另议」定为正式例外；C3/C10/2.1.5/7.6.1/11.9.6a/附录 B/C 写明平权女性改朝可为太祖，但太祖是王朝身份、不是氏族身份，皇家族取她既有氏族，无族者待归宗，不得为她新建氏族；6.5.2 母系男性「可摄理」改「不得摄理」，向 6.4.1 与实现对齐。
+- **B 文案**：`ClanSuccessionPatch.NoteActingChief` 按 `PatriarchalSystem.ResolveClanGender` 出原因——`Equal`「无合法宗子」、`FemaleOnly`「无合法女性宗子」、`MaleOnly`「无合法男性宗子」。
+- **C 回归**：`SuccessionKernelSim` 增「平权法度女性为合法宗子」「平权女性直系压旁支男」两例，锁住 D81 的行为。
+
+**放弃的方案**：
+- **新造 C18 条文**——C18 只见于 2026-11-05 历史计划，现行条文表 C1–C16 直达 C21；补一条新通则会把已由族法表达的性别规则再说一遍，制造第二事实源。
+- **改 `CanFoundClan` 让平权女性太祖自动立族**——用户未要求，且会推翻「女不立族、排除配偶」的既有取舍与 `MALE_ONLY_FOUNDING`；条文写清「太祖≠始祖」即可闭合。
+- **给旧档已固化的 `MaleOnly` 上下文做迁移**——违反 C15 旧档保守；证据一旦固化就按当时法度解释，不追溯。
+
+**验证边界**：静态门禁证明内核档位、族法解析与文案分支——2026-11-10 19:19 全量 `run-checks` 输出 `all checks passed`：build 0 error / 0 warning、succession-sim **1135 通过 / 0 失败**（含新增两例）、ledger-sim **168 用例 / 3627 断言 / 0 失败**、assets OK、name-quality 0 error / 239 warning、vanilla-contract 82 处一致、architecture 0 违例；日志 `_tmp/run_checks_20261110.log`。真实精灵王朝的出生固化、跨代族法继承、旧档不回推仍须按 `docs/CHECKLIST_INGAME.md` §10 实机验收。本卡未提交、未进游戏。
+
+## D125 谥号/庙号 v3：恶谥保留，改用原版个人层证据门（2026-11-10）
+
+**依据**：用户 2026-11-10 否掉「删掉厉/幽/炀/丑等字」的方案，指出「总有人需要恶谥」，并追问原版国王个人机制；同时定「旧档不管，全部是测试档」「代码要优雅、高效、无每帧开销」。反编译核查确认：原版有 `new_book`、`new_language/religion/culture`、`king_change_kingdom_*`、`new_war/alliance_*`、`clan_ascension`、`summon_*`、`cause_rebellion` 等国王 plot，以及 `evil/psychopath/lustful/greedy/paranoid/deceitful/ambitious/content/honest/peaceful/wise/genius/stupid/hotheaded/thief/madness` 特质与 `kills/loot/level/saved_traits`。
+
+**决定**：
+- **A 账本 v14**：`ReignEvent` 增 `tag`（`ReignTag` int 位标）；`ReignRecord` 增 `personalKills/personalLoot/personalLevel/traitMask` 四个 int。死亡时一次快照，不在每帧扫 Actor。
+- **B 事件标签**：`REVOLT` 分城叛/内战，`DISASTER` 分饥荒/瘟疫/其他，`BUILD` 分新城，`DIPLOMACY` 分盟/罢兵，新增 `BOOK`/`PLOT`。`ReignScore` 死亡时遍历一次 `events`，位运算统计；旧档 tag=0 时按 kind/text 回退。
+- **C 个人层挂接**：`PersonalChroniclePatch` 只挂 `Plot.finishPlot`（仅 Finished）、`BookManager.generateNewBook`、`BehChangeKingdomLanguage/Culture/Religion` 的低频完成钩子；不挂 `update`，不扫全表。
+- **D 功德公式 v3**：疆 18、民 16、战 14、损 5、和 4、久 4、营建 3、外交 3、法统 6、文教 4、仁政 3，减内乱 14、灾异 10、暴行 6、奢靡 4、诈伪 3、昏乱 3；法统只取正分，得位不正不再直接判恶。
+- **E 谥号门**：殇/伤只给死<20；冲只给幼少未长成；成人不得殇/伤/冲。短祚、天灾、战败不自动判恶；普通低功德仍走平/简/安。恶谥只由个人证据命中：evil/psychopath+kills→厉，greedy+ loot→丑，lustful+人口降→炀，paranoid+内乱→幽，deceitful+绝盟→缪，hotheaded/stupid+战败→躁，evil/madness+破坏仪轨→抗，madness+内乱不失地→灵，evil+内乱失地→荒，饥荒+人口降→糠；其余恶谥保留字库但无证据永不选。
+- **F 庙号门**：按第几任而不是第几世；只有开国第一任进祖池，第二任成年且≥5年才进太宗池；草头王（朝祚<10年）、殇/伤/冲、恶谥、亡国之君不立庙号；祖号只给开国/复国；晚期池尽返回空，不再借祖号；凶庙号不通用。
+- **G 旧档**：不做迁移。`LineageLedger.RecomputeAllTitles` 只供 `--dump-text` / `--audit-titles` 测试工具重算；生产新档在死亡时按 v3 定名。旧冻结文本不重写，旧档 dump 只作对照。
+- **H 王号**：`ChronicleExport.CountryKingText` 不再拼庙号，只用「国号+谥号+王」；庙号单独成列。
+
+**放弃的方案**：
+- **删掉恶谥字**——用户明确否决；恶谥保留，只改为证据门。
+- **新造杀宗室/大臣/屠城/大狱事件**——游戏没有这些选项；用原版个人层与已有 `REVOLT/DISASTER/PLOT` 代替。
+- **每帧扫 Actor 特质/全账本**——只在死亡与 plot/book 完成时采集。
+- **旧档迁移/保旧谥**——用户明确旧档都是测试档；旧档只作对照，不写迁移。
+
+**验证边界**：`ledger-sim` 172 用例 / 3695 断言 / 0 失败；`verify-build` 0 error / 0 warning；`run-checks` 全绿；save10 v14 重算审计（已终结 255 任）：幼主恶谥 0、成人殇伤冲 0、开国得恶谥且带祖号 0、第二任恶谥 0、非开国祖号 0、一朝多祖 0、一任朝双谥 0、同朝庙号/谥号重复 0；恶谥 5 条均由内乱/灾异证据命中，一任朝有庙号仅 1 条（17 年）。实机观感、新档个人事件（写书/创制/仪轨）入本纪、`Plot.finishPlot` 真实时序仍须按 `docs/CHECKLIST_INGAME.md` 实机验收。未 commit / push / pack。
+
+## D127 争立由现场忠诚与军力决定，清君侧限新任事件（2026-11-10）
+
+**取舍理由**：全国一次概率不能解释满意城为何跟着裂国，人口也不能代表兵力。采用冻结现场的邻接规划，使强藩归属可复盘；首都和满意城形成阻隔，避免跨满意领土吸走孤城。绝嗣时无人可清其侧，因此争立与新任清君侧分开成文。新任沿现有即位提交触发，不建立长期监测器；旧任不追触发，避免加载即改写地图。先种子后附城保证失败范围可控，不临时补选；沿原版共用叛乱战争及盟友加入顺序，减少额外战争契约。复用现有事件与participant即可表达事实，故不升DTO。具体规则只见宪法11.18，句式只见CHRONICLE_STYLE十一，状态与证据见HANDOVER及T-20261110-013。
+
+## D126 家谱窗与国史同尺寸：1000×880，宽窗宽度自适应抽成公共方法（2026-11-10）
+
+**依据**：用户 2026-11-10 指「家谱的 UI 窗口怎么变得这么小了？把它放大，大小和国史保持一致」。实测家谱窗（KinWindow）一直是 720 宽定尺窗、高度按行数 360~860 浮动；国史（CountryHistoryWindow）是 1000×880 的阅读版式。两窗并排看，家谱外框明显小一圈。
+
+**决定**：
+- **A 尺寸对齐**：`KinWindow` 的 `DesignWidth` 720→1000，新增 `DesignHeight = 880`，与国史同尺寸；`Measure()` 按行数算高度的逻辑删除（连同只服务它的 `RowStride` 常量），窗高固定。
+- **B 宽度自适应共用**：`UiWindow.ReaderWidth(anchor, maxDesignWidth)` 承接原国史私有的 `ReaderWidth`，国史、家谱、氏谱、传承核查、往昔之国目录五扇窗都调它（2026-11-11 审查时把后三扇的私有副本一并删掉）。窄屏（720×1280）按画布实际高度换算可用设计宽，不会因为写死 1000 而整块缩到 0.7 以下。
+- **C 卡片尺寸不动**：`NodeScale` 仍为 0.78。宽窗只多出左右留白，卡片与字号不变；要放大卡片是另一件事，改一个常量即可，不在本次一并改。
+
+**放弃的方案**：
+- **保留按行数浮动高度**——用户要的是「和国史一样大」，浮动高度会让短谱还是小窗。
+- **只把 720 改 1000、不动宽度自适应**——竖屏会整体缩到 0.7，字反而更小，比现状更差。
+- **同时放大卡片**——超出本次诉求，先让用户看外框，观感不够再单独调 `NodeScale`。
+
+**验证边界**：`verify-build` 0 error / 0 warning；`run-checks` 全绿（build 0 warning、ledger-sim 172 用例 / 3695 断言 / 0 失败、assets OK、architecture 0 违例、vanilla-contract 87 处一致）。实机观感（1280×900 与 720×1280 下家谱与国史是否同尺寸、短谱是否下方留白过多）待按 `docs/CHECKLIST_INGAME.md` §4 验收。未 commit / push / pack。
+
+## D127 审查发现修复：分国前任、摄理常量、plot 单表、宽窗常量（2026-11-11，任务 T-20261111-001）
+
+**依据**：`docs/audit/2026-11-11-quality-review.md` 列出 8 条问题，均不触发编译/推演告警。用户要求按质量小队修复。
+
+**决定**：
+- **A 分国前任**：`SuccessionEffects.CheckAccessionRebellion` 增 `previousId` 形参；`Install` 传 `pRequest.PreviousId`。`term`（新君 actor id）只做 `RebellionPlanner.Gate` 的「一次门」键，不再混用为 `RecordSchism` 的前任。此前幼主期与异姓改朝引发的分国，账本 `fromId` 记成新君自己，导出与审计显示错人。
+- **B 摄理常量**：新增 `Code/Constants/RegentKinds.cs`（`Mother` / `ClanElder` / `RecordedCounsel` / `None`）。写入方 `ApplyRegentRecord` 与判定方 `RebellionPlanner.ShouldRise` 同源引用；`Tools/sim` 链接该文件，并加一条「常量与存档字面量一致」断言——`regent_kind` 已随档落盘，常量值改动会破坏旧档读取。
+- **C 快照索引**：`ExecuteRebellion` 改 `cities.TryGetValue` + `facts.TryGetValue`，取不到就跳过。快照与实时城集合之间隔着立君、改名与皇家氏族提交，直接索引会在灭城时抛 `KeyNotFoundException`。
+- **D plot 单表**：新增 `Code/Debug/PlotCatalog.cs`，把原版 plot 的标签与成文句合成一张表；`ReignTag.FromPlot` 与 `PersonalChroniclePatch.PlotText` 删除。此前两张 switch 各写一份 id，新增或改名漏改一处，事件会被静默丢弃（有标签无文本）。
+- **E 宽窗常量**：`UiWindow` 增 `ReaderDesignWidth/Height`、`ReaderInset`、`ReaderToolHeight`；国史、氏谱、传承核查、往昔之国、家谱五窗改为引用，不再各写一份 `1000/880/28/32`。
+- **F 无首都日志**：`ExecuteRebellion` 在绝嗣裂国但 `Seeds` 为空时补一条日志，说明「无可立之城」，恢复旧实现的排障线索。
+- **G 注释更正**：`LineageLedger.RecomputeAllTitles` 注明只给 dump/audit 工具调用，生产加载不重算，与 D125 一致。
+
+**放弃的方案**：
+- **`CaptureCities` 去掉 `recalculateNeighbourCities`、改读 `neighbours_cities_kingdom`**：反编译核查后否决。原版只在 `updateCityStatus`（`City.cs:815`）与占领路径（`City.cs:2166`）刷新该缓存；`joinAnotherKingdom` 的归属变化不保证即时，读缓存会按旧国算邻城。改为保留调用并在注释写明理由。
+- **两表只加同步断言、不合并**：断言抓不住「文本表漏项」的静默丢弃，因为空文本与未知 id 在当前流程里同样返回。合并成单表才能从根上去掉不同步的可能。
+
+**验证边界**：`run-checks` 全绿；`succession-sim` 通过 1166 / 失败 0（含新增「摄理常量与存档值一致」断言，已做 RED 验证：改错值即失败 1）；`ledger-sim` 173 用例 / 3742 断言 / 0 失败；`vanilla-contract` 87 处一致。实机未验：继位时幼主/异姓改朝的分国事件、五扇窗尺寸一致，按 `docs/CHECKLIST_INGAME.md` §4 与 §6 验收。未 commit / push / pack。
+
+## D128 宗子更替：国君本人受立写「王为宗子」（2026-11-11）
+
+**依据**：用户实机看本纪仍出现「王立<王本人>为宗子」，质问「本纪和国史的调整一个都没落实」。查证结果：`CHRONICLE_STYLE.md` §3.3 与 `CHRONICLE_VOICE.md` §「己立己为宗子」（2026-11-10 裁决）都已写明「王本人即为宗子时写『王为宗子』，不把王写成宾语」，`docs/audit/2026-10-chronicle-quality-review-save10.md:168` 也点出 save10 里这类句子 27 处、`ClanChiefText` 缺该分支。**规范与裁决在文档里，代码没落**——属于文案层漏实现，不是设计未决。
+
+**决定**：
+- `ChronicleText.ChiefSentence(chief, isKing, seed)` 收这段文案：`isKing` 为真直接返回「王为宗子。」；否则按稳定种子取「王立/王命/王以 X 为宗子」三说。名字缺失时返回「王立宗子。」，不再生成「王立宗子为宗子」这种同语反复。
+- `ChronicleEvents.ClanChiefText(chief, isKing, seed)` 转调它；调用点 `ClanSuccessionPatch` 传 `pActor.isKing()`（原版 `Actor.isKing()` 判 `kingdom.king == this`）。
+- 文案实体放在 `ChronicleText`：它是纯逻辑、被 `Tools/sim` 直链，句式变体可以进推演；`ChronicleEvents` 只保留注册层薄包装，与此前 `DeathSentence` / `ExileSentence` 的分层一致。
+
+**边界**：
+- 不改事件数据，不改宗祧判定：国君兼任皇家氏族宗子是制度结果（`LineageRules` 大宗即君统），改的只是叙述。
+- **旧档不回写**：`ReignEvent.text` 是写入时固化的成文，改代码不会重写历史句子；已出现的「王立自己为宗子」留在旧档里，新档与新事件才用新句（与 HANDOVER「旧档冻结文本不重写」一致）。
+
+**验证边界**：`run-checks` 全绿；`succession-sim` 通过 1166 / 失败 0；`ledger-sim` 173 用例 / 3773 断言 / 0 失败（新增两条：非国君保旧句、国君写「王为宗子」）。实机待验：新档里出现一次「国君兼任宗子」的更替，确认本纪写「王为宗子」。未 commit / push / pack。
+
+## D129 家谱谱面：滚轮缩放 + 夹取算法归位（2026-11-11）
+
+**依据**：用户实机报告「人物家谱无法滚轮缩放，无法中间拖拽」。核查两条都成立，且同源：
+
+- `KinPanInput` 只实现了 `IBeginDragHandler` / `IDragHandler` / `IEndDragHandler`，没有 `IScrollHandler`——滚轮事件根本没人接。`KinPanRelay`（卡片上的转发）同样缺 `IScrollHandler`，而卡片命中的原版 `TipButton` 自带 EventTrigger（实现了滚轮接口），UGUI 的 `ExecuteHierarchy` 找到第一个处理者就停，滚轮停在卡片上永远到不了 viewport。
+- 更根本的是拖动「看起来也没用」：`Clamp` 在内容包围盒小于视口时把两轴都锁成 0。家谱最多 6 卡宽（约 434）、5 排高（约 676），在 1000×744 的 viewport 里**永远**小于视口，于是任何方向的拖动都被算回原点。旧注释写的「不满一屏的轴锁 0」在这个窗口里等于「整个窗口禁用平移」。
+
+**决定**：
+
+- 缩放只改 content 的 `localScale`（与宗族树 `ClanTreeWindow` 同法），不重排卡片：卡片内部是固定像素排版（80×104、字号 5–11），重排会各自错位。
+- 倍率 0.6–2.2，每格滚轮 ×1.15，以指针为锚点（缩放前后指针下的谱面点不动）。
+- 夹取改为：内容超过视口的轴只许在「两端贴边」之间移动；不满一屏的轴**居中**而不是锁 0（放大再缩回来不会缩到左上角）。
+- 几何抽到 `Code/UI/Kit/PanZoomMath.cs`（不引用 UnityEngine），`Tools/sim` 直接链接并加了 24 条断言；把居中算式改坏后 sim 失败 3 条、退出码 1，改回即恢复，证明断言真的在跑。
+- 页脚加「复位视角」（`cn_kin_reset_view`，中英双版语系同步）；换选人物时同样归位。
+
+**边界**：
+
+- 卡片跟着整体缩放，放大到 2.2 倍时文字会按像素放大（UGUI Text 的固有限制），不改成「放大时重排大字」——那要重做卡片的整套内边距与字号。
+- 触屏双指捏合未做：家谱窗由人物面板打开，桌面鼠标滚轮与中键是主路径。
+- 手势只作用于谱面视口；卷首、页脚、按钮不随缩放移动。
+
+**验证边界**：`run-checks` 全绿（build 0 warning、ledger-sim 173 用例 / 3773 断言 / 0 失败、assets OK、architecture 0 违例）；`succession-sim` 通过 1194 / 失败 0。实机待验：滚轮缩放锚点、卡片上滚轮、放大后拖动贴边、复位按钮，按 `docs/CHECKLIST_INGAME.md` §4 验收。未 commit / push / pack。
+
+## D131 四族风格以独立选择和显式绑定管理（2026-11-11，T-20261111-004）
+
+用户需要四族任意搭配，并确认人类写实为东方历史，三族中式档仅人物。规则单一来源为宪法11.19。
+
+放弃三个全局开关推导和单一全局预设：它们不能表达81种组合；同化姓名与全局写实还产生难以解释的混合。改为四项稳定风格ID，清单显式绑定模板、槽位和资源所有权。普通模板及既有词库保留原ID；新上下文随请求传递，不临时切换全局tag。
+
+缺内容使用固定族内路线且说明原因，便于后续只补词库与绑定。三族中式的非人物共用幻想是产品定义；写实尚缺语言等是待补，二者分开。旧混合组合按主选择一次迁移，不建立永久隐藏兼容档；旧名和定姓保留。NML先合并配置schema，因此过渡版保留旧键定义；TEXT存储项由自建四行选择面板管理。
+
+工具直链生产纯核心导出生效模板与完整绑定，纠正原`-Profile`整目录覆盖与运行时白名单不一致。制词素材先不删除，也不把变体文件占比叫覆盖率；初次调研的过强结论已在RESEARCH_WORD_STYLE中修正。生产适配与真实游戏UI/Harmony的验证边界、当前结果统一见HANDOVER。
+
+
+
+## D130 本纪结构 v2：卷一诸王 / 卷二补编 / 普通营建十年聚合（2026-11-11，任务 T-20261111-003）
+
+**依据**：`docs/audit/2026-11-10-chronicle-quality-review-save10.md` P0-1（60/60 国本纪卷二全量复制卷一，2,699 行重复）、P0-2（87 条越界事件落在前任节：82 war + 5 law）、P1-5（本纪事件 37.6% 是营建流水）。用户定案：卷二改成只收跨任收场 / 空位年的补编；只留新城、迁都、神庙，普通营建按十年聚合一句。
+
+**决定**：
+- **卷一 / 卷二互斥**：`ChronicleLayout.IsOutside` 以 `record.year .. EndYear` 为界；卷一收任内事件，卷二只收任外事件（跨任战事收场、空位年、去位后死亡）。卷二再按 `(year, text)` 排除卷一中已出现的键——复辟者的死亡句会被 `FreezeHistoricalDeath` 写进每一任，必须在跨卷去重，否则同一句会在卷一、卷二各出现一次。
+- **普通营建十年聚合**：`kind=build` 且非新城（`ReignTag.NewCity`）、非迁都（`MoveCapital`）、非神庙（`BuildTypeTemple`）的事件按 `year / 10` 分桶；同桶 ≥2 条合成 `二十三年至二十九年，起货栈三所、码头二座。`，单条保留原句。聚合句自带纪年，版式层不重复补年。
+- **营建细类不升 DTO**：4 位细类写进 `ReignEvent.tag` 第 24–27 位（`ReignTag.WithBuildType/BuildTypeOf`），迁都占 bit 28；`ReignEvent` 字段与账本版本（v14）都不动。旧档 tag=0：新城/神庙按模板前缀单列，其余只报「营建凡 N 所」，不硬猜建筑名。
+- **迁都入史**：挂原版 `Kingdom.setCapital(City)` prefix/postfix；初设（旧都为空）、清空（新都为空）、同城重设都不记；旧都≠新都时记一条 `build` + `ReignTag.MoveCapital`。迁都不受当年营建条数上限截流。
+- **判定单一来源**：分层、聚合、细类名、量词都只在 `ChronicleLayout` / `ChronicleEvents.ReignTag`；`ChronicleExport` 只排版。
+- **附带修 D125 年龄门漏网**：`ReignScore.Pick` 原先先看 `forcedWord`，幼主有 evil/内乱证据时会绕过年龄门写成荒/厉；改为 `metrics.minor` 先走 `PickSpecial`，且 `PickSpecial` 内部也把年龄门提到内乱/饥荒/亡国之前。旧档已冻结的 `deathNarrative` 仍保留原句，不回写。
+
+**放弃的方案**：
+- **直接删除卷二**：会丢掉跨任战事收场与空位年，违反「同一事实只写一次」之外的「有据必录」。
+- **只留新城 / 神庙、迁都不记**：用户点名要迁都；原版确有 `setCapital`，能可靠取证。
+- **从成文里正则抠建筑名做聚合**：模板有「于X起Y」「X起Y」「作Y于X」三路，旧档还有别体；解析文本等于把排版 bug 写进历史。改用写入时落 tag。
+- **给 `ReignEvent` 加 `buildType` 字段并升 v15**：能表达同样的信息，但每个事件多一个落盘字段；本轮不升账本版本，用已有 `tag` 的高位更省。
+
+**边界**：
+- 旧档不迁移：save10/save15 的 `build` 事件 tag 为 0（旧版无细类）；新城/神庙按我们自己的模板前缀单列，其余普通营建聚合成「营建凡 N 所」，不猜建筑名。用户已定旧档只作测试样本，生产新档按新 tag 渲染。
+- 本纪 UI 窗口（`LineageReport.Build` 的逐王行）本轮不动；本次改的是导出文本 `ChronicleExport.Build`。UI 是否共享同一套聚合留待实机观感定。
+- 迁都的 Harmony 钩子只经 `ModBuildCheck` 编译通过，需实机重启看 `[CN_Chronicle]` 日志确认挂接。
+
+**验证边界**：`run-checks` 全绿（build 0 error、ledger-sim 183 用例 / 3839 断言 / 0 失败、assets OK、architecture 0 违例、vanilla-contract 87 处一致）；save10（60 国）与 save15（41 国）`--dump-text` 复核：卷一卷二完全相同行 **0**、卷二标题 60/41、卷二非空行 114/71、聚合句 save10 199 / save15 57（两档营建密度不同）。实机待验：迁都钩子、新城/神庙单列、十年聚合观感、幼主谥号，按 `docs/CHECKLIST_INGAME.md` §37 与 §36.2。未 commit / push / pack。
+
+## D132 家谱平移解禁 + 世次竖栏随树走 + 设置窗放大（2026-11-11）
+
+**依据**：用户实机反馈两条——「能滚轮缩放了，但中键拖不动，感觉是把本世/子女这层写死在左边」；「模组设置里种族命名风格的窗口太小，看着费劲」。逐条查证：
+
+- **中键拖不动不是事件没到**。`MoveCamera.updateMouseCameraDrag` 只在 `!World.world.isOverUI()` 时接管相机（`MoveCamera.cs:328`），窗口遮罩层占着射线，相机不会抢；UGUI 在按下那一刻已把 `pointerDrag` 指到 viewport，`KinPanInput.Begin/Move` 确实每帧在跑。卡死的是 `PanZoomMath.ClampAxis` 的旧规则「内容比视口短就锁在居中值」：家谱谱面最宽约 590、最高 676，而视口 1000×744，**永远**更短，于是 `Move` 每一次都被算回同一个点——代码在动，结果不动。
+- **竖栏确实钉在窗左沿**。`RowLabel` 画在 content 的 x=0，缩放后离卡片三百多像素，读起来像把「本世」「子女」写死在左墙（截图里最明显）。
+- **设置窗是 400×330 设计单位 + 66×22 页签 + 9 号字**，1080p 下约 480×396，四行三选全靠凑近看。
+
+**决定**：
+
+- `PanZoomMath.ClampAxis` 改语义：任何方向都能拖，只保证两端各留 `KeepVisible = 56` 设计像素的谱面在视口里；新增 `CenterAxis` 专管「开窗与复位时居中」，两者不再混在一个函数里。`KinPanInput.ResetPan` 改用 `Center()`。
+- `KinPanInput` 把包围盒计算提成 `Measure()`，并跳过 `activeSelf == false` 的子物体——重画时旧谱面是「先关掉、帧尾再销毁」，这帧仍在 `childCount` 里，算进去会把居中的结果拉回上一张谱的位置。
+- 世次竖栏位置改为「全树左缘 − 10 − RailWidth」，作为 content 的子物体随缩放平移一起走（宗谱画法）；卡片可用宽从 `RailWidth + 2` 放宽到 `6`，卷首姓名/世系行同步取消缩进；竖栏文字置 `raycastTarget = false`，从字块上起手也能拖。
+- 设置窗改 720×460 设计单位；`UiTabs.Add` 增「宽/高/字号」重载（默认值仍是 66×22、9 号，其他页签不受影响），四族页签 152×36、15 号字，行距 84。
+
+**边界**：
+
+- 平移不再要求「内容撑满一屏」：可以拖到只剩一条边，靠「复位视角」回中；这是与宗族树一致的取舍（那边完全不夹）。
+- 竖栏随整块 `localScale` 缩放，2.2 倍时是像素放大，会略糊；要清晰得重排卡片字号。
+- 设置窗仍走 `OpenCardDesign`，小屏整窗等比缩小，不重排。
+- 触屏双指捏合仍未做。
+
+**验证边界**：`run-checks` 全绿（build 0 error / 0 warning、ledger-sim 183 用例 / 3839 断言 / 0 失败、assets OK、architecture 0 违例、vanilla-contract 87 处一致）；`succession-sim` 通过 1205 / 失败 0（新增 11 条夹取与居中断言）。RED 验证：把 `keep` 改成 `viewLength`（等价旧规则）后 sim 失败 8 条、退出码 1，改回即恢复。实机待验：未放大时中键拖动、拖到边留边、开窗居中、竖栏贴树左缘、设置窗尺寸，按 `docs/CHECKLIST_INGAME.md` §4 与 §38。未 commit / push / pack。
+
+## D133 三族中式西幻：姓名只由本族「姓氏＋名字」两池组合（2026-11-11）
+
+**依据**：用户指出三族「中式西幻」出的是人类名字（欧阳权 / 欧阳宥 / 欧阳晋），并明确「中式西幻只有我给的这几份文件，组合出来；中缀那份是命名错误，忽略」。
+
+**查证**：
+
+- `naming/style_catalog.json` 三份 sinicized profile 的 `parameterLibraries.given1` 都指向共享的 `实字`（人类单字名池），只有 `given2` 指向本族名字池。
+- `NameStyleRuntime.GenerateShortName` 按 `ChineseShortNameRules.GetGivenNameLengths(姓氏)` 在单字/双字之间等权取：单字走 `given1` → 人类字，双字走 `given2` → 本族词。复姓（如欧阳）依 11.19.4 只许单字名，于是整族**必然**落在人类字池上——这是「三族同池」的全部原因。
+- 三族名字池 `中式西幻{精灵,兽人,矮人}名字` 全是双字（100 / 65 / 50 条），没有单字条目。
+
+**决定**：
+
+- 三份 sinicized profile 的 `given1` 与 `given2` 都指向本族名字池；`libraries` 不再声明 `实字` / `虚字`。人物姓名因此只能由「本族姓氏池 × 本族名字池」组合，不借用任何人类词库。
+- `NameStyleRuntime.PickShortWord` 增一条取词规则：要单字名而池中没有单字词时，从**恰好二字的词**里取一个字。三字以上的词不拆——保留「候选不合适就失败」的语义（`naming-runtime-sim` 的失败路径用例靠它）。
+- `name_generators/中式西幻/creatures.json` 三支模板统一为 `{本族姓氏:family_name}{本族名字}`，与 `LibraryUses` 声明一致；实际取词仍走短名规则（1 字 / 2 字等权、复姓只配单字）。
+- 九份 `中缀` 按用户说明认定为命名错误：不绑定、不删除、不再引用。
+
+**边界**：
+
+- 不新增任何词库文件；单字名与双字名同源，改名字池即同时改变单字名。
+- 拆字只在「池里没有单字条目」时才生效；纯单字池（如人类的 `实字`）行为不变。
+- 复姓仍只配单字名（11.19.4）。
+- 已有对象的名字不回写：切换档位只影响之后新生成的人。
+
+**验证边界**：`run-checks` 全绿（build 0 error / 0 warning、ledger-sim 183 用例 / 3839 断言 / 0 失败、assets 563 词库 / 42 文件 / 604 生成器、architecture 0 违例、vanilla-contract 87 处一致、name-quality 16950 名 0 error / 235 warnings）；`naming-sim` 7862 断言 / 81 组合 / 8 迁移 / 0 失败；`naming-runtime-sim` 52290 断言 / 16951 次生产 Generate / 0 失败，抽查样本 0 可疑。抽查方式：人物样本不注入外来姓氏，让本族姓氏池自己出姓，并逐条校验「姓出自本族姓氏池、名出自本族名字池」。成稿如「碧洲、叶惊蛰、星朴 / 霸王、爪戟、雷燚天 / 金锋、熔雷、铁铸霆」。实机待验：三族切中式西幻后新生成的人名读感。未 commit / push / pack。
+
+## D134 写实档书籍去仙侠 + 词库行尾空白清零（2026-11-11）
+
+**依据**：`docs/audit/2026-11-11-naming-4race-verification.md` 留下的 P1、P4 两条，用户点名处理。
+
+**P1 根因（不止是「档位不区分」）**：
+
+- `name_generators/{default,W_西幻}/books.json` 的 `book_name_love_story`（爱情小说）首条模板是 `{修仙}`、权重 4（占该类型 59%），引用 `word_libraries/default/通用/书库/修仙.txt`（1265 条仙侠书名）。
+- 九类书籍里只有它错位：`bad_story→{悲剧}`、`fable→{寓言}`、`math→{算经}`、`warfare_manual→{军事指导}` 都对齐，唯独「爱情小说」绑了修仙书名库——是复制粘贴时改漏，不是设计。
+- 三个档共用这支：human/realistic、human/oriental_fantasy（default 目录），human/fantasy（W_西幻 目录）。写实档因此出《飞升殒途录》《渡劫避灾方位算》，规则 `xianxia-in-realistic` 判 error，27 个「human=写实」组合必中。
+
+**决定**：
+
+- `default/books.json` 新增 `book_name_love_story_plain`：只留三条作者式（`$author$` / `$author_clan$` / `$author_kingdom$` × `love_story作者后缀`，权重 1.5 / 0.8 / 0.5），不引用任何类型词库。
+- human/realistic 的 `book_name_love_story` 角色改指它（`profileDir=default`、`id=book_name_love_story_plain`、`libraryUses` 只剩 `love_story作者后缀`）。
+- human/oriental_fantasy 保持原 `book_name_love_story`（含修仙）——东方幻想档出仙侠言情书名是本意。
+- `W_西幻/books.json` 的 `book_name_love_story` 删掉 `{修仙}` 模板，human/fantasy 的 `libraryUses` 同步去掉「修仙」。
+- `修仙.txt` 不删不改：仍由东方幻想档使用，不做孤儿。
+
+**P4 处理**：`word_libraries` 下 28 个文件、4253 行带行尾空格或制表符（共 8505 个字符），按行 `rstrip(" \t")`。行数、词条、换行符（CRLF/LF 各自保持）、BOM 全部不动；`git diff --ignore-all-space` 对这 28 个文件为空，证明只动了空白。此前 `寒冰恶魔姓氏.txt`（672 行，每行两个空格）会生成「迪伦·冰爪␣␣」这种带尾空格的名字。
+
+**顺带修掉的两处**：
+
+- `Tools/name_quality_rules.json`：`xianxia-in-realistic` 把「圣教」当仙侠词，误伤 `外交策略.txt` 的「圣教廷的宗教影响力投射」「神圣教廷与世俗王国的圣战调停」「神圣教廷分裂对国际联盟的影响」。改为 `圣教(?!廷)`——「圣教廷 / 神圣教廷」是写实宗教词，不是仙侠。改完写实档 errors 归零，规则仍能抓真正的「XX圣教」。
+- `Tools/naming-runtime-sim/Program.cs` 的 `SampleNames`：书籍取样用 `reference.Id` 调用 `GetGenerator`，但生产 `BookNamePatch` 传的是原版模板 id（即 catalog 里 `bookGenerators` 的 **key**），`NameStyleCore.ResolveGenerator` 也按 key 查表。key ≠ id 时（写实档 key=`book_name_love_story`、id=`book_name_love_story_plain`）取样必然落空，样本里会写「（无生成器）」并计为可疑行。改为用 key 查。
+
+**边界**：
+
+- 写实档爱情小说书名只剩作者式三种（某某情书 / 某某族恋歌 / 某某国相思记），没有「正经书名」。补一份写实言情书名词库超出本次范围，未做。
+- 三族（精灵/兽人/矮人）的书籍生成器本就是 `{精灵书}` / `{兽人书}` / `{矮人书}`，不受影响。
+- 旧档里已生成的书名不回写。
+- 词库空白清理不影响首尾空行与顺序；`human种族国家格言.txt` 的工作区改动（18:03，另一路）未触碰。
+
+**验证边界**：`run-checks.ps1` 全绿——build 0 error / 0 warning、ledger-sim 183 用例 / 3839 断言 / 0 失败、assets 563 词库 / 42 文件 / 605 生成器、architecture 0 违例、vanilla-contract 87 处一致；`name-quality` 写实组 339 生成器 / 16950 名 / **0 error** / 27 warnings（改前该组 1 error，警告总数 235 条，其中约 208 条是词库尾随空格）。`naming-sim` 7858 断言 / 81 组合 / 8 迁移 / 0 失败；`naming-runtime-sim` 6 用例 / 52290 断言 / 16951 次生产 Generate / 0 失败，抽查样本 0 可疑。实机待验：人类写实档著书不再出现仙侠书名、人名不再带尾空格，按 `docs/CHECKLIST_INGAME.md` §38 验收。未 commit / push / pack。
+
+## D135 世系图/家谱身份描边与悬停提示（2026-11-11，任务 T-20261111-006）
+
+**依据**：用户 m00088 定案——领主=城主；先用现有数据、改动小；「多少代宗子」按相对本族始祖第 N 世；颜色优先级 王 > 宗子 > 领主；只对「有身份的人」换身份提示；覆盖世系图、家谱、本纪宗谱（不含 `ClanTreeWindow` 大宗小宗页）；选中态不换身份色，改外侧亮白描边/光晕。
+
+**决定**：
+
+- 身份按「曾任」而非「当前」判定，三类身份互不覆盖，优先级 King > Chief > Lord；同时为国王与宗子时按国王金（用户指定）。
+- 色号只进 `UiPalette`：国王复用既有 `Gold`，新增 `IdentityChief = (0.72,0.55,0.95)` 与 `IdentityLord = (0.82,0.85,0.90)`；卡面 accent、图例、悬停共用同一来源。
+- 身份解析集中在新增的 `Code/UI/LineageIdentity.cs`，卡面只消费 `LineageIdentity`，避免三窗各写一套优先级。
+- 王号只从账本历史任期取（`CollectReignTitles`，按年升序、去重，最多展示 3 行）；活王在账本尚未落任期时用 `actor.isKing()` 兜底。不新增落盘字段，旧档照常可读。
+- 宗子按 `past_chiefs` 与 `DataS.chief_generations` 判合法任职；摄理（`acting_chiefs`）不占宗子身份（沿用 D58 口径），只标宗子时再用 `last_chief_id` 排除已去位者。代数为相对本族始祖第 N 世，与历代宗子表同口径。
+- 领主直接扫原版 `World.world.cities` 的 `leaderID` 与 `past_rulers`，不复制城市史；同城名去重，最多展示 3 行。
+- 选中态不再复用 accent 金色（会与国王金冲突），改为卡外侧 2px 亮白描边环；卡内色始终表达身份。
+- 悬停：有身份者统一走 `TooltipData`（姓名 + 多身份分行），死者同样可看；无身份者保留原版 `actor.showTooltip`。
+- 图例从 5 项扩到 8 项（本宗/君统/大宗/小宗/折叠 + 国王/宗子/领主），颜色全部取自 `UiPalette`。
+
+**数据上限与已知边界**：
+
+- 原版 `City.past_rulers` 每城只留最近 30 任，城毁即失；`Clan.data.past_chiefs` 同样只留最近 30 任，氏族灭绝后宗子史不可考。因此「曾任」只在数据仍可考时成立，失载不猜测、不补写。
+- 王号依赖账本历史任期；未载入账本或账本未收录的早期人物只能显示活王兜底或没有王号。
+- 本纪宗谱共用 `ClanLineageCanvas`，自动获得同一套描边与提示；`ClanTreeWindow` 大宗小宗页不在本次范围。
+- 未改 DTO、未升账本版本、未改宪法规则；纯展示层变更。
+
+**验证边界**：`verify-build` 0 error / 0 warning CS；`run-checks.ps1` 退出码 0 且 `all checks passed`（build 0/0、ledger 183 用例 / 3839 断言 / 0 失败、assets 563 库 / 42 文件 / 605 生成器、name-quality 0 error、vanilla-contract 87 处一致、architecture 0）。**未启动真实游戏**：悬停提示、金/紫/银描边、图例布局、选中白环、本纪宗谱入口均待实机验收；未 commit / push / pack。
+
+## D136 死因失载按年龄补叙述 + 写实国名后缀补表（2026-11-11，任务 T-20261111-007）
+
+**决定来源**：用户 m00405 / m00470——世界事件里大量国王死因写「失载」，希望按「老死 / 暴毙」改成有修饰的死法；并批准把写实词库 21 条国名后缀补进 `RealmName`、检查器扩到扫全部写实素材后缀库。
+
+**决定**：
+
+- `RealmName.RawStripSuffixes` 增 21 条写实后缀：联合酋长国、伊斯兰酋长国、伊斯兰共和国、万王之王国、联合省、崇高国、守卫疆域、民众国、民族国、独立国、教国、教区、采邑教区、自由邦、元老院、汗帐、汗庭、王帐、忽里勒台、那达慕、专制国。整词优先，避免留下「联合」「伊斯兰」「民众」「自由」等残片；「帐/庭」单字仍不剥，只收「汗帐/汗庭/王帐」三个整词。
+- `check-realm-suffixes.py` 增扫 `word_libraries/**/写实素材/*国名后缀*.txt`，即使尚未接入生成器也按后缀位硬门禁；找不到这些库时退出 2，不静默跳过。
+- `ChronicleText.DeathSentence` 的未知死因分支不再输出「死因失载」：六十以上「病笃，崩于X」，未六十「暴崩于X」，年龄缺省只「崩于X」；`deathCause` 仍为「未知」，不新增落盘值，不编具体病因或凶手。
+- 旧档 `deathNarrative` 永久冻结，不改写；旧档 75 条「死因失载」保持原样，永不迁移（D137）。
+
+**放弃的方案**：
+
+- 扩 D108 七档，把 Starvation / Poison / Drowning / Gravity / Divine 等原版 `AttackType` 写成具体死因：原版 20 个 `AttackType` 是伤害源，不是史书死因；多数国王仍归老死、疾病、饥馑、中毒、溺坠、天罚、火/爆、战斗，Other / None 本身无死因信息。按年龄补叙述足够，避免伪造因果。
+- 把写实后缀库接入 `kingdoms.json`：属于另一项命名决定，未授权。
+- 重写旧档叙述：永不做；旧档只作测试数据（D137）。
+
+**理由**：死因失载不等于身份失载；旧句直接写「失载」既生硬又把史官的无能暴露给读者。按年龄分档只是叙述层的或然修饰，不改变 `deathCause` 证据，也不把未知写成自然死亡；六十以上用「病笃」、未六十用「暴崩」符合用户「老死 / 暴毙」的直觉。
+
+**依据**：用户 m00405 / m00470；`E:/Game/源码/Assembly-CSharp/AttackType.cs:4-46`、`Actor.cs:9137`、`MetaObject.cs:592-665`；`docs/CHRONICLE_STYLE.md` §四；任务卡 `.workbuddy/tasks/T-20261111-007.md`。
+
+**验证**：`verify-build` 0 error / 0 warning CS；`succession-sim` 1213 通过 / 0 失败；`ledger-sim` 183 用例 / 3881 断言 / 0 失败；`run-checks.ps1` 退出码 0 且 `all checks passed`（assets 563 库 / 42 文件 / 605 生成器、realm-suffixes 未分类 0、name-quality 0 error / 27 warnings、vanilla-contract 87 处一致、architecture 0）。**未启动真实游戏**：新死亡句在游戏世界事件/本纪中的显示、写实国名在新国家的国号/帝号、旧档永久冻结的预期均待实机，见 `CHECKLIST_INGAME.md` §40；未 commit / push / pack。
+
+## D137 旧档只作测试数据，永不做追溯性迁移（2026-11-11）
+
+**依据**：用户 2026-11-11 明确：旧档永远不做迁移改动，只是一些测试的数据而已。
+
+**决定**：
+
+- 旧档只用于读档兼容、回归对照与测试样本；不再为旧档新增或执行追溯性迁移，不重写已冻结的 `deathNarrative`、`ReignEvent.text`、谥号/庙号/王号等历史文本。
+- 本次旧档 75 条「死因失载」永久保持原样，不做 v15，不补任何历史字段或叙述。
+- 新字段只服务新档；旧档缺字段按既有哨兵/空值读取。既有读档兼容代码保留，但不再扩写迁移逻辑。
+- `--dump-text` / `--audit-titles` 等重算工具只读，不写回旧档；旧档输出只作对照。
+
+**放弃的方案**：
+
+- 旧档 v15 迁移：用户已明确否决；旧档是测试数据，不是生产历史。
+- 为旧档补写死因、补谥号/庙号/王号、重排事件：都是重写历史，收益低、风险高。
+
+**影响**：D136 的「旧档迁移待授权」项关闭；`HANDOVER`、`CHECKLIST_INGAME.md` §40、任务卡 `T-20261111-007` 同步。
+
+## D138 君主死亡叙述改为六体（2026-11-11，任务 T-20261111-008）
+
+**决定来源**：用户 m00739——批评现有死亡句平庸，尤其「临终受某兵攻击」不像史书；要求把死因归为 5–6 种类型，各用不同史书体。
+
+**决定**：
+
+- 叙述分六体：寿终（自然死亡，`崩`）、病殁（疫病 `遇疫`；久病/肿瘤 `寝疾`）、遇弑（`被弑`与`兵害`）、战殁（`战殁`）、横死（饥馑、中毒、水火、坠亡、天罚、邪祟、化异、兽害）、暴崩（死因失载，按年龄`病笃/暴崩/崩`）。
+- 存档层新增两个死因值：`ChronicleText.DeathCauseIllness = "病殁"`、`DeathCauseViolent = "横死"`；旧值 `自然死亡/战殁/兵害/被弑/兽害/疫/未知` 原样保留，旧档照常可读。
+- `DeathFact` 新增 `detail`（原版 `AttackType` 子类，只供成句选词，不落盘）；`DeathFacts.Collect` 在死亡现场写入；冻结后的 `deathNarrative` 仍是唯一正文，回放不依赖 detail。
+- `DeathClassification.Classify` 的映射：Age→寿终；Plague/Infection/AshFever→病殁（疫）；Tumor→病殁；Starvation/Poison/Drowning/Water/Fire/Acid/Gravity/Explosion/Divine/Metamorphosis/Smile→横死；Eaten→兽害；None→未知；Other 与 Weapon 保留原有「谁动手、同国/交战」证据链（`Other` 是分类契约里的通用攻击类型，不能一刀切成未知）。
+- `ChronicleText.DeathSentence` 改为按六体成句；横死按 `detail` 选具体笔法，缺细节退回`暴崩`。删除未知死因分支的「临终受…攻击」整段：死因失载时不再拿旧 `attackedBy` 补凶手，避免把「不知死因」写成「被攻击」。
+- `DeathCauseWord` 增`病殁`、`横死`两个短词，供世系行/目录。
+- `docs/CHRONICLE_STYLE.md` §四表与规则 1/3/7、§十规则 6 同步为六体；旧七档仍可读，不再作为叙述分类依据。
+
+**放弃的方案**：
+
+- 把原版 20 个 `AttackType` 各写一种死因：它们是伤害源，不是史书死因；`Other`/`None` 本身无信息，强行一一对应会伪造因果。
+- 为旧档重写死亡叙述：用户已定旧档只作测试数据，永不做追溯性迁移（D137）。
+- 在未知死因后追加「临终受某兵攻击」：用户点名删除；该句把证据不足写成事实，且不是史书笔法。
+
+**理由**：六体按「史官能证明到什么程度」分层，而不是按游戏伤害枚举；同一体内再按可证的攻击类型选词，证据不足就退回暴崩。这样既让死法有区别，又不把未知写成已知。
+
+**依据**：用户 m00739；`Code/Utils/ChronicleText.cs`、`DeathFact.cs`、`DeathClassification.cs`、`DeathFacts.cs`；`docs/CHRONICLE_STYLE.md` §四/§十；任务卡 `.workbuddy/tasks/T-20261111-008.md`。
+
+**验证边界**：`verify-build` 0 error / 0 warning；`run-checks` 退出码 0（`all checks passed`，ledger 183 用例 / 3889 断言 / 0 失败）；`SuccessionSim` 1226 通过 / 0 失败。未启动真实游戏，新死亡句在世界事件/本纪中的实际显示待 `CHECKLIST_INGAME.md` §41 实机验收；未 commit / push / pack。
+
+## D139 史书符号隔断与战名/盟名去叠字（2026-11-11）
+
+**决定来源**：用户 m01089「历史记录中那些特殊的事件都用符号框起来，避免和人名或者其他的什么产生误解的理解」；m01436「一些其他长句里容易被混淆、或者读起来可能会混的地方，也可以加一些符号进行隔断」。
+
+**决定**：
+
+- 正文只用「」一种引号作**专名边界**：事件专名（战名、盟名）整段括起，如`殁于「邯郸之役」`、`役曰「东瓯伐波斯」`、`「东瓯伐波斯」罢`；战殁句的裸名在引号外补`之役`，如`殁于「东瓯伐波斯」之役`；国号值括起，如`国号「齐」`、`初号「承」`。
+- 人名、国名、城名不加；失载值（`国号失载`、`役名失载`）不加；整句不括。
+- 开战与结年只引战名本身，不补后缀，保证同一役两处锚点同名；战殁句才补词：战名自带`之役/之战/之乱/起义/革命/反正/勤王/保卫战/决战`等事件后缀时**不再补「之役」**，裸名（如`邓巴顿共和国伐卡`）补成`殁于「邓巴顿共和国伐卡」之役`；盟名末字为`盟/会/约/军/邦`时不再补「之盟」。
+- 判定集中一处：`ChronicleText.HasWarSuffix` / `WarTitle` / `HasAllianceSuffix` / `AllianceTitle` / `Quoted`；调用点（`DeathSentence`、`ChronicleEvents.WarEndText/AllianceEndText/AllianceNewText`、`ChronicleExport`、`ReignTitling`）只调这些函数，不各写后缀表。
+- `《》`只保留既有卷首体例（`《国名》者，…`），不新增到纪年行与死亡句；不用`“”`、`『』`、`【】`。
+- 旧档冻结叙述保持原样（D137）。
+
+**放弃的方案**：
+
+- 用【】、`『』`、`“”`：与史书正文语感冲突，且中文竖排/字体兼容性差。
+- 给所有人名、国名、城名都加引号：满篇引号，反而失去隔断作用。
+- 各调用点各自判断战名后缀：会漂移，正是「之役之役」的来源。
+- 追溯重写 save12 里的旧句：违反 D137 旧档永不迁移。
+
+**理由**：「」是中文最轻的专名边界，不抢正文语感；只框事件专名与易被误读成动词的国号值（单字国号如`任`、`齐`紧邻动词最易混）；后缀判定集中一处，杜绝`席卷之役之役`这类拼接。save12 的 10 条叠字中只有 13/70 条战名是真正需要补「之役」的裸名，其余自带后缀。
+
+**依据**：用户 m01089 / m01436；`Code/Utils/ChronicleText.cs`；`Code/Debug/ChronicleEvents.cs`；`Code/Debug/ChronicleExport.cs`；`Code/Debug/ReignTitling.cs`；`docs/CHRONICLE_STYLE.md` §3.2 / §3.4 / §四 / §七 / §九 / §十；`Tools/sim/ChronicleTextSim.cs`；`Tools/ledger-sim/WarRecordCases.cs`、`CountryHistoryCases.cs`、`ChronicleVariantCases.cs`、`ChronicleExportCases.cs`。
+
+**验证边界**：`verify-build` 0 error / 0 warning；`run-checks` 已整轮复跑通过（ledger 183 用例 / 3889 断言 / 0 失败）。未启动真实游戏，引号与去叠字在实际世界事件/本纪/家谱文本中的显示待 `CHECKLIST_INGAME.md` 实机验收；未 commit / push / pack。
+
+## D140 任何法度下女性不得为改朝太祖（2026-11-11）
+
+**决定来源**：用户 m01436 原话「改朝也不能是女性太祖啊，这个也违反了我的想法，得修」。
+
+**决定**：
+
+- `SuccessionKernel.PickLord`（`LordReform`，领主改朝）与 `PickSage`（`SageReform`，择贤改朝）在资格过滤中直接排除女性；没有合格男性时落到 `SuccessionPending`，不改选女性、不回退原版任选、不转其他路径。
+- 血亲继承（`Heir`）路径不动：女性仍可在既有王朝内按法度正常继位（`Equal` 下男女均可）。
+- 女性仍不得开国、不得为氏族始祖、不得当小宗始祖；宪法升 v1.16，新增 §11.21，废止 11.9.6a 的平权例外，C3/C10/2.1.5/6.5.4/7.6.1/11.10.5/11.17.2/附录 B/C 同步改口。
+- 旧档边界：save12 已有六条女性太祖（`DynastyFounded`、庙号太祖）按 11.16.6 保留既成事实，不改写、不除名、不重算。
+
+**放弃的方案**：
+
+- 只在 `PatriarchalConstitution.DecideFounding` 拦：改朝走 `LordReform`/`SageReform`，根本不走开国判定，拦不住。
+- 只改文档不改代码：`SuccessionEffects.Install` 对非 Heir 直接记 `DynastyFounded`，不校验性别，代码会继续产出女性太祖。
+- 把旧档六条女性太祖除名或重算：违反 D137 与 11.16.6 的既成事实边界。
+
+**理由**：漏洞只在 `Equal` / `FemaleOnly` 法度下漏出（`SexAllowed` 全收或只收女），属资格层遗漏而非规则争议；用户已明确「改朝也不能是女性太祖」。改朝即立新朝太祖，与「女性可承接既有法统」是两件事，必须在 `dynasty_founder_id` 产生处拦住。
+
+**依据**：用户 m01436；`Code/Lineage/SuccessionKernel.cs`（`PickLord` / `PickSage` / `SexAllowed`）；`Code/Lineage/SuccessionEffects.cs`（`Install` 记 `DynastyFounded`）；`Code/Lineage/PatriarchalConstitution.cs:96-102`（`DecideFounding` 已拒女性开国）；`docs/PATRIARCHAL_CONSTITUTION.md` §11.21；`Tools/sim/SuccessionKernelSim.cs` 四例（Equal 仅女领主→Pending、Equal 仅女贤才→Pending、Equal 男领主→LordReform、FemaleOnly 女领主→Pending）。
+
+**验证边界**：`verify-build` 0 error / 0 warning；`run-checks` 已整轮复跑通过，`succession-sim` 四例全绿（1228 通过 / 0 失败）。save12 六条女性太祖因种族证据缺失无法判定当时法度，按既成事实保留；未启动真实游戏，新改朝能否如预期落到 Pending 待实机验收；未 commit / push / pack。
+
+## D141 群雄逐鹿可观测性：wars 结构化、roll 退场、SchismGate 删除（2026-11-11）
+
+**决定来源**：用户 m01436「三个观测性问题也得修复」。
+
+**决定**：
+
+- `LedgerEvent` 新增 `public int wars`（清君侧开战家数），旧档缺字段按 0 读；`roll` 字段保留但注释为「旧档兼容字段（FILE_VERSION 14 及以前写入 0.70/0.85），现行确定性规划新事件不再写」。
+- `RecordSchism` 删除 `pRoll` 参数，签名改为 `(Kingdom, long pPreviousId, IList<long> pCityIds, IList<long> pNewKingdomIds, int pWarCount = 0, int pCause = -1)`，写 `item.wars = pWarCount`，note 不再拼计数。
+- `SuccessionEffects` 生产调用同步；`LineageReport` 删 roll 渲染，改渲染`开战家数=N`。
+- 删除 `SuccessionBoundary.SchismGate`（`EffectiveRoll` 无生产调用者）及 `SuccessionBoundarySim` 的六条断言；`CanSchism` 注释改为「宪法 11.18：只判本 tick 是否已查过，RebellionPlanner 按城池/兵力/忠诚确定性规划（不掷全国骰，也没有 roll）」。
+- `PatriarchalSystem.TryBuildKingdomRequest` 删除未读取的 `out bool pFreshRoll`；`schism_rolled_for` 读取保留并注释「旧版本写正数，新版本不再写，保留读取以尊重旧档已消费门」（宪法 11.18.7）。
+- 宪法 11.11 加 v1.13 取代声明，11.11.3(c)/11.11.6.3 改口。
+
+**放弃的方案**：
+
+- 继续传 `roll=-1f`：字段永远为 -1，报告里的 roll 是死语义，会误导审计者以为「没掷中」。
+- 只改注释不改字段：观测数据仍与真实决策不符。
+- 保留 `SchismGate` 空架子：无调用者的类会被下次读代码的人当成现役机制。
+- 追溯清空旧档 roll：违反 D137。
+
+**理由**：11.18 已是确定性规划，没有全国骰；观测字段必须反映真实决策产出（`wars` 是清君侧的真实家数），否则报告与规则长期背离。`SchismGate` 是 11.11 概率时代的遗物，留着会成为第二套事实源。
+
+**依据**：用户 m01436；`Code/Debug/LineageLedger.cs`（`LedgerEvent` / `RecordSchism`）；`Code/Debug/LineageReport.cs`；`Code/Lineage/SuccessionEffects.cs`；`Code/Lineage/SuccessionKernel.cs`（`CanSchism`）；`Code/Lineage/PatriarchalSystem.cs`；`Code/Lineage/RebellionPlanner.cs`；`Code/Lineage/SuccessionBoundary.cs`（删类）；`docs/PATRIARCHAL_CONSTITUTION.md` §11.11 / §11.18；`Tools/ledger-sim/LedgerEventCases.cs`、`ChronicleVariantCases.cs`；`Tools/sim/SuccessionBoundarySim.cs`（删断言）。
+
+**验证边界**：`verify-build` 0 error / 0 warning；`ledger-sim` 183 用例 / 3889 断言 / 0 失败；`run-checks` 已整轮复跑通过（退出码 0，`all checks passed`）。旧档 `roll` 字段按旧值读出、不追溯重写；未启动真实游戏，群雄逐鹿体例在报告/世界事件中的显示待实机验收；未 commit / push / pack。
+
+**质量审计整改（同日补记，2026-11-11 22:50）**：用户 m01436 第④项要求派质量小队全面审计后端规则层、代码质量、注释/代码与文档/代码一致性；audit-docs 与 audit-rules 两份只读报告均 P0 无，P1/P2 已逐条整改：
+
+- **P1 真实故障口**：`SuccessionEffects.ExecuteRebellion` 归附循环裸索引 `cities[id]` 改为 `TryGetValue` 跳过（快照城在执行期已灭/易主时不再抛 `KeyNotFoundException` 导致一次门已消费却漏记 `DynasticSchism`）。
+- **注释与代码对齐**：`PerformSchism` 按 11.18.3/11.18.6 重写（2/3/4 家强藩、全部开战、附城归最近强藩）；`PickLord` 改「真实战士数降序→城市 id 升序→id 升序」；`MALE_ONLY_FOUNDING` 明写「关闭=禁止一切开国，不是回到原版」；`KingdomFoundingPatch` 改走 `EvaluateFounding` 并按 `decision.Reason` 记日志；`SuccessionKernel` 头注释删「城数」输入、标注生产入口；`DataS` 幼主注释归位；`LineageLedger` 的 v15/「schism 段」措辞改 `FILE_VERSION` 与「法统事件」。
+- **死字段/重复实现**：删 `LordCandidate.CityCount`、`KingdomSuccessionRequest.CityCount`/`NonCapitalCitiesWithLeader`、`PatriarchalSystem.CountNonCapitalLeaders` 及全部写入点；性别法三份实现收敛为 `SuccessionKernel.SexAllowed` 单一源（`SexMatchesLaw`/`IsSexAllowed` 转发）。`ExpectFloat` 经复核**不是**死代码（ScrollThumbSim/PanZoomSim 共用 partial helper），保留并记录，避免再次误删。
+- **法统与国史口径**：裂国 reason 按原因三分（绝嗣「强藩争立」、幼主「幼主践祚，强藩争立」、外姓「异姓承统，强藩争立」）；`RecordSchism` 的 cause 1/2 note 只在 `wars>0` 时写「举兵」；国史初号为空改「初号失载」、开战战名失载统一写「役名失载」；史书空名/盟名兜底收敛到 `ChronicleEvents` 一处，`AllianceTitle` 复用 `Quoted`。
+- **宪法**：11.11.6 不再引用已删常量 `SCHISM_WAR_REBELS`，旧「至多 2 家/和平独立」标注为 v1.13 前口径；11.21.3 补「已知后果（母系法度）」——`FemaleOnly` 下女性被 11.21.2 排除、男性被 `SexAllowed` 排除，绝嗣后只能长期 `SuccessionPending`，当前保守处理不开例外。
+- **文档**：版本链补 v1.13/v1.14；`CHRONICLE_STYLE` 标 v1.16、§3.2 开战/结年与战殁补词分述、§3.4 示例与遇弑/兵害拆分、§十/§十一 节序归位；`CODE_MAP` 的 164 文件/DTO v14/11.18 口径与 `LineageIdentity.cs` 行；`HANDOVER`/`TOOLS`/`AGENTS` 的 DTO 版本与门禁数字以源码/脚本为准。
+- **历史用例**：`CHECKLIST_INGAME` §32 标「概率/roll 已被 §44 与 11.18 取代」，§33.2 播报句改「强藩自立」；D79 补「已被 11.18 取代、SchismGate 已删」注。
+
+**验证边界**：`verify-build` 0 error / 0 warning；`run-checks.ps1` 退出码 0、`all checks passed`（succession 1229/0、ledger 193 用例 / 3974 断言 / 0 失败、assets 563/42/605、realm 0、name-quality 0 error/27 warnings、vanilla 87、architecture 0）。未启动真实游戏，§45 的裂国理由句/开国日志/母系 Pending 待实机；未 commit / push / pack。
+
+## D142 世界全史入口与导出落点改造（2026-11-11，任务 T-20261111-010）
+
+**决定来源**：用户 m00001——世界尺度的事件应有自己的窗口或按钮；「全部导出」不在世界历史里而在国家史里不合直觉；导出没考虑多存档与长期游玩，直接落游戏根，应存进模组的分类文件夹并标存档号与时间。用户 m00147 定入口为「按钮开新窗」、导出根为模组目录下 导出\；m00156 明确灾异不收并授权开工。
+
+**决定**：
+
+- 入口：在原版「历史」窗（WindowLibrary 的 world_history / WorldLogWindow）内注入一枚「世界全史」按钮，点击打开自建宽窗 WorldChronicleWindow；国史窗删除「全部导出」，只保留单件导出。世界尺度动作不再挂在国家尺度窗口。
+- 全史只收五类：立国（Founded）、亡国（Ended，仅 endKind==Removed）、改朝（DynastyChanged）、分裂（只渲染子国视角的 SplitFrom；母国 SplitOff 与同年子国 Founded 跳过）、大战（开战与收场各一条）。不收：继承/册封/谥号、盟约/贸易/联姻、单城得失（CityLost/CityTaken）、奇观、人物生死婚配、动物播报、Note。
+- 灾异第二档（瘟疫、灾荒、火山等）本轮不做：需要新的账本钩子，现有 CountryEventKind 没有对应事件，按用户 m00156 留待后续。
+- 数据源只用账本 CountryEvent 与 WarRecord（有年份、幂等键、kingdomId），不用 WorldLogMessage 播报流：读档会把旧播报重灌，且播报没有年份结构（Code/Debug/ChronicleFeed.cs 已有同类注释）。纯逻辑 Code/Debug/WorldChronicle.cs 只读账本，不碰 Unity/游戏类型。
+- 成文：按年分节，节内 rank = 立国 0 / 分裂 1 / 改朝 2 / 开战 3 / 收场 4 / 亡国 5，同年同 rank 按文本稳定排序；一句一条、文言、无「我」的国史视角（世界尺度不分敌我）；战争起年失载（startYear<=0 或 startUnknown）整条跳过，不拿 0 或猜的年份充数。
+- 导出根：模组目录/导出/存档N_yyyyMMdd-HHmmss/（未存档时用 未存档_ 前缀；同一秒撞名追加 _2、_3），每次导出动作新建一个目录，永不覆盖旧目录。模组目录取不到或不可写时回退 Application.persistentDataPath/中文名导出/，界面提示显示真实路径，不静默失败。分类子目录 01-世界总览 … 06-原始账本、命名「标题_第N年.ext」、索引/清单体例、单件导出不写索引，全部沿用 D110。
+- ExportRun.ExportAll 的入口从国史窗移到全史窗；单件导出仍走 ExportCenter.Write/Copy，每个单件动作也各建时间戳目录（一次动作一个文件夹，不散落）。
+
+**放弃的方案**：
+
+- 继续把「全部导出」挂在国史窗：世界尺度动作放在国家尺度窗口，玩家找不到（用户原话）。
+- 沿用 D110 的「写到模组目录会进分发包且模组目录常只读」：用户明确要求模组分类文件夹；模组目录可写；分发用 pack-release.ps1 按白名单收 mod.json / icon / default_config / LICENSE / Code / Locales / name_generators / word_libraries，导出/ 不在白名单，不会进包。
+- 用原版历史窗本身当全史容器：它内容是播报流（无年份、读档重灌），改造成本高于自建宽窗，且会破坏原版播报页。
+- 每次存档自动导出：存档频率高，整档导出是 O(国×朝) 文件写入，手动触发更可控（同 D110）。
+- 灾异与五类混做：灾异要新增账本事件种类，会扩大 DTO 与钩子面，先交付玩家点名的五类。
+
+**理由**：全史是跨国的世界尺度事实，必须有独立入口与独立落点；导出目录按「存档号 + 时间」分包，长期游玩与多存档才不会互相覆盖；账本事件已带年份与幂等键，是唯一不依赖播报时序的事实源。
+
+**依据**：用户 m00001 / m00147 / m00156；Code/Debug/ExportCenter.cs（根/命名/索引）；Code/Debug/ExportRun.cs（整档驱动）；Code/Debug/LineageLedger.cs（CountryEvent / CountryEventKind / CountryEndKind / WarRecord / RecordCountrySplit / RecordCountryEnded）；Code/UI/CountryHistoryWindow.cs:94（原「全部导出」位置）；Code/UI/CountryIndexWindow.cs（宽窗范式）；Code/UI/Kit/UiWindow.cs；E:/Game/源码/Assembly-CSharp/ScrollWindow.cs:57（窗框＝第 0 个子物体）、WindowLibrary.cs:721-726（world_history 条目）、WorldLogWindow.cs、SaveManager.cs:1680-1683（currentSlot/currentSavePath）。
+
+**验证边界**：`verify-build` 0 error / 0 warning（warnings: 0）；`run-checks.ps1` 退出码 0、`all checks passed`（succession 1229/0；ledger 193 用例 / 3974 断言 / 0 失败，其中含新增「世界全史」8 条与导出落点 4 条；naming-sim 7858/81/0；naming-runtime-sim 6 cases / 52290 assertions / 0 失败；assets 563/42/605；realm-suffixes 未分类 0；name-quality 0 error / 27 warnings；vanilla-contract 88 处一致；architecture 0）。未启动真实游戏；历史窗按钮位置与观感、全史宽窗排版、导出提示与真实中文路径、多存档切换后的目录名、模组目录只读回退均待实机。未 commit / push / pack。
+
+

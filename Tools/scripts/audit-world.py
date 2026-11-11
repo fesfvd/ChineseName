@@ -128,9 +128,9 @@ def main():
     big_lines = [(s, cs) for s, cs in groups.items() if len(cs) > 1]
     w("## 结论")
     w("")
-    w(f"- 世界已跑 **{year} 年**，四个主种全部在场："
+    w(f"- 世界已跑 **{year} 年**，在册种族："
       + "、".join(f"{RACE_CN.get(r, r)} {len(race_actors[r])}" for r in RACES if race_actors.get(r)))
-    w(f"- 五国并存，种族上 " + "、".join(
+    w(f"- {len(kingdoms)} 个王国并存，种族上 " + "、".join(
         f"{k['name']}（{RACE_CN.get(collections.Counter(
             a.get('asset_id') for a in actors if a.get('civ_kingdom_id') == k['id']).most_common(1)[0][0], '?')}）"
         for k in kingdoms))
@@ -138,9 +138,11 @@ def main():
       f"分宗 {len(branch_clans)} 个（占 {len(branch_clans)/max(1,len(clans))*100:.0f}%），"
       f"{len(big_lines)} 个姓开出多支小宗")
     if ledger:
-        recs = [r for e in ledger.get("kingdoms", []) for r in e.get("records", [])]
+        ledger_kingdoms = ledger.get("kingdoms", [])
+        recs = [r for e in ledger_kingdoms for r in e.get("records", [])]
         w(f"- 继位流水 {len(recs)} 条，跨度 {min((r['year'] for r in recs), default=0)}–"
-          f"{max((r['year'] for r in recs), default=0)} 年；账本 20 个王国中 {len(kingdoms)} 个仍存续")
+          f"{max((r['year'] for r in recs), default=0)} 年；账本 {len(ledger_kingdoms)} 个王国中 "
+          f"{len(kingdoms)} 个仍存续")
     w("")
 
     # ---------- 种族 ----------

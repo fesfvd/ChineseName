@@ -24,6 +24,8 @@ public class PatriarchyPatch : IPatch
             postfix: new HarmonyMethod(GetType(), nameof(on_set_parent1)));
         harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.setParent2)),
             postfix: new HarmonyMethod(GetType(), nameof(on_set_parent2)));
+        harmony.Patch(AccessTools.Method(typeof(BabyMaker), nameof(BabyMaker.makeBaby)),
+            postfix: new HarmonyMethod(GetType(), nameof(on_make_baby)));
         harmony.Patch(AccessTools.Method(typeof(BabyHelper), nameof(BabyHelper.applyParentsMeta)),
             postfix: new HarmonyMethod(GetType(), nameof(on_apply_parents_meta)));
     }
@@ -54,6 +56,16 @@ public class PatriarchyPatch : IPatch
         {
             UnityEngine.Debug.LogWarning("[CN_Lineage] 记录母槽异常：" + e);
         }
+    }
+
+    private static void on_make_baby(Actor __0, Actor __1, Actor __result)
+    {
+        if (__result == null || __result.data == null || !__result.isSapient()) return;
+        Actor father = __0 != null && __0.data.sex == ActorSex.Male ? __0
+            : __1 != null && __1.data.sex == ActorSex.Male ? __1 : null;
+        Actor mother = __0 != null && __0.data.sex == ActorSex.Female ? __0
+            : __1 != null && __1.data.sex == ActorSex.Female ? __1 : null;
+        GenealogyArchive.RecordBirthEvidence(__result, father, mother);
     }
 
     [Hotfixable]
@@ -88,6 +100,10 @@ public class PatriarchyPatch : IPatch
         {
             father = parent1 ?? parent2;
         }
+
+        // applyParentsMeta 也被成年 metamorph 转化调用；出生历史只由 makeBaby 返回入口取证。
+        PatriarchalSystem.MarkClanDirty(father);
+        PatriarchalSystem.MarkClanDirty(mother);
 
         // P4：新生人口可能让空悬王位重新有合格男性，提前解除 Pending 的年度节流。
         PatriarchalSystem.MarkKingdomForRetry(father);

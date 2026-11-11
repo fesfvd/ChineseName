@@ -46,6 +46,10 @@ internal static class ReignTitling
     private static readonly string[] SecondTemples =
     { "太宗", "高宗", "世宗" };
 
+    /// <summary>亡国/出奔语义极强的庙号；不放进通用偏好序，避免长朝按位次发给普通君主。</summary>
+    private static readonly string[] EndTemples =
+    { "哀宗", "怀宗", "思宗", "熹宗", "僖宗", "懿宗" };
+
     /// <summary>
     /// 直系继统偏好的宗号。史书上一朝之内庙号不重复（唐有高祖、太宗、高宗、中宗、睿宗、玄宗……），
     /// 所以按偏好序取第一个没被本王朝用过的。旧池四十八位，按「一朝六十位」算太紧，本轮补到六十二位。
@@ -77,33 +81,41 @@ internal static class ReignTitling
         "安宗", "绍宗", "献宗", "烈宗", "元宗"
     };
 
-    // ── 跨池兜底 ────────────────────────────────────────────────────────
-    // 旧口径（D42）是「偏好池用尽就从首位重来，宁可重号也不编不存在的庙号」。
-    // 本包改成跨池借位：偏好池用尽后，从全朝可用庙号里取第一个没用过的——
-    // 先宗号后祖号，全是历代实有之号。宁可让第六十三位直系借一个祖号，也不重号。
-    private static readonly string[] FallbackTemples = BuildFallbackTemples();
+    // ── 晚期宗号池 ──────────────────────────────────────────────────────
+    // 只借宗号，不借祖号：第 63 位直系不能因为池尽就变成「高祖」。
+    // 排除开国/复国/第二世/亡国语义号；池尽宁可无庙号，也不重号。
+    private static readonly string[] LaterTemples = BuildLaterTemples();
 
-    /// <summary>全朝可用庙号：按礼制顺序（开国、复国、第二世、直系、旁支）去重排定，次序固定以保证可复算。</summary>
-    private static string[] BuildFallbackTemples()
+    private static string[] BuildLaterTemples()
     {
         List<string> all = new List<string>();
-        AddFallback(all, FounderTemples);
-        AddFallback(all, RestoredTemples);
-        AddFallback(all, SecondTemples);
-        AddFallback(all, DirectTemples);
-        AddFallback(all, CollateralTemples);
+        AddLater(all, DirectTemples);
+        AddLater(all, CollateralTemples);
         return all.ToArray();
     }
 
-    private static void AddFallback(List<string> pAll, string[] pPool)
+    private static void AddLater(List<string> pAll, string[] pPool)
     {
-        for (int i = 0; i < pPool.Length; i++) if (!pAll.Contains(pPool[i])) pAll.Add(pPool[i]);
+        for (int i = 0; i < pPool.Length; i++)
+        {
+            string name = pPool[i];
+            if (pAll.Contains(name)) continue;
+            if (Contains(FounderTemples, name) || Contains(RestoredTemples, name)
+                || Contains(SecondTemples, name) || Contains(EndTemples, name)) continue;
+            pAll.Add(name);
+        }
     }
 
-    /// <summary>一朝不重号的庙号总数（各池去重后的并集）。用例与文档据此核对容量。</summary>
+    private static bool Contains(string[] pPool, string pName)
+    {
+        for (int i = 0; i < pPool.Length; i++) if (pPool[i] == pName) return true;
+        return false;
+    }
+
+    /// <summary>一朝不重号的宗号总数（不含祖号与亡国号）。用例与文档据此核对容量。</summary>
     internal static int TempleCapacity
     {
-        get { return FallbackTemples.Length; }
+        get { return LaterTemples.Length; }
     }
 
     /// <summary>某一朝区间 [pStart, pEnd) 内已用过的年号。</summary>
@@ -114,8 +126,13 @@ internal static class ReignTitling
 
         int start = pStart < 0 ? 0 : pStart;
         int end = pEnd > pLedger.records.Count ? pLedger.records.Count : pEnd;
+        bool hasDynastyFacts = LineageLedger.PolitiesOf(pLedger.kingdomId).Count > 0;
         for (int i = start; i < end; i++)
         {
+            ReignRecord item = pLedger.records[i];
+            if (hasDynastyFacts &&
+                (item == null || item.dynastyIndex <= 0 ||
+                 (start < pLedger.records.Count && pLedger.records[start] != null && item.dynastyIndex != pLedger.records[start].dynastyIndex))) continue;
             string era = pLedger.records[i] == null ? null : pLedger.records[i].era;
             if (!string.IsNullOrEmpty(era)) used.Add(era);
         }
@@ -130,8 +147,13 @@ internal static class ReignTitling
 
         int start = pStart < 0 ? 0 : pStart;
         int end = pEnd > pLedger.records.Count ? pLedger.records.Count : pEnd;
+        bool hasDynastyFacts = LineageLedger.PolitiesOf(pLedger.kingdomId).Count > 0;
         for (int i = start; i < end; i++)
         {
+            ReignRecord item = pLedger.records[i];
+            if (hasDynastyFacts &&
+                (item == null || item.dynastyIndex <= 0 ||
+                 (start < pLedger.records.Count && pLedger.records[start] != null && item.dynastyIndex != pLedger.records[start].dynastyIndex))) continue;
             string temple = pLedger.records[i] == null ? null : pLedger.records[i].temple;
             if (!string.IsNullOrEmpty(temple)) used.Add(temple);
         }
@@ -146,8 +168,13 @@ internal static class ReignTitling
 
         int start = pStart < 0 ? 0 : pStart;
         int end = pEnd > pLedger.records.Count ? pLedger.records.Count : pEnd;
+        bool hasDynastyFacts = LineageLedger.PolitiesOf(pLedger.kingdomId).Count > 0;
         for (int i = start; i < end; i++)
         {
+            ReignRecord item = pLedger.records[i];
+            if (hasDynastyFacts &&
+                (item == null || item.dynastyIndex <= 0 ||
+                 (start < pLedger.records.Count && pLedger.records[start] != null && item.dynastyIndex != pLedger.records[start].dynastyIndex))) continue;
             string word = pLedger.records[i] == null ? null : pLedger.records[i].posthumous;
             if (!string.IsNullOrEmpty(word)) used.Add(word);
         }
@@ -192,36 +219,73 @@ internal static class ReignTitling
     }
 
     /// <summary>
-    /// 庙号。开国第一世为太祖，第二世为太宗，复国为中宗，旁支入继按「世宗、仁宗、孝宗」一路，
-    /// 直系按「高宗、显宗、肃宗」一路——都是从本王朝没用过的位子里取第一个。
-    /// 史书上一朝之内不重庙号，这里照办：pUsed 传本王朝已有的庙号。
+    /// 庙号。按「第几任」而不是「第几世」发：
+    ///   开国第一任 → 太祖一系；第二任成年且在位≥5年 → 太宗一系；
+    ///   复国 → 中宗/世祖一系；其余稳定朝 → 宗号。
+    /// 草头王（≤2任且≤5年）、殇/伤/冲、恶谥、亡国之君不立庙号。
+    /// 祖号只给开国/复国；晚期池尽只借宗号，不借祖号。
     /// </summary>
-    internal static string Temple(ReignRecord pRecord, HashSet<string> pUsed)
+    internal static string Temple(KingdomLedger pLedger, ReignRecord pRecord, HashSet<string> pUsed)
     {
         if (pRecord == null) return string.Empty;
 
-        string[] pool;
-        if (pRecord.dynastyGeneration <= 1)
+        int end = pRecord.reignEndYear > 0 ? pRecord.reignEndYear
+            : pRecord.deathYear > 0 ? pRecord.deathYear : pRecord.year;
+        int years = pRecord.Duration(end);
+        int count = 1;
+        int index = 0;
+        DynastyEpoch epoch = pLedger == null ? null : DynastyEpochs.EpochOf(pLedger, pRecord);
+        // 有朝表但这条记录没有朝归属：不能当成「第一任」发祖号。
+        if (pLedger != null && pLedger.records != null
+            && LineageLedger.PolitiesOf(pLedger.kingdomId).Count > 0 && epoch == null)
+            return string.Empty;
+        if (epoch != null && pLedger.records != null)
         {
-            pool = pRecord.restored ? RestoredTemples : FounderTemples;
+            count = epoch.end - epoch.start;
+            for (int i = epoch.start; i < epoch.end; i++)
+                if (ReferenceEquals(pLedger.records[i], pRecord)) { index = i - epoch.start; break; }
         }
-        else if (pRecord.restored) pool = RestoredTemples;
-        else if (pRecord.dynastyGeneration == 2) pool = SecondTemples;
-        else pool = IsCollateral(pRecord.relation) ? CollateralTemples : DirectTemples;
 
-        string name = FirstFree(pUsed, pool);
-        // 偏好池用尽才跨池借位：单池满意味着一朝已有六十余位同类型君主，
-        // 此时借一个全朝未用的实有庙号，胜过重号。
-        if (pUsed != null && pUsed.Contains(name)) name = FirstFree(pUsed, FallbackTemples);
-        return name;
+        // 草头王看「这一朝活了多少年」，不看这一任活了多少年：
+        // 开国五年而子孙延续的朝仍可立太祖；一任十七年而朝祚十七年的也可立。
+        // 用朝内最后一任的年份算朝祚，后补的庙号才能看见「这个朝后来活下来了」。
+        int dynastyYear = end;
+        if (epoch != null && pLedger.records != null && epoch.end > epoch.start)
+        {
+            ReignRecord last = pLedger.records[epoch.end - 1];
+            if (last != null && last.year > dynastyYear) dynastyYear = last.year;
+        }
+        int dynastyYears = epoch != null ? epoch.Duration(dynastyYear) : years;
+        bool hasSuccessor = index >= 0 && index + 1 < count && dynastyYears >= 10;
+        bool ephemeral = !hasSuccessor && dynastyYears < 10;
+        if (ephemeral) return string.Empty;
+        if (ReignScore.IsBadForTemple(pRecord.posthumous)) return string.Empty;
+        if (pRecord.endKind == "CountryEnded" || pRecord.endKind == "DynastyFall") return string.Empty;
+
+        bool adult = pRecord.deathAge <= 0 || pRecord.deathAge >= 20;
+        bool served = years >= 5;
+        string[] pool;
+        if (pRecord.restored) pool = RestoredTemples;
+        else if (index == 0) pool = FounderTemples;
+        else if (index == 1 && adult && served) pool = SecondTemples;
+        else if (adult && served) pool = LaterTemples;
+        else return string.Empty;
+
+        return FirstFree(pUsed, pool);
+    }
+
+    /// <summary>无账本上下文的纯逻辑入口：只按单任/单朝退化，供旧用例与模板调用。</summary>
+    internal static string Temple(ReignRecord pRecord, HashSet<string> pUsed)
+    {
+        return Temple(null, pRecord, pUsed);
     }
 
     internal static string Temple(ReignRecord pRecord)
     {
-        return Temple(pRecord, null);
+        return Temple(null, pRecord, null);
     }
 
-    /// <summary>按偏好序取第一个没被用过的；全用完才退回首位（一个王朝几十位君主不会走到）。</summary>
+    /// <summary>按偏好序取第一个没被用过的；池尽返回空，不借祖号、不重号。</summary>
     private static string FirstFree(HashSet<string> pUsed, string[] pPool)
     {
         if (pPool == null || pPool.Length == 0) return string.Empty;
@@ -229,18 +293,7 @@ internal static class ReignTitling
         {
             if (pUsed == null || !pUsed.Contains(pPool[i])) return pPool[i];
         }
-        return pPool[0];
-    }
-
-    private static bool IsCollateral(string pRelation)
-    {
-        if (string.IsNullOrEmpty(pRelation)) return false;
-        return pRelation.IndexOf('侄') >= 0
-            || pRelation.IndexOf('甥') >= 0
-            || pRelation.IndexOf('族') >= 0
-            || pRelation.IndexOf('从') >= 0
-            || pRelation.IndexOf('堂') >= 0
-            || pRelation.IndexOf('表') >= 0;
+        return string.Empty;
     }
 
     /// <summary>
@@ -255,8 +308,19 @@ internal static class ReignTitling
 
         if (!pRecord.statsKnown)
         {
-            int unknownYears = pEndYear - pRecord.year;
-            if (unknownYears < 0) unknownYears = 0;
+            int unknownYears = pRecord.Duration(pEndYear);
+            int age = pRecord.deathAge;
+            int accessionAge = age > 0 && unknownYears > 0 ? age - unknownYears + 1 : -1;
+            string ageWord = string.Empty;
+            if (age > 0 && age < 18) ageWord = "殇";
+            else if (age > 0 && age < 20) ageWord = "伤";
+            else if (accessionAge > 0 && accessionAge <= 12) ageWord = "冲";
+            if (ageWord.Length > 0 && pUsed != null && pUsed.Contains(ageWord)) ageWord = string.Empty;
+            if (ageWord.Length > 0)
+            {
+                pReason = "享年" + age + "，疆域战事失载，依年龄称" + ageWord + "。";
+                return ageWord;
+            }
             pReason = "在位" + unknownYears + "年，疆域战事失载，依例称平";
             return "平";
         }
@@ -275,8 +339,7 @@ internal static class ReignTitling
     }
 
     /// <summary>
-    /// 新君即位时补齐年号与庙号，并给上一位定谥。
-    /// 定谥只能在这一刻做：上一任的卸任快照刚拍完，Actor 还没销毁，日后再算也拿不到当时的数字。
+    /// 新君即位时补齐年号与庙号。身后谥号由已确认死亡入口单独冻结。
     /// </summary>
     internal static void Grant(KingdomLedger pLedger, ReignRecord pRecord, ReignRecord pPrevious, int pPreviousEndYear)
     {
@@ -284,7 +347,7 @@ internal static class ReignTitling
 
         // 名号池按朝取：改朝后新朝太祖重新从「太祖」起，前朝已用不占新朝位子。
         List<DynastyEpoch> epochs = DynastyEpochs.Build(pLedger);
-        DynastyEpoch newEpoch = DynastyEpochs.Find(epochs, pLedger.records.IndexOf(pRecord));
+        DynastyEpoch newEpoch = DynastyEpochs.EpochOf(pLedger, pRecord);
         int newStart = newEpoch != null ? newEpoch.start : 0;
         int newEnd = newEpoch != null ? newEpoch.end : pLedger.records.Count;
 
@@ -292,7 +355,7 @@ internal static class ReignTitling
         int previousEnd = newEnd;
         if (pPrevious != null)
         {
-            DynastyEpoch previousEpoch = DynastyEpochs.Find(epochs, pLedger.records.IndexOf(pPrevious));
+            DynastyEpoch previousEpoch = DynastyEpochs.EpochOf(pLedger, pPrevious);
             if (previousEpoch != null)
             {
                 previousStart = previousEpoch.start;
@@ -310,28 +373,35 @@ internal static class ReignTitling
         HashSet<string> usedTemples = UsedTemples(pLedger, newStart, newEnd);
         if (pPrevious != null && string.IsNullOrEmpty(pPrevious.temple))
         {
-            pPrevious.temple = Temple(pPrevious, UsedTemples(pLedger, previousStart, previousEnd));
+            pPrevious.temple = Temple(pLedger, pPrevious, UsedTemples(pLedger, previousStart, previousEnd));
             if (sameEpoch && !string.IsNullOrEmpty(pPrevious.temple)) usedTemples.Add(pPrevious.temple);
         }
-        pRecord.temple = Temple(pRecord, usedTemples);
+        pRecord.temple = Temple(pLedger, pRecord, usedTemples);
+        if (!string.IsNullOrEmpty(pRecord.temple)) usedTemples.Add(pRecord.temple);
+
+        // 新君即位是「这个朝活下来了」的证据：把本朝此前因草头王判空、
+        // 但如今已够朝祚的庙号补上。一次只扫本朝记录，O(本朝任数)。
+        for (int i = newStart; i < newEnd; i++)
+        {
+            ReignRecord item = pLedger.records[i];
+            if (item == null || ReferenceEquals(item, pRecord) || !string.IsNullOrEmpty(item.temple)) continue;
+            string filled = Temple(pLedger, item, usedTemples);
+            if (string.IsNullOrEmpty(filled)) continue;
+            item.temple = filled;
+            usedTemples.Add(filled);
+        }
 
         pRecord.events.Add(new ReignEvent(pRecord.year, ReignEvent.ACCESSION,
             AccessionText(pRecord)));
 
-        if (pPrevious != null && !pPrevious.posthumousFinalized)
-        {
-            HashSet<string> usedPosthumous = UsedPosthumous(pLedger, previousStart, previousEnd);
-            string reason;
-            pPrevious.posthumous = Posthumous(pPrevious, pPreviousEndYear, usedPosthumous, out reason);
-            pPrevious.posthumousReason = reason;
+    }
 
-            if (pPrevious.endCities != pPrevious.reignCities || pPrevious.endPopulation != pPrevious.reignPopulation)
-            {
-                pPrevious.events.Add(new ReignEvent(pPreviousEndYear, ReignEvent.TERRITORY,
-                    "城由" + pPrevious.reignCities + "至" + pPrevious.endCities
-                    + "，民由" + pPrevious.reignPopulation + "至" + pPrevious.endPopulation + "。"));
-            }
-        }
+    internal static void CompleteAccessionName(ReignRecord record)
+    {
+        if (record == null || record.events == null) return;
+        for (int i = 0; i < record.events.Count; i++)
+            if (record.events[i] != null && record.events[i].kind == ReignEvent.ACCESSION)
+            { record.events[i].text = AccessionText(record); return; }
     }
 
     /// <summary>
@@ -346,7 +416,7 @@ internal static class ReignTitling
         if (pRecord.restored) return "复国" + era + "。";
         if (pRecord.accessionKind == AccessionKinds.DynastyFounded)
         {
-            string realm = string.IsNullOrEmpty(pRecord.realm) ? string.Empty : "，国号" + pRecord.realm;
+            string realm = string.IsNullOrEmpty(pRecord.realm) ? string.Empty : "，国号" + ChronicleText.Quoted(pRecord.realm);
             return "改朝" + realm + era + "。";
         }
         if (pRecord.fromId < 0L) return "开国" + era + "。";

@@ -20,7 +20,9 @@
     <Compile Include="..\..\Code\Lineage\PatriarchalConfig.cs" Link="Linked\PatriarchalConfig.cs" />
     <Compile Include="..\..\Code\Lineage\PatriarchalConstitution.cs" Link="Linked\PatriarchalConstitution.cs" />
     <Compile Include="..\..\Code\Lineage\KinIndex.cs" Link="Linked\KinIndex.cs" />
+    <Compile Include="..\..\Code\Lineage\GenealogyPathFacts.cs" Link="Linked\GenealogyPathFacts.cs" />
     <Compile Include="..\..\Code\Lineage\SuccessionKernelTypes.cs" Link="Linked\SuccessionKernelTypes.cs" />
+    <Compile Include="..\..\Code\Lineage\RebellionPlanner.cs" Link="Linked\RebellionPlanner.cs" />
     <Compile Include="..\..\Code\Lineage\SuccessionKernel.cs" Link="Linked\SuccessionKernel.cs" />
     <Compile Include="..\..\Code\Lineage\SuccessionBoundary.cs" Link="Linked\SuccessionBoundary.cs" />
     <Compile Include="..\..\Code\Lineage\GenealogyRepository.cs" Link="Linked\GenealogyRepository.cs" />
@@ -32,6 +34,7 @@
     <Compile Include="..\..\Code\Lineage\ClanBranchPlanner.cs" Link="Linked\ClanBranchPlanner.cs" />
     <Compile Include="..\..\Code\UI\ClanTreeModel.cs" Link="Linked\ClanTreeModel.cs" />
     <Compile Include="..\..\Code\UI\Kit\ScrollThumbMath.cs" Link="Linked\ScrollThumbMath.cs" />
+    <Compile Include="..\..\Code\UI\Kit\PanZoomMath.cs" Link="Linked\PanZoomMath.cs" />
     <Compile Include="..\..\Code\UI\ClanTreeRadialLayout.cs" Link="Linked\ClanTreeRadialLayout.cs" />
     <Compile Include="..\..\Code\Utils\LineageRuleCore.cs" Link="Linked\LineageRuleCore.cs" />
     <Compile Include="..\..\Code\Utils\KinshipCore.cs" Link="Linked\KinshipCore.cs" />
@@ -46,10 +49,13 @@
     <Compile Include="..\..\Code\Utils\KinFocus.cs" Link="Linked\KinFocus.cs" />
     <Compile Include="..\..\Code\Utils\LineageTerms.cs" Link="Linked\LineageTerms.cs" />
     <Compile Include="..\..\Code\Utils\ChronicleText.cs" Link="Linked\ChronicleText.cs" />
+    <Compile Include="..\..\Code\Debug\RealmName.cs" Link="Linked\RealmName.cs" />
+    <Compile Include="..\..\Code\Utils\DeathFact.cs" Link="Linked\DeathFact.cs" />
     <Compile Include="..\..\Code\Utils\KinTermText.cs" Link="Linked\KinTermText.cs" />
     <Compile Include="..\..\Code\Utils\KingTitles.cs" Link="Linked\KingTitles.cs" />
     <Compile Include="..\..\Code\Utils\ReignStatsText.cs" Link="Linked\ReignStatsText.cs" />
     <Compile Include="..\..\Code\Constants\LineageRules.cs" Link="Linked\LineageRules.cs" />
+    <Compile Include="..\..\Code\Constants\RegentKinds.cs" Link="Linked\RegentKinds.cs" />
   </ItemGroup>
 
 </Project>

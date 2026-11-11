@@ -1,0 +1,456 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using Chinese_Name.constants;
+using Chinese_Name.debug;
+using Chinese_Name.lineage;
+using Chinese_Name.ui;
+using Chinese_Name.ui.kit;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Chinese_Name
+{
+    // Template only: the coordinated runner installs this as .cs in the isolated copy.
+    public sealed class KingdomLineageBenchmarkProbePatch : IPatch
+    {
+        public void Initialize()
+        {
+            string token = KingdomLineageBenchmarkProbe.RunToken();
+            string game = Path.GetFullPath(Path.Combine(Application.dataPath, "..")).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (token == null || !game.Equals(Path.GetFullPath("E:/Game/_fontprobe_game"), StringComparison.OrdinalIgnoreCase)) return;
+            if (GameObject.Find("Kingdom lineage benchmark probe") == null)
+                new GameObject("Kingdom lineage benchmark probe").AddComponent<KingdomLineageBenchmarkProbe>();
+        }
+    }
+
+    /// <summary>
+    /// 传承核查宽窗的隔离探针：只种内存账本（不读存档、不导出、不写盘），
+    /// 验壳、列头/数据行/页脚、空态、失载、关窗与单例；点「本纪/国史」会开别的窗，探针不点。
+    /// 页签内嵌表无法在没有活 Kingdom 的情况下建窗口，故页签渲染只做编译级保证，留待实机。
+    /// </summary>
+    public sealed class KingdomLineageBenchmarkProbe : MonoBehaviour
+    {
+        private const long KingdomId = 987654321L;
+        private const long MissingId = 987654322L;
+        private const int ExpectRows = 24;
+        private readonly StringBuilder _report = new StringBuilder();
+        private int _passed, _failed;
+        private UiWindow _control;
+        private string Root { get { return ModClass.Instance.GetDeclaration().FolderPath; } }
+        private string Evidence { get { return Path.Combine(Root, "kingdom-lineage-probe-" + RunToken()); } }
+
+        internal static string RunToken()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < args.Length; i++)
+            {
+                if (args[i] != "-kingdomLineageProbeRun") continue;
+                string value = args[i + 1];
+                if (value.Length < 1 || value.Length > 100) return null;
+                foreach (char c in value) if (!char.IsLetterOrDigit(c) && c != '-' && c != '_') return null;
+                return value;
+            }
+            return null;
+        }
+
+        private void Log(string value) { _report.AppendLine(value); Debug.Log("[KINGDOM-LINEAGE-BENCH] " + value); }
+        private void Check(string name, bool ok) { if (ok) _passed++; else _failed++; Log((ok ? "PASS " : "FAIL ") + name); }
+        private static void MemoryOnly()
+        {
+            if (LineageLedger.Folder != null || !LineageLedger.WorldReady)
+                throw new InvalidOperationException("Probe requires a reset memory-only ledger; no player archive may be loaded.");
+        }
+
+        private IEnumerator Start()
+        {
+            yield return new WaitForSecondsRealtime(12f);
+            Directory.CreateDirectory(Evidence);
+            Log("RUN " + RunToken() + " resolution=" + Screen.width + "x" + Screen.height);
+            var stack = new Stack<IEnumerator>(); stack.Push(Run());
+            while (stack.Count > 0)
+            {
+                object step = null; bool moved;
+                try { moved = stack.Peek().MoveNext(); if (moved) step = stack.Peek().Current; }
+                catch (Exception e) { Check("unhandled probe exception", false); Log("EXCEPTION " + e); break; }
+                if (!moved) { stack.Pop(); continue; }
+                IEnumerator nested = step as IEnumerator;
+                if (nested != null) { stack.Push(nested); continue; }
+                yield return step;
+            }
+            KingdomLineageWindow.Close();
+            if (_control != null) _control.Close();
+            Check("ledger remains memory-only after every UI action", LineageLedger.Folder == null && LineageLedger.WorldReady);
+            Log("EXPORT NOT RUN: export callback never invoked; no disk write claimed.");
+            Log("INPUT LIMITATION: Button.onClick invoked programmatically; no physical mouse/touch claim.");
+            Log("TAB LIMITATION: embedded tab needs a live KingdomWindow; its shared renderer is compile-verified only here.");
+            Log("TOTAL passed=" + _passed + " failed=" + _failed);
+            File.WriteAllText(Path.Combine(Evidence, "results.txt"), _report.ToString(), Encoding.UTF8);
+            yield return new WaitForEndOfFrame(); yield return null;
+            Application.Quit();
+        }
+
+        private IEnumerator Run()
+        {
+            Canvas canvas = ActiveCanvas();
+            Check("native active Canvas", canvas != null);
+            if (canvas == null) yield break;
+            Log("CANVAS " + canvas.name + " size=" + ((RectTransform)canvas.transform).rect.size);
+
+            Seed(); MemoryOnly();
+            Check("seeded long real reign list", LineageReport.BuildHistory(KingdomId, out _, DynastyScope.All).Count == ExpectRows);
+
+            _control = UiWindow.OpenCardDesign(canvas.transform, "Unrelated window style control", 400f, 400f, null);
+            Sprite controlSprite = _control == null ? null : _control.Frame.GetComponent<Image>().sprite;
+            Check("unrelated window initial style is not native reader", controlSprite != null && controlSprite.name != "windowBig");
+
+            KingdomLineageWindow.Open(KingdomId, canvas.transform);
+            yield return Frames(3);
+            Transform window = WindowWith(canvas.transform, "cn_kingdom_lineage_window_scroll");
+            Check("production Open creates wide lineage window", window != null);
+            if (window == null) yield break;
+            Inspect(window, "current", ExpectRows);
+            yield return Capture("wide-current-top");
+
+            ScrollRect scroll = Scroll(window);
+            if (scroll != null)
+            {
+                Check("one ScrollRect in wide window", window.GetComponentsInChildren<ScrollRect>(true).Length == 1);
+                scroll.StopMovement(); scroll.verticalNormalizedPosition = 0f;
+                yield return Frames(3);
+                Check("last ledger row reachable at bottom", LastRowInside(scroll));
+                yield return Capture("wide-current-bottom");
+            }
+
+            Click(window, "cn_kingdom_lineage_tool_scope"); yield return Frames(3);
+            window = WindowWith(canvas.transform, "cn_kingdom_lineage_window_scroll");
+            Inspect(window, "all", ExpectRows);
+            Click(window, "cn_kingdom_lineage_tool_scope"); yield return Frames(3);
+            window = WindowWith(canvas.transform, "cn_kingdom_lineage_window_scroll");
+            Inspect(window, "current", ExpectRows);
+
+            // 同 id 再开一次：必须复用单扇窗（Open 先关旧窗）。
+            KingdomLineageWindow.Open(KingdomId, canvas.transform);
+            yield return Frames(2);
+            Check("reopening same id leaves exactly one wide window", CountWideWindows(canvas.transform) == 1);
+            Check("unrelated UiWindow retains exact frame Sprite", _control != null && _control.Frame.GetComponent<Image>().sprite == controlSprite);
+
+            KingdomLineageWindow.Close(); yield return Frames(2);
+            Check("Close removes wide window", CountWideWindows(canvas.transform) == 0);
+
+            KingdomLineageWindow.Open(MissingId, canvas.transform);
+            yield return Frames(3);
+            Transform empty = WindowWith(canvas.transform, "cn_kingdom_lineage_window_scroll");
+            Check("missing country still opens wide window", empty != null);
+            if (empty != null)
+            {
+                Check("missing country empty message", HasText(empty, "尚无继位记录"));
+                Check("missing country read-only export footer", HasText(empty, "亡国后只读"));
+                Check("missing country title fallback", TextAt(empty, "cn_kingdom_lineage_head") != null
+                    && !string.IsNullOrEmpty(TextAt(empty, "cn_kingdom_lineage_head").text));
+                yield return Capture("wide-missing");
+            }
+            Check("topmost return closes wide window", UiWindow.TryCloseTopmost()); yield return Frames(2);
+            Check("unrelated control window survives", _control != null && _control.gameObject.activeInHierarchy);
+            MemoryOnly();
+        }
+
+        private void Inspect(Transform root, string scope, int expectedRows)
+        {
+            MemoryOnly(); Canvas.ForceUpdateCanvases();
+            Check(scope + " wide window alive", root != null && root.gameObject.activeInHierarchy);
+            if (root == null) return;
+
+            KingdomLineageWindow shell = root.GetComponent<KingdomLineageWindow>();
+            Check(scope + " window id", shell != null && Field<long>(shell, "_kingdomId") == KingdomId);
+            Check(scope + " scope field", shell != null && Field<DynastyScope>(shell, "_scope").ToString() == (scope == "all" ? "All" : "Current"));
+
+            Text head = TextAt(root, "cn_kingdom_lineage_head");
+            Check(scope + " heading is recorded country name", head != null && Normalize(head.text) == Normalize("梁氏山河一统长名国"));
+            Text sub = TextAt(root, "cn_kingdom_lineage_sub");
+            Check(scope + " subtitle carries scope and reign count", sub != null
+                && Normalize(sub.text).Contains(scope == "all" ? "历代全史" : "本朝")
+                && Normalize(sub.text).Contains(expectedRows + "任"));
+
+            Check(scope + " header cell 帝系", HasText(root, "帝系"));
+            Check(scope + " header cell 承继", HasText(root, "承继"));
+            Check(scope + " first reign row rendered", HasText(root, "太宗文武圣明孝皇帝"));
+            Check(scope + " footer overview", HasText(root, "传承概况"));
+            Check(scope + " footer scope", HasText(root, "范围"));
+            Check(scope + " footer chronicle", HasText(root, "本纪"));
+            Check(scope + " footer country", HasText(root, "国史"));
+            Check(scope + " footer export", HasText(root, "导出文本"));
+            Check(scope + " ledger-only export is read-only", HasText(root, "亡国后只读"));
+
+            foreach (string suffix in new[] { "scope", "chronicle", "country", "export" })
+            {
+                Button b = ButtonAt(root, "cn_kingdom_lineage_tool_" + suffix);
+                Check(scope + " toolbar button " + suffix, b != null && b.interactable);
+                if (b != null) NativeButton(b, scope);
+            }
+
+            Image frame = Named(root, "cn_window_frame") == null ? null : Named(root, "cn_window_frame").GetComponent<Image>();
+            Check(scope + " native-only frame", frame != null && frame.sprite != null && frame.sprite.name == "windowBig");
+
+            ScrollRect scroll = Scroll(root);
+            Check(scope + " one ScrollRect", root.GetComponentsInChildren<ScrollRect>(true).Length == 1 && scroll != null);
+            if (scroll != null)
+            {
+                Check(scope + " rows wider than viewport never occur", scroll.content.rect.width <= scroll.viewport.rect.width + 1.5f);
+                int dataRows = 0;
+                bool dataFont = true;
+                foreach (Transform candidate in scroll.content.GetComponentsInChildren<Transform>(true))
+                {
+                    if (candidate.name != "cn_lineage_row") continue;
+                    if (Mathf.Abs(((RectTransform)candidate).rect.height - 38f) >= 0.6f) continue;
+                    dataRows++;
+                    foreach (Text rowText in candidate.GetComponentsInChildren<Text>(true))
+                        if (rowText.fontSize != UiPalette.ReaderDetailSize) dataFont = false;
+                }
+                Check(scope + " all reign rows rendered", dataRows >= expectedRows);
+                Check(scope + " wide data rows use reader detail font", dataRows >= expectedRows && dataFont);
+                Check(scope + " wide data row height 38", dataRows >= expectedRows);
+                DebugLayout(root, scroll, scope);
+                Check(scope + " table header inside viewport", InWorld(scroll.viewport, Named(scroll.content, "cn_lineage_row") as RectTransform, 3f));
+                Check(scope + " toolbar above viewport", Toolbar(root, scroll));
+            }
+        }
+
+        private void DebugLayout(Transform root, ScrollRect scroll, string scope)
+        {
+            RectTransform vp = scroll.viewport;
+            Log("DBG " + scope + " vp.rect=" + vp.rect + " vp.world=" + vp.position + " content.rect=" + scroll.content.rect + " content.world=" + scroll.content.position);
+            Transform row = Named(scroll.content, "cn_lineage_row");
+            if (row != null)
+            {
+                RectTransform rr = (RectTransform)row;
+                Log("DBG " + scope + " row.rect=" + rr.rect + " localPos=" + rr.localPosition + " pivot=" + rr.pivot + " anchored=" + rr.anchoredPosition);
+                foreach (Transform child in row)
+                {
+                    RectTransform cr = child as RectTransform;
+                    if (cr != null) Log("DBG " + scope + " rowChild=" + child.name + " rect=" + cr.rect + " localPos=" + cr.localPosition);
+                }
+                Log("DBG " + scope + " row.boundsInVp=" + RectTransformUtility.CalculateRelativeRectTransformBounds(vp, row));
+            }
+            Text dbgHead = TextAt(root, "cn_kingdom_lineage_head"); Text dbgSub = TextAt(root, "cn_kingdom_lineage_sub");
+            if (dbgHead != null) Log("DBG " + scope + " head.boundsInVp=" + RectTransformUtility.CalculateRelativeRectTransformBounds(vp, dbgHead.rectTransform) + " rect=" + dbgHead.rectTransform.rect);
+            if (dbgSub != null) Log("DBG " + scope + " sub.text='" + dbgSub.text + "' boundsInVp=" + RectTransformUtility.CalculateRelativeRectTransformBounds(vp, dbgSub.rectTransform));
+            Transform frame = Named(root, "cn_window_frame");
+            if (frame != null) Log("DBG " + scope + " frame.rect=" + ((RectTransform)frame).rect);
+            foreach (Button b in root.GetComponentsInChildren<Button>(true))
+            {
+                if (!b.gameObject.activeInHierarchy || !b.name.StartsWith("cn_kingdom_lineage_tool_", StringComparison.Ordinal)) continue;
+                Log("DBG " + scope + " " + b.name + " boundsInFrame=" + (frame == null ? "no-frame" : RectTransformUtility.CalculateRelativeRectTransformBounds(frame, b.transform).ToString()) + " childOfContent=" + (scroll != null && b.transform.IsChildOf(scroll.content)));
+            }
+            if (frame != null && scroll != null) Log("DBG " + scope + " viewport.boundsInFrame=" + RectTransformUtility.CalculateRelativeRectTransformBounds(frame, vp));
+        }
+
+        private void NativeButton(Button b, string label)
+        {
+            Image image = b.targetGraphic as Image;
+            Check(label + " buttonLong " + b.name, image != null && image.sprite != null && image.sprite.name == "buttonLong");
+        }
+
+        private static T Field<T>(object owner, string name)
+        {
+            FieldInfo field = owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+            if (field == null) throw new MissingFieldException(owner.GetType().FullName, name);
+            return (T)field.GetValue(owner);
+        }
+
+        private static bool HasText(Transform root, string value)
+        {
+            foreach (Text t in root.GetComponentsInChildren<Text>(true))
+                if (t.gameObject.activeInHierarchy && t.text != null && t.text.Contains(value)) return true;
+            return false;
+        }
+
+        private static bool LastRowInside(ScrollRect scroll)
+        {
+            if (scroll == null || scroll.content == null) return false;
+            Text last = null;
+            foreach (Text t in scroll.content.GetComponentsInChildren<Text>(true))
+                if (t.gameObject.activeInHierarchy) last = t;
+            return last != null && Inside(scroll.viewport, last.rectTransform, 3f);
+        }
+
+        private bool Toolbar(Transform root, ScrollRect scroll)
+        {
+            RectTransform frame = Named(root, "cn_window_frame") as RectTransform;
+            var items = new List<RectTransform>();
+            foreach (Button b in root.GetComponentsInChildren<Button>(true))
+            {
+                if (!b.gameObject.activeInHierarchy || !b.name.StartsWith("cn_kingdom_lineage_tool_", StringComparison.Ordinal)) continue;
+                RectTransform r = b.transform as RectTransform;
+                if (scroll != null && r.IsChildOf(scroll.content)) continue;
+                if (frame == null || !InWorld(frame, r, 2f)) return false;
+                items.Add(r);
+            }
+            Text head = TextAt(root, "cn_kingdom_lineage_head"), sub = TextAt(root, "cn_kingdom_lineage_sub");
+            if (head != null) items.Add(head.rectTransform);
+            if (sub != null && !string.IsNullOrEmpty(sub.text)) items.Add(sub.rectTransform);
+            if (scroll != null) items.Add(scroll.viewport);
+            for (int i = 0; i < items.Count; i++)
+            {
+                Log("DBG item " + items[i].name + " world=" + WorldRect(items[i]));
+                for (int j = i + 1; j < items.Count; j++)
+                {
+                    bool hit = OverlapWorld(items[i], items[j]);
+                    if (hit) Log("DBG overlap " + items[i].name + " / " + items[j].name + " " + WorldRect(items[i]) + " vs " + WorldRect(items[j]));
+                    if (hit) return false;
+                }
+            }
+            return true;
+        }
+
+        private static Rect WorldRect(RectTransform rect)
+        {
+            var corners = new Vector3[4]; rect.GetWorldCorners(corners);
+            float xMin = corners[0].x, xMax = corners[0].x, yMin = corners[0].y, yMax = corners[0].y;
+            foreach (Vector3 c in corners) { xMin = Mathf.Min(xMin, c.x); xMax = Mathf.Max(xMax, c.x); yMin = Mathf.Min(yMin, c.y); yMax = Mathf.Max(yMax, c.y); }
+            return new Rect(xMin, yMin, xMax - xMin, yMax - yMin);
+        }
+
+        private static bool InWorld(RectTransform outer, RectTransform inner, float tolerance)
+        {
+            Rect a = WorldRect(outer), b = WorldRect(inner);
+            return b.xMin >= a.xMin - tolerance && b.xMax <= a.xMax + tolerance
+                && b.yMin >= a.yMin - tolerance && b.yMax <= a.yMax + tolerance;
+        }
+
+        private static bool OverlapWorld(RectTransform a, RectTransform b)
+        {
+            Rect x = WorldRect(a), y = WorldRect(b);
+            return Mathf.Min(x.xMax, y.xMax) - Mathf.Max(x.xMin, y.xMin) > 0.5f
+                && Mathf.Min(x.yMax, y.yMax) - Mathf.Max(x.yMin, y.yMin) > 0.5f;
+        }
+
+        private static bool Overlap(RectTransform a, RectTransform b)
+        {
+            Bounds x = RectTransformUtility.CalculateRelativeRectTransformBounds(a.root, a);
+            Bounds y = RectTransformUtility.CalculateRelativeRectTransformBounds(b.root, b);
+            return Mathf.Min(x.max.x, y.max.x) - Mathf.Max(x.min.x, y.min.x) > 0.5f
+                && Mathf.Min(x.max.y, y.max.y) - Mathf.Max(x.min.y, y.min.y) > 0.5f;
+        }
+
+        private static bool Inside(RectTransform outer, RectTransform inner, float tolerance)
+        {
+            if (outer == null || inner == null) return false;
+            Bounds b = RectTransformUtility.CalculateRelativeRectTransformBounds(outer, inner);
+            return b.min.x >= outer.rect.xMin - tolerance && b.max.x <= outer.rect.xMax + tolerance
+                && b.min.y >= outer.rect.yMin - tolerance && b.max.y <= outer.rect.yMax + tolerance;
+        }
+
+        private void Click(Transform root, string name)
+        {
+            Button b = ButtonAt(root, name); Check("click " + name, b != null && b.interactable);
+            if (b != null && b.interactable) b.onClick.Invoke();
+        }
+
+        private static string Normalize(string value)
+        {
+            var result = new StringBuilder();
+            if (value != null) foreach (char c in value) if (!char.IsWhiteSpace(c)) result.Append(c);
+            return result.ToString();
+        }
+
+        private static Transform Named(Transform root, string name)
+        {
+            if (root == null) return null;
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == name && t.gameObject.activeInHierarchy) return t;
+            return null;
+        }
+
+        private static Text TextAt(Transform root, string name) { Transform t = Named(root, name); return t == null ? null : t.GetComponent<Text>(); }
+
+        private static Button ButtonAt(Transform root, string name)
+        {
+            if (root == null) return null;
+            foreach (Button b in root.GetComponentsInChildren<Button>(true)) if (b.name == name) return b;
+            return null;
+        }
+
+        private static ScrollRect Scroll(Transform root)
+        {
+            Transform t = Named(root, "cn_kingdom_lineage_window_scroll");
+            return t == null ? null : t.GetComponentInChildren<ScrollRect>(true);
+        }
+
+        private static Transform WindowWith(Transform root, string child)
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == "cn_window" && t.gameObject.activeInHierarchy && Named(t, child) != null) return t;
+            return null;
+        }
+
+        private static int CountWideWindows(Transform root)
+        {
+            int count = 0;
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == "cn_window" && t.gameObject.activeInHierarchy && Named(t, "cn_kingdom_lineage_window_scroll") != null) count++;
+            return count;
+        }
+
+        private static Canvas ActiveCanvas()
+        {
+            foreach (ClanWindow native in Resources.FindObjectsOfTypeAll<ClanWindow>())
+            { if (!native.gameObject.scene.IsValid()) continue; Canvas c = native.GetComponentInParent<Canvas>(); if (c != null && c.gameObject.activeInHierarchy) return c; }
+            foreach (Canvas c in UnityEngine.Object.FindObjectsOfType<Canvas>())
+                if (c.isRootCanvas && c.renderMode != RenderMode.WorldSpace && c.isActiveAndEnabled) return c;
+            return null;
+        }
+
+        private static IEnumerator Frames(int count) { for (int i = 0; i < count; i++) yield return null; }
+
+        private IEnumerator Capture(string label)
+        {
+            Debug.developerConsoleVisible = false;
+            yield return new WaitForEndOfFrame();
+            string path = Path.Combine(Evidence, label + ".png"); ScreenCapture.CaptureScreenshot(path);
+            yield return new WaitForEndOfFrame(); yield return null; Log("SCREENSHOT " + path);
+        }
+
+        private void Seed()
+        {
+            GenealogyArchive.Reset(); MemoryOnly();
+            CountryRecord country = LineageLedger.ObserveCountry(KingdomId, "梁氏山河一统长名国");
+            KingdomLedger ledger = LineageLedger.Get(KingdomId, "梁氏山河一统长名国");
+            country.dynasties.Clear(); country.nameHistory.Clear();
+            country.nameHistory.Add("梁氏河山万世国"); country.nameHistory.Add("梁氏山河一统长名国");
+            country.dynasties.Add(new DynastyRecord
+            {
+                index = 1, realm = "梁", firstName = "梁氏河山万世国", lastName = "梁氏山河一统长名国",
+                founderId = 7000, founderName = "太祖昭襄长名梁", foundedYear = 1220,
+                endedYear = 1280, endKind = CountryEndKind.Removed
+            });
+            for (int r = 0; r < ExpectRows; r++)
+            {
+                long id = 7000 + r;
+                var record = new ReignRecord
+                {
+                    seq = r + 1, reignId = r + 1, dynastyIndex = 1, dynastySource = "ProbeFixture",
+                    year = 1220 + r * 2, reignEndYear = 1221 + r * 2,
+                    toId = id, fromId = r == 0 ? -1 : id - 1,
+                    toName = "梁氏山河一统长名国第" + r + "世", fromName = r == 0 ? string.Empty : "先帝承统长名" + r,
+                    clanName = "梁氏族", sameClan = true, relation = r == 0 ? "开国" : "父子承统", degree = 1,
+                    accessionKind = r == 0 ? AccessionKinds.DynastyFounded : AccessionKinds.LawfulAccession,
+                    dynastyGeneration = r + 1, generationKnown = true, realm = "梁",
+                    era = "承天广运太平" + r, temple = "太宗", posthumous = "文武圣明孝皇帝",
+                    statsKnown = true, reignCities = 18 + r, reignPopulation = 500 + r * 80,
+                    endCities = 20 + r, endPopulation = 600 + r * 90
+                };
+                for (int e = 0; e < 1; e++)
+                    record.events.Add(new ReignEvent(record.year + e, "benchmark", "皇帝巡幸河山，诏令修缮长城与水利。"));
+                ledger.records.Add(record);
+            }
+            country.lastKingId = ledger.records[ledger.records.Count - 1].toId;
+            country.lastKingName = ledger.records[ledger.records.Count - 1].toName;
+            country.endStatsKnown = true; country.endCities = 25; country.endPopulation = 1234;
+            MemoryOnly();
+        }
+    }
+}

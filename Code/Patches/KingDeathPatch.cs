@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Chinese_Name.debug;
 using Chinese_Name.utils;
@@ -7,65 +8,79 @@ using UnityEngine;
 
 namespace Chinese_Name;
 
-/// <summary>
-/// 君王死亡的源头钩子（Q47 / D108）。
-///
-/// 挂的是 <c>Kingdom.logKingDead(Actor)</c>，不是 <c>WorldLog.logKingDead/logKingMurder</c>：
-/// 这一个方法就是「自然死 / 被杀」的唯一分发口（它内部按 attackedBy 决定调哪一个），
-/// 挂在一处既不会重复进作用域，也能在 Actor 还活着、城市还没被清掉的时刻取到全部事实。
-///
-/// 死因不再二值：DeathFacts 在现场按「凶手属哪个政权、两国是否在册交战」定档，
-/// 前缀只取一次证，把事实交给作用域落账。
-///
-/// 前缀冻结事实并定谥，后置/终结器关闭作用域；<c>WorldLogMessageExtensions.add</c> 的后置
-/// 在这是中间跑的，正好把死者 unit_id 写到那一条消息上。
-/// </summary>
+/// <summary>die 前采现场，确认死亡后落账；只有 logKingDead 调用期间启用播报作用域。</summary>
 public class KingDeathPatch : IPatch
 {
+    private static bool _initialized;
+    private sealed class DeathAttempt
+    {
+        public Actor actor;
+        public DeathFact fact;
+        public bool wasAlive;
+    }
+    [ThreadStatic] private static Stack<DeathAttempt> _attempts;
+
     public void Initialize()
     {
-        MethodInfo method = AccessTools.Method(typeof(Kingdom), "logKingDead", new Type[] { typeof(Actor) });
-        if (method == null)
-        {
-            ModClass.LogWarning("找不到 Kingdom.logKingDead(Actor)，死亡事实冻结未挂接");
-            return;
-        }
-
+        if (_initialized) return;
         Harmony harmony = new Harmony(nameof(KingDeathPatch));
+        harmony.Patch(AccessTools.Method(typeof(Actor), "die",
+                new[] { typeof(bool), typeof(AttackType), typeof(bool), typeof(bool) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_die)),
+            finalizer: new HarmonyMethod(GetType(), nameof(finalize_die)));
+        MethodInfo method = AccessTools.Method(typeof(Kingdom), "logKingDead", new[] { typeof(Actor) });
         harmony.Patch(method,
             prefix: new HarmonyMethod(GetType(), nameof(before_log_king_dead)),
-            postfix: new HarmonyMethod(GetType(), nameof(after_log_king_dead)),
             finalizer: new HarmonyMethod(GetType(), nameof(finalize_log_king_dead)));
-
-        Debug.Log("[CN_Chronicle] 君主死亡源头钩子已挂接：Kingdom.logKingDead");
+        _initialized = true;
+        Debug.Log("[CN_Chronicle] 死亡取证已挂接：Actor.die / Kingdom.logKingDead");
     }
 
-    /// <summary>在死亡播报造出来之前，趁 Actor/城市还能解析，冻结事实并定谥。</summary>
-    private static void before_log_king_dead(Kingdom __instance, Actor __0)
+    private static void before_die(Actor __instance, AttackType pType, out DeathAttempt __state)
+    {
+        __state = null;
+        if (!LineageLedger.WorldReady || __instance == null || __instance.data == null
+            || !__instance.isAlive()) return;
+        try
+        {
+            __state = new DeathAttempt { actor = __instance, wasAlive = true,
+                fact = DeathFacts.Collect(__instance.kingdom, __instance, pType.ToString()) };
+            if (_attempts == null) _attempts = new Stack<DeathAttempt>();
+            _attempts.Push(__state);
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 死亡前取证失败：" + e.Message); }
+    }
+
+    private static Exception finalize_die(Actor __instance, DeathAttempt __state, Exception __exception)
     {
         try
         {
-            DeathFact fact = DeathFacts.Collect(__instance, __0);
-            ChronicleDeath.Begin(__instance, __0, fact);
-            if (ChronicleDeath.Record == null)
-            {
-                long kingdomId = __instance == null || __instance.data == null ? -1L : __instance.getID();
-                long actorId = __0 == null || __0.data == null ? -1L : __0.data.id;
-                Debug.LogWarning("[CN_Chronicle] 死亡冻结未命中账本：kingdom=" + kingdomId + " actor=" + actorId);
-            }
+            if (__state != null && __state.wasAlive && __instance != null && !__instance.isAlive()
+                && LineageLedger.WorldReady)
+                LineageLedger.FreezeHistoricalDeath(__instance, __state.fact);
         }
-        catch (Exception e)
+        catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 历任君主死亡补录失败：" + e.Message); }
+        finally
         {
-            Debug.LogWarning("[CN_Chronicle] 死亡事实冻结失败：" + e);
+            if (__state != null && _attempts != null && _attempts.Count > 0
+                && ReferenceEquals(_attempts.Peek(), __state)) _attempts.Pop();
         }
+        return __exception;
     }
 
-    private static void after_log_king_dead()
+    private static void before_log_king_dead(Kingdom __instance, Actor __0)
     {
-        ChronicleDeath.End();
+        if (!LineageLedger.WorldReady || __0 == null || __0.data == null || __0.isAlive()) return;
+        try
+        {
+            DeathFact fact = _attempts != null && _attempts.Count > 0
+                && ReferenceEquals(_attempts.Peek().actor, __0)
+                ? _attempts.Peek().fact : DeathFacts.Collect(__instance, __0);
+            ChronicleDeath.Begin(__instance, __0, fact);
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 死亡事实冻结失败：" + e.Message); }
     }
 
-    /// <summary>终结器必须把异常原样抛回：返回 void 的终结器会把异常吞掉。</summary>
     private static Exception finalize_log_king_dead(Exception __exception)
     {
         ChronicleDeath.End();

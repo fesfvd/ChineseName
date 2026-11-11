@@ -17,8 +17,14 @@
     <Compile Include="*.cs" />
     <Compile Include="..\..\Code\Debug\LineageLedger.cs" Link="Linked\LineageLedger.cs" />
     <Compile Include="..\..\Code\Debug\ReignEvent.cs" Link="Linked\ReignEvent.cs" />
+    <Compile Include="..\..\Code\Debug\ReignTag.cs" Link="Linked\ReignTag.cs" />
+    <Compile Include="..\..\Code\Debug\TraitMask.cs" Link="Linked\TraitMask.cs" />
+    <Compile Include="..\..\Code\Debug\DynastyEpochs.cs" Link="Linked\DynastyEpochs.cs" />
+    <Compile Include="..\..\Code\Debug\CountryHistoryReport.cs" Link="Linked\CountryHistoryReport.cs" />
     <Compile Include="..\..\Code\Debug\ReignTitling.cs" Link="Linked\ReignTitling.cs" />
     <Compile Include="..\..\Code\Debug\ReignScore.cs" Link="Linked\ReignScore.cs" />
+    <Compile Include="..\..\Code\Utils\ReignStatsText.cs" Link="Linked\ReignStatsText.cs" />
+    <Compile Include="..\..\Code\Debug\LineageReport.cs" Link="Linked\LineageReport.cs" />
     <Compile Include="..\..\Code\Debug\RealmName.cs" Link="Linked\RealmName.cs" />
     <!-- 宗正史局数据层：文言文本 + 挂载去重。补丁层（Code/Patches）不进本工程。 -->
     <Compile Include="..\..\Code\Debug\ChronicleEvents.cs" Link="Linked\ChronicleEvents.cs"
@@ -27,14 +33,31 @@
              Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ChronicleFeed.cs')" />
     <Compile Include="..\..\Code\Debug\ChronicleDeath.cs" Link="Linked\ChronicleDeath.cs"
              Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ChronicleDeath.cs')" />
+    <Compile Include="..\..\Code\Debug\ChronicleLayout.cs" Link="Linked\ChronicleLayout.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ChronicleLayout.cs')" />
     <Compile Include="..\..\Code\Debug\ChronicleExport.cs" Link="Linked\ChronicleExport.cs"
              Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ChronicleExport.cs')" />
+    <!-- 世界全史（世界尺度大事记）：只读账本的事件与逐战事实，纯逻辑，进推演。 -->
+    <Compile Include="..\..\Code\Debug\WorldChronicle.cs" Link="Linked\WorldChronicle.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\WorldChronicle.cs')" />
+    <!-- 导出中心（D110）：路径/命名/格式规则与整档导出，纯文件系统操作，进推演。 -->
+    <Compile Include="..\..\Code\Debug\ExportCenter.cs" Link="Linked\ExportCenter.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ExportCenter.cs')" />
+    <Compile Include="..\..\Code\Debug\ExportTables.cs" Link="Linked\ExportTables.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ExportTables.cs')" />
+    <Compile Include="..\..\Code\Debug\ExportRun.cs" Link="Linked\ExportRun.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ExportRun.cs')" />
     <Compile Include="..\..\Code\Constants\DataS.cs" Link="Linked\DataS.cs" />
+    <!-- 章节名/继位来路常量（P2）：ChronicleExport 与 DynastyEpochs 引用它们，推演必须一并链接。 -->
+    <Compile Include="..\..\Code\Constants\AccessionKinds.cs" Link="Linked\AccessionKinds.cs" />
+    <Compile Include="..\..\Code\Debug\ChronicleSections.cs" Link="Linked\ChronicleSections.cs" />
     <Compile Include="..\..\Code\Lineage\PatriarchalTypes.cs" Link="Linked\PatriarchalTypes.cs" />
     <Compile Include="..\..\Code\Lineage\LineageCulturePolicy.cs" Link="Linked\LineageCulturePolicy.cs" />
     <Compile Include="..\..\Code\Utils\KinshipCore.cs" Link="Linked\KinshipCore.cs" />
     <Compile Include="..\..\Code\Utils\KinTermText.cs" Link="Linked\KinTermText.cs" />
     <Compile Include="..\..\Code\Utils\ChronicleText.cs" Link="Linked\ChronicleText.cs" />
+    <Compile Include="..\..\Code\Utils\DeathFact.cs" Link="Linked\DeathFact.cs" />
+    <Compile Include="..\..\Code\Utils\DeathClassification.cs" Link="Linked\DeathClassification.cs" />
     <!-- 单行文本宽度估算与降级（D70）：纯字符串逻辑，进推演防止「帝系压到在位列」复发。 -->
     <Compile Include="..\..\Code\UI\Kit\UiTextFit.cs" Link="Linked\UiTextFit.cs" />
     <Compile Include="..\..\Code\Utils\KingTitles.cs" Link="Linked\KingTitles.cs" />

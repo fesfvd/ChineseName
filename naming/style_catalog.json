@@ -1,0 +1,3498 @@
+{
+  "version": 1,
+  "sharedResources": [
+    "bad_story作者后缀",
+    "biology作者后缀",
+    "diplomacy_manual作者后缀",
+    "economy_manual作者后缀",
+    "fable作者后缀",
+    "history作者后缀",
+    "love_story作者后缀",
+    "math作者后缀",
+    "stewardship_manual作者后缀",
+    "warfare_manual作者后缀",
+    "实字",
+    "虚字",
+    "西幻宗教中缀",
+    "西幻宗教名",
+    "西幻宗教后缀",
+    "西幻宗教根词"
+  ],
+  "resourceOwners": {
+    "bad_story作者后缀": "shared",
+    "biology作者后缀": "shared",
+    "diplomacy_manual作者后缀": "shared",
+    "economy_manual作者后缀": "shared",
+    "fable作者后缀": "shared",
+    "history作者后缀": "shared",
+    "love_story作者后缀": "shared",
+    "math作者后缀": "shared",
+    "stewardship_manual作者后缀": "shared",
+    "warfare_manual作者后缀": "shared",
+    "东方国家": "human",
+    "东方国家@写实": "human",
+    "东方宗教名": "human",
+    "东方宗教名@写实": "human",
+    "中式西幻兽人名字": "orc",
+    "中式西幻兽人姓氏": "orc",
+    "中式西幻矮人名字": "dwarf",
+    "中式西幻矮人姓氏": "dwarf",
+    "中式西幻精灵名字": "elf",
+    "中式西幻精灵姓氏": "elf",
+    "主角名": "human",
+    "主角姓": "human",
+    "人类二国名": "human",
+    "人类名字中缀": "human",
+    "人类国名": "human",
+    "人类国名后缀": "human",
+    "人类城名": "human",
+    "人类姓氏": "human",
+    "人类文化": "human",
+    "人类西方亚种": "human",
+    "传记": "human",
+    "修仙": "human",
+    "兽人书": "orc",
+    "兽人亚种": "orc",
+    "兽人亚种@写实": "orc",
+    "兽人名字": "orc",
+    "兽人名字@写实": "orc",
+    "兽人名字中缀": "orc",
+    "兽人国名": "orc",
+    "兽人国名@写实": "orc",
+    "兽人国名后缀": "orc",
+    "兽人国名后缀@写实": "orc",
+    "兽人城名": "orc",
+    "兽人城名@写实": "orc",
+    "兽人姓氏": "orc",
+    "兽人姓氏@写实": "orc",
+    "兽人宗教": "orc",
+    "兽人宗教@写实": "orc",
+    "兽人文化": "orc",
+    "兽人文化@写实": "orc",
+    "兽人语言": "orc",
+    "内政处理": "human",
+    "军事指导": "human",
+    "列传": "human",
+    "古代东方国名": "human",
+    "古代东方国名@写实": "human",
+    "古代东方国后缀": "human",
+    "古代东方城名": "human",
+    "史诗": "human",
+    "名字": "human",
+    "城市后缀": "human",
+    "城市后缀@写实": "human",
+    "城市根词": "human",
+    "城市根词@写实": "human",
+    "夏人国名": "human",
+    "夏人国名@写实": "human",
+    "夏人城名": "human",
+    "夏人城名2": "human",
+    "夏人城名2@写实": "human",
+    "夏人城名@写实": "human",
+    "夏人城名后缀": "human",
+    "夏人城名后缀@写实": "human",
+    "夏人文化": "human",
+    "夏人文化@写实": "human",
+    "外交策略": "human",
+    "宗教中缀": "human",
+    "宗教中缀@写实": "human",
+    "宗教后缀": "human",
+    "宗教后缀@写实": "human",
+    "宗教根词": "human",
+    "宗教根词@写实": "human",
+    "实字": "shared",
+    "寓言": "human",
+    "悲剧": "human",
+    "百家姓": "human",
+    "真实城名": "human",
+    "矮人书": "dwarf",
+    "矮人亚种": "dwarf",
+    "矮人亚种@写实": "dwarf",
+    "矮人名字": "dwarf",
+    "矮人名字@写实": "dwarf",
+    "矮人名字中缀": "dwarf",
+    "矮人名字中缀@写实": "dwarf",
+    "矮人国名": "dwarf",
+    "矮人国名@写实": "dwarf",
+    "矮人国名后缀": "dwarf",
+    "矮人国名后缀@写实": "dwarf",
+    "矮人城名": "dwarf",
+    "矮人城名@写实": "dwarf",
+    "矮人姓氏": "dwarf",
+    "矮人姓氏@写实": "dwarf",
+    "矮人宗教": "dwarf",
+    "矮人宗教@写实": "dwarf",
+    "矮人文化": "dwarf",
+    "矮人文化@写实": "dwarf",
+    "矮人语言": "dwarf",
+    "算经": "human",
+    "精灵书": "elf",
+    "精灵亚种": "elf",
+    "精灵亚种@写实": "elf",
+    "精灵名字": "elf",
+    "精灵名字@写实": "elf",
+    "精灵名字中缀": "elf",
+    "精灵名字中缀@写实": "elf",
+    "精灵国名": "elf",
+    "精灵国名@写实": "elf",
+    "精灵国名后缀": "elf",
+    "精灵国名后缀@写实": "elf",
+    "精灵城名": "elf",
+    "精灵城名@写实": "elf",
+    "精灵姓氏": "elf",
+    "精灵姓氏@写实": "elf",
+    "精灵宗教": "elf",
+    "精灵宗教@写实": "elf",
+    "精灵文化": "elf",
+    "精灵文化@写实": "elf",
+    "精灵语言": "elf",
+    "经济调控": "human",
+    "虚字": "shared",
+    "西幻宗教中缀": "shared",
+    "西幻宗教名": "shared",
+    "西幻宗教后缀": "shared",
+    "西幻宗教根词": "shared",
+    "西方名字": "human",
+    "语言": "human",
+    "语言后缀": "human",
+    "语言根词": "human",
+    "进化指南": "human"
+  },
+  "profiles": {
+    "human/realistic": {
+      "generators": {
+        "person": {
+          "profileDir": "default",
+          "id": "human_name",
+          "libraryUses": [
+            "名字",
+            "实字",
+            "百家姓",
+            "虚字"
+          ],
+          "inlineTemplates": [
+            {
+              "format": "{百家姓:family_name}{虚字}{实字}",
+              "weight": 60
+            },
+            {
+              "format": "{百家姓:family_name}{实字}{实字}",
+              "weight": 40
+            },
+            {
+              "format": "{百家姓:family_name}{实字}{虚字}",
+              "weight": 20
+            },
+            {
+              "format": "{百家姓:family_name}{名字}",
+              "weight": 20
+            },
+            {
+              "format": "{百家姓:family_name}{实字}",
+              "weight": 30
+            }
+          ]
+        },
+        "city": {
+          "profileDir": "default",
+          "id": "human_city",
+          "libraryUses": [
+            "古代东方城名",
+            "城市后缀",
+            "城市根词",
+            "夏人城名",
+            "夏人城名2",
+            "夏人城名后缀"
+          ]
+        },
+        "kingdom": {
+          "profileDir": "default",
+          "id": "human_kingdom",
+          "libraryUses": [
+            "东方国家",
+            "古代东方国名",
+            "古代东方国后缀",
+            "夏人国名"
+          ]
+        },
+        "culture": {
+          "profileDir": "default",
+          "id": "human_culture",
+          "libraryUses": [
+            "夏人文化"
+          ]
+        },
+        "religion": {
+          "profileDir": "default",
+          "id": "human_religion",
+          "libraryUses": [
+            "东方宗教名",
+            "宗教中缀",
+            "宗教后缀",
+            "宗教根词"
+          ]
+        },
+        "language": {
+          "profileDir": "default",
+          "id": "human_lang",
+          "libraryUses": [
+            "语言后缀",
+            "语言根词"
+          ]
+        },
+        "subspecies": {
+          "profileDir": "default",
+          "id": "human_subspecies",
+          "libraryUses": [
+            "真实城名"
+          ]
+        },
+        "clan": {
+          "profileDir": "default",
+          "id": "human_clan",
+          "libraryUses": [
+            "夏人城名"
+          ],
+          "parameterLibraries": {
+            "founder_home": "夏人城名"
+          }
+        },
+        "family": {
+          "profileDir": "default",
+          "id": "family_name",
+          "libraryUses": [
+            "夏人城名"
+          ],
+          "parameterLibraries": {
+            "family_home": "夏人城名"
+          }
+        }
+      },
+      "bookGenerators": {
+        "book_name_love_story": {
+          "profileDir": "default",
+          "id": "book_name_love_story_plain",
+          "libraryUses": [
+            "love_story作者后缀"
+          ]
+        },
+        "book_name_bad_story": {
+          "profileDir": "default",
+          "id": "book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "悲剧"
+          ]
+        },
+        "book_name_fable": {
+          "profileDir": "default",
+          "id": "book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "寓言"
+          ]
+        },
+        "book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "军事指导"
+          ]
+        },
+        "book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "经济调控"
+          ]
+        },
+        "book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "内政处理"
+          ]
+        },
+        "book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "外交策略"
+          ]
+        },
+        "book_name_math": {
+          "profileDir": "default",
+          "id": "book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "算经"
+          ]
+        },
+        "book_name_biology": {
+          "profileDir": "default",
+          "id": "book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "进化指南"
+          ]
+        },
+        "book_name_history": {
+          "profileDir": "default",
+          "id": "book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "传记",
+            "列传",
+            "史诗"
+          ]
+        }
+      },
+      "libraries": {
+        "名字": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "名字",
+          "shared": false
+        },
+        "实字": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "实字",
+          "shared": true
+        },
+        "百家姓": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "百家姓",
+          "shared": false
+        },
+        "虚字": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "虚字",
+          "shared": true
+        },
+        "古代东方城名": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "古代东方城名",
+          "shared": false
+        },
+        "城市后缀": {
+          "resourceId": "城市后缀@写实",
+          "fallback": "城市后缀",
+          "shared": false
+        },
+        "城市根词": {
+          "resourceId": "城市根词@写实",
+          "fallback": "城市根词",
+          "shared": false
+        },
+        "夏人城名": {
+          "resourceId": "夏人城名@写实",
+          "fallback": "夏人城名",
+          "shared": false
+        },
+        "夏人城名2": {
+          "resourceId": "夏人城名2@写实",
+          "fallback": "夏人城名2",
+          "shared": false
+        },
+        "夏人城名后缀": {
+          "resourceId": "夏人城名后缀@写实",
+          "fallback": "夏人城名后缀",
+          "shared": false
+        },
+        "东方国家": {
+          "resourceId": "东方国家@写实",
+          "fallback": "东方国家",
+          "shared": false
+        },
+        "古代东方国名": {
+          "resourceId": "古代东方国名@写实",
+          "fallback": "古代东方国名",
+          "shared": false
+        },
+        "古代东方国后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "古代东方国后缀",
+          "shared": false
+        },
+        "夏人国名": {
+          "resourceId": "夏人国名@写实",
+          "fallback": "夏人国名",
+          "shared": false
+        },
+        "夏人文化": {
+          "resourceId": "夏人文化@写实",
+          "fallback": "夏人文化",
+          "shared": false
+        },
+        "东方宗教名": {
+          "resourceId": "东方宗教名@写实",
+          "fallback": "东方宗教名",
+          "shared": false
+        },
+        "宗教中缀": {
+          "resourceId": "宗教中缀@写实",
+          "fallback": "宗教中缀",
+          "shared": false
+        },
+        "宗教后缀": {
+          "resourceId": "宗教后缀@写实",
+          "fallback": "宗教后缀",
+          "shared": false
+        },
+        "宗教根词": {
+          "resourceId": "宗教根词@写实",
+          "fallback": "宗教根词",
+          "shared": false
+        },
+        "语言后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "语言后缀",
+          "shared": false
+        },
+        "语言根词": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "语言根词",
+          "shared": false
+        },
+        "真实城名": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "真实城名",
+          "shared": false
+        },
+        "love_story作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "love_story作者后缀",
+          "shared": true
+        },
+        "修仙": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "修仙",
+          "shared": false
+        },
+        "bad_story作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "bad_story作者后缀",
+          "shared": true
+        },
+        "悲剧": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "悲剧",
+          "shared": false
+        },
+        "fable作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "fable作者后缀",
+          "shared": true
+        },
+        "寓言": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "寓言",
+          "shared": false
+        },
+        "warfare_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "warfare_manual作者后缀",
+          "shared": true
+        },
+        "军事指导": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "军事指导",
+          "shared": false
+        },
+        "economy_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "economy_manual作者后缀",
+          "shared": true
+        },
+        "经济调控": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "经济调控",
+          "shared": false
+        },
+        "stewardship_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "stewardship_manual作者后缀",
+          "shared": true
+        },
+        "内政处理": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "内政处理",
+          "shared": false
+        },
+        "diplomacy_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "diplomacy_manual作者后缀",
+          "shared": true
+        },
+        "外交策略": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "外交策略",
+          "shared": false
+        },
+        "math作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "math作者后缀",
+          "shared": true
+        },
+        "算经": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "算经",
+          "shared": false
+        },
+        "biology作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "biology作者后缀",
+          "shared": true
+        },
+        "进化指南": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "进化指南",
+          "shared": false
+        },
+        "history作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "history作者后缀",
+          "shared": true
+        },
+        "传记": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "传记",
+          "shared": false
+        },
+        "列传": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "列传",
+          "shared": false
+        },
+        "史诗": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "史诗",
+          "shared": false
+        }
+      },
+      "shortPersonNames": false,
+      "fallbackStyle": "fantasy",
+      "familyHomeLibrary": "夏人城名"
+    },
+    "human/fantasy": {
+      "generators": {
+        "person": {
+          "profileDir": "W_西幻",
+          "id": "human_name",
+          "libraryUses": [
+            "人类名字中缀",
+            "人类姓氏",
+            "西方名字"
+          ]
+        },
+        "city": {
+          "profileDir": "W_西幻",
+          "id": "human_city",
+          "libraryUses": [
+            "人类城名"
+          ]
+        },
+        "kingdom": {
+          "profileDir": "W_西幻",
+          "id": "human_kingdom",
+          "libraryUses": [
+            "人类二国名",
+            "人类国名",
+            "人类国名后缀"
+          ]
+        },
+        "culture": {
+          "profileDir": "W_西幻",
+          "id": "human_culture",
+          "libraryUses": [
+            "人类文化"
+          ]
+        },
+        "religion": {
+          "profileDir": "W_西幻",
+          "id": "human_religion",
+          "libraryUses": [
+            "西幻宗教名"
+          ]
+        },
+        "language": {
+          "profileDir": "W_西幻",
+          "id": "human_lang",
+          "libraryUses": [
+            "语言"
+          ]
+        },
+        "subspecies": {
+          "profileDir": "W_西幻",
+          "id": "human_subspecies",
+          "libraryUses": [
+            "人类西方亚种"
+          ]
+        },
+        "clan": {
+          "profileDir": "W_西幻",
+          "id": "human_clan",
+          "libraryUses": [
+            "人类城名"
+          ],
+          "parameterLibraries": {
+            "founder_home": "人类城名"
+          }
+        },
+        "family": {
+          "profileDir": "W_西幻",
+          "id": "family_name",
+          "libraryUses": [
+            "人类城名"
+          ],
+          "parameterLibraries": {
+            "family_home": "人类城名"
+          }
+        }
+      },
+      "bookGenerators": {
+        "book_name_love_story": {
+          "profileDir": "W_西幻",
+          "id": "book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀"
+          ]
+        },
+        "book_name_bad_story": {
+          "profileDir": "W_西幻",
+          "id": "book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "悲剧"
+          ]
+        },
+        "book_name_fable": {
+          "profileDir": "W_西幻",
+          "id": "book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "寓言"
+          ]
+        },
+        "book_name_warfare_manual": {
+          "profileDir": "W_西幻",
+          "id": "book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "军事指导"
+          ]
+        },
+        "book_name_economy_manual": {
+          "profileDir": "W_西幻",
+          "id": "book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "经济调控"
+          ]
+        },
+        "book_name_stewardship_manual": {
+          "profileDir": "W_西幻",
+          "id": "book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "内政处理"
+          ]
+        },
+        "book_name_diplomacy_manual": {
+          "profileDir": "W_西幻",
+          "id": "book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "外交策略"
+          ]
+        },
+        "book_name_math": {
+          "profileDir": "W_西幻",
+          "id": "book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "算经"
+          ]
+        },
+        "book_name_biology": {
+          "profileDir": "W_西幻",
+          "id": "book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "进化指南"
+          ]
+        },
+        "book_name_history": {
+          "profileDir": "W_西幻",
+          "id": "book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "传记",
+            "列传",
+            "史诗"
+          ]
+        }
+      },
+      "libraries": {
+        "人类名字中缀": {
+          "resourceId": "人类名字中缀",
+          "shared": false
+        },
+        "人类姓氏": {
+          "resourceId": "人类姓氏",
+          "shared": false
+        },
+        "西方名字": {
+          "resourceId": "西方名字",
+          "shared": false
+        },
+        "人类城名": {
+          "resourceId": "人类城名",
+          "shared": false
+        },
+        "人类二国名": {
+          "resourceId": "人类二国名",
+          "shared": false
+        },
+        "人类国名": {
+          "resourceId": "人类国名",
+          "shared": false
+        },
+        "人类国名后缀": {
+          "resourceId": "人类国名后缀",
+          "shared": false
+        },
+        "人类文化": {
+          "resourceId": "人类文化",
+          "shared": false
+        },
+        "西幻宗教名": {
+          "resourceId": "西幻宗教名",
+          "shared": true
+        },
+        "语言": {
+          "resourceId": "语言",
+          "shared": false
+        },
+        "人类西方亚种": {
+          "resourceId": "人类西方亚种",
+          "shared": false
+        },
+        "love_story作者后缀": {
+          "resourceId": "love_story作者后缀",
+          "shared": true
+        },
+        "修仙": {
+          "resourceId": "修仙",
+          "shared": false
+        },
+        "bad_story作者后缀": {
+          "resourceId": "bad_story作者后缀",
+          "shared": true
+        },
+        "悲剧": {
+          "resourceId": "悲剧",
+          "shared": false
+        },
+        "fable作者后缀": {
+          "resourceId": "fable作者后缀",
+          "shared": true
+        },
+        "寓言": {
+          "resourceId": "寓言",
+          "shared": false
+        },
+        "warfare_manual作者后缀": {
+          "resourceId": "warfare_manual作者后缀",
+          "shared": true
+        },
+        "军事指导": {
+          "resourceId": "军事指导",
+          "shared": false
+        },
+        "economy_manual作者后缀": {
+          "resourceId": "economy_manual作者后缀",
+          "shared": true
+        },
+        "经济调控": {
+          "resourceId": "经济调控",
+          "shared": false
+        },
+        "stewardship_manual作者后缀": {
+          "resourceId": "stewardship_manual作者后缀",
+          "shared": true
+        },
+        "内政处理": {
+          "resourceId": "内政处理",
+          "shared": false
+        },
+        "diplomacy_manual作者后缀": {
+          "resourceId": "diplomacy_manual作者后缀",
+          "shared": true
+        },
+        "外交策略": {
+          "resourceId": "外交策略",
+          "shared": false
+        },
+        "math作者后缀": {
+          "resourceId": "math作者后缀",
+          "shared": true
+        },
+        "算经": {
+          "resourceId": "算经",
+          "shared": false
+        },
+        "biology作者后缀": {
+          "resourceId": "biology作者后缀",
+          "shared": true
+        },
+        "进化指南": {
+          "resourceId": "进化指南",
+          "shared": false
+        },
+        "history作者后缀": {
+          "resourceId": "history作者后缀",
+          "shared": true
+        },
+        "传记": {
+          "resourceId": "传记",
+          "shared": false
+        },
+        "列传": {
+          "resourceId": "列传",
+          "shared": false
+        },
+        "史诗": {
+          "resourceId": "史诗",
+          "shared": false
+        }
+      },
+      "shortPersonNames": false,
+      "familyHomeLibrary": "人类城名"
+    },
+    "human/oriental_fantasy": {
+      "generators": {
+        "person": {
+          "profileDir": "default",
+          "id": "human_name",
+          "libraryUses": [
+            "主角名",
+            "主角姓",
+            "名字",
+            "实字",
+            "百家姓",
+            "虚字"
+          ]
+        },
+        "city": {
+          "profileDir": "default",
+          "id": "human_city",
+          "libraryUses": [
+            "古代东方城名",
+            "城市后缀",
+            "城市根词",
+            "夏人城名",
+            "夏人城名2",
+            "夏人城名后缀"
+          ]
+        },
+        "kingdom": {
+          "profileDir": "default",
+          "id": "human_kingdom",
+          "libraryUses": [
+            "东方国家",
+            "古代东方国名",
+            "古代东方国后缀",
+            "夏人国名"
+          ]
+        },
+        "culture": {
+          "profileDir": "default",
+          "id": "human_culture",
+          "libraryUses": [
+            "夏人文化"
+          ]
+        },
+        "religion": {
+          "profileDir": "default",
+          "id": "human_religion",
+          "libraryUses": [
+            "东方宗教名",
+            "宗教中缀",
+            "宗教后缀",
+            "宗教根词"
+          ]
+        },
+        "language": {
+          "profileDir": "default",
+          "id": "human_lang",
+          "libraryUses": [
+            "语言后缀",
+            "语言根词"
+          ]
+        },
+        "subspecies": {
+          "profileDir": "default",
+          "id": "human_subspecies",
+          "libraryUses": [
+            "真实城名"
+          ]
+        },
+        "clan": {
+          "profileDir": "default",
+          "id": "human_clan",
+          "libraryUses": [
+            "夏人城名"
+          ],
+          "parameterLibraries": {
+            "founder_home": "夏人城名"
+          }
+        },
+        "family": {
+          "profileDir": "default",
+          "id": "family_name",
+          "libraryUses": [
+            "夏人城名"
+          ],
+          "parameterLibraries": {
+            "family_home": "夏人城名"
+          }
+        }
+      },
+      "bookGenerators": {
+        "book_name_love_story": {
+          "profileDir": "default",
+          "id": "book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "修仙"
+          ]
+        },
+        "book_name_bad_story": {
+          "profileDir": "default",
+          "id": "book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "悲剧"
+          ]
+        },
+        "book_name_fable": {
+          "profileDir": "default",
+          "id": "book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "寓言"
+          ]
+        },
+        "book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "军事指导"
+          ]
+        },
+        "book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "经济调控"
+          ]
+        },
+        "book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "内政处理"
+          ]
+        },
+        "book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "外交策略"
+          ]
+        },
+        "book_name_math": {
+          "profileDir": "default",
+          "id": "book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "算经"
+          ]
+        },
+        "book_name_biology": {
+          "profileDir": "default",
+          "id": "book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "进化指南"
+          ]
+        },
+        "book_name_history": {
+          "profileDir": "default",
+          "id": "book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "传记",
+            "列传",
+            "史诗"
+          ]
+        }
+      },
+      "libraries": {
+        "主角名": {
+          "resourceId": "主角名",
+          "shared": false
+        },
+        "主角姓": {
+          "resourceId": "主角姓",
+          "shared": false
+        },
+        "名字": {
+          "resourceId": "名字",
+          "shared": false
+        },
+        "实字": {
+          "resourceId": "实字",
+          "shared": true
+        },
+        "百家姓": {
+          "resourceId": "百家姓",
+          "shared": false
+        },
+        "虚字": {
+          "resourceId": "虚字",
+          "shared": true
+        },
+        "古代东方城名": {
+          "resourceId": "古代东方城名",
+          "shared": false
+        },
+        "城市后缀": {
+          "resourceId": "城市后缀",
+          "shared": false
+        },
+        "城市根词": {
+          "resourceId": "城市根词",
+          "shared": false
+        },
+        "夏人城名": {
+          "resourceId": "夏人城名",
+          "shared": false
+        },
+        "夏人城名2": {
+          "resourceId": "夏人城名2",
+          "shared": false
+        },
+        "夏人城名后缀": {
+          "resourceId": "夏人城名后缀",
+          "shared": false
+        },
+        "东方国家": {
+          "resourceId": "东方国家",
+          "shared": false
+        },
+        "古代东方国名": {
+          "resourceId": "古代东方国名",
+          "shared": false
+        },
+        "古代东方国后缀": {
+          "resourceId": "古代东方国后缀",
+          "shared": false
+        },
+        "夏人国名": {
+          "resourceId": "夏人国名",
+          "shared": false
+        },
+        "夏人文化": {
+          "resourceId": "夏人文化",
+          "shared": false
+        },
+        "东方宗教名": {
+          "resourceId": "东方宗教名",
+          "shared": false
+        },
+        "宗教中缀": {
+          "resourceId": "宗教中缀",
+          "shared": false
+        },
+        "宗教后缀": {
+          "resourceId": "宗教后缀",
+          "shared": false
+        },
+        "宗教根词": {
+          "resourceId": "宗教根词",
+          "shared": false
+        },
+        "语言后缀": {
+          "resourceId": "语言后缀",
+          "shared": false
+        },
+        "语言根词": {
+          "resourceId": "语言根词",
+          "shared": false
+        },
+        "真实城名": {
+          "resourceId": "真实城名",
+          "shared": false
+        },
+        "love_story作者后缀": {
+          "resourceId": "love_story作者后缀",
+          "shared": true
+        },
+        "修仙": {
+          "resourceId": "修仙",
+          "shared": false
+        },
+        "bad_story作者后缀": {
+          "resourceId": "bad_story作者后缀",
+          "shared": true
+        },
+        "悲剧": {
+          "resourceId": "悲剧",
+          "shared": false
+        },
+        "fable作者后缀": {
+          "resourceId": "fable作者后缀",
+          "shared": true
+        },
+        "寓言": {
+          "resourceId": "寓言",
+          "shared": false
+        },
+        "warfare_manual作者后缀": {
+          "resourceId": "warfare_manual作者后缀",
+          "shared": true
+        },
+        "军事指导": {
+          "resourceId": "军事指导",
+          "shared": false
+        },
+        "economy_manual作者后缀": {
+          "resourceId": "economy_manual作者后缀",
+          "shared": true
+        },
+        "经济调控": {
+          "resourceId": "经济调控",
+          "shared": false
+        },
+        "stewardship_manual作者后缀": {
+          "resourceId": "stewardship_manual作者后缀",
+          "shared": true
+        },
+        "内政处理": {
+          "resourceId": "内政处理",
+          "shared": false
+        },
+        "diplomacy_manual作者后缀": {
+          "resourceId": "diplomacy_manual作者后缀",
+          "shared": true
+        },
+        "外交策略": {
+          "resourceId": "外交策略",
+          "shared": false
+        },
+        "math作者后缀": {
+          "resourceId": "math作者后缀",
+          "shared": true
+        },
+        "算经": {
+          "resourceId": "算经",
+          "shared": false
+        },
+        "biology作者后缀": {
+          "resourceId": "biology作者后缀",
+          "shared": true
+        },
+        "进化指南": {
+          "resourceId": "进化指南",
+          "shared": false
+        },
+        "history作者后缀": {
+          "resourceId": "history作者后缀",
+          "shared": true
+        },
+        "传记": {
+          "resourceId": "传记",
+          "shared": false
+        },
+        "列传": {
+          "resourceId": "列传",
+          "shared": false
+        },
+        "史诗": {
+          "resourceId": "史诗",
+          "shared": false
+        }
+      },
+      "shortPersonNames": false,
+      "familyHomeLibrary": "夏人城名"
+    },
+    "elf/realistic": {
+      "generators": {
+        "person": {
+          "profileDir": "default",
+          "id": "elf_name",
+          "libraryUses": [
+            "精灵名字",
+            "精灵名字中缀",
+            "精灵姓氏"
+          ]
+        },
+        "city": {
+          "profileDir": "default",
+          "id": "elf_city",
+          "libraryUses": [
+            "精灵城名"
+          ]
+        },
+        "kingdom": {
+          "profileDir": "default",
+          "id": "elf_kingdom",
+          "libraryUses": [
+            "精灵国名",
+            "精灵国名后缀"
+          ]
+        },
+        "culture": {
+          "profileDir": "default",
+          "id": "elf_culture",
+          "libraryUses": [
+            "精灵文化"
+          ]
+        },
+        "religion": {
+          "profileDir": "default",
+          "id": "elf_religion",
+          "libraryUses": [
+            "精灵宗教",
+            "西幻宗教中缀",
+            "西幻宗教名",
+            "西幻宗教后缀",
+            "西幻宗教根词"
+          ]
+        },
+        "language": {
+          "profileDir": "default",
+          "id": "elf_lang",
+          "libraryUses": [
+            "精灵语言"
+          ]
+        },
+        "subspecies": {
+          "profileDir": "default",
+          "id": "elf_subspecies",
+          "libraryUses": [
+            "精灵亚种"
+          ]
+        },
+        "clan": {
+          "profileDir": "default",
+          "id": "elf_clan",
+          "libraryUses": [
+            "精灵城名"
+          ],
+          "parameterLibraries": {
+            "founder_home": "精灵城名"
+          }
+        },
+        "family": {
+          "profileDir": "default",
+          "id": "family_name",
+          "libraryUses": [
+            "精灵城名"
+          ],
+          "parameterLibraries": {
+            "family_home": "精灵城名"
+          }
+        }
+      },
+      "bookGenerators": {
+        "elf_book_name_love_story": {
+          "profileDir": "default",
+          "id": "elf_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_love_story": {
+          "profileDir": "default",
+          "id": "elf_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_bad_story": {
+          "profileDir": "default",
+          "id": "elf_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_bad_story": {
+          "profileDir": "default",
+          "id": "elf_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_fable": {
+          "profileDir": "default",
+          "id": "elf_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_fable": {
+          "profileDir": "default",
+          "id": "elf_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_math": {
+          "profileDir": "default",
+          "id": "elf_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_math": {
+          "profileDir": "default",
+          "id": "elf_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_biology": {
+          "profileDir": "default",
+          "id": "elf_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_biology": {
+          "profileDir": "default",
+          "id": "elf_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_history": {
+          "profileDir": "default",
+          "id": "elf_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_history": {
+          "profileDir": "default",
+          "id": "elf_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "精灵书"
+          ]
+        }
+      },
+      "libraries": {
+        "精灵名字": {
+          "resourceId": "精灵名字@写实",
+          "fallback": "精灵名字",
+          "shared": false
+        },
+        "精灵名字中缀": {
+          "resourceId": "精灵名字中缀@写实",
+          "fallback": "精灵名字中缀",
+          "shared": false
+        },
+        "精灵姓氏": {
+          "resourceId": "精灵姓氏@写实",
+          "fallback": "精灵姓氏",
+          "shared": false
+        },
+        "精灵城名": {
+          "resourceId": "精灵城名@写实",
+          "fallback": "精灵城名",
+          "shared": false
+        },
+        "精灵国名": {
+          "resourceId": "精灵国名@写实",
+          "fallback": "精灵国名",
+          "shared": false
+        },
+        "精灵国名后缀": {
+          "resourceId": "精灵国名后缀@写实",
+          "fallback": "精灵国名后缀",
+          "shared": false
+        },
+        "精灵文化": {
+          "resourceId": "精灵文化@写实",
+          "fallback": "精灵文化",
+          "shared": false
+        },
+        "精灵宗教": {
+          "resourceId": "精灵宗教@写实",
+          "fallback": "精灵宗教",
+          "shared": false
+        },
+        "西幻宗教中缀": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "精灵宗教@写实",
+          "fallback": "精灵宗教",
+          "shared": false
+        },
+        "西幻宗教名": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "精灵宗教@写实",
+          "fallback": "精灵宗教",
+          "shared": false
+        },
+        "西幻宗教后缀": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "精灵宗教@写实",
+          "fallback": "精灵宗教",
+          "shared": false
+        },
+        "西幻宗教根词": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "精灵宗教@写实",
+          "fallback": "精灵宗教",
+          "shared": false
+        },
+        "精灵语言": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "精灵语言",
+          "shared": false
+        },
+        "精灵亚种": {
+          "resourceId": "精灵亚种@写实",
+          "fallback": "精灵亚种",
+          "shared": false
+        },
+        "love_story作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "love_story作者后缀",
+          "shared": true
+        },
+        "精灵书": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "精灵书",
+          "shared": false
+        },
+        "bad_story作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "bad_story作者后缀",
+          "shared": true
+        },
+        "fable作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "fable作者后缀",
+          "shared": true
+        },
+        "warfare_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "warfare_manual作者后缀",
+          "shared": true
+        },
+        "economy_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "economy_manual作者后缀",
+          "shared": true
+        },
+        "stewardship_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "stewardship_manual作者后缀",
+          "shared": true
+        },
+        "diplomacy_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "diplomacy_manual作者后缀",
+          "shared": true
+        },
+        "math作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "math作者后缀",
+          "shared": true
+        },
+        "biology作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "biology作者后缀",
+          "shared": true
+        },
+        "history作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "history作者后缀",
+          "shared": true
+        }
+      },
+      "shortPersonNames": false,
+      "fallbackStyle": "fantasy",
+      "familyHomeLibrary": "精灵城名"
+    },
+    "elf/fantasy": {
+      "generators": {
+        "person": {
+          "profileDir": "default",
+          "id": "elf_name",
+          "libraryUses": [
+            "精灵名字",
+            "精灵名字中缀",
+            "精灵姓氏"
+          ]
+        },
+        "city": {
+          "profileDir": "default",
+          "id": "elf_city",
+          "libraryUses": [
+            "精灵城名"
+          ]
+        },
+        "kingdom": {
+          "profileDir": "default",
+          "id": "elf_kingdom",
+          "libraryUses": [
+            "精灵国名",
+            "精灵国名后缀"
+          ]
+        },
+        "culture": {
+          "profileDir": "default",
+          "id": "elf_culture",
+          "libraryUses": [
+            "精灵文化"
+          ]
+        },
+        "religion": {
+          "profileDir": "default",
+          "id": "elf_religion",
+          "libraryUses": [
+            "精灵宗教",
+            "西幻宗教中缀",
+            "西幻宗教名",
+            "西幻宗教后缀",
+            "西幻宗教根词"
+          ]
+        },
+        "language": {
+          "profileDir": "default",
+          "id": "elf_lang",
+          "libraryUses": [
+            "精灵语言"
+          ]
+        },
+        "subspecies": {
+          "profileDir": "default",
+          "id": "elf_subspecies",
+          "libraryUses": [
+            "精灵亚种"
+          ]
+        },
+        "clan": {
+          "profileDir": "default",
+          "id": "elf_clan",
+          "libraryUses": [
+            "精灵城名"
+          ],
+          "parameterLibraries": {
+            "founder_home": "精灵城名"
+          }
+        },
+        "family": {
+          "profileDir": "default",
+          "id": "family_name",
+          "libraryUses": [
+            "精灵城名"
+          ],
+          "parameterLibraries": {
+            "family_home": "精灵城名"
+          }
+        }
+      },
+      "bookGenerators": {
+        "elf_book_name_love_story": {
+          "profileDir": "default",
+          "id": "elf_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_love_story": {
+          "profileDir": "default",
+          "id": "elf_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_bad_story": {
+          "profileDir": "default",
+          "id": "elf_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_bad_story": {
+          "profileDir": "default",
+          "id": "elf_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_fable": {
+          "profileDir": "default",
+          "id": "elf_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_fable": {
+          "profileDir": "default",
+          "id": "elf_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "elf_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_math": {
+          "profileDir": "default",
+          "id": "elf_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_math": {
+          "profileDir": "default",
+          "id": "elf_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_biology": {
+          "profileDir": "default",
+          "id": "elf_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_biology": {
+          "profileDir": "default",
+          "id": "elf_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "精灵书"
+          ]
+        },
+        "elf_book_name_history": {
+          "profileDir": "default",
+          "id": "elf_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "精灵书"
+          ]
+        },
+        "book_name_history": {
+          "profileDir": "default",
+          "id": "elf_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "精灵书"
+          ]
+        }
+      },
+      "libraries": {
+        "精灵名字": {
+          "resourceId": "精灵名字",
+          "shared": false
+        },
+        "精灵名字中缀": {
+          "resourceId": "精灵名字中缀",
+          "shared": false
+        },
+        "精灵姓氏": {
+          "resourceId": "精灵姓氏",
+          "shared": false
+        },
+        "精灵城名": {
+          "resourceId": "精灵城名",
+          "shared": false
+        },
+        "精灵国名": {
+          "resourceId": "精灵国名",
+          "shared": false
+        },
+        "精灵国名后缀": {
+          "resourceId": "精灵国名后缀",
+          "shared": false
+        },
+        "精灵文化": {
+          "resourceId": "精灵文化",
+          "shared": false
+        },
+        "精灵宗教": {
+          "resourceId": "精灵宗教",
+          "shared": false
+        },
+        "西幻宗教中缀": {
+          "resourceId": "西幻宗教中缀",
+          "shared": true
+        },
+        "西幻宗教名": {
+          "resourceId": "西幻宗教名",
+          "shared": true
+        },
+        "西幻宗教后缀": {
+          "resourceId": "西幻宗教后缀",
+          "shared": true
+        },
+        "西幻宗教根词": {
+          "resourceId": "西幻宗教根词",
+          "shared": true
+        },
+        "精灵语言": {
+          "resourceId": "精灵语言",
+          "shared": false
+        },
+        "精灵亚种": {
+          "resourceId": "精灵亚种",
+          "shared": false
+        },
+        "love_story作者后缀": {
+          "resourceId": "love_story作者后缀",
+          "shared": true
+        },
+        "精灵书": {
+          "resourceId": "精灵书",
+          "shared": false
+        },
+        "bad_story作者后缀": {
+          "resourceId": "bad_story作者后缀",
+          "shared": true
+        },
+        "fable作者后缀": {
+          "resourceId": "fable作者后缀",
+          "shared": true
+        },
+        "warfare_manual作者后缀": {
+          "resourceId": "warfare_manual作者后缀",
+          "shared": true
+        },
+        "economy_manual作者后缀": {
+          "resourceId": "economy_manual作者后缀",
+          "shared": true
+        },
+        "stewardship_manual作者后缀": {
+          "resourceId": "stewardship_manual作者后缀",
+          "shared": true
+        },
+        "diplomacy_manual作者后缀": {
+          "resourceId": "diplomacy_manual作者后缀",
+          "shared": true
+        },
+        "math作者后缀": {
+          "resourceId": "math作者后缀",
+          "shared": true
+        },
+        "biology作者后缀": {
+          "resourceId": "biology作者后缀",
+          "shared": true
+        },
+        "history作者后缀": {
+          "resourceId": "history作者后缀",
+          "shared": true
+        }
+      },
+      "shortPersonNames": false,
+      "familyHomeLibrary": "精灵城名"
+    },
+    "elf/sinicized": {
+      "generators": {
+        "person": {
+          "profileDir": "中式西幻",
+          "id": "elf_name",
+          "libraryUses": [
+            "中式西幻精灵名字",
+            "中式西幻精灵姓氏"
+          ],
+          "parameterLibraries": {
+            "surname": "中式西幻精灵姓氏",
+            "given1": "中式西幻精灵名字",
+            "given2": "中式西幻精灵名字"
+          }
+        }
+      },
+      "bookGenerators": {},
+      "libraries": {
+        "中式西幻精灵名字": {
+          "resourceId": "中式西幻精灵名字",
+          "shared": false
+        },
+        "中式西幻精灵姓氏": {
+          "resourceId": "中式西幻精灵姓氏",
+          "shared": false
+        }
+      },
+      "shortPersonNames": true,
+      "fallbackStyle": "fantasy",
+      "familyHomeLibrary": "精灵城名"
+    },
+    "orc/realistic": {
+      "generators": {
+        "person": {
+          "profileDir": "default",
+          "id": "orc_name",
+          "libraryUses": [
+            "兽人名字",
+            "兽人名字中缀",
+            "兽人姓氏"
+          ]
+        },
+        "city": {
+          "profileDir": "default",
+          "id": "orc_city",
+          "libraryUses": [
+            "兽人城名"
+          ]
+        },
+        "kingdom": {
+          "profileDir": "default",
+          "id": "orc_kingdom",
+          "libraryUses": [
+            "兽人国名",
+            "兽人国名后缀"
+          ]
+        },
+        "culture": {
+          "profileDir": "default",
+          "id": "orc_culture",
+          "libraryUses": [
+            "兽人文化"
+          ]
+        },
+        "religion": {
+          "profileDir": "default",
+          "id": "orc_religion",
+          "libraryUses": [
+            "兽人宗教",
+            "西幻宗教中缀",
+            "西幻宗教名",
+            "西幻宗教后缀",
+            "西幻宗教根词"
+          ]
+        },
+        "language": {
+          "profileDir": "default",
+          "id": "orc_lang",
+          "libraryUses": [
+            "兽人语言"
+          ]
+        },
+        "subspecies": {
+          "profileDir": "default",
+          "id": "orc_subspecies",
+          "libraryUses": [
+            "兽人亚种"
+          ]
+        },
+        "clan": {
+          "profileDir": "default",
+          "id": "orc_clan",
+          "libraryUses": [
+            "兽人城名"
+          ],
+          "parameterLibraries": {
+            "founder_home": "兽人城名"
+          }
+        },
+        "family": {
+          "profileDir": "default",
+          "id": "family_name",
+          "libraryUses": [
+            "兽人城名"
+          ],
+          "parameterLibraries": {
+            "family_home": "兽人城名"
+          }
+        }
+      },
+      "bookGenerators": {
+        "orc_book_name_love_story": {
+          "profileDir": "default",
+          "id": "orc_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_love_story": {
+          "profileDir": "default",
+          "id": "orc_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_bad_story": {
+          "profileDir": "default",
+          "id": "orc_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_bad_story": {
+          "profileDir": "default",
+          "id": "orc_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_fable": {
+          "profileDir": "default",
+          "id": "orc_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_fable": {
+          "profileDir": "default",
+          "id": "orc_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_math": {
+          "profileDir": "default",
+          "id": "orc_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_math": {
+          "profileDir": "default",
+          "id": "orc_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_biology": {
+          "profileDir": "default",
+          "id": "orc_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_biology": {
+          "profileDir": "default",
+          "id": "orc_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_history": {
+          "profileDir": "default",
+          "id": "orc_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_history": {
+          "profileDir": "default",
+          "id": "orc_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "兽人书"
+          ]
+        }
+      },
+      "libraries": {
+        "兽人名字": {
+          "resourceId": "兽人名字@写实",
+          "fallback": "兽人名字",
+          "shared": false
+        },
+        "兽人名字中缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "兽人名字中缀",
+          "shared": false
+        },
+        "兽人姓氏": {
+          "resourceId": "兽人姓氏@写实",
+          "fallback": "兽人姓氏",
+          "shared": false
+        },
+        "兽人城名": {
+          "resourceId": "兽人城名@写实",
+          "fallback": "兽人城名",
+          "shared": false
+        },
+        "兽人国名": {
+          "resourceId": "兽人国名@写实",
+          "fallback": "兽人国名",
+          "shared": false
+        },
+        "兽人国名后缀": {
+          "resourceId": "兽人国名后缀@写实",
+          "fallback": "兽人国名后缀",
+          "shared": false
+        },
+        "兽人文化": {
+          "resourceId": "兽人文化@写实",
+          "fallback": "兽人文化",
+          "shared": false
+        },
+        "兽人宗教": {
+          "resourceId": "兽人宗教@写实",
+          "fallback": "兽人宗教",
+          "shared": false
+        },
+        "西幻宗教中缀": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "兽人宗教@写实",
+          "fallback": "兽人宗教",
+          "shared": false
+        },
+        "西幻宗教名": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "兽人宗教@写实",
+          "fallback": "兽人宗教",
+          "shared": false
+        },
+        "西幻宗教后缀": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "兽人宗教@写实",
+          "fallback": "兽人宗教",
+          "shared": false
+        },
+        "西幻宗教根词": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "兽人宗教@写实",
+          "fallback": "兽人宗教",
+          "shared": false
+        },
+        "兽人语言": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "兽人语言",
+          "shared": false
+        },
+        "兽人亚种": {
+          "resourceId": "兽人亚种@写实",
+          "fallback": "兽人亚种",
+          "shared": false
+        },
+        "love_story作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "love_story作者后缀",
+          "shared": true
+        },
+        "兽人书": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "兽人书",
+          "shared": false
+        },
+        "bad_story作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "bad_story作者后缀",
+          "shared": true
+        },
+        "fable作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "fable作者后缀",
+          "shared": true
+        },
+        "warfare_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "warfare_manual作者后缀",
+          "shared": true
+        },
+        "economy_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "economy_manual作者后缀",
+          "shared": true
+        },
+        "stewardship_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "stewardship_manual作者后缀",
+          "shared": true
+        },
+        "diplomacy_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "diplomacy_manual作者后缀",
+          "shared": true
+        },
+        "math作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "math作者后缀",
+          "shared": true
+        },
+        "biology作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "biology作者后缀",
+          "shared": true
+        },
+        "history作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "history作者后缀",
+          "shared": true
+        }
+      },
+      "shortPersonNames": false,
+      "fallbackStyle": "fantasy",
+      "familyHomeLibrary": "兽人城名"
+    },
+    "orc/fantasy": {
+      "generators": {
+        "person": {
+          "profileDir": "default",
+          "id": "orc_name",
+          "libraryUses": [
+            "兽人名字",
+            "兽人名字中缀",
+            "兽人姓氏"
+          ]
+        },
+        "city": {
+          "profileDir": "default",
+          "id": "orc_city",
+          "libraryUses": [
+            "兽人城名"
+          ]
+        },
+        "kingdom": {
+          "profileDir": "default",
+          "id": "orc_kingdom",
+          "libraryUses": [
+            "兽人国名",
+            "兽人国名后缀"
+          ]
+        },
+        "culture": {
+          "profileDir": "default",
+          "id": "orc_culture",
+          "libraryUses": [
+            "兽人文化"
+          ]
+        },
+        "religion": {
+          "profileDir": "default",
+          "id": "orc_religion",
+          "libraryUses": [
+            "兽人宗教",
+            "西幻宗教中缀",
+            "西幻宗教名",
+            "西幻宗教后缀",
+            "西幻宗教根词"
+          ]
+        },
+        "language": {
+          "profileDir": "default",
+          "id": "orc_lang",
+          "libraryUses": [
+            "兽人语言"
+          ]
+        },
+        "subspecies": {
+          "profileDir": "default",
+          "id": "orc_subspecies",
+          "libraryUses": [
+            "兽人亚种"
+          ]
+        },
+        "clan": {
+          "profileDir": "default",
+          "id": "orc_clan",
+          "libraryUses": [
+            "兽人城名"
+          ],
+          "parameterLibraries": {
+            "founder_home": "兽人城名"
+          }
+        },
+        "family": {
+          "profileDir": "default",
+          "id": "family_name",
+          "libraryUses": [
+            "兽人城名"
+          ],
+          "parameterLibraries": {
+            "family_home": "兽人城名"
+          }
+        }
+      },
+      "bookGenerators": {
+        "orc_book_name_love_story": {
+          "profileDir": "default",
+          "id": "orc_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_love_story": {
+          "profileDir": "default",
+          "id": "orc_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_bad_story": {
+          "profileDir": "default",
+          "id": "orc_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_bad_story": {
+          "profileDir": "default",
+          "id": "orc_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_fable": {
+          "profileDir": "default",
+          "id": "orc_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_fable": {
+          "profileDir": "default",
+          "id": "orc_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "orc_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_math": {
+          "profileDir": "default",
+          "id": "orc_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_math": {
+          "profileDir": "default",
+          "id": "orc_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_biology": {
+          "profileDir": "default",
+          "id": "orc_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_biology": {
+          "profileDir": "default",
+          "id": "orc_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "兽人书"
+          ]
+        },
+        "orc_book_name_history": {
+          "profileDir": "default",
+          "id": "orc_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "兽人书"
+          ]
+        },
+        "book_name_history": {
+          "profileDir": "default",
+          "id": "orc_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "兽人书"
+          ]
+        }
+      },
+      "libraries": {
+        "兽人名字": {
+          "resourceId": "兽人名字",
+          "shared": false
+        },
+        "兽人名字中缀": {
+          "resourceId": "兽人名字中缀",
+          "shared": false
+        },
+        "兽人姓氏": {
+          "resourceId": "兽人姓氏",
+          "shared": false
+        },
+        "兽人城名": {
+          "resourceId": "兽人城名",
+          "shared": false
+        },
+        "兽人国名": {
+          "resourceId": "兽人国名",
+          "shared": false
+        },
+        "兽人国名后缀": {
+          "resourceId": "兽人国名后缀",
+          "shared": false
+        },
+        "兽人文化": {
+          "resourceId": "兽人文化",
+          "shared": false
+        },
+        "兽人宗教": {
+          "resourceId": "兽人宗教",
+          "shared": false
+        },
+        "西幻宗教中缀": {
+          "resourceId": "西幻宗教中缀",
+          "shared": true
+        },
+        "西幻宗教名": {
+          "resourceId": "西幻宗教名",
+          "shared": true
+        },
+        "西幻宗教后缀": {
+          "resourceId": "西幻宗教后缀",
+          "shared": true
+        },
+        "西幻宗教根词": {
+          "resourceId": "西幻宗教根词",
+          "shared": true
+        },
+        "兽人语言": {
+          "resourceId": "兽人语言",
+          "shared": false
+        },
+        "兽人亚种": {
+          "resourceId": "兽人亚种",
+          "shared": false
+        },
+        "love_story作者后缀": {
+          "resourceId": "love_story作者后缀",
+          "shared": true
+        },
+        "兽人书": {
+          "resourceId": "兽人书",
+          "shared": false
+        },
+        "bad_story作者后缀": {
+          "resourceId": "bad_story作者后缀",
+          "shared": true
+        },
+        "fable作者后缀": {
+          "resourceId": "fable作者后缀",
+          "shared": true
+        },
+        "warfare_manual作者后缀": {
+          "resourceId": "warfare_manual作者后缀",
+          "shared": true
+        },
+        "economy_manual作者后缀": {
+          "resourceId": "economy_manual作者后缀",
+          "shared": true
+        },
+        "stewardship_manual作者后缀": {
+          "resourceId": "stewardship_manual作者后缀",
+          "shared": true
+        },
+        "diplomacy_manual作者后缀": {
+          "resourceId": "diplomacy_manual作者后缀",
+          "shared": true
+        },
+        "math作者后缀": {
+          "resourceId": "math作者后缀",
+          "shared": true
+        },
+        "biology作者后缀": {
+          "resourceId": "biology作者后缀",
+          "shared": true
+        },
+        "history作者后缀": {
+          "resourceId": "history作者后缀",
+          "shared": true
+        }
+      },
+      "shortPersonNames": false,
+      "familyHomeLibrary": "兽人城名"
+    },
+    "orc/sinicized": {
+      "generators": {
+        "person": {
+          "profileDir": "中式西幻",
+          "id": "orc_name",
+          "libraryUses": [
+            "中式西幻兽人名字",
+            "中式西幻兽人姓氏"
+          ],
+          "parameterLibraries": {
+            "surname": "中式西幻兽人姓氏",
+            "given1": "中式西幻兽人名字",
+            "given2": "中式西幻兽人名字"
+          }
+        }
+      },
+      "bookGenerators": {},
+      "libraries": {
+        "中式西幻兽人名字": {
+          "resourceId": "中式西幻兽人名字",
+          "shared": false
+        },
+        "中式西幻兽人姓氏": {
+          "resourceId": "中式西幻兽人姓氏",
+          "shared": false
+        }
+      },
+      "shortPersonNames": true,
+      "fallbackStyle": "fantasy",
+      "familyHomeLibrary": "兽人城名"
+    },
+    "dwarf/realistic": {
+      "generators": {
+        "person": {
+          "profileDir": "default",
+          "id": "dwarf_name",
+          "libraryUses": [
+            "矮人名字",
+            "矮人名字中缀",
+            "矮人姓氏"
+          ]
+        },
+        "city": {
+          "profileDir": "default",
+          "id": "dwarf_city",
+          "libraryUses": [
+            "矮人城名"
+          ]
+        },
+        "kingdom": {
+          "profileDir": "default",
+          "id": "dwarf_kingdom",
+          "libraryUses": [
+            "矮人国名",
+            "矮人国名后缀"
+          ]
+        },
+        "culture": {
+          "profileDir": "default",
+          "id": "dwarf_culture",
+          "libraryUses": [
+            "矮人文化"
+          ]
+        },
+        "religion": {
+          "profileDir": "default",
+          "id": "dwarf_religion",
+          "libraryUses": [
+            "矮人宗教",
+            "西幻宗教中缀",
+            "西幻宗教名",
+            "西幻宗教后缀",
+            "西幻宗教根词"
+          ]
+        },
+        "language": {
+          "profileDir": "default",
+          "id": "dwarf_lang",
+          "libraryUses": [
+            "矮人语言"
+          ]
+        },
+        "subspecies": {
+          "profileDir": "default",
+          "id": "dwarf_subspecies",
+          "libraryUses": [
+            "矮人亚种"
+          ]
+        },
+        "clan": {
+          "profileDir": "default",
+          "id": "dwarf_clan",
+          "libraryUses": [
+            "矮人城名"
+          ],
+          "parameterLibraries": {
+            "founder_home": "矮人城名"
+          }
+        },
+        "family": {
+          "profileDir": "default",
+          "id": "family_name",
+          "libraryUses": [
+            "矮人城名"
+          ],
+          "parameterLibraries": {
+            "family_home": "矮人城名"
+          }
+        }
+      },
+      "bookGenerators": {
+        "dwarf_book_name_love_story": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_love_story": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_bad_story": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_bad_story": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_fable": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_fable": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_math": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_math": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_biology": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_biology": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_history": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_history": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "矮人书"
+          ]
+        }
+      },
+      "libraries": {
+        "矮人名字": {
+          "resourceId": "矮人名字@写实",
+          "fallback": "矮人名字",
+          "shared": false
+        },
+        "矮人名字中缀": {
+          "resourceId": "矮人名字中缀@写实",
+          "fallback": "矮人名字中缀",
+          "shared": false
+        },
+        "矮人姓氏": {
+          "resourceId": "矮人姓氏@写实",
+          "fallback": "矮人姓氏",
+          "shared": false
+        },
+        "矮人城名": {
+          "resourceId": "矮人城名@写实",
+          "fallback": "矮人城名",
+          "shared": false
+        },
+        "矮人国名": {
+          "resourceId": "矮人国名@写实",
+          "fallback": "矮人国名",
+          "shared": false
+        },
+        "矮人国名后缀": {
+          "resourceId": "矮人国名后缀@写实",
+          "fallback": "矮人国名后缀",
+          "shared": false
+        },
+        "矮人文化": {
+          "resourceId": "矮人文化@写实",
+          "fallback": "矮人文化",
+          "shared": false
+        },
+        "矮人宗教": {
+          "resourceId": "矮人宗教@写实",
+          "fallback": "矮人宗教",
+          "shared": false
+        },
+        "西幻宗教中缀": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "矮人宗教@写实",
+          "fallback": "矮人宗教",
+          "shared": false
+        },
+        "西幻宗教名": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "矮人宗教@写实",
+          "fallback": "矮人宗教",
+          "shared": false
+        },
+        "西幻宗教后缀": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "矮人宗教@写实",
+          "fallback": "矮人宗教",
+          "shared": false
+        },
+        "西幻宗教根词": {
+          "reason": "generic religion branch explicitly bound to this race realistic religion",
+          "resourceId": "矮人宗教@写实",
+          "fallback": "矮人宗教",
+          "shared": false
+        },
+        "矮人语言": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "矮人语言",
+          "shared": false
+        },
+        "矮人亚种": {
+          "resourceId": "矮人亚种@写实",
+          "fallback": "矮人亚种",
+          "shared": false
+        },
+        "love_story作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "love_story作者后缀",
+          "shared": true
+        },
+        "矮人书": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "矮人书",
+          "shared": false
+        },
+        "bad_story作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "bad_story作者后缀",
+          "shared": true
+        },
+        "fable作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "fable作者后缀",
+          "shared": true
+        },
+        "warfare_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "warfare_manual作者后缀",
+          "shared": true
+        },
+        "economy_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "economy_manual作者后缀",
+          "shared": true
+        },
+        "stewardship_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "stewardship_manual作者后缀",
+          "shared": true
+        },
+        "diplomacy_manual作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "diplomacy_manual作者后缀",
+          "shared": true
+        },
+        "math作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "math作者后缀",
+          "shared": true
+        },
+        "biology作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "biology作者后缀",
+          "shared": true
+        },
+        "history作者后缀": {
+          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
+          "resourceId": "history作者后缀",
+          "shared": true
+        }
+      },
+      "shortPersonNames": false,
+      "fallbackStyle": "fantasy",
+      "familyHomeLibrary": "矮人城名"
+    },
+    "dwarf/fantasy": {
+      "generators": {
+        "person": {
+          "profileDir": "default",
+          "id": "dwarf_name",
+          "libraryUses": [
+            "矮人名字",
+            "矮人名字中缀",
+            "矮人姓氏"
+          ]
+        },
+        "city": {
+          "profileDir": "default",
+          "id": "dwarf_city",
+          "libraryUses": [
+            "矮人城名"
+          ]
+        },
+        "kingdom": {
+          "profileDir": "default",
+          "id": "dwarf_kingdom",
+          "libraryUses": [
+            "矮人国名",
+            "矮人国名后缀"
+          ]
+        },
+        "culture": {
+          "profileDir": "default",
+          "id": "dwarf_culture",
+          "libraryUses": [
+            "矮人文化"
+          ]
+        },
+        "religion": {
+          "profileDir": "default",
+          "id": "dwarf_religion",
+          "libraryUses": [
+            "矮人宗教",
+            "西幻宗教中缀",
+            "西幻宗教名",
+            "西幻宗教后缀",
+            "西幻宗教根词"
+          ]
+        },
+        "language": {
+          "profileDir": "default",
+          "id": "dwarf_lang",
+          "libraryUses": [
+            "矮人语言"
+          ]
+        },
+        "subspecies": {
+          "profileDir": "default",
+          "id": "dwarf_subspecies",
+          "libraryUses": [
+            "矮人亚种"
+          ]
+        },
+        "clan": {
+          "profileDir": "default",
+          "id": "dwarf_clan",
+          "libraryUses": [
+            "矮人城名"
+          ],
+          "parameterLibraries": {
+            "founder_home": "矮人城名"
+          }
+        },
+        "family": {
+          "profileDir": "default",
+          "id": "family_name",
+          "libraryUses": [
+            "矮人城名"
+          ],
+          "parameterLibraries": {
+            "family_home": "矮人城名"
+          }
+        }
+      },
+      "bookGenerators": {
+        "dwarf_book_name_love_story": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_love_story": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_love_story",
+          "libraryUses": [
+            "love_story作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_bad_story": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_bad_story": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_bad_story",
+          "libraryUses": [
+            "bad_story作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_fable": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_fable": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_fable",
+          "libraryUses": [
+            "fable作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_warfare_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_warfare_manual",
+          "libraryUses": [
+            "warfare_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_economy_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_economy_manual",
+          "libraryUses": [
+            "economy_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_stewardship_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_stewardship_manual",
+          "libraryUses": [
+            "stewardship_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_diplomacy_manual": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_diplomacy_manual",
+          "libraryUses": [
+            "diplomacy_manual作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_math": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_math": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_math",
+          "libraryUses": [
+            "math作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_biology": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_biology": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_biology",
+          "libraryUses": [
+            "biology作者后缀",
+            "矮人书"
+          ]
+        },
+        "dwarf_book_name_history": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "矮人书"
+          ]
+        },
+        "book_name_history": {
+          "profileDir": "default",
+          "id": "dwarf_book_name_history",
+          "libraryUses": [
+            "history作者后缀",
+            "矮人书"
+          ]
+        }
+      },
+      "libraries": {
+        "矮人名字": {
+          "resourceId": "矮人名字",
+          "shared": false
+        },
+        "矮人名字中缀": {
+          "resourceId": "矮人名字中缀",
+          "shared": false
+        },
+        "矮人姓氏": {
+          "resourceId": "矮人姓氏",
+          "shared": false
+        },
+        "矮人城名": {
+          "resourceId": "矮人城名",
+          "shared": false
+        },
+        "矮人国名": {
+          "resourceId": "矮人国名",
+          "shared": false
+        },
+        "矮人国名后缀": {
+          "resourceId": "矮人国名后缀",
+          "shared": false
+        },
+        "矮人文化": {
+          "resourceId": "矮人文化",
+          "shared": false
+        },
+        "矮人宗教": {
+          "resourceId": "矮人宗教",
+          "shared": false
+        },
+        "西幻宗教中缀": {
+          "resourceId": "西幻宗教中缀",
+          "shared": true
+        },
+        "西幻宗教名": {
+          "resourceId": "西幻宗教名",
+          "shared": true
+        },
+        "西幻宗教后缀": {
+          "resourceId": "西幻宗教后缀",
+          "shared": true
+        },
+        "西幻宗教根词": {
+          "resourceId": "西幻宗教根词",
+          "shared": true
+        },
+        "矮人语言": {
+          "resourceId": "矮人语言",
+          "shared": false
+        },
+        "矮人亚种": {
+          "resourceId": "矮人亚种",
+          "shared": false
+        },
+        "love_story作者后缀": {
+          "resourceId": "love_story作者后缀",
+          "shared": true
+        },
+        "矮人书": {
+          "resourceId": "矮人书",
+          "shared": false
+        },
+        "bad_story作者后缀": {
+          "resourceId": "bad_story作者后缀",
+          "shared": true
+        },
+        "fable作者后缀": {
+          "resourceId": "fable作者后缀",
+          "shared": true
+        },
+        "warfare_manual作者后缀": {
+          "resourceId": "warfare_manual作者后缀",
+          "shared": true
+        },
+        "economy_manual作者后缀": {
+          "resourceId": "economy_manual作者后缀",
+          "shared": true
+        },
+        "stewardship_manual作者后缀": {
+          "resourceId": "stewardship_manual作者后缀",
+          "shared": true
+        },
+        "diplomacy_manual作者后缀": {
+          "resourceId": "diplomacy_manual作者后缀",
+          "shared": true
+        },
+        "math作者后缀": {
+          "resourceId": "math作者后缀",
+          "shared": true
+        },
+        "biology作者后缀": {
+          "resourceId": "biology作者后缀",
+          "shared": true
+        },
+        "history作者后缀": {
+          "resourceId": "history作者后缀",
+          "shared": true
+        }
+      },
+      "shortPersonNames": false,
+      "familyHomeLibrary": "矮人城名"
+    },
+    "dwarf/sinicized": {
+      "generators": {
+        "person": {
+          "profileDir": "中式西幻",
+          "id": "dwarf_name",
+          "libraryUses": [
+            "中式西幻矮人名字",
+            "中式西幻矮人姓氏"
+          ],
+          "parameterLibraries": {
+            "surname": "中式西幻矮人姓氏",
+            "given1": "中式西幻矮人名字",
+            "given2": "中式西幻矮人名字"
+          }
+        }
+      },
+      "bookGenerators": {},
+      "libraries": {
+        "中式西幻矮人名字": {
+          "resourceId": "中式西幻矮人名字",
+          "shared": false
+        },
+        "中式西幻矮人姓氏": {
+          "resourceId": "中式西幻矮人姓氏",
+          "shared": false
+        }
+      },
+      "shortPersonNames": true,
+      "fallbackStyle": "fantasy",
+      "familyHomeLibrary": "矮人城名"
+    }
+  }
+}

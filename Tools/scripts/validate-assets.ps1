@@ -132,6 +132,33 @@ foreach ($file in $generatorFiles) {
     }
 }
 
+# ---------- explicit naming style catalog ----------
+$catalogPath = Join-Path $ModRoot 'naming/style_catalog.json'
+if (-not (Test-Path $catalogPath)) {
+    Add-Error 'missing naming/style_catalog.json'
+} else {
+    try {
+        $catalog = Get-Content -Raw -Encoding UTF8 $catalogPath | ConvertFrom-Json
+        if ($catalog.version -ne 1 -or @($catalog.profiles.PSObject.Properties).Count -ne 12) { Add-Error 'naming catalog requires schema 1 and twelve profiles' }
+        foreach ($profile in $catalog.profiles.PSObject.Properties) {
+            $race = ($profile.Name -split '/')[0]
+            foreach ($binding in $profile.Value.libraries.PSObject.Properties) {
+                $resource = [string]$binding.Value.resourceId
+                $owner = [string]$catalog.resourceOwners.PSObject.Properties[$resource].Value
+                if ($owner -ne $race -and -not ($owner -eq 'shared' -and $binding.Value.shared -and $catalog.sharedResources -contains $resource)) {
+                    Add-Error ("catalog ownership mismatch: " + $profile.Name + '/' + $binding.Name)
+                }
+                if (-not $libraries.ContainsKey($resource) -and -not $binding.Value.fallback -and -not $profile.Value.fallbackStyle) {
+                    Add-Error ("catalog unresolved resource: " + $profile.Name + '/' + $resource)
+                }
+            }
+        }
+    } catch { Add-Error ('invalid naming catalog: ' + $_.Exception.Message) }
+}
+foreach ($id in @($libraries.Keys)) {
+    if ($id -match '^(.+)@[^@]+$' -and -not $libraries.ContainsKey($Matches[1])) { Add-Error ("variant without base library: " + $id) }
+}
+
 # ---------- required generator ids used directly by code ----------
 $required = @("family_name", "clan_mottos", "human_name", "default_name")
 $defaultIds = $idsByProfile["default"]

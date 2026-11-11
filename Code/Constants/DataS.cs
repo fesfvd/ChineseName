@@ -5,12 +5,25 @@ public static class DataS
     public const string family_name = "chinese_family_name";
     internal const string family_name_in_template = "family_name";
 
+    // 命名配置：TEXT 空值是尚未迁移的哨兵，版本独立于运行时变更号。
+    public const string name_style_group = "种族命名配置";
+    public const string name_style_human = "name_style.human";
+    public const string name_style_elf = "name_style.elf";
+    public const string name_style_orc = "name_style.orc";
+    public const string name_style_dwarf = "name_style.dwarf";
+    public const string name_style_schema = "name_style.schema_version";
+    public const string name_legacy_human = "name_mode.human_western";
+    public const string name_legacy_assimilation = "name_mode.other_species_assimilation";
+    public const string name_legacy_realistic = "name_mode.word_style_realistic";
+    public const string chronicle_takeover_config = "chronicle.takeover";
+
     // 宗法：父系亲属谱，用于继承与收族
     public const string father_id = "chinese_father_id";
     public const string mother_id = "chinese_mother_id";
 
     // 宗法：嫡庶判定。首次确立的伴侣即为发妻/发夫，其后所生为庶出
     public const string primary_partner_id = "chinese_primary_partner_id";
+    public const string primary_partner_evidence_version = "chinese_primary_partner_evidence_version";
 
     // 宗法：出生排行。男系记「父之第几子」，母系记「母之第几女」。
     // 按出生当时在世且已登记父系的兄姊数 +1，夭兄不计，序数可能偏小；旧档没有此键。
@@ -44,7 +57,7 @@ public static class DataS
     // 关系在交接那一刻算好并存下：前任 Actor 销毁后补算不出来，只能靠这里的流水。
     public const string chief_relations = "chinese_chief_relations";
 
-    // 宗法：摄理者流水，格式 "id;id"。宗祧不立女，原版回退选出的女性照旧执掌族务，
+    // 宗法：摄理者流水，格式 "id;id"。宗祧无合法宗子时，原版回退选出的尊长照旧执掌族务，
     // 但不是合法宗子：不写 last_chief_* 与宗子流水，只在这里记一条，历代表据此排除。
     public const string acting_chiefs = "chinese_acting_chiefs";
 
@@ -88,15 +101,22 @@ public static class DataS
     // 正常 Dynastic 继位与改朝新太祖都计入，读档恢复与群雄逐鹿不计。
     public const string reigned_ids = "chinese_reigned_ids";
 
-    // 宗法（P3）：群雄逐鹿「一次门」。记本轮继承已为哪个前任掷过骰（前任 id），
-    // 未掷为 -1；立君成功后清回 -1。持久化保证读档前后同一份历史（宪法 11.11.3c）。
+    // 宗法（P3）：旧版群雄逐鹿「一次门」（宪法 11.11.3c 的历史实现）。旧档里记「已为哪个前任掷过骰」，
+    // 未掷为 -1；v1.16 起新规则不再写正数，只在读档时保留以尊重旧档已消费门。
+    // 现行一次门由 RebellionPlanner 的版本化键持久化（宪法 11.18.7）。
     public const string schism_rolled_for = "chinese_schism_rolled_for";
 
     // 宗支（P4/P6）：分宗时抄下父宗名。父宗灭绝后 clan 对象没了，
     // 但「从哪一支分出来」必须还看得见（2026-11-07 用户反馈）。
     public const string parent_clan_name = "chinese_parent_clan_name";
 
-    // 宗法（P5）：幼主辅政记录。只作记录，不改变法统与行政权（宪法 11.9.1(3)）。
+    // 宗法（P3/P5）：群雄逐鹿一次门的版本化键，值为「1|国|任期|cause」（宪法 11.18.7）。
+    // 每次裂国决策只消费一次；旧档 schism_rolled_for 只读兼容，不再写正数。
+    public const string rebellion_extinction_v1 = "chinese_rebellion_extinction_v1";
+    public const string rebellion_regency_v1 = "chinese_rebellion_regency_v1";
+    public const string rebellion_reform_v1 = "chinese_rebellion_reform_v1";
+
+    // 宗法（P5）：幼主辅政记录（设立摄理时的 id/类型/理由）。只作记录，不改变法统与行政权（11.9.1(3)）。
     public const string regent_id = "chinese_regent_id";
     public const string regent_kind = "chinese_regent_kind";
     public const string regent_reason = "chinese_regent_reason";

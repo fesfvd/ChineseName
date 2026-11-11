@@ -30,6 +30,13 @@
       "Callback": "Chinese_Name.NameModeSettings:SetRealisticWordLibraries"
     }
   ],
+  "种族命名配置": [
+    { "Id": "name_style.human", "Type": "TEXT", "TextVal": "" },
+    { "Id": "name_style.elf", "Type": "TEXT", "TextVal": "" },
+    { "Id": "name_style.orc", "Type": "TEXT", "TextVal": "" },
+    { "Id": "name_style.dwarf", "Type": "TEXT", "TextVal": "" },
+    { "Id": "name_style.schema_version", "Type": "TEXT", "TextVal": "" }
+  ],
   "编年与史官": [
     {
       "Id": "chronicle.takeover",

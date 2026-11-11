@@ -13,8 +13,8 @@ internal enum DynastyScope
 
 /// <summary>
 /// 一朝在本国账本 records 里的连续区间。纯派生视图，不落盘。
-/// 朝界只由 <see cref="DynastyEpochs.StartsEpoch"/> 判：P5 起看 accessionKind，
-/// P5 前旧档才退回「无共同祖先、异姓、非复辟、世次归 1」。
+/// 朝表与王任外键决定归属；区间仅供布局。未知外键不得因落在区间内归入该朝。
+/// 无朝表的独立旧账本保留 accessionKind 的只读退化视图。
 /// </summary>
 internal sealed class DynastyEpoch
 {
@@ -29,7 +29,8 @@ internal sealed class DynastyEpoch
     public long founderId = -1L;
     public string founderName = string.Empty;
 
-    public int Rulers { get { return end - start; } }
+    public int retainedRulers = -1;
+    public int Rulers { get { return retainedRulers >= 0 ? retainedRulers : end - start; } }
 
     /// <summary>享国年数：元年算一年；同年再改朝按一年计。</summary>
     public int Duration(int pCurrentYear)
@@ -46,57 +47,44 @@ internal static class DynastyEpochs
     internal static List<DynastyEpoch> Build(KingdomLedger pLedger)
     {
         List<DynastyEpoch> epochs = new List<DynastyEpoch>();
-        if (pLedger == null || pLedger.records == null || pLedger.records.Count == 0) return epochs;
+        if (pLedger == null || pLedger.records == null) return epochs;
 
-        List<int> starts = new List<int> { 0 };
-        List<bool> inferred = new List<bool> { false };
-        for (int i = 1; i < pLedger.records.Count; i++)
-        {
-            bool boundaryInferred;
-            if (!StartsEpoch(pLedger.records[i], out boundaryInferred)) continue;
-            starts.Add(i);
-            inferred.Add(boundaryInferred);
-        }
-
-        for (int k = 0; k < starts.Count; k++)
-        {
-            int start = starts[k];
-            int end = k + 1 < starts.Count ? starts[k + 1] : pLedger.records.Count;
-            ReignRecord founder = pLedger.records[start];
-
-            epochs.Add(new DynastyEpoch
-            {
-                index = k + 1,
-                start = start,
-                end = end,
-                startYear = YearOf(founder),
-                endYearExclusive = k + 1 < starts.Count ? YearOf(pLedger.records[end]) : -1,
-                current = k + 1 == starts.Count,
-                inferred = inferred[k],
-                realm = RealmOf(founder, pLedger.name),
-                founderId = founder == null ? -1L : founder.toId,
-                founderName = founder == null ? string.Empty : (founder.toName ?? string.Empty)
-            });
-        }
-
-        // v12：朝表是唯一事实。段数与朝数相同时，国号、太祖、起年、推导标记一律以朝表为准；
-        // 段数对不上（旧档裁剪）时保留流水切出来的结果，宁可退化也不猜配。
         List<PolityView> dynasties = LineageLedger.PolitiesOf(pLedger.kingdomId);
-        if (dynasties.Count == epochs.Count)
+        if (dynasties.Count > 0)
         {
-            for (int k = 0; k < epochs.Count; k++)
+            foreach (PolityView polity in dynasties)
             {
-                PolityView polity = dynasties[k];
-                DynastyEpoch epoch = epochs[k];
-                if (polity == null || epoch == null) continue;
-
-                // 朝表是唯一事实：国号为空也要照抄成空，不能退回流水里那个可能错的旧值。
-                epoch.realm = polity.realm ?? string.Empty;
-                if (!string.IsNullOrEmpty(polity.founderName)) epoch.founderName = polity.founderName;
-                if (polity.foundedYear > 0) epoch.startYear = polity.foundedYear;
-                if (polity.index > 0) epoch.index = polity.index;
-                epoch.current = polity.current;
-                epoch.inferred = epoch.inferred || polity.derived;
+                int first = -1, last = -1, rulers = 0;
+                for (int i = 0; i < pLedger.records.Count; i++)
+                    if (pLedger.records[i] != null && pLedger.records[i].dynastyIndex == polity.index)
+                    { if (first < 0) first = i; last = i; rulers++; }
+                epochs.Add(new DynastyEpoch {
+                    index = polity.index, start = first < 0 ? 0 : first, end = last < 0 ? 0 : last + 1,
+                    startYear = polity.foundedYear > 0 ? polity.foundedYear : first >= 0 ? YearOf(pLedger.records[first]) : -1,
+                    endYearExclusive = polity.endedYear > 0 ? polity.endedYear + 1 : -1,
+                    current = polity.current, inferred = polity.derived, realm = polity.realm, retainedRulers = rulers,
+                    founderName = polity.founderName
+                });
+            }
+        }
+        else
+        {
+            // Standalone legacy views remain readable without inventing persisted facts.
+            int start = 0;
+            bool startInferred = false;
+            for (int i = 1; i <= pLedger.records.Count; i++)
+            {
+                bool inferred = false;
+                if (i < pLedger.records.Count && !StartsEpoch(pLedger.records[i], out inferred)) continue;
+                ReignRecord founder = pLedger.records[start];
+                epochs.Add(new DynastyEpoch { index = founder != null && founder.dynastyIndex > 0 ? founder.dynastyIndex : epochs.Count + 1,
+                    start = start, end = i, startYear = YearOf(founder),
+                    endYearExclusive = i < pLedger.records.Count ? YearOf(pLedger.records[i]) : -1,
+                    current = i == pLedger.records.Count, inferred = startInferred,
+                    realm = RealmOf(founder, pLedger.name), founderId = founder == null ? -1 : founder.toId,
+                    founderName = founder == null ? string.Empty : founder.toName });
+                start = i;
+                startInferred = inferred;
             }
         }
 
@@ -107,7 +95,10 @@ internal static class DynastyEpochs
     internal static DynastyEpoch EpochOf(KingdomLedger pLedger, ReignRecord pRecord)
     {
         if (pLedger == null || pLedger.records == null || pRecord == null) return null;
-        return Find(Build(pLedger), pLedger.records.IndexOf(pRecord));
+        List<DynastyEpoch> epochs = Build(pLedger);
+        if (LineageLedger.PolitiesOf(pLedger.kingdomId).Count > 0)
+            return pRecord.dynastyIndex <= 0 ? null : epochs.Find(e => e.index == pRecord.dynastyIndex);
+        return Find(epochs, pLedger.records.IndexOf(pRecord));
     }
 
     /// <summary>在已建好的朝表里按记录下标找朝。</summary>

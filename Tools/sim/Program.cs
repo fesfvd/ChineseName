@@ -34,6 +34,12 @@ namespace SuccessionSim
 
             _verbose = args.Length > 0 && (args[0] == "--verbose" || args[0] == "-v");
             _bench = Array.IndexOf(args, "--bench") >= 0;
+            if (Array.IndexOf(args, "--lineage-regressions") >= 0)
+            {
+                RunApprovedLineageRegressions();
+                Console.WriteLine($"规则修复回归：通过 {_passed}，失败 {_failed}");
+                return _failed == 0 ? 0 : 1;
+            }
 
             Console.WriteLine("== 宗法继承规则推演 ==");
             Console.WriteLine($"ADULT_FIRST = {LineageRules.ADULT_FIRST}");
@@ -70,8 +76,10 @@ namespace SuccessionSim
             RunGenealogyRepository();
             RunKinIndex();
             RunSuccessionKernel();
+            RunApprovedLineageRegressions();
             RunSuccessionBoundary();
             RunLineageCulturePolicy();
+            RunGenderModePreset();
             RunPolityStateMachine();
             RunDynasticAnchor();
             RunLineageExtinctionSearch();
@@ -79,6 +87,7 @@ namespace SuccessionSim
             RunClanTreeModel();
             RunClanTreeRadial();
             RunScrollThumbScenarios();
+            RunPanZoomScenarios();
 
             RunKinshipScenarios();
             RunClanLineageGraphScenarios();
@@ -691,16 +700,6 @@ namespace SuccessionSim
             foreach (HeirCandidate candidate in pPool)
             {
                 if (candidate.id == pId) return IsChildOf(candidate, pParent, pMode);
-            }
-
-            return false;
-        }
-
-        private static bool HasAdult(List<HeirCandidate> pPool)
-        {
-            foreach (HeirCandidate candidate in pPool)
-            {
-                if (candidate.adult) return true;
             }
 
             return false;

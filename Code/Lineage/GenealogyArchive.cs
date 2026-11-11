@@ -67,6 +67,17 @@ namespace Chinese_Name.lineage
             LineageLedger.Touch(pActor);
         }
 
+        public static void RecordBirthEvidence(Actor pChild, Actor pFather, Actor pMother)
+        {
+            if (pChild == null || pChild.data == null) return;
+            CaptureActor(pChild);
+            LineageLedger.RecordBirthEvidence(pChild.data.id,
+                KinUtils.GetEvidencedPrimaryPartnerId(pFather),
+                KinUtils.GetEvidencedPrimaryPartnerId(pMother),
+                KinUtils.GetUnifiedBirthOrder(pChild, pFather),
+                KinUtils.GetUnifiedBirthOrder(pChild, pMother));
+        }
+
         public static void CaptureAncestry(Actor pActor)
         {
             LineageLedger.CaptureAncestry(pActor);

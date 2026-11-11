@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using Chinese_Name;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
+using Chinese_Name.utils;
 
 namespace LedgerSim;
 
@@ -20,6 +21,7 @@ internal static partial class Program
         yield return ("工作包B：即位文本按账本写复国与入继大统", FeedAccessionFlags);
         yield return ("D94：活着的王优先于陈旧 data.kingID", FeedLiveKingWins);
         yield return ("D94：王崩挂到死者那一任，不挂新王", FeedDeathRecord);
+        yield return ("D107：死亡作用域优先于消息里的凶手 unit_id", FeedDeathScopeWins);
         yield return ("D94：空位不记个人事件，国体事件退最后一任", FeedInterregnum);
         yield return ("D94：即位瞬间的公族播报先挂起后落账", FeedPendingClan);
         yield return ("D94：换世界期间拒绝写入", FeedWorldChangeGate);
@@ -90,15 +92,20 @@ internal static partial class Program
         Equal(7, events.Count, "即位一条 + 播报六条");
         Equal(250, events[1].year, "年份取事件发生当年");
         Equal(ReignEvent.BUILD, events[1].kind, "筑城的 kind");
-        Equal("筑城于长安。", events[1].text, "筑城的文言");
+        OneOf(events[1].text, "筑新城的文言带国家",
+            "西羌筑新城长安。", "西羌筑长安城。", "西羌作新城长安。");
+        Equal("筑新城桂阳。", ChronicleEvents.BuildText("桂阳城", 0), "新城名已带城时不重复");
         Equal(ReignEvent.LAW, events[2].kind, "王族新建的 kind");
-        Equal("西羌国立赵氏为公族。", events[2].text, "王族新建的文言");
+        OneOf(events[2].text, "王族新建的文言",
+            "西羌立赵氏为公族。", "西羌定赵氏为公族。", "西羌以赵氏为公族。");
         Equal(ReignEvent.REVOLT, events[3].kind, "城叛的 kind");
-        Equal("长安叛。", events[3].text, "城叛的文言");
+        OneOf(events[3].text, "城叛的文言带国家",
+            "西羌长安叛。", "西羌长安叛，据城自守。", "西羌长安不奉朝命。");
         Equal(ReignEvent.PEOPLE, events[4].kind, "城毁归人事");
-        Equal("长安陷，民散。", events[4].text, "城毁的文言");
+        Equal("西羌长安陷，民散。", events[4].text, "城毁的文言带国家");
         Equal(ReignEvent.REVOLT, events[5].kind, "割据的 kind");
-        Equal("西羌国裂，诸城自立。", events[5].text, "割据的文言");
+        OneOf(events[5].text, "割据的文言",
+            "西羌裂，强藩自立。", "西羌内叛，强藩自立。", "西羌诸城叛，强藩各自立。");
         Equal(ReignEvent.LAW, events[6].kind, "王崩的 kind");
         Equal("西羌王姜小白崩。", events[6].text, "王崩的文言");
     }
@@ -152,12 +159,18 @@ internal static partial class Program
             LineageRules.CHRONICLE_TAKEOVER = true;
 
             Check(ChronicleFeed.Render(message, out text), "开关打开后应接管");
-            Equal(ChronicleEvents.YearText(241) + "，筑城于长安。", text, "文言整句");
+            OneOf(text, "文言整句",
+                ChronicleEvents.YearText(241) + "，西羌筑新城长安。",
+                ChronicleEvents.YearText(241) + "，西羌筑长安城。",
+                ChronicleEvents.YearText(241) + "，西羌作新城长安。");
             Check(text.StartsWith(ChronicleEvents.YearText(241) + "，", StringComparison.Ordinal)
                 && text.EndsWith("。", StringComparison.Ordinal), "应以年号起句、以句号收尾：" + text);
 
             Check(ChronicleFeed.Render(FeedMessage("diplomacy_war_started", null, "西羌", "南蛮"), out text), "无主文言也应接管显示");
-            Equal(ChronicleEvents.YearText(250) + "，西羌国与南蛮国构兵。", text, "宣战的文言");
+            OneOf(text, "宣战的文言",
+                ChronicleEvents.YearText(250) + "，西羌与南蛮构兵。",
+                ChronicleEvents.YearText(250) + "，西羌与南蛮交兵，边境绎骚。",
+                ChronicleEvents.YearText(250) + "，西羌与南蛮构怨，遂动干戈。");
 
             Check(!ChronicleFeed.Render(FeedMessage("favorite_dead", kingdom, "某人"), out text), "未映射播报即使开着开关也不接管");
         }
@@ -182,7 +195,7 @@ internal static partial class Program
         ReignRecord restoredRecord = restoredLedger.records[restoredLedger.records.Count - 1];
         Equal(1, restoredRecord.events.Count, "本纪只应有即位一条");
         Equal(ReignEvent.ACCESSION, restoredRecord.events[0].kind, "复国即位的 kind");
-        Equal("西羌王姜小白复国。", restoredRecord.events[0].text, "复国文本");
+        Equal("姜小白复国，即西羌王位。", restoredRecord.events[0].text, "复国文本");
 
         Kingdom collateral = FeedKingdom(306, 3061, "北狄");
         KingdomLedger collateralLedger = FeedLedgerOf(306);
@@ -195,7 +208,7 @@ internal static partial class Program
         Check(ChronicleFeed.Observe(FeedMessage("king_new", collateral, "北狄", "赫连勃勃")), "旁支即位应入账");
         ReignRecord collateralRecord = collateralLedger.records[collateralLedger.records.Count - 1];
         Equal(1, collateralRecord.events.Count, "本纪只应有即位一条");
-        Equal("北狄王赫连勃勃入继大统。", collateralRecord.events[0].text, "旁支入继文本");
+        Equal("赫连勃勃入继大统，即北狄王位。", collateralRecord.events[0].text, "旁支入继文本");
     }
 
     /// <summary>活着的王优先于 data.kingID；新王即位后 data.kingID 仍指旧王也不得误挂。</summary>
@@ -234,6 +247,48 @@ internal static partial class Program
         Equal(1, ledger.records[ledger.records.Count - 1].events.Count, "new king's record stays untouched");
     }
 
+    /// <summary>
+    /// D107：原版 add() 内先 getFormatedText、后补死者 unit_id；此刻作用域里的冻结记录
+    /// 才是唯一事实源，不能拿消息上的凶手 id 去找死者。
+    /// </summary>
+    private static void FeedDeathScopeWins(string folder)
+    {
+        bool previous = LineageRules.CHRONICLE_TAKEOVER;
+        try
+        {
+            LineageRules.CHRONICLE_TAKEOVER = true;
+            Kingdom kingdom = FeedKingdom(320, 3201, "西羌", "甲王");
+            KingdomLedger ledger = FeedLedgerOf(320);
+            ReignRecord record = ledger.records[0];
+            Actor king = World.world.units.get(3201);
+            Actor killer = Make(3202, "刺客", age: 30);
+            World.world.units.Add(killer);
+
+            king.Alive = false; // logKingDead runs only after death confirmation
+            ChronicleDeath.Begin(kingdom, king,
+                new DeathFact { cause = ChronicleText.DeathCauseSlain, force = "西羌", killer = "刺客" });
+            try
+            {
+                Check(!string.IsNullOrEmpty(record.deathNarrative), "死亡事实在 add 之前已冻结");
+                WorldLogMessage message = FeedMessage("king_killed", kingdom, "西羌", "甲王", "刺客");
+                message.unit_id = killer.data.id; // add() 后置补死者 id 之前的状态
+
+                string text;
+                Check(ChronicleFeed.Render(message, out text), "死亡播报由文言接管");
+                Check(text.EndsWith(record.deathNarrative, StringComparison.Ordinal),
+                    "作用域冻结句优先于凶手 unit_id：" + text);
+            }
+            finally
+            {
+                ChronicleDeath.End();
+            }
+        }
+        finally
+        {
+            LineageRules.CHRONICLE_TAKEOVER = previous;
+        }
+    }
+
     /// <summary>空位期间个人事件不记；国体事件退最后一任，不因空位丢失。</summary>
     private static void FeedInterregnum(string folder)
     {
@@ -249,7 +304,7 @@ internal static partial class Program
         Check(ChronicleFeed.Observe(FeedMessage("kingdom_destroyed", kingdom, "西羌")),
             "kingdom-level event falls back to the last record");
         Equal(2, record.events.Count, "kingdom-level event is recorded");
-        Equal("西羌国亡。", record.events[1].text, "kingdom destruction text");
+        Equal("西羌亡。", record.events[1].text, "kingdom destruction text");
     }
 
     /// <summary>setKing 内部先写公族播报、后建记录：先挂起，RecordAccession 之后落到新王。</summary>
@@ -271,7 +326,8 @@ internal static partial class Program
         KingdomLedger ledger = FeedLedgerOf(313);
         ReignRecord record = ledger.records[ledger.records.Count - 1];
         Equal(2, record.events.Count, "accession plus queued clan event");
-        Equal("西羌国立赵氏为公族。", record.events[1].text, "queued clan text lands on the new reign");
+        OneOf(record.events[1].text, "queued clan text lands on the new reign",
+            "西羌立赵氏为公族。", "西羌定赵氏为公族。", "西羌以赵氏为公族。");
     }
 
     /// <summary>换世界期间所有写入都被拒绝，FinishWorldChange 后恢复。</summary>

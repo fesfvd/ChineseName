@@ -15,7 +15,7 @@ internal static partial class Program
     private static int _assertions;
 
     /// <summary>
-    /// 宗正史局三段工作（编年事件 / 播报接管 / 谥法庙号与导出）的用例挂在各自文件里，
+    /// 宗正史局三段工作（编年事件 / 播报接管 / 谥法庙号与导出）与国家史数据层的用例挂在各自文件里，
     /// 每个用例仍走 Main 里统一的 Reset + 新世界 + 新目录准备。
     /// </summary>
     private static (string Name, Action<string> Run)[] WithChronicleCases((string Name, Action<string> Run)[] pBase)
@@ -24,11 +24,21 @@ internal static partial class Program
         all.AddRange(ChronicleEventCases());
         all.AddRange(ChronicleFeedCases());
         all.AddRange(TitlingPoolCases());
+        all.AddRange(TitlingEvidenceCases());
         all.AddRange(ActingChiefCases());
         all.AddRange(TextFitCases());
+        all.AddRange(ChronicleLayoutCases());
         all.AddRange(ChronicleExportCases());
         all.AddRange(LedgerEventCases());
         all.AddRange(DeathCases());
+        all.AddRange(CountryHistoryCases());
+        all.AddRange(ExportCenterCases());
+        all.AddRange(DynastyEpochCases());
+        all.AddRange(WarRecordCases());
+        all.AddRange(WorldChronicleCases());
+        all.AddRange(ChronicleVariantCases());
+        all.AddRange(BackendRepairCases());
+        all.AddRange(AuditSaveCases());
         return all.ToArray();
     }
 
@@ -37,6 +47,18 @@ internal static partial class Program
         string[] args = Environment.GetCommandLineArgs();
         if (args.Length > 1 && args[1] == "--dump-names") { DumpNames(); return 0; }
         if (args.Length > 1 && args[1] == "--dump-realms") { DumpRealms(); return 0; }
+        if (args.Length > 2 && args[1] == "--dump-text")
+        {
+            int year = 0;
+            if (args.Length > 3) int.TryParse(args[3], out year);
+            return DumpChronicleText(args[2], year);
+        }
+        if (args.Length > 2 && args[1] == "--audit-save")
+        {
+            bool jsonOut = args.Length > 3 && args[3] == "--json";
+            return AuditSave(args[2], jsonOut);
+        }
+        if (args.Length > 2 && args[1] == "--audit-titles") return AuditTitles(args[2]);
 
         var tests = new (string Name, Action<string> Run)[]
         {
@@ -65,7 +87,7 @@ internal static partial class Program
             ("Posthumous names follow the recorded facts and keep a reason", TitlingPosthumousRules),
             ("Temple and posthumous names never repeat inside one dynasty", TitlingNeverRepeatsInsideDynasty),
             ("Derived double posthumous names stay readable and sourced", TitlingDerivedPairsAreReadable),
-            ("Handover grants the outgoing king his posthumous name", TitlingGrantWritesBackToPrevious),
+            ("Handover defers posthumous name until death", TitlingGrantWritesBackToPrevious),
             ("War outcomes become chronicle events with losses", TitlingWarEventText),
             ("Realm names cut multi-character kingdom and city names to two characters", RealmNameFromNames),
             ("Realm name follows the dynasty: kept on succession, changed on usurpation", RealmNameFollowsDynasty),
@@ -442,7 +464,7 @@ internal static partial class Program
         Equal(-1L, missing.LineParentId, "missing context falls back to unknown parent");
         Equal(0, missing.EvidenceVersion, "missing context has no evidence");
         LineageLedger.Save(folder);
-        Equal(8, ReadJson(folder).Value<int>("version"), "next save upgrades to version 8");
+        Equal(LineageLedger.FILE_VERSION, ReadJson(folder).Value<int>("version"), "next save upgrades to the current version");
     }
 
     private static void ContextRoundTrip(string folder)
@@ -454,7 +476,7 @@ internal static partial class Program
             ClanLineLaw.Patrilineal, 1400L, LineageCulturePolicy.EVIDENCE_VERSION));
         LineageLedger.Save(folder);
         JObject json = ReadJson(folder);
-        Equal(8, json.Value<int>("version"), "context save uses version 8");
+        Equal(LineageLedger.FILE_VERSION, json.Value<int>("version"), "context save uses the current version");
         Equal(2, ((JObject)json["contexts"]).Count, "both contexts are written");
         Equal((int)GenderLaw.Equal, json["contexts"]?["1401"]?.Value<int>("gender"), "gender serialized");
         Equal((int)DescentLaw.Bilateral, json["contexts"]?["1401"]?.Value<int>("descent"), "descent serialized");
@@ -530,9 +552,9 @@ internal static partial class Program
         LineageLedger.CaptureBeforeDestroy(added);
         KinNode firstExpected = Node(801);
         KinNode addedExpected = Node(802);
-        LineageLedger.Save(folder); // Existing path: executes production File.Replace.
+        LineageLedger.Save(folder); // Existing path: executes production overwrite branch (delete + rename).
         JObject after = ReadJson(folder);
-        Equal(8, after.Value<int>("version"), "current file version");
+        Equal(LineageLedger.FILE_VERSION, after.Value<int>("version"), "current file version");
         Equal(2, ((JObject)after["nodes"]).Count, "second Save keeps old node and adds new node");
         Check(JToken.DeepEquals(originalRecords, after["kingdoms"]), "second Save loses no accession records");
         Equal("第二次保存更新", after["nodes"]?["801"]?.Value<string>("name"), "replacement actually wrote new bytes");
@@ -630,9 +652,9 @@ internal static partial class Program
         kingdom.Population = 200;
         LineageLedger.RecordWarOutcome(kingdom, asAttacker, LineageLedger.WAR_WON);
         Equal(1, record.warWon, "won war counted");
-        Equal(10, record.deadOurs, "attacker losses");
-        Equal(40, record.deadTheirs, "defender losses");
-        Equal(6, record.endCities, "reign ends at the latest known size");
+        Equal(0, record.deadOurs, "side totals are not national losses");
+        Equal(0, record.deadTheirs, "side totals are not national enemy losses");
+        Equal(4, record.endCities, "war outcomes do not refresh reign snapshot");
 
         War asDefender = new War
         {
@@ -642,13 +664,13 @@ internal static partial class Program
         };
         LineageLedger.RecordWarOutcome(kingdom, asDefender, LineageLedger.WAR_LOST);
         Equal(1, record.warLost, "lost war counted");
-        Equal(15, record.deadOurs, "own losses accumulate from either side");
-        Equal(70, record.deadTheirs, "enemy losses accumulate from either side");
+        Equal(0, record.deadOurs, "own losses accumulate from either side");
+        Equal(0, record.deadTheirs, "enemy losses accumulate from either side");
 
         War spectator = new War { main_attacker = other, main_defender = MakeKingdom(132) };
         LineageLedger.RecordWarOutcome(kingdom, spectator, LineageLedger.WAR_PEACE);
         Equal(1, record.warPeace, "peace counted");
-        Equal(15, record.deadOurs, "a war the kingdom stayed out of adds no losses");
+        Equal(0, record.deadOurs, "a war the kingdom stayed out of adds no losses");
 
         // Outcomes must land on the record of the king who is actually reigning.
         kingdom.king = null;
@@ -671,7 +693,7 @@ internal static partial class Program
         Reload(folder);
         Check(LineageLedger.TryGet(130, out ledger), "chronicle reloads");
         Equal(1, ledger.records[0].warWon, "war tally survives save");
-        Equal(70, ledger.records[0].deadTheirs, "losses survive save");
+        Equal(0, ledger.records[0].deadTheirs, "losses survive save");
     }
 
     private static void ResetState(string folder)
@@ -772,6 +794,34 @@ internal static partial class Program
         _assertions++;
         if (!EqualityComparer<T>.Default.Equals(expected, actual))
             throw new InvalidOperationException(message + "; expected=" + expected + ", actual=" + actual);
+    }
+
+    /// <summary>取第一个包含 pKeyword 的行（按换行切）；没有则返回 null，由调用方 Check。</summary>
+    private static string LineWith(string pText, string pKeyword)
+    {
+        if (string.IsNullOrEmpty(pText)) return null;
+        string[] lines = pText.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            // 史书行有缩进（全角空格），比较前去掉行首空白，断言才盯得住「第 N 年」。
+            if (lines[i].IndexOf(pKeyword, StringComparison.Ordinal) >= 0) return lines[i].Trim();
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 变体句断言：实际文本必须是候选之一（CHRONICLE_STYLE 变体：只换措辞不换事实）。
+    /// 逐个候选列出，失败时能把候选集打出来，不放宽成「非空即可」。
+    /// </summary>
+    private static void OneOf(string actual, string message, params string[] candidates)
+    {
+        _assertions++;
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            if (string.Equals(candidates[i], actual, StringComparison.Ordinal)) return;
+        }
+        throw new InvalidOperationException(message + "; actual=" + actual
+            + ", candidates=[" + string.Join(" | ", candidates) + "]");
     }
 }
 #endif

@@ -32,17 +32,17 @@ namespace Chinese_Name
             LoadLocales();
             WordLibraryManager.Instance.Reload();
             CN_NameGeneratorLibrary.Instance.Reload();
+            NameStyleRuntime.Initialize();
         }
 
         protected override void OnModLoad()
         {
+            NameModeSettings.Initialize(GetConfig());
             WordLibraryManager.Instance.init();
             CN_NameGeneratorLibrary.Instance.init();
+            NameStyleRuntime.Initialize();
             LoadLocales();
             Chinese_Name.ui.kit.UiFont.Prime();
-            NameModeSettings.Initialize(GetConfig());
-            CN_NameGeneratorLibrary.Instance.ApplyProfile(NameModeSettings.HumanWestern,
-                                                           NameModeSettings.OtherSpeciesAssimilation);
 
             Config.isEditor = true;
 

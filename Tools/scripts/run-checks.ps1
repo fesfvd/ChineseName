@@ -46,8 +46,28 @@ Run-Step "ledger-sim" {
     & (Join-Path $root "scripts\verify-ledger.ps1")
 }
 
+Run-Step "naming-sim" {
+    & dotnet run --project (Join-Path $root "Tools\naming-sim\NamingSim.csproj") -c $Configuration -- --root $root
+}
+
+Run-Step "naming-runtime-sim" {
+    & dotnet run --project (Join-Path $root "Tools\naming-runtime-sim\NamingRuntimeSim.csproj") -c $Configuration -- --root $root
+}
+
 Run-Step "assets" {
     & (Join-Path $PSScriptRoot "validate-assets.ps1")
+}
+
+# Generator-aware realm suffix coverage: every suffix-position word library must be
+# classified in RealmName (strip or keep); full-name institution tails are warnings.
+# Soft when python is absent, like vanilla-contract.
+Run-Step "realm-suffixes" {
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $py) {
+        Write-Host "python not found: realm-suffixes skipped (soft)."
+        return
+    }
+    & $py.Source (Join-Path $PSScriptRoot "check-realm-suffixes.py")
 }
 
 # The authoritative naming gate: simulate the real template/word-library path.
@@ -55,6 +75,17 @@ Run-Step "assets" {
 Run-Step "name-quality" {
     $nameOut = Join-Path $root "_tmp\name_quality"
     & (Join-Path $root "Tools\Test-NameQuality.ps1") -Count 50 -Sample 2 -OutDir $nameOut
+}
+
+# The decompiled source is the only truth for vanilla behaviour: every AccessTools target in Code/
+# must still exist there with the same parameter count. Soft step: skipped when the source tree is absent.
+Run-Step "vanilla-contract" {
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $py) {
+        Write-Host "python not found: vanilla-contract skipped (soft)."
+        return
+    }
+    & $py.Source (Join-Path $PSScriptRoot "vanilla.py") check --soft
 }
 
 # Architecture guard goes last: earlier steps prove it compiles, this proves it is still the same patriarchal engine.

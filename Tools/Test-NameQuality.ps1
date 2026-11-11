@@ -8,7 +8,10 @@
 #   $参数$  从上下文/全局参数填值，缺失则返回空串
 #   #原文#  原样输出（不受任何参数影响）
 # 支持 <id>@写实.txt / <id>@幻想.txt 风格层：存在则优先，缺失回退基础词库。
-# 支持 name_generators 的档位覆盖（default -> W_西幻 / 中式西幻）。
+# 默认产品模式：四族独立选择，使用naming-sim直链生产核心导出的模板和绑定。
+# 显式 -Profile 或 -Style 是旧资源检查模式，不代表产品的四族有效配置。
+#   ... -HumanStyle realistic -ElfStyle sinicized -OrcStyle fantasy -DwarfStyle realistic
+#   ... -Profile W_西幻 -Style 写实  按目录抽查资源（非产品配置）
 # 按规则文件判定质量，输出 Markdown + JSON，违规时退出码为 1。
 #
 # 用法：
@@ -24,6 +27,10 @@ param(
     [ValidateRange(1, 1000)][int]$Sample = 8,
     [ValidateSet('default', 'W_西幻', '中式西幻')][string]$Profile = 'default',
     [ValidateSet('none', '写实', '幻想')][string]$Style = 'none',
+    [ValidateSet('realistic', 'fantasy', 'oriental_fantasy')][string]$HumanStyle = 'realistic',
+    [ValidateSet('realistic', 'fantasy', 'sinicized')][string]$ElfStyle = 'realistic',
+    [ValidateSet('realistic', 'fantasy', 'sinicized')][string]$OrcStyle = 'realistic',
+    [ValidateSet('realistic', 'fantasy', 'sinicized')][string]$DwarfStyle = 'realistic',
     [string]$Generator = '',
     [string]$Rules = '',
     [string]$OutDir = 'Tools/audit',
@@ -33,6 +40,23 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
+$script:productMode = -not ($PSBoundParameters.ContainsKey('Profile') -or $PSBoundParameters.ContainsKey('Style'))
+$script:activeProfile = $null
+$script:effective = $null
+$script:resolutionCounts = @{}
+$script:choice = @{ human = $HumanStyle; elf = $ElfStyle; orc = $OrcStyle; dwarf = $DwarfStyle }
+if ($script:productMode) {
+    $project = Join-Path $root 'Tools/naming-sim/NamingSim.csproj'
+    & dotnet build $project --nologo -v q | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'naming core build failed' }
+    $oldEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+        $raw = & dotnet run --project $project --no-build -- --root $root --effective
+        if ($LASTEXITCODE -ne 0) { throw 'naming catalog resolution failed' }
+    } finally { [Console]::OutputEncoding = $oldEncoding }
+    $script:effective = ($raw -join [Environment]::NewLine) | ConvertFrom-Json
+}
 if (-not $Rules) { $Rules = Join-Path $root 'Tools/name_quality_rules.json' }
 if (-not [IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path $root $OutDir }
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
@@ -75,6 +99,7 @@ function Add-Violation($genId, $tpl, $name, $rule, $level, $detail) {
 
 # ---------------- 词库 ----------------
 $script:libBase = @{}
+$script:libAll = @{}
 $script:libStyle = @{}
 $script:libFileCount = @{}
 $script:libEmpty = @{}
@@ -88,6 +113,7 @@ foreach ($f in $libFiles) {
     if ($m.Success) { $id = $m.Groups['id'].Value; $styleKey = $m.Groups['style'].Value }
     $text = Read-Utf8 $f.FullName
     $lines = $text.Replace([string][char]13, '').Split([char]10)
+    $script:libAll[$name] = $lines
     $seen = @{}
     $localDup = 0
     $emptyCnt = 0
@@ -125,6 +151,24 @@ function Get-Word([string]$id) {
         return ''
     }
     $script:usedLibs[$id] = 1
+    if ($script:productMode -and $script:activeProfile) {
+        $profileBindings = $script:effective.libraryBindings.PSObject.Properties[$script:activeProfile].Value
+        $property = $profileBindings.PSObject.Properties[$id]
+        if ($null -eq $property -or -not $property.Value.Success) {
+            $script:misses[$script:activeProfile + '/' + $id] = 1 + [int]$script:misses[$script:activeProfile + '/' + $id]
+            return ''
+        }
+        $binding = $property.Value
+        $actualId = [string]$binding.ActualId
+        $reason = [string]$binding.FallbackReason
+        $counter = $script:activeProfile + '/' + $id + ' -> ' + $actualId + ' [' + $reason + ']'
+        $script:resolutionCounts[$counter] = 1 + [int]$script:resolutionCounts[$counter]
+        if ($reason -match 'fallback|pending|missing|未|待') { $script:fallbackUsed = $true }
+        $words = $script:libAll[$actualId]
+        if ($null -ne $words -and $words.Count -gt 0) { return $words[$script:rng.Next($words.Count)] }
+        $script:misses[$actualId] = 1 + [int]$script:misses[$actualId]
+        return ''
+    }
     $hitVariant = $false
     if ($Style -ne 'none' -and $script:libStyle.ContainsKey($Style)) {
         $variant = $script:libStyle[$Style]
@@ -393,6 +437,25 @@ function Get-ClanLib([string]$id) {
 function Get-Context([string]$genId, $needed) {
     $p = @{}
     foreach ($k in $needed.Keys) {
+        if ($script:productMode -and $script:activeProfile) {
+            $race = ($script:activeProfile -split '/')[0]
+            $bindings = $script:effective.libraryBindings.PSObject.Properties[$script:activeProfile].Value
+            $homeLibrary = switch ($race) { 'elf' { '精灵城名' } 'orc' { '兽人城名' } 'dwarf' { '矮人城名' } default {
+                if ($script:choice.human -eq 'fantasy') { '人类城名' } else { '夏人城名' }
+            } }
+            if ($k -in @('city', 'founder_home', 'family_home', 'author_city')) { $p[$k] = Get-Word $homeLibrary; continue }
+            if ($k -eq 'locale') { $p[$k] = @{ human = '人族'; elf = '精灵'; orc = '兽人'; dwarf = '矮人' }[$race]; continue }
+            if ($k -in @('race', 'id')) { $p[$k] = $race; continue }
+            if ($k -in @('family_name', 'founder_family_name', 'author_clan')) {
+                $surname = switch ($race) { 'elf' { '精灵姓氏' } 'orc' { '兽人姓氏' } 'dwarf' { '矮人姓氏' } default {
+                    if ($script:choice.human -eq 'fantasy') { '人类姓氏' } else { '百家姓' }
+                } }
+                if ($script:choice[$race] -eq 'sinicized' -and $k -eq 'family_name') { continue }
+                $p[$k] = Get-Word $surname; continue
+            }
+            if ($k -in @('author', 'founder', 'king', 'defender_leader', 'enemy_king')) { $p[$k] = '某人'; continue }
+            if ($k -eq 'culture') { $p[$k] = '某文化'; continue }
+        }
         if ($script:paramProviders.ContainsKey($k)) {
             $p[$k] = & $script:paramProviders[$k] $genId
         } elseif ($k.EndsWith('_short')) {
@@ -453,7 +516,27 @@ function Invoke-Template($tpl, [hashtable]$params) {
     return $sb.ToString()
 }
 
+function Get-ShortWord([string]$logicalId, [int]$length) {
+    $binding = $script:effective.libraryBindings.PSObject.Properties[$script:activeProfile].Value.PSObject.Properties[$logicalId].Value
+    if (-not $binding.Success) { return '' }
+    $words = @($script:libAll[[string]$binding.ActualId] | Where-Object { $_ -match ('^[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}]{' + $length + '}$') })
+    if ($words.Count -eq 0) { return '' }
+    return $words[$script:rng.Next($words.Count)]
+}
+
 function Invoke-Generator($asset, [hashtable]$params) {
+    if ($script:productMode -and $asset.Kind -eq 'person' -and [bool]$script:effective.shortProfiles.PSObject.Properties[$script:activeProfile].Value) {
+        $slots = $asset.Reference.ParameterLibraries
+        $surname = [string]$params['family_name']
+        if (-not $surname) { $surname = Get-ShortWord $slots.surname 1 }
+        $length = if ($surname.Length -eq 1) { $script:rng.Next(1, 3) } else { 1 }
+        $logicalId = if ($length -eq 1) { $slots.given1 } else { $slots.given2 }
+        $given = Get-ShortWord $logicalId $length
+        if (-not $surname -or -not $given) { return '' }
+        $params['family_name'] = $surname
+        $script:lastTpl = '[short-name slots]'
+        return $surname + $given
+    }
     $tpls = $asset.Templates
     if ($tpls.Count -eq 0) { return '' }
     $weights = New-Object double[] $tpls.Count
@@ -462,7 +545,7 @@ function Invoke-Generator($asset, [hashtable]$params) {
     $cur = New-Object double[] $tpls.Count
     [Array]::Copy($weights, $cur, $tpls.Count)
     for ($try = 0; $try -lt 10; $try++) {
-        if ($total -le 0) { break }
+        if ($total -le 0) { [Array]::Copy($weights, $cur, $tpls.Count); $total = ($weights | Measure-Object -Sum).Sum }
         $picked = $null
         $r = $script:rng.NextDouble() * $total
         for ($i = 0; $i -lt $tpls.Count; $i++) {
@@ -568,6 +651,43 @@ foreach ($dir in $dirs) {
     }
 }
 
+if ($script:productMode) {
+    $effectiveAssets = [ordered]@{}
+    foreach ($entry in $assets.GetEnumerator()) {
+        if ($entry.Key -notmatch '^(human|elf|orc|dwarf)_' -and $entry.Key -ne 'family_name' -and $entry.Key -notlike 'book_name_*') {
+            $entry.Value | Add-Member NoteProperty ProfileKey $null -Force
+            $effectiveAssets[$entry.Key] = $entry.Value
+        }
+    }
+    foreach ($race in @('human', 'elf', 'orc', 'dwarf')) {
+        $profileKey = $race + '/' + $script:choice[$race]
+        $objects = $script:effective.profiles.PSObject.Properties[$profileKey].Value
+        foreach ($object in $objects.PSObject.Properties) {
+            $resolved = $object.Value
+            if (-not $resolved.resolution.Success) { Add-Issue 'error' $profileKey ('Unresolved generator ' + $object.Name); continue }
+            $id = [string]$resolved.resolution.ActualId
+            if ($object.Name -eq 'family') { $id = $race + '_family' }
+            if ($object.Name -like 'book:book_name_*') { $id = $race + '_' + $id }
+            if ($effectiveAssets.Contains($id)) { continue }
+            $tpls = New-Object 'System.Collections.Generic.List[object]'
+            $need = @{}
+            foreach ($template in $resolved.templates) {
+                $parsed = ConvertTo-Atoms ([string]$template.Format)
+                foreach ($key in $parsed.Needed.Keys) { $need[$key] = 1 }
+                $tpls.Add([pscustomobject]@{ Format = [string]$template.Format; Weight = [double]$template.Weight; Atoms = $parsed.Atoms; Before = $parsed.Before })
+            }
+            $def = $null
+            if ($resolved.defaultTemplate) {
+                $parsed = ConvertTo-Atoms ([string]$resolved.defaultTemplate.Format)
+                foreach ($key in $parsed.Needed.Keys) { $need[$key] = 1 }
+                $def = [pscustomobject]@{ Format = [string]$resolved.defaultTemplate.Format; Weight = 1.0; Atoms = $parsed.Atoms; Before = $parsed.Before }
+            }
+            $effectiveAssets[$id] = [pscustomobject]@{ Id = $id; Source = $resolved.resolution.ActualProfile; Templates = $tpls; Default = $def; Needed = $need; ProfileKey = $profileKey; Kind = $object.Name; Reference = $resolved.resolution.Generator }
+        }
+    }
+    $assets = $effectiveAssets
+}
+
 $only = @()
 if ($Generator) { $only = @($Generator -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $targets = New-Object 'System.Collections.Generic.List[object]'
@@ -587,6 +707,8 @@ $samples = New-Object 'System.Collections.Generic.List[object]'
 $totalNames = 0; $totalEmpty = 0
 
 foreach ($asset in $targets) {
+    $script:activeProfile = $asset.ProfileKey
+    if ($script:productMode) { $Style = if ($script:activeProfile -like '*/realistic') { '写实' } else { 'none' } }
     $uniq = @{}
     $empty = 0
     $lenSum = 0; $lenMax = 0; $errs = 0; $warns = 0
@@ -652,6 +774,7 @@ $staticWarn = @($script:issues | Where-Object { $_.Level -eq 'warn' }).Count
 # ---------------- 报告 ----------------
 $stamp = ('{0:yyyyMMdd-HHmmss}' -f (Get-Date))
 $tag = $Profile + '_' + $Style
+if ($script:productMode) { $tag = 'product_' + $HumanStyle + '_' + $ElfStyle + '_' + $OrcStyle + '_' + $DwarfStyle }
 $mdPath = Join-Path $OutDir ('name_quality_' + $tag + '.md')
 $jsonPath = Join-Path $OutDir ('name_quality_' + $tag + '.json')
 $csvPath = Join-Path $OutDir ('name_samples_' + $tag + '.csv')
@@ -746,6 +869,7 @@ if ($Style -ne 'none') {
 
 $summary = [pscustomobject]@{
     profile = $Profile; style = $Style; count = $Count; sample = $Sample; seed = $Seed
+    productMode = $script:productMode; choices = $script:choice; resolutions = $script:resolutionCounts
     generators = $targets.Count; names = $totalNames; empty = $totalEmpty
     errors = $errTotal; warnings = $warnTotal; static_errors = $staticErr; static_warnings = $staticWarn
     missing_libs = $missingLibs

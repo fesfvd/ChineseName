@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.constants;
 using Chinese_Name.lineage;
 
 namespace SuccessionSim
@@ -12,6 +13,7 @@ namespace SuccessionSim
     {
         private static void RunSuccessionKernel()
         {
+            RunRebellionPlanner();
             Kernel_嫡次子压庶长子();
             Kernel_幼主压成年堂兄();
             Kernel_承重孙压次房成年孙();
@@ -23,20 +25,24 @@ namespace SuccessionSim
             Kernel_一生一次即位();
             Kernel_前任本人不入选();
             Kernel_血亲存在时不掷群雄();
-            Kernel_无血亲命中群雄();
-            Kernel_掷骰边界不命中();
-            Kernel_读档不掷();
-            Kernel_城数不足不裂();
-            Kernel_无城主不裂();
+            Kernel_忠诚规划接管();
             Kernel_领主按城数再按id();
             Kernel_择贤公式与平票();
+            Kernel_无城主才择贤();
+            Kernel_掌城者全不合格不择贤();
             Kernel_无人可立进Pending();
+            Kernel_平权女领主不得改朝();
+            Kernel_平权女贤才不得择贤();
+            Kernel_平权男领主仍可改朝();
+            Kernel_母系女领主不得改朝();
             Kernel_法统迁移();
             Kernel_宗祧不认兄终弟及();
             Kernel_宗祧下一辈同线宗亲();
             Kernel_宗祧女性只摄理();
             Kernel_宗祧直系优先于侄();
             Kernel_宗祧无摄理则空悬();
+            Kernel_平权法度女性为合法宗子();
+            Kernel_平权法度女性直系压旁支男();
         }
 
         private static void Kernel_嫡次子压庶长子()
@@ -169,84 +175,28 @@ namespace SuccessionSim
         private static void Kernel_血亲存在时不掷群雄()
         {
             KingdomSuccessionRequest request = Request(1L);
-            request.CityCount = 5;
-            request.NonCapitalCitiesWithLeader = 3;
-            request.SchismRoll = 0.01f;
             request.Candidates = new List<KingdomCandidate> { King(80L, Child(1L, 80L), 1, 1, true) };
 
             KingdomDecision decision = SuccessionKernel.SelectKing(request);
             Expect("内核·血亲不掷群雄", (long)decision.Outcome, (long)KingdomOutcome.Heir);
         }
 
-        private static void Kernel_无血亲命中群雄()
+        private static void Kernel_忠诚规划接管()
         {
-            KingdomSuccessionRequest request = Request(1L);
-            request.CityCount = 5;
-            request.NonCapitalCitiesWithLeader = 3;
-            request.SchismRoll = 0.1f;
-            request.Lords = new List<LordCandidate> { Lord(90L, 3) };
-
-            KingdomDecision decision = SuccessionKernel.SelectKing(request);
-            Expect("内核·无血亲掷中群雄", (long)decision.Outcome, (long)KingdomOutcome.Schism);
-            Check("内核·群雄不立君", !decision.HasKing);
-            Check("内核·群雄不消耗即位", !decision.ConsumesReign);
-        }
-
-        private static void Kernel_掷骰边界不命中()
-        {
-            KingdomSuccessionRequest request = Request(1L);
-            request.CityCount = 5;
-            request.NonCapitalCitiesWithLeader = 3;
-            request.SchismRoll = 0.25f;
-            request.SchismChance = 0.25f;
-            request.Lords = new List<LordCandidate> { Lord(91L, 4) };
-
-            Expect("内核·roll 等于概率不命中", (long)SuccessionKernel.SelectKing(request).Outcome,
-                (long)KingdomOutcome.LordReform);
-        }
-
-        private static void Kernel_读档不掷()
-        {
-            KingdomSuccessionRequest request = Request(1L);
-            request.CityCount = 5;
-            request.NonCapitalCitiesWithLeader = 3;
-            request.FromLoad = true;
-            request.SchismRoll = 0f;
-            request.Lords = new List<LordCandidate> { Lord(92L, 2) };
-
-            Expect("内核·读档不掷群雄", (long)SuccessionKernel.SelectKing(request).Outcome,
-                (long)KingdomOutcome.LordReform);
-        }
-
-        private static void Kernel_城数不足不裂()
-        {
-            KingdomSuccessionRequest request = Request(1L);
-            request.CityCount = 1;
-            request.NonCapitalCitiesWithLeader = 0;
-            request.SchismRoll = 0f;
-            request.Lords = new List<LordCandidate> { Lord(93L, 1) };
-
-            Expect("内核·单城不裂", (long)SuccessionKernel.SelectKing(request).Outcome,
-                (long)KingdomOutcome.LordReform);
-        }
-
-        private static void Kernel_无城主不裂()
-        {
-            KingdomSuccessionRequest request = Request(1L);
-            request.CityCount = 4;
-            request.NonCapitalCitiesWithLeader = 0;
-            request.SchismRoll = 0f;
-            request.Lords = new List<LordCandidate> { Lord(94L, 2) };
-
-            Expect("内核·非首都无城主不裂", (long)SuccessionKernel.SelectKing(request).Outcome,
-                (long)KingdomOutcome.LordReform);
+            var request = Request(1);
+            request.RebellionCities = new[] { RCity(2, -1, true, 20) };
+            request.RebellionCheckAllowed = true;
+            Expect("无血亲负忠诚争立", (long)SuccessionKernel.SelectKing(request).Outcome, (long)KingdomOutcome.Schism);
+            request.Candidates = new[] { King(80, Child(1, 80), 1, 1, true) };
+            Expect("血亲免争立", (long)SuccessionKernel.SelectKing(request).Outcome, (long)KingdomOutcome.Heir);
+            request.Candidates = null; request.RebellionCheckAllowed = false;
+            request.Lords = new[] { Lord(95, 1) };
+            Expect("已消费门继续领主", (long)SuccessionKernel.SelectKing(request).Outcome, (long)KingdomOutcome.LordReform);
         }
 
         private static void Kernel_领主按城数再按id()
         {
             KingdomSuccessionRequest request = Request(1L);
-            request.CityCount = 6;
-            request.NonCapitalCitiesWithLeader = 0;
             request.Lords = new List<LordCandidate>
             {
                 Lord(95L, 2), Lord(96L, 5), Lord(94L, 5)
@@ -264,8 +214,6 @@ namespace SuccessionSim
             Expect("内核·四维公式", SuccessionKernel.SageScore(sample), 1000L);
 
             KingdomSuccessionRequest request = Request(1L);
-            request.CityCount = 3;
-            request.NonCapitalCitiesWithLeader = 0;
             request.Sages = new List<SageCandidate>
             {
                 Sage(101L, 10, 10, 10, 10, 40),
@@ -280,14 +228,81 @@ namespace SuccessionSim
         private static void Kernel_无人可立进Pending()
         {
             KingdomSuccessionRequest request = Request(1L);
-            request.CityCount = 3;
-            request.NonCapitalCitiesWithLeader = 0;
             request.Lords = new List<LordCandidate> { Lord(110L, 2, true) };
             request.Sages = new List<SageCandidate> { Sage(111L, 5, 5, 5, 5, 30, true) };
 
             KingdomDecision decision = SuccessionKernel.SelectKing(request);
             Expect("内核·无合格男性进 Pending", (long)decision.Outcome, (long)KingdomOutcome.Pending);
             Check("内核·Pending 不立君", !decision.HasKing);
+        }
+
+        // 改朝即立新朝太祖；女性可继承既有法统，但任何法度下都不得为太祖（宪法 11.21）。
+        private static void Kernel_平权女领主不得改朝()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.Gender = GenderLaw.Equal;
+            request.Lords = new List<LordCandidate> { Lord(112L, 2, true) };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·平权女领主不改朝", (long)decision.Outcome, (long)KingdomOutcome.Pending);
+            Check("内核·平权女领主不立太祖", !decision.HasKing);
+        }
+
+        private static void Kernel_平权女贤才不得择贤()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.Gender = GenderLaw.Equal;
+            request.Sages = new List<SageCandidate> { Sage(113L, 10, 10, 10, 10, 40, true) };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·平权女贤才不改朝", (long)decision.Outcome, (long)KingdomOutcome.Pending);
+            Check("内核·平权女贤才不立太祖", !decision.HasKing);
+        }
+
+        private static void Kernel_平权男领主仍可改朝()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.Gender = GenderLaw.Equal;
+            request.Lords = new List<LordCandidate> { Lord(114L, 2) };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·平权男领主仍改朝", (long)decision.Outcome, (long)KingdomOutcome.LordReform);
+            Expect("内核·平权男领主为太祖", decision.FounderId, 114L);
+        }
+
+        private static void Kernel_母系女领主不得改朝()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.Gender = GenderLaw.FemaleOnly;
+            request.Lords = new List<LordCandidate> { Lord(115L, 2, true) };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·母系女领主不改朝", (long)decision.Outcome, (long)KingdomOutcome.Pending);
+            Check("内核·母系女领主不立太祖", !decision.HasKing);
+        }
+
+        private static void Kernel_无城主才择贤()
+        {
+            KingdomSuccessionRequest request = Request(1L);
+            request.Lords = new List<LordCandidate>();
+            request.Sages = new List<SageCandidate> { Sage(132L, 10, 10, 10, 10, 40) };
+
+            Expect("内核·无城主才择贤", (long)SuccessionKernel.SelectKing(request).Outcome,
+                (long)KingdomOutcome.SageReform);
+        }
+
+        private static void Kernel_掌城者全不合格不择贤()
+        {
+            LordCandidate reigned = Lord(130L, 2);
+            reigned.Reigned = true;
+
+            KingdomSuccessionRequest request = Request(1L);
+            request.Lords = new List<LordCandidate> { reigned };
+            request.Sages = new List<SageCandidate> { Sage(131L, 10, 10, 10, 10, 40) };
+
+            KingdomDecision decision = SuccessionKernel.SelectKing(request);
+            Expect("内核·有城主不择贤", (long)decision.Outcome, (long)KingdomOutcome.Pending);
+            Check("内核·有城主不择贤不立君", !decision.HasKing);
         }
 
         private static void Kernel_法统迁移()
@@ -350,6 +365,41 @@ namespace SuccessionSim
             Expect("内核·摄理人选", decision.ActingId, 141L);
         }
 
+        private static void Kernel_平权法度女性为合法宗子()
+        {
+            // 精灵平权（Equal）：女性直系是合法宗子，不再记摄理。D81 起实现如此，
+            // 但此前只有王位的平权用例，宗祧侧无回归保护（v1.12 补）。
+            ChiefRequest request = ChiefRequestOf(1L);
+            request.Gender = GenderLaw.Equal;
+            request.Descent = DescentLaw.Bilateral;
+            request.Candidates = new List<ChiefCandidate>
+            {
+                Chief(180L, Child(1L, 180L), 1, 1, true, true)
+            };
+            request.ActingCandidates = new List<long> { 181L };
+
+            ChiefDecision decision = SuccessionKernel.SelectChief(request);
+            Expect("内核·平权法度女性为合法宗子", (long)decision.Outcome, (long)ChiefOutcome.Chief);
+            Expect("内核·平权女性宗子人选", decision.ChiefId, 180L);
+        }
+
+        private static void Kernel_平权法度女性直系压旁支男()
+        {
+            // 平权只改资格，不改档位：女性嫡子（1 档）仍先于男侄（4 档）。
+            ChiefRequest request = ChiefRequestOf(1L);
+            request.Gender = GenderLaw.Equal;
+            request.Descent = DescentLaw.Bilateral;
+            request.Candidates = new List<ChiefCandidate>
+            {
+                Chief(182L, Child(1L, 182L), 1, 1, true, true),
+                Chief(183L, Nephew(1L, 2L, 130L, 183L), 2, 1, true, false)
+            };
+
+            ChiefDecision decision = SuccessionKernel.SelectChief(request);
+            Expect("内核·平权女性直系压旁支男", decision.ChiefId, 182L);
+            Expect("内核·平权女性宗子档位", decision.Tier, SuccessionKernel.ChiefTierPrimaryChild);
+        }
+
         private static void Kernel_宗祧直系优先于侄()
         {
             ChiefRequest request = ChiefRequestOf(1L);
@@ -387,7 +437,6 @@ namespace SuccessionSim
             request.Lords = new List<LordCandidate>();
             request.Sages = new List<SageCandidate>();
             request.ReignedIds = new List<long>();
-            request.SchismRoll = 1f;
             return request;
         }
 
@@ -453,7 +502,8 @@ namespace SuccessionSim
         {
             LordCandidate lord = new LordCandidate();
             lord.Id = pId;
-            lord.CityCount = pCities;
+            lord.CityId = pId;
+            lord.Warriors = pCities;
             lord.Adult = true;
             lord.Alive = true;
             lord.Female = pFemale;

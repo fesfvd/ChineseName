@@ -92,6 +92,8 @@ $pureFiles = @(
     'Code\Lineage\SuccessionKernel.cs',
     'Code\Lineage\SuccessionBoundary.cs',
     'Code\Lineage\GenealogyRepository.cs',
+    'Code\Lineage\GenealogyPathFacts.cs',
+    'Code\Utils\DeathClassification.cs',
     'Code\Lineage\LineageCulturePolicy.cs',
     'Code\Lineage\LineageExtinctionSearch.cs',
     'Code\Lineage\ClanBranchPlanner.cs'
@@ -139,7 +141,37 @@ foreach ($file in $codeFiles) {
 }
 
 # ---------------------------------------------------------------------------
-# 6b Every DataS key used in code is declared in DataS.cs.
+# 6b Country history is written by collection hooks only. UI and debug/report
+#    layers are read-only consumers; a write from them would fork the facts.
+# ---------------------------------------------------------------------------
+$countryWrite = @('LineageLedger\.(ObserveCountry|RecordCountry)')
+$uiDir = Join-Path $ModRoot 'Code\UI'
+if (Test-Path -LiteralPath $uiDir) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $uiDir -Filter '*.cs' -File -Recurse)) {
+        Test-Tokens $file.FullName $countryWrite 'country history write from UI'
+    }
+}
+$debugDir = Join-Path $ModRoot 'Code\Debug'
+if (Test-Path -LiteralPath $debugDir) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $debugDir -Filter '*.cs' -File -Recurse)) {
+        if ($file.Name -eq 'LineageLedger.cs') { continue }
+        Test-Tokens $file.FullName $countryWrite 'country history write from debug layer'
+    }
+}
+
+# Report builders must not acquire a writable ledger or trigger migration.
+$reportFiles = @('DynastyEpochs.cs', 'CountryHistoryReport.cs', 'LineageReport.cs', 'ChronicleExport.cs', 'ExportTables.cs')
+$reportWrites = @('LineageLedger\.(Get|EnsureDynasties|RecordBirthEvidence|EndReign|FreezeDeath|FreezeHistoricalDeath|RecordWarStart|RecordWarEnd|RecordWarOutcome|RecordWarDeparture|RecordWarParticipation|RecordWarClosed)\s*\(')
+foreach ($name in $reportFiles) {
+    $path = Join-Path $debugDir $name
+    if (Test-Path -LiteralPath $path) { Test-Tokens $path $reportWrites 'ledger write from report' }
+}
+foreach ($file in @(Get-ChildItem -LiteralPath $uiDir -Filter '*.cs' -File -Recurse)) {
+    Test-Tokens $file.FullName $reportWrites 'history write from UI'
+}
+
+# ---------------------------------------------------------------------------
+# 6c Every DataS key used in code is declared in DataS.cs.
 # ---------------------------------------------------------------------------
 $dataSPath = Join-Path $ModRoot 'Code\Constants\DataS.cs'
 if (-not (Test-Path -LiteralPath $dataSPath)) {

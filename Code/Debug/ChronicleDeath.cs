@@ -48,7 +48,7 @@ internal static class ChronicleDeath
     internal static void Begin(Kingdom pKingdom, Actor pActor, DeathFact pFact)
     {
         End();
-        if (pActor == null || pActor.data == null) return;
+        if (!LineageLedger.WorldReady || pActor == null || pActor.data == null || pActor.isAlive()) return;
 
         _active = true;
         _actorId = pActor.data.id;

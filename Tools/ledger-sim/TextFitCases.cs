@@ -24,6 +24,14 @@ internal static partial class Program
             TextFitTruncates);
         yield return ("Text fit measures CJK and ASCII differently",
             TextFitEstimates);
+        yield return ("Text fit measures a supplementary character once",
+            TextFitEstimatesSurrogatePair);
+        yield return ("Text fit retains a complete surrogate pair at the truncation boundary",
+            TextFitKeepsSurrogatePair);
+        yield return ("Text fit removes a complete surrogate pair when it cannot fit",
+            TextFitRemovesSurrogatePair);
+        yield return ("Text fit keeps the first supplementary character in a narrow column",
+            TextFitKeepsFirstSurrogatePair);
     }
 
     private static void TextFitKeepsFull(string folder)
@@ -53,6 +61,39 @@ internal static partial class Program
             "an over-wide line ends with an ellipsis");
         Check(fitted.Length < full.Length, "an over-wide line really loses characters");
         Check(UiTextFit.Estimate(fitted, 9f) <= 60f, "the truncated line fits the column");
+    }
+
+    private static void TextFitEstimatesSurrogatePair(string folder)
+    {
+        Equal(9f, UiTextFit.Estimate("𠀀", 9f),
+            "a supplementary CJK character is one font size wide");
+        Equal(45f, UiTextFit.Estimate("甲乙𠀀丙丁", 9f),
+            "a valid pair contributes once in mixed CJK text");
+        Check(Math.Abs(UiTextFit.Estimate("A𠀀B", 9f) - 18.9f) < 0.01f,
+            "ASCII width is unchanged beside a supplementary character");
+        Equal("甲𠀀乙", UiTextFit.Fit("甲𠀀乙", null, 27f, 9f),
+            "a full line that fits exactly needs no ellipsis");
+    }
+
+    private static void TextFitKeepsSurrogatePair(string folder)
+    {
+        string fitted = UiTextFit.Fit("甲乙𠀀丙丁", null, 40f, 9f);
+        Equal("甲乙𠀀…", fitted,
+            "truncation retains the whole pair that fits before the ellipsis");
+        Check(UiTextFit.Estimate(fitted, 9f) <= 40f,
+            "the retained supplementary character fits within the column");
+    }
+
+    private static void TextFitRemovesSurrogatePair(string folder)
+    {
+        Equal("甲乙…", UiTextFit.Fit("甲乙𠀀丙丁", null, 27f, 9f),
+            "the whole pair is removed when the ellipsis leaves no room for it");
+    }
+
+    private static void TextFitKeepsFirstSurrogatePair(string folder)
+    {
+        Equal("𠀀…", UiTextFit.Fit("𠀀甲乙", null, 1f, 9f),
+            "the existing minimum-one-character rule keeps a whole supplementary character");
     }
 
     private static void TextFitEstimates(string folder)

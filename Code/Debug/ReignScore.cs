@@ -15,6 +15,7 @@ internal struct ReignMetrics
 {
     public bool known;
     public int years;
+    public float merit;        // 与 ReignVerdict.merit 同值，供个人证据门引用
     public float realm;        // 疆域：相对即位时的增减，饱和到 ±1
     public float people;       // 户口：同上
     public float war;          // 战功：胜 - 1.25×败，按战事总数归一
@@ -23,6 +24,39 @@ internal struct ReignMetrics
     public float legitimacy;   // 继统：首任 / 直系高，旁支低，改朝为负
     public float tenure;       // 在位：25 年封顶
     public float disaster;     // 天灾：无战而户口大减
+
+    // ── 事件层（v14）：从 ReignRecord.events 的 tag 一次统计 ──
+    public float unrest;       // 内乱严重度，已按在位年衰减
+    public float calamity;     // 灾异严重度，已按在位年衰减
+    public float building;     // 营建密度
+    public float diplomacy;    // 外交密度
+    public float letters;      // 文教：著书 + 创制 + 改俗
+    public float benevolence;  // 仁政：慈惠仪轨 + 温和特质
+    public float atrocity;     // 暴行：破坏仪轨 + 恶行
+    public float excess;       // 奢靡：贪财/好内 + 户口下降
+    public float deceit;       // 诈伪：绝盟 + 诡诈特质
+    public float chaos;        // 昏乱：疯狂/猜忌 + 内乱
+
+    // ── 个人层（v14）：死亡时快照 ──
+    public int ageAtDeath;
+    public int ageAtAccession;
+    public bool ageKnown;
+    public bool minor;         // 死时 <20
+    public bool child;         // 即位 <=12
+    public bool countryEnded;  // 本任终国/终朝
+    public int personalKills;
+    public int personalLoot;
+    public int traitMask;
+    public int books;
+    public int cultureChanges;
+    public int destructiveRites;
+    public int mercifulRites;
+    public int brokenAlliances;
+    public int ascensions;
+    public int revolts;
+    public int disasters;
+    public int famines;
+    public int plagues;
 }
 
 /// <summary>一次定谥的中间结果，留着给本纪与测试核对。</summary>
@@ -35,6 +69,8 @@ internal sealed class ReignVerdict
     public string trait;       // 最突出的一项事功，用于判据文案
     public string phrase;      // 命中的谥法解
     public string source;      // 双谥的出处（「秦昭襄王」这种），单谥为空
+    public string forcedWord;  // 个人证据门直接命中的恶谥；空则走正常选字
+    public string evidence;    // forcedWord 的证据链，随判据一起落盘
 }
 
 /// <summary>
@@ -59,6 +95,9 @@ internal static class ReignScore
     internal const int FamilyCivil = 2;
     internal const int FamilySteady = 3;
     internal const int FamilyDark = 4;
+    internal const int FamilyMourning = 5;   // 殇/伤/哀/悼/怀/愍/冲：年龄与遭难
+    internal const int FamilyDisorder = 6;  // 灵/荒：内乱
+    internal const int FamilyCalamity = 7;  // 糠：饥荒
 
     /// <summary>
     /// 单谥字。Source 只在本轮补典的字上非空（《逸周书·谥法解》之外的可考注疏）；
@@ -175,7 +214,7 @@ internal static class ReignScore
         W("绍", Middle, "疏远继位曰绍", 0f, 0.1f, 0f, 0f, 0.2f, 0.1f, 0.1f, 0.2f),
         W("湣", Middle, "在国逢难曰湣；使民悲伤曰湣", 0f, 0.2f, 0f, 0f, 0.2f, 0.3f, 0.1f, 0.3f),
         W("声", Middle, "不生其国曰声", 0f, 0.1f, 0f, 0f, 0.2f, 0.1f, 0.1f, 0.2f),
-        W("靖", Middle, "宽乐令终曰靖；柔德安众曰靖", 0.1f, 0.3f, 0f, 0f, 0.2f, 0.1f, 0.2f, 0f),
+        // 靖只保留上谥（柔德安众曰靖）；中谥重复条删除，避免同字两档、判据取错。
         // 「民无能名曰神」：无善可称，亦无可指之恶，依《谥法解》列中谥。
         // 神只作单字——它进不了 SteadySuffixes，PrefixesFor 不配「孝」，免得造出「孝神」。
         A("神", Middle, FamilyCivil, "民无能名曰神", "《逸周书·谥法解》「民无能名曰神」", 0.1f, 0.2f, 0f, 0f, 0.2f, 0.2f, 0.2f, 0f),
@@ -199,15 +238,16 @@ internal static class ReignScore
         W("携", Lower, "息政外交曰携", 0f, 0f, -0.1f, -0.2f, 0f, -0.4f, 0f, 0.4f),
         // 本轮补典：灵、伤并见《逸周书·谥法解》。灵是史书常见恶谥（晋灵公、汉灵帝），
         // 旧表反缺；伤取「未家短折」，与殇、哀同列下谥，下谥不派生，只作单字。
-        A("灵", Lower, FamilyDark, "乱而不损曰灵；好祭鬼怪曰灵", "《逸周书·谥法解》「乱而不损曰灵」", 0f, -0.1f, -0.1f, -0.2f, 0f, -0.3f, 0f, 0.5f),
-        A("伤", Lower, FamilyDark, "未家短折曰伤", "《逸周书·谥法解》「未家短折曰伤」", 0f, 0f, 0f, 0f, 0f, -0.2f, 0f, 0.6f),
+        A("灵", Lower, FamilyDisorder, "乱而不损曰灵；好祭鬼怪曰灵", "《逸周书·谥法解》「乱而不损曰灵」", 0f, -0.1f, -0.1f, -0.2f, 0f, -0.3f, 0f, 0.5f),
+        A("伤", Lower, FamilyMourning, "未家短折曰伤", "《逸周书·谥法解》「未家短折曰伤」", 0f, 0f, 0f, 0f, 0f, -0.2f, 0f, 0.6f),
     };
 
     // 双谥全部有典：战国诸侯王与两汉帝王。Text 是连读，Source 是出处，判据里一并写出。
     private static readonly PosthumousPair[] Pairs =
     {
         // ── 上谥 · 武功 ───────────────────────────────────────────────
-        P("武灵", "赵武灵王", Upper, FamilyMartial, "辟土服远曰桓；刚强直理曰武", 0.8f, 0.1f, 1f, 0.4f, 0f, 0.2f, 0.2f, 0f),
+        // 赵武灵王是美恶合谥：武 + 灵；灵取「乱而不损」，不是桓。
+        P("武灵", "赵武灵王", Middle, FamilyMartial, "刚强直理曰武；乱而不损曰灵", 0.8f, 0.1f, 1f, 0.4f, 0f, 0.2f, 0.2f, 0f),
         P("昭襄", "秦昭襄王", Upper, FamilyMartial, "辟地有德曰襄；昭德有劳曰昭", 1.1f, 0.2f, 0.7f, 0.3f, 0f, 0.2f, 0.1f, 0f),
         P("庄襄", "秦庄襄王", Upper, FamilyMartial, "辟地有德曰襄；兵甲亟作曰庄", 0.9f, 0.2f, 0.8f, 0.3f, 0.1f, 0.3f, 0.1f, 0f),
         P("威烈", "周威烈王", Upper, FamilyMartial, "有功安民曰烈；猛以刚果曰威", 0.5f, 0.2f, 1f, 0.4f, 0f, 0.3f, 0.1f, 0f),
@@ -225,7 +265,7 @@ internal static class ReignScore
         P("孝元", "汉元帝", Upper, FamilyCivil, "能思辩众曰元；慈惠爱亲曰孝", 0.1f, 0.6f, 0.1f, 0f, 0.5f, 0.6f, 0.3f, 0f),
         P("桓惠", "韩桓惠王", Upper, FamilyCivil, "辟土服远曰桓；柔质慈民曰惠", 0.5f, 0.5f, 0.3f, 0.2f, 0.3f, 0.4f, 0.2f, 0f),
         P("安釐", "魏安釐王", Upper, FamilyCivil, "好和不争曰安；质渊受谏曰釐", 0.1f, 0.6f, 0f, 0f, 0.6f, 0.5f, 0.3f, 0f),
-        P("景湣", "魏景湣王", Upper, FamilyCivil, "布义行刚曰景；在国逢难曰湣", 0.2f, 0.6f, 0.1f, 0.1f, 0.4f, 0.5f, 0.3f, 0.1f),
+        P("景湣", "魏景湣王", Middle, FamilyCivil, "布义行刚曰景；在国逢难曰湣", 0.2f, 0.6f, 0.1f, 0.1f, 0.4f, 0.5f, 0.3f, 0.1f),
 
         // ── 上谥 · 守成 ───────────────────────────────────────────────
         P("孝景", "汉景帝", Upper, FamilySteady, "布义行刚曰景；慈惠爱亲曰孝", 0.1f, 0.6f, 0.1f, 0f, 0.5f, 0.5f, 0.3f, 0f),
@@ -359,6 +399,19 @@ internal static class ReignScore
         return pIndex >= 0 && pIndex < Pairs.Length ? Pairs[pIndex].Source : string.Empty;
     }
 
+    /// <summary>按双谥文字取判据/档位；用例核对「武灵」不能写成「桓」、「景湣」不能列上谥。</summary>
+    internal static string PairPhrase(string pText)
+    {
+        for (int i = 0; i < Pairs.Length; i++) if (Pairs[i].Text == pText) return Pairs[i].Phrase;
+        return string.Empty;
+    }
+
+    internal static int PairGrade(string pText)
+    {
+        for (int i = 0; i < Pairs.Length; i++) if (Pairs[i].Text == pText) return Pairs[i].Grade;
+        return -1;
+    }
+
     internal static int UpperCount { get { return Count(Upper); } }
     internal static int MiddleCount { get { return Count(Middle); } }
     internal static int LowerCount { get { return Count(Lower); } }
@@ -420,8 +473,8 @@ internal static class ReignScore
         {
             case "光武": return m.legitimacy <= 0.2f;                                  // 中兴复国
             case "昭襄": return m.realm >= 0.4f && m.war >= 0.3f;                      // 辟地兼战功
-            case "孝武": return m.realm >= 0.4f && m.war >= 0.3f;
-            case "武灵": return m.war >= 0.4f;
+            case "孝武": return m.realm >= 0.4f && m.war >= 0.6f;
+            case "武灵": return m.war >= 0.4f && m.unrest >= 0.3f;
             case "威烈": return m.war >= 0.4f;
             case "昭烈": return m.war >= 0.3f;
             case "庄襄": return m.realm >= 0.4f;
@@ -484,12 +537,18 @@ internal static class ReignScore
                 return FamilyMartial;
             case "静": case "安": case "定": case "靖": case "简": case "夷":
             case "靓": case "声":
-            case "平": case "质": case "和": case "冲": case "怀": case "悼": case "哀":
-            case "隐": case "愍": case "湣": case "顷": case "僖": case "愿": case "绍":
+            case "平": case "质": case "和":
+            case "隐": case "湣": case "顷": case "僖": case "愿": case "绍":
                 return FamilySteady;
-            case "殇": case "厉": case "幽": case "炀": case "荒": case "缪":
+            case "殇": case "伤": case "冲": case "怀": case "悼": case "哀": case "愍":
+                return FamilyMourning;
+            case "灵": case "荒":
+                return FamilyDisorder;
+            case "糠":
+                return FamilyCalamity;
+            case "厉": case "幽": case "炀": case "缪":
             case "刺": case "躁": case "戾": case "丑": case "夸": case "易":
-            case "抗": case "糠": case "丁": case "携":
+            case "抗": case "丁": case "携":
                 return FamilyDark;
             default:
                 return FamilyCivil;
@@ -507,10 +566,11 @@ internal static class ReignScore
         verdict.phrase = string.Empty;
         verdict.trait = string.Empty;
         verdict.source = string.Empty;
+        verdict.forcedWord = string.Empty;
+        verdict.evidence = string.Empty;
 
         ReignMetrics m = new ReignMetrics();
-        int years = pEndYear - pRecord.year;
-        if (years < 0) years = 0;
+        int years = pRecord.Duration(pEndYear);
         m.years = years;
         m.tenure = Clamp(years / 25f, 0f, 1f);
 
@@ -520,9 +580,7 @@ internal static class ReignScore
         int popDelta = pRecord.endPopulation - pRecord.reignPopulation;
         m.people = Clamp(popDelta / Math.Max(50f, pRecord.reignPopulation), -1f, 1f);
 
-        // 「战」是净胜率（胜 1、败 -1.25），和局只说明打过、不折算胜绩：守成之君不能靠
-        // 「只余和议」抬成武功族（见 TitlingCases「户口腰斩、只余和议也是下谥」）。
-        // 参战本身记在「和」与「凡战 N 役」里，战功归因见 D114。
+        // 「战」是净胜率（胜 1、败 -1.25），和局只说明打过、不折算胜绩。
         int wars = pRecord.warWon + pRecord.warLost + pRecord.warPeace;
         m.war = wars > 0
             ? Clamp((pRecord.warWon - 1.25f * pRecord.warLost) / wars, -1f, 1f)
@@ -537,18 +595,18 @@ internal static class ReignScore
             ? Clamp((float)pRecord.warPeace / wars, 0f, 1f)
             : (years >= 5 ? 0.5f : 0f);
 
+        // 法统只取正分：得位不正是不利条件，不是「失德」；不再由它直接判恶谥。
         float legitimacy;
-        if (pRecord.dynastyGeneration <= 1 && !pRecord.restored) legitimacy = 0.9f;
+        if (pRecord.dynastyGeneration <= 1 && !pRecord.restored) legitimacy = 1.0f;
         else
         {
-            // 账本把亲等存成 int，读回来再转一次；坏值走 default，不当成任何一种继统。
             switch ((KinDegree)pRecord.degree)
             {
                 case KinDegree.Direct: legitimacy = 0.8f; break;
                 case KinDegree.Sibling: legitimacy = 0.5f; break;
-                case KinDegree.Collateral: legitimacy = 0.1f; break;
+                case KinDegree.Collateral: legitimacy = 0.2f; break;
                 case KinDegree.Ancestor: legitimacy = 0.3f; break;
-                case KinDegree.Unrelated: legitimacy = pRecord.sameClan ? -0.3f : -0.8f; break;
+                case KinDegree.Unrelated: legitimacy = 0f; break;
                 default: legitimacy = 0f; break;
             }
         }
@@ -562,42 +620,271 @@ internal static class ReignScore
             ? Clamp((wars > 0 ? -popRatio * 0.4f : -popRatio), 0f, 1f)
             : 0f;
 
+        m.personalKills = pRecord.personalKills;
+        m.personalLoot = pRecord.personalLoot;
+        m.traitMask = pRecord.traitMask;
+        CountEvents(pRecord, ref m, years);
+        if (m.calamity <= 0f && m.disaster > 0f) m.calamity = Clamp(m.disaster * 0.5f, 0f, 1f);
+
+        m.ageAtDeath = pRecord.deathAge;
+        m.ageKnown = pRecord.deathAge > 0;
+        m.minor = m.ageKnown && pRecord.deathAge < 20;
+        m.ageAtAccession = m.ageKnown && years > 0 ? pRecord.deathAge - years + 1 : -1;
+        // 冲只给「幼少而在位未长成」：成年后死的幼主不再称冲。
+        m.child = m.ageKnown && m.ageAtAccession > 0 && m.ageAtAccession <= 12
+            && pRecord.deathAge > 0 && pRecord.deathAge < 20;
+        m.countryEnded = pRecord.endKind == "CountryEnded" || pRecord.endKind == "DynastyFall";
+
         m.known = true;
-        verdict.metrics = m;
 
         float merit = 50f
-            + 20f * m.realm
-            + 14f * m.people
-            + 16f * m.war
-            + 6f * m.casualty
-            + 6f * m.legitimacy
+            + 18f * m.realm
+            + 16f * m.people
+            + 14f * m.war
+            + 5f * m.casualty
+            + 4f * m.peace
             + 4f * m.tenure
-            + 3f * m.peace
-            - 12f * m.disaster;
+            + 3f * m.building
+            + 3f * m.diplomacy
+            + 6f * m.legitimacy
+            + 4f * m.letters
+            + 3f * m.benevolence
+            - 14f * m.unrest
+            - 10f * m.calamity
+            - 6f * m.atrocity
+            - 4f * m.excess
+            - 3f * m.deceit
+            - 3f * m.chaos;
         merit = Clamp(merit, 0f, 100f);
         verdict.merit = merit;
+        m.merit = merit;
+        verdict.metrics = m;
         verdict.trait = Strongest(m);
 
-        int grade = merit >= 66f ? Upper : (merit >= 42f ? Middle : Lower);
-        if (m.disaster >= 0.5f || m.legitimacy <= -0.5f) grade = Lower;
-        else if (years <= 2 && merit < 60f) grade = Lower;
-        verdict.grade = grade;
-        verdict.family = ChooseFamily(m, grade);
+        verdict.forcedWord = DarkCandidate(pRecord, m, out verdict.evidence);
+        if (!string.IsNullOrEmpty(verdict.forcedWord))
+        {
+            verdict.grade = Lower;
+            verdict.family = FamilyDark;
+        }
+        else if (m.minor || m.child || m.countryEnded)
+        {
+            verdict.grade = Middle;
+            verdict.family = FamilyMourning;
+        }
+        else if (m.people <= -0.3f && (m.war <= -0.5f || m.realm <= -0.3f))
+        {
+            // 战败/户口大跌：可称哀/愍/悼，但不自动落成厉/炀/丑。
+            verdict.grade = Middle;
+            verdict.family = FamilyMourning;
+        }
+        else if (m.unrest >= 0.5f)
+        {
+            verdict.grade = Middle;
+            verdict.family = FamilyDisorder;
+        }
+        else if (m.famines > 0 && m.people < -0.2f)
+        {
+            verdict.grade = Middle;
+            verdict.family = FamilyCalamity;
+        }
+        else
+        {
+            // 无功不判恶：普通低功德只降美谥等级，仍走平/简/安。
+            verdict.grade = merit >= 66f ? Upper : Middle;
+            verdict.family = PositiveFamily(m);
+        }
         return verdict;
     }
 
     /// <summary>
-    /// 先定「以什么事功称」，再在族内选字。顺序即优先级：失德最优先（下谥一律进失德族），
-    /// 其次辟地、战功、户口，最后才是守成。
+    /// 从事件流一次统计。新事件看 tag；旧档 tag=0 时按 kind/text 回退，
+    /// 不把 v13 旧账本误判成「无内乱、无灾异」。
     /// </summary>
-    private static int ChooseFamily(ReignMetrics m, int pGrade)
+    private static void CountEvents(ReignRecord pRecord, ref ReignMetrics m, int pYears)
     {
-        if (pGrade == Lower) return FamilyDark;
-        if (m.disaster >= 0.4f || m.war <= -0.5f || m.legitimacy <= -0.5f) return FamilyDark;
-        if (m.realm >= 0.5f) return FamilyMartial;    // 辟地：襄、桓
-        if (m.war >= 0.25f) return FamilyMartial;
-        if (m.people >= 0.25f) return FamilyCivil;
-        if (m.legitimacy >= 0.7f && m.tenure >= 0.4f) return FamilySteady;
+        if (pRecord == null || pRecord.events == null) return;
+        int cityRevolt = 0, civil = 0, schism = 0;
+        int famine = 0, plague = 0, otherDisaster = 0;
+        int books = 0, alliances = 0, broken = 0, stop = 0;
+        int newLang = 0, newRel = 0, newCul = 0, changeLang = 0, changeCul = 0, changeRel = 0;
+        int ascension = 0, causeRebellion = 0, destructive = 0, merciful = 0, madnessRite = 0;
+        int buildCount = 0, diplomacyCount = 0;
+
+        for (int i = 0; i < pRecord.events.Count; i++)
+        {
+            ReignEvent e = pRecord.events[i];
+            if (e == null) continue;
+            if (e.kind == ReignEvent.BUILD) buildCount++;
+            if (e.kind == ReignEvent.DIPLOMACY) diplomacyCount++;
+
+            int tag = e.tag;
+            if (tag != 0)
+            {
+                if (ReignTag.Has(tag, ReignTag.CityRevolt)) cityRevolt++;
+                if (ReignTag.Has(tag, ReignTag.CivilWar)) civil++;
+                if (ReignTag.Has(tag, ReignTag.Schism)) schism++;
+                if (ReignTag.Has(tag, ReignTag.Famine)) famine++;
+                if (ReignTag.Has(tag, ReignTag.Plague)) plague++;
+                if (ReignTag.Has(tag, ReignTag.OtherDisaster)) otherDisaster++;
+                if (ReignTag.Has(tag, ReignTag.Book)) books++;
+                if (ReignTag.Has(tag, ReignTag.AllianceCreate) || ReignTag.Has(tag, ReignTag.AllianceJoin)) alliances++;
+                if (ReignTag.Has(tag, ReignTag.AllianceDestroy)) broken++;
+                if (ReignTag.Has(tag, ReignTag.StopWar)) stop++;
+                if (ReignTag.Has(tag, ReignTag.NewLanguage)) newLang++;
+                if (ReignTag.Has(tag, ReignTag.NewReligion)) newRel++;
+                if (ReignTag.Has(tag, ReignTag.NewCulture)) newCul++;
+                if (ReignTag.Has(tag, ReignTag.ChangeLanguage)) changeLang++;
+                if (ReignTag.Has(tag, ReignTag.ChangeCulture)) changeCul++;
+                if (ReignTag.Has(tag, ReignTag.ChangeReligion)) changeRel++;
+                if (ReignTag.Has(tag, ReignTag.ClanAscension)) ascension++;
+                if (ReignTag.Has(tag, ReignTag.CauseRebellion)) causeRebellion++;
+                if (ReignTag.Has(tag, ReignTag.DestructiveRite)) destructive++;
+                if (ReignTag.Has(tag, ReignTag.MercifulRite)) merciful++;
+                if (ReignTag.Has(tag, ReignTag.MadnessRite)) madnessRite++;
+                continue;
+            }
+
+            // v13 回退：只看 kind 与已写死的短句，不解析玩家可见长文。
+            string text = e.text ?? string.Empty;
+            if (e.kind == ReignEvent.DISASTER)
+            {
+                if (text.IndexOf("饥", StringComparison.Ordinal) >= 0) famine++;
+                else if (text.IndexOf("疫", StringComparison.Ordinal) >= 0) plague++;
+                else otherDisaster++;
+            }
+            else if (e.kind == ReignEvent.REVOLT)
+            {
+                if (text.IndexOf("清君侧", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("裂国", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("碎国", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("割据", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("内战", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("诸城自立", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("诸城叛", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("诸城分王", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("裂土为王", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("王冠碎", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("社稷崩", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("王纲解纽", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("内叛", StringComparison.Ordinal) >= 0)
+                    civil++;
+                else cityRevolt++;
+            }
+            else if (e.kind == ReignEvent.DIVISION) schism++;
+            else if (e.kind == ReignEvent.DIPLOMACY)
+            {
+                if (text.IndexOf("绝盟", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("散盟", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("解盟", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("盟散", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("盟解", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("盟罢", StringComparison.Ordinal) >= 0) broken++;
+                else if (text.IndexOf("盟", StringComparison.Ordinal) >= 0) alliances++;
+                else if (text.IndexOf("罢兵", StringComparison.Ordinal) >= 0
+                    || text.IndexOf("和", StringComparison.Ordinal) >= 0) stop++;
+            }
+        }
+
+        float decay = 1f + pYears / 20f;
+        m.unrest = Clamp((cityRevolt * 0.3f + civil * 0.8f + schism * 0.8f) / decay, 0f, 1f);
+        m.calamity = Clamp((famine * 0.7f + plague * 0.4f + otherDisaster * 0.3f) / decay, 0f, 1f);
+        m.building = Clamp(buildCount / (1f + pYears / 3f), 0f, 1f);
+        m.diplomacy = Clamp((alliances + stop) / (1f + pYears / 5f), 0f, 1f);
+
+        m.books = books;
+        m.cultureChanges = newLang + newRel + newCul + changeLang + changeCul + changeRel;
+        m.destructiveRites = destructive;
+        m.mercifulRites = merciful;
+        m.brokenAlliances = broken;
+        m.ascensions = ascension;
+        m.revolts = cityRevolt + civil + schism;
+        m.disasters = famine + plague + otherDisaster;
+        m.famines = famine;
+        m.plagues = plague;
+
+        int traits = pRecord.traitMask;
+        bool evil = TraitMask.Has(traits, TraitMask.Evil) || TraitMask.Has(traits, TraitMask.Psychopath);
+        bool content = TraitMask.Has(traits, TraitMask.Content);
+        bool honest = TraitMask.Has(traits, TraitMask.Honest);
+        bool peaceful = TraitMask.Has(traits, TraitMask.Peaceful);
+        bool lustful = TraitMask.Has(traits, TraitMask.Lustful);
+        bool greedy = TraitMask.Has(traits, TraitMask.Greedy);
+        bool thief = TraitMask.Has(traits, TraitMask.Thief);
+        bool deceitful = TraitMask.Has(traits, TraitMask.Deceitful);
+        bool paranoid = TraitMask.Has(traits, TraitMask.Paranoid);
+        bool madness = TraitMask.Has(traits, TraitMask.Madness);
+
+        int creates = newLang + newRel + newCul;
+        m.letters = Clamp((books + creates * 2f + m.cultureChanges * 0.5f) / 6f, 0f, 1f);
+        m.benevolence = Clamp((merciful + (content ? 1 : 0) + (honest ? 1 : 0) + (peaceful ? 1 : 0)) / 3f, 0f, 1f);
+        m.atrocity = Clamp((destructive + causeRebellion + ascension + (evil && pRecord.personalKills >= 10 ? 1 : 0)) / 3f, 0f, 1f);
+        m.excess = Clamp(((lustful ? 1 : 0) + (greedy ? 1 : 0) + (thief ? 1 : 0) + (pRecord.personalLoot >= 500 ? 1 : 0)) / 3f, 0f, 1f);
+        m.deceit = Clamp((broken + (deceitful ? 1 : 0)) / 2f, 0f, 1f);
+        m.chaos = Clamp(((madness ? 1 : 0) + (madnessRite > 0 ? 0.5f : 0)
+            + (paranoid && m.unrest >= 0.3f ? 0.5f : 0)) / 2f, 0f, 1f);
+        m.books = books;
+    }
+
+    /// <summary>
+    /// 个人证据门：只有原版可观测的特质、kills/loot、书/仪轨/绝盟等命中，才给恶谥。
+    /// 没有命中返回空串——短祚、天灾、战败、得位不正本身不产生恶谥。
+    /// </summary>
+    private static string DarkCandidate(ReignRecord pRecord, ReignMetrics m, out string pEvidence)
+    {
+        pEvidence = string.Empty;
+        if (pRecord == null || m.minor || m.child || m.countryEnded) return string.Empty;
+        int traits = pRecord.traitMask;
+        bool evil = TraitMask.Has(traits, TraitMask.Evil) || TraitMask.Has(traits, TraitMask.Psychopath);
+        bool greedy = TraitMask.Has(traits, TraitMask.Greedy) || TraitMask.Has(traits, TraitMask.Thief);
+        bool lustful = TraitMask.Has(traits, TraitMask.Lustful);
+        bool paranoid = TraitMask.Has(traits, TraitMask.Paranoid);
+        bool deceitful = TraitMask.Has(traits, TraitMask.Deceitful);
+        bool hotheaded = TraitMask.Has(traits, TraitMask.Hotheaded);
+        bool stupid = TraitMask.Has(traits, TraitMask.Stupid);
+        bool ambitious = TraitMask.Has(traits, TraitMask.Ambitious);
+        bool madness = TraitMask.Has(traits, TraitMask.Madness);
+
+        if (TraitMask.Has(traits, TraitMask.Psychopath) && pRecord.personalKills >= 20)
+        { pEvidence = "psychopath + kills " + pRecord.personalKills; return "戾"; }
+        if (evil && pRecord.personalKills >= 10)
+        { pEvidence = "evil/psychopath + kills " + pRecord.personalKills; return "厉"; }
+        if (greedy && pRecord.personalLoot >= 500)
+        { pEvidence = "greedy/thief + loot " + pRecord.personalLoot; return "丑"; }
+        if (m.ascensions > 0 && evil)
+        { pEvidence = "evil + clan_ascension"; return "丑"; }
+        if (lustful && (m.people < -0.2f || m.merit < 45f))
+        { pEvidence = "lustful + " + (m.people < -0.2f ? "population loss" : "low merit"); return "炀"; }
+        if (greedy && m.people < -0.2f)
+        { pEvidence = "greedy + population loss"; return "炀"; }
+        if (paranoid && m.unrest >= 0.3f)
+        { pEvidence = "paranoid + revolt " + F(m.unrest); return "幽"; }
+        if (deceitful && m.brokenAlliances >= 2)
+        { pEvidence = "deceitful + broken alliances " + m.brokenAlliances; return "携"; }
+        if (deceitful && m.brokenAlliances >= 1)
+        { pEvidence = "deceitful + broken alliance"; return "缪"; }
+        if (hotheaded && pRecord.warLost >= 2)
+        { pEvidence = "hotheaded + defeats " + pRecord.warLost; return "躁"; }
+        if (stupid && pRecord.warLost >= 2)
+        { pEvidence = "stupid + defeats " + pRecord.warLost; return "丁"; }
+        if ((evil || madness) && m.destructiveRites >= 2)
+        { pEvidence = "evil/madness + destructive rites " + m.destructiveRites; return "抗"; }
+        if (evil && m.unrest >= 0.3f && (m.realm < -0.2f || m.people < -0.3f))
+        { pEvidence = "evil + revolt + loss"; return "荒"; }
+        if (madness && m.unrest >= 0.3f && m.realm >= -0.2f && m.people >= -0.3f)
+        { pEvidence = "madness + revolt without loss"; return "灵"; }
+        if (ambitious && pRecord.warLost >= 2 && m.realm < -0.3f)
+        { pEvidence = "ambitious + defeats + loss"; return "夸"; }
+        if (hotheaded && m.cultureChanges >= 3)
+        { pEvidence = "hotheaded + culture changes " + m.cultureChanges; return "易"; }
+        return string.Empty;
+    }
+
+    private static int PositiveFamily(ReignMetrics m)
+    {
+        if (m.realm >= 0.5f || m.war >= 0.25f) return FamilyMartial;
+        if (m.people >= 0.25f || m.building >= 0.5f || m.letters >= 0.5f) return FamilyCivil;
+        if (m.peace >= 0.5f || m.tenure >= 0.6f || m.unrest <= 0.1f) return FamilySteady;
         return FamilyCivil;
     }
 
@@ -611,6 +898,30 @@ internal static class ReignScore
         pPhrase = string.Empty;
         pSource = string.Empty;
         if (pVerdict == null) return "平";
+
+        // 年龄门优先于恶谥证据：幼主有特质/内乱证据也不能写成荒、灵、厉。
+        // 这是 D125 的硬约束；此前 forcedWord 先行，未成年会绕过年龄门。
+        if (pVerdict.metrics.minor)
+            return PickSpecial(pVerdict, pUsed, out pPhrase);
+
+        // 个人证据门直接命中恶谥：先给这个字；同朝已用过则退回平谥，不强行重号。
+        if (!string.IsNullOrEmpty(pVerdict.forcedWord))
+        {
+            if (pUsed == null || !pUsed.Contains(pVerdict.forcedWord))
+            {
+                pPhrase = PhraseOf(pVerdict.forcedWord);
+                return pVerdict.forcedWord;
+            }
+            string fallback = FirstUnusedPositive(pUsed, out pPhrase);
+            if (fallback.Length > 0) return fallback;
+            pPhrase = "治而无眚曰平";
+            return "平";
+        }
+
+        // 年龄/亡国/内乱/饥荒四类特殊门：不参与上中下档的常规选字。
+        if (pVerdict.family == FamilyMourning || pVerdict.family == FamilyDisorder
+            || pVerdict.family == FamilyCalamity)
+            return PickSpecial(pVerdict, pUsed, out pPhrase);
 
         float[] x = Vector(pVerdict.metrics);
         int[] ranked = RankedWords(pVerdict, x);
@@ -642,7 +953,11 @@ internal static class ReignScore
             if (doubled != null) return doubled;
         }
 
-        // 一个王朝上百位君主才会走到这里：宁可重名，也不让谥号空着
+        // 本档本族用尽：先换一个未用的正面字，宁可跨档，也不重号。
+        string unused = FirstUnusedPositive(pUsed, out pPhrase);
+        if (unused.Length > 0) return unused;
+
+        // 一个王朝几乎用尽全部正面字才会走到这里：宁可重名，也不让谥号空着
         if (ranked.Length > 0)
         {
             pPhrase = Words[ranked[0]].Phrase;
@@ -672,15 +987,99 @@ internal static class ReignScore
     }
 
     /// <summary>
+    /// 特殊门选字：年龄（殇/伤/冲/哀/悼/怀/愍）、内乱（灵/荒）、饥荒（糠）。
+    /// 顺序按证据强弱，不按功德分；同朝用过就退下一个，最后退「平」。
+    /// </summary>
+    private static string PickSpecial(ReignVerdict pVerdict, HashSet<string> pUsed, out string pPhrase)
+    {
+        pPhrase = string.Empty;
+        ReignMetrics m = pVerdict.metrics;
+        string[] order;
+        // 年龄门最优先：幼主即使有内乱/饥荒/亡国证据，也只给殇伤哀悼怀愍冲，
+        // 不能因 family 落在 Disorder/Calamity 就先写成荒/灵/糠。
+        if (m.minor)
+        {
+            List<string> mourning = new List<string>();
+            if (m.ageAtDeath > 0 && m.ageAtDeath < 18)
+            {
+                mourning.Add("殇");
+                mourning.Add("伤");
+            }
+            else
+            {
+                mourning.Add("伤");
+                mourning.Add("殇");
+            }
+            mourning.Add("哀");
+            mourning.Add("悼");
+            mourning.Add("怀");
+            mourning.Add("愍");
+            // 冲只给「幼少在位、未长成」：19 岁而即位的幼主不能再称冲。
+            if (m.child) mourning.Add("冲");
+            mourning.Add("平");
+            order = mourning.ToArray();
+        }
+        else if (pVerdict.family == FamilyDisorder)
+        {
+            order = m.realm >= -0.2f && m.people >= -0.3f
+                ? new[] { "灵", "荒", "平" }
+                : new[] { "荒", "灵", "平" };
+        }
+        else if (pVerdict.family == FamilyCalamity)
+        {
+            order = m.famines > 0
+                ? new[] { "糠", "哀", "愍", "平" }
+                : new[] { "哀", "愍", "平" };
+        }
+        else if (m.countryEnded)
+        {
+            order = new[] { "哀", "愍", "悼", "怀", "平" };
+        }
+        else
+        {
+            order = new[] { "哀", "悼", "怀", "愍", "平" };
+        }
+
+        for (int i = 0; i < order.Length; i++)
+        {
+            if (pUsed != null && pUsed.Contains(order[i])) continue;
+            pPhrase = PhraseOf(order[i]);
+            return order[i];
+        }
+        string unused = FirstUnusedPositive(pUsed, out pPhrase);
+        if (unused.Length > 0) return unused;
+        pPhrase = "治而无眚曰平";
+        return "平";
+    }
+
+    /// <summary>跨档兜底：只从正面族取一个未用字，避免长朝把「平」重成三四个。</summary>
+    private static string FirstUnusedPositive(HashSet<string> pUsed, out string pPhrase)
+    {
+        pPhrase = string.Empty;
+        for (int i = 0; i < Words.Length; i++)
+        {
+            if (Words[i].Family >= FamilyDark) continue;
+            if (pUsed != null && pUsed.Contains(Words[i].Word)) continue;
+            pPhrase = Words[i].Phrase;
+            return Words[i].Word;
+        }
+        return string.Empty;
+    }
+
+    /// <summary>
     /// 谥法长短的分层线：功德 84 分以上才配双谥。史书里双谥是殊荣——
     /// 秦昭襄王、赵武灵王之外，同代诸侯多是单字的楚武王、燕文公。
     /// </summary>
     internal const float DoubleThreshold = 84f;
 
     /// <summary>这一任配不配双谥：只有上谥且功德极盛才算。</summary>
+    internal const int DoubleMinYears = 8;
+
     internal static bool IsPremium(ReignVerdict pVerdict)
     {
-        return pVerdict != null && pVerdict.grade == Upper && pVerdict.merit >= DoubleThreshold;
+        if (pVerdict == null || pVerdict.grade != Upper || pVerdict.merit < DoubleThreshold) return false;
+        ReignMetrics m = pVerdict.metrics;
+        return m.years >= DoubleMinYears && m.unrest < 0.3f && m.calamity < 0.3f;
     }
 
     /// <summary>
@@ -768,6 +1167,9 @@ internal static class ReignScore
         for (int i = 0; i < Words.Length; i++)
         {
             if (Words[i].Grade != pVerdict.grade) continue;
+            // 常规美谥/平谥不混入殇伤、灵荒、糠、恶谥；这些只走各自的证据门。
+            if (pVerdict.family >= FamilyMartial && pVerdict.family <= FamilySteady
+                && Words[i].Family >= FamilyMourning) continue;
             if (useFamily && Words[i].Family != pVerdict.family) continue;
             if (Eligible(Words[i], pVerdict.metrics)) indexes.Add(i);
             else deferred.Add(i);
@@ -912,6 +1314,14 @@ internal static class ReignScore
         return PhraseOf(pWord).Length > 0;
     }
 
+    /// <summary>恶谥/下谥：用于庙号兼容判断；按末字判，双谥「武灵」也算。</summary>
+    internal static bool IsBadForTemple(string pWord)
+    {
+        if (string.IsNullOrEmpty(pWord)) return false;
+        char last = pWord[pWord.Length - 1];
+        return "殇伤冲灵荒糠厉幽炀丑抗缪刺躁戾夸易丁携".IndexOf(last) >= 0;
+    }
+
     /// <summary>可选名号总数：单字 + 有典双谥 + 派生双谥。用例守住「不会很快用完」。</summary>
     internal static int CombinationCount
     {
@@ -957,6 +1367,13 @@ internal static class ReignScore
             + "，德 " + F(m.legitimacy)
             + "，久 " + F(m.tenure)
             + "，灾 " + F(m.disaster)
+            + "；杀 " + m.personalKills
+            + "，掠 " + m.personalLoot
+            + "，内乱 " + F(m.unrest)
+            + "，灾异 " + F(m.calamity)
+            + "，文教 " + F(m.letters)
+            + "，暴行 " + F(m.atrocity)
+            + (string.IsNullOrEmpty(pVerdict.evidence) ? string.Empty : "；证据：" + pVerdict.evidence)
             + "），在位 " + m.years + " 年。";
     }
 

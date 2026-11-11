@@ -103,13 +103,16 @@ public class KingdomFoundingPatch : IPatch
                                                     ref Kingdom __result)
     {
         if (pActor == null || pActor.data == null) return true;
-        if (PatriarchalSystem.CanFoundKingdom(pActor)) return true;
+
+        FoundingDecision decision = PatriarchalSystem.EvaluateFounding(pActor);
+        if (decision.Kind == FoundingDecisionKind.Dynastic) return true;
 
         __result = null;
         if (_last_blocked_actor != pActor.data.id)
         {
             _last_blocked_actor = pActor.data.id;
-            Debug.Log("[CN_Founding] 女性不得开国，阻止建国：" + pActor.getName());
+            // 阻止建国的原因不止「女性」：死者、非文明成员、关闭开国开关都走这里。
+            Debug.Log("[CN_Founding] 开国受阻（" + decision.Reason + "）：" + pActor.getName());
         }
         return false;
     }

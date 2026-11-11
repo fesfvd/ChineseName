@@ -19,12 +19,13 @@ internal static class ExportRun
     {
         pRoot = null;
         pFiles = 0;
+        // 先开动作再判根：Root() 会建本动作的时间戳目录，反序会先建出一个被丢弃的空目录。
+        ExportCenter.BeginRun();
         if (ExportCenter.Root() == null) return false;
 
         int year = Date.getCurrentYear();
         int files = 0;
 
-        ExportCenter.BeginRun();
         try
         {
             files += Write(ExportCenter.Kind.Overview,

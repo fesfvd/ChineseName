@@ -19,7 +19,7 @@ internal static partial class Program
         yield return ("Q47：死亡时冻结年/享年/城/死因并定谥", DeathFreezeFacts);
         yield return ("Q47：重复冻结同一任不改写事实", DeathFreezeIsIdempotent);
         yield return ("Q47：死亡已定谥后 Grant 不覆盖", DeathGrantKeepsFinalized);
-        yield return ("Q47：退位未死的旧君仍由 Grant 定谥", DeathAbdicatedStillTitled);
+        yield return ("F09：退位未死的旧君不提前定谥", DeathAbdicatedStillTitled);
         yield return ("Q47：死亡播报按 actor id 挂到确定的死者", DeathMessageIdentity);
         yield return ("Q47：同名不同 actor 不串账", DeathSameNameDifferentActor);
         yield return ("Q47：没有 actor id 时零/多命中都不模糊绑定", DeathNoFuzzyBinding);
@@ -56,7 +56,7 @@ internal static partial class Program
         Equal(-1, record.deathYear, "death year starts at the sentinel");
         Check(!record.posthumousFinalized, "posthumous is not finalized before death");
 
-        ReignRecord frozen = LineageLedger.FreezeDeath(kingdom, king, ChronicleText.DeathCauseNatural);
+        ReignRecord frozen = LineageLedger.FreezeDeath(kingdom, king, DeathFact.Of(ChronicleText.DeathCauseNatural));
         Check(ReferenceEquals(record, frozen), "freeze returns the reigning record");
 
         Equal(4011L, record.deathActorId, "death actor id frozen");
@@ -67,7 +67,7 @@ internal static partial class Program
         Check(record.posthumousFinalized, "posthumous finalized at death");
         Check(!string.IsNullOrEmpty(record.posthumous), "posthumous name granted at death");
         Check(!string.IsNullOrEmpty(record.posthumousReason), "posthumous reason kept with the name");
-        Check(!string.IsNullOrEmpty(record.temple), "temple name granted at death");
+        Check(string.IsNullOrEmpty(record.temple), "same-year death is a 草头王: no temple, actual=" + record.temple);
 
         string text = record.deathNarrative;
         Check(!string.IsNullOrEmpty(text), "death sentence written at freeze time");
@@ -75,8 +75,8 @@ internal static partial class Program
         Check(text.Contains("洛邑"), "death sentence carries the death city: " + text);
         Check(text.Contains("五十九"), "death sentence carries the age: " + text);
         Check(text.Contains("姜小白"), "death sentence carries the recorded name: " + text);
-        Check(!string.IsNullOrEmpty(record.temple) && text.Contains(record.temple),
-            "death sentence starts from the temple name: " + text);
+        Check(string.IsNullOrEmpty(record.temple) || !text.Contains(record.temple),
+            "world event sentence omits the temple name: " + text);
         Check(!string.IsNullOrEmpty(record.Regnal) && text.Contains(record.Regnal),
             "death sentence carries the posthumous royal title: " + text);
         Check(text.Contains("崩"), "natural death reads as 崩: " + text);
@@ -92,7 +92,7 @@ internal static partial class Program
     {
         (Kingdom kingdom, Actor king, ReignRecord record) = DeathKingdom(402, 4021, "西羌", "甲王", 40);
         king.city = new City { name = "长安" };
-        LineageLedger.FreezeDeath(kingdom, king, ChronicleText.DeathCauseNatural);
+        LineageLedger.FreezeDeath(kingdom, king, DeathFact.Of(ChronicleText.DeathCauseNatural));
 
         string posthumous = record.posthumous;
         string narrative = record.deathNarrative;
@@ -102,7 +102,7 @@ internal static partial class Program
         // 第二次进入（重复回调、读档回放）不得改写任何事实。
         king.Age = 77;
         king.city = new City { name = "别的城" };
-        LineageLedger.FreezeDeath(kingdom, king, ChronicleText.DeathCauseKilled);
+        LineageLedger.FreezeDeath(kingdom, king, DeathFact.Of(ChronicleText.DeathCauseSlain));
 
         Equal(year, record.deathYear, "second freeze keeps the death year");
         Equal(age, record.deathAge, "second freeze keeps the age");
@@ -116,7 +116,7 @@ internal static partial class Program
     {
         (Kingdom kingdom, Actor king, ReignRecord record) = DeathKingdom(403, 4031, "西羌", "甲王", 52);
         king.city = new City { name = "洛邑" };
-        LineageLedger.FreezeDeath(kingdom, king, ChronicleText.DeathCauseKilled);
+        LineageLedger.FreezeDeath(kingdom, king, DeathFact.Of(ChronicleText.DeathCauseSlain));
 
         string posthumous = record.posthumous;
         string reason = record.posthumousReason;
@@ -148,7 +148,7 @@ internal static partial class Program
         kingdom.king = heir;
 
         Check(!oldRecord.posthumousFinalized, "abdication is not a finalized death");
-        Check(!string.IsNullOrEmpty(oldRecord.posthumous), "abdication still gets a posthumous name");
+        Equal(string.Empty, oldRecord.posthumous, "abdication defers posthumous name until death");
         Equal(-1L, oldRecord.deathActorId, "abdication leaves no death actor");
         Equal(-1, oldRecord.deathYear, "abdication leaves no death year");
     }
@@ -157,7 +157,7 @@ internal static partial class Program
     {
         (Kingdom kingdom, Actor king, ReignRecord record) = DeathKingdom(405, 4051, "西羌", "甲王", 47);
         king.city = new City { name = "洛邑" };
-        LineageLedger.FreezeDeath(kingdom, king, ChronicleText.DeathCauseKilled);
+        LineageLedger.FreezeDeath(kingdom, king, DeathFact.Of(ChronicleText.DeathCauseSlain));
         kingdom.king = null;      // removeKing() 已发生
 
         string narrative = record.deathNarrative;
@@ -197,14 +197,14 @@ internal static partial class Program
     {
         (Kingdom kingdom, Actor first, ReignRecord firstRecord) = DeathKingdom(406, 4061, "西羌", "同名王", 40);
         first.city = new City { name = "长安" };
-        LineageLedger.FreezeDeath(kingdom, first, ChronicleText.DeathCauseNatural);
+        LineageLedger.FreezeDeath(kingdom, first, DeathFact.Of(ChronicleText.DeathCauseNatural));
 
         Actor second = Make(4062, "同名王", age: 45);
         World.world.units.Add(second);
         LineageLedger.RecordAccession(kingdom, 4061L, "同名王", second, false);
         kingdom.king = second;
         second.city = new City { name = "洛阳" };
-        LineageLedger.FreezeDeath(kingdom, second, ChronicleText.DeathCauseKilled);
+        LineageLedger.FreezeDeath(kingdom, second, DeathFact.Of(ChronicleText.DeathCauseSlain));
 
         KingdomLedger ledger;
         LineageLedger.TryGet(406, out ledger);
@@ -226,13 +226,13 @@ internal static partial class Program
     private static void DeathNoFuzzyBinding(string folder)
     {
         (Kingdom kingdom, Actor first, ReignRecord firstRecord) = DeathKingdom(407, 4071, "西羌", "同名王", 40);
-        LineageLedger.FreezeDeath(kingdom, first, ChronicleText.DeathCauseNatural);
+        LineageLedger.FreezeDeath(kingdom, first, DeathFact.Of(ChronicleText.DeathCauseNatural));
 
         Actor second = Make(4072, "同名王", age: 45);
         World.world.units.Add(second);
         LineageLedger.RecordAccession(kingdom, 4071L, "同名王", second, false);
         kingdom.king = second;
-        LineageLedger.FreezeDeath(kingdom, second, ChronicleText.DeathCauseNatural);
+        LineageLedger.FreezeDeath(kingdom, second, DeathFact.Of(ChronicleText.DeathCauseNatural));
 
         KingdomLedger ledger;
         LineageLedger.TryGet(407, out ledger);
@@ -258,7 +258,7 @@ internal static partial class Program
     {
         (Kingdom kingdom, Actor king, ReignRecord record) = DeathKingdom(408, 4081, "西羌", "甲王", 33);
         king.city = new City { name = "洛邑" };
-        LineageLedger.FreezeDeath(kingdom, king, ChronicleText.DeathCauseNatural);
+        LineageLedger.FreezeDeath(kingdom, king, DeathFact.Of(ChronicleText.DeathCauseNatural));
         string frozen = record.deathNarrative;
         kingdom.king = null;
 
@@ -293,7 +293,7 @@ internal static partial class Program
         (Kingdom kingdom, Actor king, ReignRecord record) = DeathKingdom(409, 4091, "西羌", "无名氏", -1);
         king.city = null;   // 死亡时不在城里
 
-        LineageLedger.FreezeDeath(kingdom, king, ChronicleText.DeathCauseUnknown);
+        LineageLedger.FreezeDeath(kingdom, king, DeathFact.Of(ChronicleText.DeathCauseUnknown));
         string text = record.deathNarrative;
 
         Equal(-1, record.deathAge, "unknown age stays a sentinel");
@@ -301,14 +301,15 @@ internal static partial class Program
         Check(!text.Contains("于"), "no place phrase without a recorded city: " + text);
         Check(!text.Contains("享年") && !text.Contains("春秋"), "no age phrase without a recorded age: " + text);
         Check(text.Contains("无名氏"), "the recorded name is still used: " + text);
-        Check(text.Contains("薨") || text.Contains("卒"), "unknown cause reads as 卒/薨: " + text);
+        // 死因失载不等于身份失载：在位君主仍写「崩」，不许降格为「卒/薨」（§四 规则 1）。
+        Check(text.Contains("崩") && !text.Contains("薨"), "unknown cause still reads as 崩: " + text);
     }
 
     private static void DeathSentenceStableAcrossReload(string folder)
     {
         (Kingdom kingdom, Actor king, ReignRecord record) = DeathKingdom(410, 4101, "西羌", "甲王", 44);
         king.city = new City { name = "长安" };
-        LineageLedger.FreezeDeath(kingdom, king, ChronicleText.DeathCauseNatural);
+        LineageLedger.FreezeDeath(kingdom, king, DeathFact.Of(ChronicleText.DeathCauseNatural));
 
         int seed = ChronicleText.StableSeed(410L, 4101L, 250, ChronicleText.DeathCauseNatural);
         Equal(seed, ChronicleText.StableSeed(410L, 4101L, 250, ChronicleText.DeathCauseNatural),
@@ -317,9 +318,13 @@ internal static partial class Program
             "a different actor gets a different seed");
 
         string narrative = record.deathNarrative;
-        string recomputed = ChronicleText.DeathSentence(FormalTitle(record), record.toName, record.deathCause,
-            record.deathCity, record.deathAge, seed);
-        Equal(narrative, recomputed, "recomputing from frozen facts gives the same sentence");
+
+        // 同一份事实 + 同一个种子 → 同一句。战殁/兵害的战名与敌国只在造句时用，
+        // 不落盘；冻结文本一旦写定就只读，不再重算。
+        DeathFact fact = DeathFact.Of(record.deathCause);
+        Equal(narrative, ChronicleText.DeathSentence(FormalTitle(record, kingdom.name), record.toName,
+            fact, record.deathCity, record.deathAge, seed),
+            "same fact and seed give the same sentence");
 
         LineageLedger.Save(folder);
         Reload(folder);
@@ -333,17 +338,12 @@ internal static partial class Program
         Equal("长安", again.deathCity, "death city round-trips");
         Equal(ChronicleText.DeathCauseNatural, again.deathCause, "death cause round-trips");
         Equal(true, again.posthumousFinalized, "finalized flag round-trips");
-        Equal(narrative, ChronicleText.DeathSentence(FormalTitle(again), again.toName, again.deathCause,
-            again.deathCity, again.deathAge,
-            ChronicleText.StableSeed(410L, again.deathActorId, again.deathYear, again.deathCause)),
-            "recomputing after reload still matches");
     }
 
-    /// <summary>与 LineageLedger.FreezeDeath 同一口径的正式称谓：庙号 + 王号（无谥号则为空）。</summary>
-    private static string FormalTitle(ReignRecord pRecord)
+    /// <summary>与 LineageLedger.FreezeDeath 同一口径的第三人称称谓：国号 + 谥号 + 王，不含庙号。</summary>
+    private static string FormalTitle(ReignRecord pRecord, string pKingdomName)
     {
-        if (string.IsNullOrEmpty(pRecord.Regnal)) return string.Empty;
-        return string.IsNullOrEmpty(pRecord.temple) ? pRecord.Regnal : pRecord.temple + pRecord.Regnal;
+        return ChronicleText.WorldTitle(pRecord.Regnal, pKingdomName, pRecord.realm);
     }
 
     private static void DeathLegacyDefaults(string folder)
@@ -371,7 +371,7 @@ internal static partial class Program
         Equal("武", record.posthumous, "v7 posthumous name is preserved as-is");
 
         LineageLedger.Save(folder);
-        Equal(8, ReadJson(folder).Value<int>("version"), "v7 upgrades to version 8 on save");
+        Equal(LineageLedger.FILE_VERSION, ReadJson(folder).Value<int>("version"), "v7 upgrades on save");
     }
 }
 #endif

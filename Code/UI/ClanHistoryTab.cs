@@ -424,107 +424,24 @@ internal static class ClanHistoryTab
         float width = ListWidth();
         ClanPanelUi.Clear(_list_column);
 
-        List<LeaderEntry> chiefs = pClan.data.past_chiefs;
-        if (chiefs == null || chiefs.Count == 0)
+        ClanChiefTable.TableData table = ClanChiefTable.Build(pClan, width);
+        ClanChiefTable.Writer writer = new ClanChiefTable.Writer(_list_column, width, OpenActor,
+            delegate(long pId) { LocateMember(pId); });
+
+        if (table.has_chiefs)
         {
-            ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"), 8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 18f);
-            if (_list_scroll != null) _list_scroll.ResetToTop();
-            return;
+            writer.Header();
+            for (int i = 0; i < table.rows.Count; i++) writer.Row(table.rows[i]);
+            if (!table.HasAny) writer.Empty();
+        }
+        else
+        {
+            writer.Empty();
         }
 
-        AddTableHeader(width);
-
-        int current_year = Date.getCurrentYear();
-        int founder_generation = GetFounderGeneration(pClan);
-        int previous_rank = -1;
-
-        // 宗祧不立女（D58）：合法线断绝时由内核选尊长摄理，原版 past_chiefs 照旧记他一笔。
-        // 历代表把摄理者也列出来（否则整段摄理会被误读成丢记录），但不占宗子序号。
-        pClan.data.get(DataS.acting_chiefs, out string acting_raw, string.Empty);
-        int shown = 0;
-        int acting_shown = 0;
-
-        for (int i = 0; i < chiefs.Count; i++)
-        {
-            LeaderEntry entry = chiefs[i];
-            if (entry == null) continue;
-
-            // 摄理者也要列出来：原版 past_chiefs 记着她，若整段都是摄理，
-            // 「历代宗子」只剩始祖一条就会被误读成记录丢了（Q2）。摄理不占宗子序号、
-            // 名字压暗、名前标「摄理」。摄理与合法宗子按年代混排（不重排时间线），
-            // 所以提示语是「图例」而不是「以下」——它只解释标记，不划分段落。
-            string name = entry.name;
-            Actor actor = ClanLineageCanvas.Live(entry.id);
-            if (actor != null) name = actor.getName();
-            if (string.IsNullOrEmpty(name)) name = "?";
-
-            bool dead = actor == null;
-            int start_year = Date.getYear(entry.timestamp_ago);
-            // 按「任期」认摄理：同一人后来合法继位的那一行不能再挂摄理标记；
-            // 旧档裸 id 没有任期信息，仍按整个人命中（工具类里做兼容）。
-            bool acting = ActingChiefs.Contains(acting_raw, entry.id, start_year);
-            if (acting && acting_shown == 0)
-            {
-                ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_acting_note", "「摄理」＝摄政 · 不占宗子序号"),
-                    8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 16f);
-            }
-
-            int end_year = entry.timestamp_end > entry.timestamp_ago ? Date.getYear(entry.timestamp_end) : current_year;
-
-            int generation = LookupGeneration(pClan, entry.id, actor);
-            int generation_rank = generation > 0 && founder_generation > 0
-                ? generation - founder_generation + 1
-                : 0;
-
-            // 世代称谓自带世数（鼻祖、二世祖…），不再另写「3世」重复一遍。
-            // 它单独占第一行右侧一列，与姓名各就各位，长名字不会压到它身上。
-            string generation_text = generation_rank > 0 ? GenerationTitle(generation_rank)
-                : ClanLineageCanvas.L("cn_clan_history_generation_unknown", "世代未记录");
-
-            // 同代连续继位（兄终弟及）称号会重复，标在第二行，避免看起来像「两个三世祖」的错
-            bool same_generation = generation_rank > 0 && generation_rank == previous_rank;
-            previous_rank = generation_rank;
-
-            // 在位区间之外直接给年数，不必让人自己减
-            int reign_years = end_year - start_year;
-            string period = string.Format(ClanLineageCanvas.L("cn_clan_history_years", "{0} 年"),
-                ClanPanelUi.Years(start_year, end_year));
-            period += " · " + (reign_years > 0
-                ? string.Format(ClanLineageCanvas.L("cn_clan_history_reign", "在位 {0} 年"), reign_years)
-                : ClanLineageCanvas.L("cn_clan_history_same_year", "当年更替"));
-            // 窄窗里第二行本就放不下更多字，同代标记只在宽度够时追加；代际列重复本身就是提示。
-            if (same_generation && width >= 220f)
-            {
-                period += " · " + ClanLineageCanvas.L("cn_clan_history_same_generation", "同代继任");
-            }
-
-            // 序号按表里实际列出的合法宗子数走：摄理者不占号，否则会出现「跳号」。
-            string left = acting
-                ? ClanLineageCanvas.L("cn_clan_history_acting", "摄理") + " · " + (dead ? "† " : string.Empty) + name
-                : (shown + 1) + ". " + (dead ? "† " : string.Empty) + name;
-
-            // 关系词在交接那一刻存进 DataS；旧档没有这条流水，第一行的语义仍然是「首任」。
-            // 但 past_chiefs 满 30 条会丢掉最早一条，那时第一行已不是首任，不能硬标。
-            string relation_text = LookupRelation(pClan, entry.id);
-            if (string.IsNullOrEmpty(relation_text))
-            {
-                relation_text = i == 0 && chiefs.Count < 30
-                    ? ClanLineageCanvas.L("cn_clan_history_relation_first", "首任")
-                    : UnknownRelation();
-            }
-
-            AddChiefRow(width, shown, entry.id, left, relation_text, generation_text, period, acting);
-            if (acting) acting_shown++;
-            else shown++;
-        }
-
-        // 只有连摄理者都没有时才给空态；只出过摄理者的族仍要把那些行列出来，
-        // 否则「有记录」会被显示成「尚无宗子记录」。
-        if (shown == 0 && acting_shown == 0)
-        {
-            ClanPanelUi.Label(_list_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"), 8,
-                TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 18f);
-        }
+        writer.Footer(ClanLineageCanvas.L("cn_clan_history_wide", "宽窗"),
+            ClanLineageCanvas.L("cn_clan_history_wide_hint", "独立大窗"),
+            ClanPanelUi.TextColor, delegate { OpenWideWindow(); });
 
         if (_list_scroll != null) _list_scroll.ResetToTop();
         RectTransform list_rect = _list_column as RectTransform;
@@ -536,122 +453,11 @@ internal static class ClanHistoryTab
         }
     }
 
-    /// <summary>
-    /// 表头。原版统计页没有表头，这里用更小的字号与暗淡色，避免喧宾夺主。
-    /// </summary>
-    private static void AddTableHeader(float pWidth)
-    {
-        GameObject row = new GameObject("cn_list_header", typeof(RectTransform), typeof(LayoutElement));
-        row.transform.SetParent(_list_column, false);
-
-        RectTransform rect = row.GetComponent<RectTransform>();
-        UiKit.AnchorTopLeft(rect);
-        rect.sizeDelta = new Vector2(pWidth, 14f);
-
-        LayoutElement row_layout = row.GetComponent<LayoutElement>();
-        row_layout.preferredWidth = pWidth;
-        row_layout.preferredHeight = 14f;
-        row_layout.minHeight = 14f;
-
-        // 三列的边界跟着行一起算，表头与行永远对齐：右缘停在定位键左边，
-        // 「代际」贴右、「与前任关系」居中，剩下全部给姓名。
-        float text_right, name_width, relation_x, relation_width, generation_x, generation_width;
-        ColumnLayout(pWidth, out text_right, out name_width, out relation_x, out relation_width,
-            out generation_x, out generation_width);
-
-        MakeChiefIcon(row.transform, "ui/Icons/iconClanList", 2f, 0f, 12f);
-        ClanPanelUi.AnchoredText(row.transform, ClanLineageCanvas.L("cn_clan_history_chief_header", "宗子"), 8,
-            TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, ChiefNameX, -1f, name_width, 12f);
-        ClanPanelUi.AnchoredText(row.transform, ClanLineageCanvas.L("cn_clan_history_relation_header", "与前任关系"), 8,
-            TextAnchor.MiddleCenter, ClanPanelUi.MutedColor, relation_x, -1f, relation_width, 12f);
-        ClanPanelUi.AnchoredText(row.transform, ClanLineageCanvas.L("cn_clan_history_generation_header", "代际"), 8,
-            TextAnchor.MiddleRight, ClanPanelUi.MutedColor, generation_x, -1f, generation_width, 12f);
-    }
-
-    /// <summary>
-    /// 历代表的列边界。表头与每一行共用这一套算法，右缘才永远停在定位键左边。
-    /// 先给「代际」「与前任关系」定宽，剩下的才是姓名列：姓名可以截断，
-    /// 关系词与世数不能，所以窄窗里优先保这两列，别把姓名挤没。
-    /// </summary>
-    private static void ColumnLayout(float pWidth, out float pTextRight, out float pNameWidth,
-                                     out float pRelationX, out float pRelationWidth,
-                                     out float pGenerationX, out float pGenerationWidth)
-    {
-        pTextRight = Mathf.Max(40f, pWidth - LocateSize - 4f);
-        pGenerationWidth = Mathf.Min(GenColumnWidth, pTextRight * 0.34f);
-        pRelationWidth = Mathf.Min(RelationColumnWidth, pTextRight * 0.30f);
-        pGenerationX = pTextRight - pGenerationWidth;
-        pRelationX = pGenerationX - pRelationWidth - 2f;
-        pNameWidth = Mathf.Max(30f, pRelationX - ChiefNameX - 4f);
-    }
-
     /// <summary>列表可用宽度。行宽跟着滚动内容走，右缘才不会被遮罩切掉。</summary>
     private static float ListWidth()
     {
         float width = _list_scroll != null ? _list_scroll.ListWidth : _panel_width;
         return Mathf.Max(80f, width);
-    }
-
-    /// <summary>
-    /// 一行宗子：第一行三列「序号 + 姓名 / 与前任关系 / 代际」，第二行年份与在位。
-    ///
-    /// 上一版用原版 KeyValueField，右值列窄而文本长，会横向溢出压到姓名上
-    /// （「房第8世」那种糊在一起就是这么来的）。现在三列各自定宽、表头与行共用
-    /// 同一套 ColumnLayout，姓名列可截断，关系词与世数不缩，互不可能重叠。
-    /// </summary>
-    private static void AddChiefRow(float pWidth, int pIndex, long pActorId, string pLeft,
-                                    string pRelation, string pGeneration, string pPeriod,
-                                    bool pActing)
-    {
-        GameObject row = new GameObject("cn_chief_row", typeof(RectTransform), typeof(Image),
-            typeof(LayoutElement));
-        row.transform.SetParent(_list_column, false);
-
-        RectTransform rect = row.GetComponent<RectTransform>();
-        UiKit.AnchorTopLeft(rect);
-        rect.sizeDelta = new Vector2(pWidth, ChiefRowHeight);
-
-        Image background = row.GetComponent<Image>();
-        // 深浅两档都可见（Q27）：浅档若用 transparent，整张表就是一块平底。
-        background.color = pIndex % 2 == 0 ? UiPalette.Row : UiPalette.RowAlt;
-        // 底色要接悬停（Q17），但行里没有整行按钮，所以只挂反馈不挂点击。
-        background.raycastTarget = true;
-        UiHover.Attach(background, background.color);
-
-        LayoutElement layout = row.GetComponent<LayoutElement>();
-        layout.preferredWidth = pWidth;
-        layout.preferredHeight = ChiefRowHeight;
-        layout.minHeight = ChiefRowHeight;
-
-        float text_right, name_width, relation_x, relation_width, generation_x, generation_width;
-        ColumnLayout(pWidth, out text_right, out name_width, out relation_x, out relation_width,
-            out generation_x, out generation_width);
-
-        // 宗子名前的图标：首任用王冠，其余用氏族图标；摄理行压暗。
-        string icon_path = pIndex == 0 && !pActing ? "ui/Icons/iconKings" : "ui/Icons/iconClanList";
-        MakeChiefIcon(row.transform, icon_path, 2f, (ChiefRowHeight - ChiefIconSize) * 0.5f,
-            ChiefIconSize);
-
-        // 摄理行前面多了「摄理 · 」五格，长名字会顶到关系列：按列宽截断，绝不横向溢出。
-        Text name_text = ClanPanelUi.AnchoredText(row.transform,
-            UiTextFit.Fit(pLeft, pLeft, name_width, UiPalette.DetailSize), UiPalette.DetailSize,
-            TextAnchor.MiddleLeft, pActing ? ClanPanelUi.MutedColor : ClanPanelUi.TextColor,
-            ChiefNameX, -1f, name_width, 14f);
-        // 关系词居中对齐：两三个字的词靠左会显得跟姓名黏在一起
-        ClanPanelUi.AnchoredText(row.transform, pRelation, 8, TextAnchor.MiddleCenter, ClanPanelUi.MutedColor,
-            relation_x, -1f, relation_width, 14f);
-        ClanPanelUi.AnchoredText(row.transform, pGeneration, 8, TextAnchor.MiddleRight, ClanPanelUi.MutedColor,
-            generation_x, -1f, generation_width, 14f);
-        ClanPanelUi.AnchoredText(row.transform, pPeriod, 8, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor,
-            ChiefNameX, -15f, Mathf.Max(40f, text_right - ChiefNameX - 2f), 12f);
-
-        Button button = name_text.gameObject.AddComponent<Button>();
-        button.targetGraphic = name_text;
-        button.transition = Selectable.Transition.None;
-        name_text.raycastTarget = true;
-        button.onClick.AddListener(new UnityAction(delegate { OpenActor(pActorId); }));
-
-        MakeLocateButton(row.transform, pActorId);
     }
 
     /// <summary>本页三个切换页签统一到 8 号，和宗子行正文同档。</summary>
@@ -665,79 +471,6 @@ internal static class ClanHistoryTab
         text.resizeTextForBestFit = false;
     }
 
-    /// <summary>宗子行/表头左侧的小图标；取不到 sprite 时整块隐藏，不占位。</summary>
-    private static void MakeChiefIcon(Transform pParent, string pSpritePath, float pX, float pY,
-                                      float pSize)
-    {
-        Sprite sprite = SpriteTextureLoader.getSprite(pSpritePath);
-        if (sprite == null) return;
-
-        GameObject icon_object = new GameObject("cn_chief_icon",
-            typeof(RectTransform), typeof(Image));
-        icon_object.transform.SetParent(pParent, false);
-        RectTransform rect = icon_object.transform as RectTransform;
-        UiKit.AnchorTopLeft(rect);
-        rect.anchoredPosition = new Vector2(pX, -pY);
-        rect.sizeDelta = new Vector2(pSize, pSize);
-
-        Image image = icon_object.GetComponent<Image>();
-        image.sprite = sprite;
-        image.preserveAspect = true;
-        image.raycastTarget = false;
-    }
-
-    /// <summary>
-    /// 定位键：原版城市窗口左下角那枚「红色图钉」，就是 ui/Icons/iconGPS。
-    /// 0.51.2 解包核对过：iconCity 是白底人物半身像、iconCitySelect 是棕屋顶小镇，
-    /// 只有 iconGPS 是红圆头 + 白底座的图钉。
-    ///
-    /// 钮底**全透明**：用户只要那枚图钉，不要红色按钮底，也不要深色小方块——方块会把
-    /// 那一格从面板上抠出来。这里只留一个透明的 Image 用来接点击（Image 的命中判定按矩形，
-    /// 不看 alpha），反馈改由 ColorTint 染在图钉自己身上（targetGraphic = 图钉）。
-    /// </summary>
-    private static void MakeLocateButton(Transform pParent, long pActorId)
-    {
-        GameObject button_object = new GameObject("cn_chief_locate",
-            typeof(RectTransform), typeof(Image), typeof(Button));
-        button_object.transform.SetParent(pParent, false);
-
-        RectTransform rect = button_object.GetComponent<RectTransform>();
-        rect.anchorMin = new Vector2(1f, 1f);
-        rect.anchorMax = new Vector2(1f, 1f);
-        rect.pivot = new Vector2(1f, 1f);
-        rect.anchoredPosition = new Vector2(-1f, -(ChiefRowHeight - LocateSize) * 0.5f);
-        rect.sizeDelta = new Vector2(LocateSize, LocateSize);
-
-        Image background = button_object.GetComponent<Image>();
-        background.color = Color.clear;   // 全透明：只留图钉，底色与面板同色
-        background.raycastTarget = true;
-
-        Button button = button_object.GetComponent<Button>();
-        button.transition = Selectable.Transition.ColorTint;
-        button.colors = UiPalette.IconTint();
-        button.onClick.AddListener(new UnityAction(delegate { LocateMember(pActorId); }));
-
-        GameObject icon_object = new GameObject("cn_locate_icon", typeof(RectTransform), typeof(Image));
-        icon_object.transform.SetParent(button_object.transform, false);
-
-        RectTransform icon_rect = icon_object.GetComponent<RectTransform>();
-        icon_rect.anchorMin = Vector2.zero;
-        icon_rect.anchorMax = Vector2.one;
-        float bleed = (LocateIconSize - LocateSize) * 0.5f;   // 22px 钮画 24px 图：留给图钉自带的边距
-        icon_rect.offsetMin = new Vector2(-bleed, -bleed);
-        icon_rect.offsetMax = new Vector2(bleed, bleed);
-
-        Image icon = icon_object.GetComponent<Image>();
-        icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconGPS");
-        if (icon.sprite == null) icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconCitySelect");
-        if (icon.sprite == null) icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconArrowDestination");
-        icon.raycastTarget = false;
-        icon.preserveAspect = true;
-
-        // 悬停高亮只染图钉（底色是透明的，染它等于什么都没染）
-        button.targetGraphic = icon;
-    }
-
     internal static void OpenActor(long pId)
     {
         Actor actor = ClanLineageCanvas.Live(pId);
@@ -748,87 +481,9 @@ internal static class ClanHistoryTab
         ScrollWindow.showWindow("unit");
     }
 
-    /// <summary>
-    /// 宗谱统计用的后代图：与「世系图」页同源（始祖闭包），不读 clan.units 脏缓存。
-    /// 按 KinGraph.Revision 缓存：只有账本真变了才重建，切页签/重开窗口不重复扫。
-    /// </summary>
-    private static ClanLineageGraph CachedClanGraph(Clan pClan)
-    {
-        KinGraph archive = LineageLedger.Graph;
-        if (pClan == null || pClan.data == null || archive == null) return null;
-
-        long founder = pClan.data.founder_actor_id;
-        if (_graph_cache != null && _graph_cache_founder == founder &&
-            _graph_cache_revision == archive.Revision)
-            return _graph_cache;
-
-        _graph_cache = ClanLineageGraph.Build(archive, founder);
-        _graph_cache_founder = founder;
-        _graph_cache_revision = archive.Revision;
-        return _graph_cache;
-    }
-
     internal static int GetFounderGeneration(Clan pClan)
     {
-        pClan.data.get(DataS.founder_generation, out int generation, 0);
-        if (generation > 0) return generation;
-
-        KinNode founder;
-        return LineageLedger.Graph.TryGet(pClan.data.founder_actor_id, out founder)
-            ? founder.generation : 0;
-    }
-
-    internal static int LookupGeneration(Clan pClan, long pId, Actor pActor)
-    {
-        pClan.data.get(DataS.chief_generations, out string raw, string.Empty);
-        if (!string.IsNullOrEmpty(raw))
-        {
-            string prefix = pId + ":";
-            string[] parts = raw.Split(';');
-            foreach (string part in parts)
-            {
-                if (!part.StartsWith(prefix, StringComparison.Ordinal)) continue;
-
-                int value;
-                if (int.TryParse(part.Substring(prefix.Length), out value)) return value;
-            }
-        }
-
-        if (pActor != null && !pActor.isRekt() && pActor.data != null) return pActor.data.generation;
-        KinNode node;
-        return LineageLedger.Graph.TryGet(pId, out node) ? node.generation : 0;
-    }
-
-    /// <summary>
-    /// 从宗子关系流水里取「这位宗子与前一位的关系」。查不到就返回空串，由调用方
-    /// 换成破折号——不猜、也不拿现任的关系去顶替：人一旦销毁，关系就补算不出来了。
-    /// </summary>
-    internal static string LookupRelation(Clan pClan, long pId)
-    {
-        if (pClan == null || pClan.data == null) return string.Empty;
-
-        pClan.data.get(DataS.chief_relations, out string raw, string.Empty);
-        if (string.IsNullOrEmpty(raw)) return string.Empty;
-
-        string prefix = pId + ":";
-        string[] parts = raw.Split(';');
-        for (int i = 0; i < parts.Length; i++)
-        {
-            string part = parts[i];
-            if (string.IsNullOrEmpty(part)) continue;
-            if (!part.StartsWith(prefix, StringComparison.Ordinal)) continue;
-
-            string term = part.Substring(prefix.Length);
-            if (!string.IsNullOrEmpty(term)) return term;
-        }
-
-        return string.Empty;
-    }
-
-    /// <summary>关系未记录时的占位：破折号，比「未知」更像「这里本该有字」。</summary>
-    internal static string UnknownRelation()
-    {
-        return ClanLineageCanvas.L("cn_clan_history_relation_unknown", "—");
+        return ClanChiefTable.GetFounderGeneration(pClan);
     }
 
     // ------------------------------------------------------------ 世系图
@@ -846,37 +501,9 @@ internal static class ClanHistoryTab
 
         if (_card_span != null)
         {
-            int founderGeneration = GetFounderGeneration(pClan);
             int count;
-            int deepest = 0;
-            ClanLineageGraph graph = CachedClanGraph(pClan);
-            if (graph != null && graph.nodes.Count > 0)
-            {
-                // 始祖闭包：与「世系图」页画的是同一批人，数字不会两套。
-                count = graph.nodes.Count;
-                foreach (KinNode node in graph.nodes.Values)
-                {
-                    int generation = node.generation - founderGeneration + 1;
-                    if (generation > deepest) deepest = generation;
-                }
-            }
-            else
-            {
-                // 旧档没记始祖节点，取不到闭包：退回现役族人（与 PatriarchalSystem.CountMembers
-                // 同口径），既不用脏缓存，也不把一支有人的族写成「已记录 0 人」。
-                count = 0;
-                List<Actor> alive = World.world.units.units_only_alive;
-                for (int i = 0; i < alive.Count; i++)
-                {
-                    Actor unit = alive[i];
-                    if (unit == null || unit.data == null || unit.isRekt()) continue;
-                    if (unit.clan != pClan) continue;
-
-                    count++;
-                    int generation = unit.data.generation - founderGeneration + 1;
-                    if (generation > deepest) deepest = generation;
-                }
-            }
+            int deepest;
+            ClanChiefTable.Summary(pClan, out count, out deepest);
 
             _card_span.text = string.Format(
                 ClanLineageCanvas.L("cn_lineage_card_summary", "已记录 {0} 人 · 传 {1} 世"),
@@ -891,6 +518,14 @@ internal static class ClanHistoryTab
         Clan clan = SelectedMetas.selected_clan;
         if (clan == null || clan.data == null || _window == null) return;
         ClanTreeWindow.Open(clan, _window.transform);
+    }
+
+    /// <summary>打开氏族宗谱宽窗（形态 B）：页签原样保留，宽窗读同一份宗子表。</summary>
+    private static void OpenWideWindow()
+    {
+        Clan clan = SelectedMetas.selected_clan;
+        if (clan == null || clan.data == null || _window == null) return;
+        ClanHistoryWindow.Open(clan, _window.transform);
     }
 
     /// <summary>打开整屏世系图。pFocusId &gt;= 0 时直接定位到该人物。</summary>
@@ -928,12 +563,5 @@ internal static class ClanHistoryTab
         return true;
     }
 
-    /// <summary>相对本族始祖的世数，只描述代际，不把历任宗子一律称作祖先。</summary>
-    internal static string GenerationTitle(int pGeneration)
-    {
-        if (pGeneration <= 0) return string.Empty;
-        if (pGeneration == 1) return ClanLineageCanvas.L("cn_clan_history_founder", "始祖");
-        return string.Format(ClanLineageCanvas.L("cn_clan_history_generation", "第 {0} 世"), pGeneration);
-    }
 
 }

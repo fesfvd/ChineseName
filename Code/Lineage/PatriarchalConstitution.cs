@@ -286,11 +286,10 @@ namespace Chinese_Name.lineage
                 && pCandidate.Id != pPreviousId;
         }
 
+        /// <summary>单一事实源：性别法判定只在内核 SexAllowed 一处，这里转发。</summary>
         private static bool IsSexAllowed(bool pFemale, GenderLaw pLaw)
         {
-            if (pLaw == GenderLaw.Equal) return true;
-            if (pLaw == GenderLaw.FemaleOnly) return pFemale;
-            return !pFemale;
+            return SuccessionKernel.SexAllowed(pFemale, pLaw);
         }
 
         private static int ResolveTier(SuccessionCandidate pCandidate,

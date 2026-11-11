@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using Chinese_Name.constants;
 using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
@@ -98,7 +98,7 @@ public class KingdomSuccessionPatch : IPatch
 
         // 内核处置了本 tick（立君 / 裂国 / Pending / 异常年节流）→ 原版不再有决策权。
         // 内核异常也不放行：原版无王时会走 checkKingdomChaos，对非首都活城主城无条件裂国
-        // （不经宪法 11.11 的骰门）。CheckKinglessKingdom 内部已改成 BlockPendingRetry + true，
+        // （不经宪法 11.18 的确定性规划）。CheckKinglessKingdom 内部已改成 BlockPendingRetry + true，
         // 来年重试；只有入参缺失（Kingdom / data 为 null）才返回 false 交原版处理。
         return !handled;
     }

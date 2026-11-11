@@ -51,11 +51,20 @@
     <Reference Include="UnityEngine.TextRenderingModule">
       <HintPath>$(GameData)Managed\UnityEngine.TextRenderingModule.dll</HintPath>
     </Reference>
+    <!-- NML 运行期把 worldbox_Data/Managed 下全部 dll 交给 Roslyn（ModCompileLoadService.prepareCompile），
+         所以 AssetBundle 等在 Managed 里的模块编译时可用；校验工程要与它保持一致。 -->
+    <Reference Include="UnityEngine.AssetBundleModule">
+      <HintPath>$(GameData)Managed\UnityEngine.AssetBundleModule.dll</HintPath>
+    </Reference>
     <Reference Include="UnityEngine.IMGUIModule">
       <HintPath>$(GameData)Managed\UnityEngine.IMGUIModule.dll</HintPath>
     </Reference>
     <Reference Include="UnityEngine.InputLegacyModule">
       <HintPath>$(GameData)Managed\UnityEngine.InputLegacyModule.dll</HintPath>
+    </Reference>
+    <!-- 隔离探针截图用 ScreenCapture；NML 运行期同样能解析该模块，校验工程保持一致。 -->
+    <Reference Include="UnityEngine.ScreenCaptureModule">
+      <HintPath>$(GameData)Managed\UnityEngine.ScreenCaptureModule.dll</HintPath>
     </Reference>
   </ItemGroup>
 

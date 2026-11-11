@@ -526,11 +526,12 @@ namespace Chinese_Name.ui
             {
                 // 短行下年号占整行；正文始终完整显示，不再把长事迹压成省略号。
                 bool stacked = bodyWidth < 340f;
+                bool eraShown = false;
                 foreach (ReignEvent entry in pRow.events)
                 {
-                    int displayYear = !pRow.reigning && pRow.reignUntil > pRow.year
-                        && entry.year >= pRow.reignUntil ? pRow.reignUntil - 1 : entry.year;
-                    string year = ChronicleText.EraYear(pRow.era, displayYear, pRow.year);
+                    bool annotate = !eraShown && entry.year >= pRow.year && entry.year <= pRow.reignUntil;
+                    string year = ChronicleText.DatedYear(pRow.era, entry.year, pRow.year, pRow.reignUntil, annotate);
+                    if (annotate) eraShown = true;
                     float yearHeight = Paragraph(row, "cn_chronicle_year", year, UiPalette.ReaderNoteSize,
                         UiPalette.Hint, kingX, y, stacked ? bodyWidth : EventYearWidth);
                     float textX = stacked ? kingX : kingX + EventYearWidth + ColumnGap;

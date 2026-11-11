@@ -1,0 +1,354 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using Chinese_Name.constants;
+using Chinese_Name.debug;
+using Chinese_Name.lineage;
+using Chinese_Name.ui;
+using Chinese_Name.ui.kit;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.EventSystems;
+
+namespace Chinese_Name
+{
+    public sealed class ChronicleBenchmarkProbePatch : IPatch
+    {
+        public void Initialize()
+        {
+            if (GameObject.Find("Chronicle benchmark probe") == null)
+                new GameObject("Chronicle benchmark probe").AddComponent<ChronicleBenchmarkProbe>();
+        }
+    }
+
+    public sealed class ChronicleBenchmarkProbe : MonoBehaviour
+    {
+        private const long KingdomId = 987654321L;
+        private readonly StringBuilder _report = new StringBuilder();
+        private int _passed;
+        private int _failed;
+        private string Root { get { return ModClass.Instance.GetDeclaration().FolderPath; } }
+
+        private void Log(string value)
+        {
+            _report.AppendLine(value);
+            Debug.Log("[CHRONICLE-BENCH] " + value);
+        }
+
+        private void Check(string name, bool ok)
+        {
+            if (ok) _passed++; else _failed++;
+            Log((ok ? "PASS " : "FAIL ") + name);
+        }
+
+        private IEnumerator Start()
+        {
+            yield return new WaitForSecondsRealtime(12f);
+            IEnumerator run = Run();
+            while (true)
+            {
+                bool moved; object step = null;
+                try { moved = run.MoveNext(); if (moved) step = run.Current; }
+                catch (Exception e) { _failed++; Log("EXCEPTION " + e); break; }
+                if (!moved) break;
+                yield return step;
+            }
+            ChronicleWindow.Close();
+            Finish(Path.Combine(Root, "chronicle-benchmark-results.txt"));
+        }
+
+        private IEnumerator Run()
+        {
+                _report.Length = 0;
+                yield return null;
+                Canvas canvas = FindActiveCanvas();
+                Check("active native game Canvas found", canvas != null);
+                if (canvas == null) { yield break; }
+                Transform anchor = canvas.transform;
+                Log("CANVAS " + canvas.name + " mode=" + canvas.renderMode + " sorting=" + canvas.sortingOrder + " size=" + ((RectTransform)canvas.transform).rect.size);
+                Check("native active-screen anchor found", anchor != null);
+                if (anchor == null) { yield break; }
+
+                Seed();
+                Check("GenealogyArchive.Reset leaves memory-only ready ledger", LineageLedger.Folder == null && LineageLedger.WorldReady);
+                CountryRecord country;
+                Check("seeded country resolves through real LineageLedger", LineageLedger.TryGetCountry(KingdomId, out country) && country != null);
+                Check("final country end is Removed at 1280", country != null && country.EndedYear() == 1280 && country.EndKind() == CountryEndKind.Removed);
+
+                ChronicleWindow.OpenHistory(KingdomId, anchor, DynastyScope.Current);
+                yield return Frames(3);
+                Transform window = FindWindow(canvas.transform);
+                Check("production ChronicleWindow.OpenHistory created window", window != null);
+                if (window == null) { yield break; }
+                yield return Capture("current-collapsed");
+                Inspect(window, "current-collapsed", true);
+                Check("Chinese line boundaries keep punctuation attached", ReaderBoundaries(window));
+                Check("production scope button exists", ButtonAt(window, "cn_chronicle_scope") != null);
+                Check("production expand button exists", ButtonAt(window, "cn_chronicle_expand") != null);
+                Check("production collapse button exists", ButtonAt(window, "cn_chronicle_collapse") != null);
+                Check("production annotate button exists", ButtonAt(window, "cn_chronicle_annotate") != null);
+
+                Click(window, "cn_chronicle_collapse"); yield return Frames(2);
+                Inspect(window, "current-collapsed-after-collapse", true);
+                Click(window, "cn_chronicle_expand"); yield return Frames(2);
+                yield return Capture("current-expanded"); Inspect(window, "current-expanded", true);
+                Click(window, "cn_chronicle_annotate"); yield return Frames(2);
+                yield return Capture("current-annotated"); Inspect(window, "current-annotated", true);
+                Click(window, "cn_chronicle_scope"); yield return Frames(2);
+                yield return Capture("all-scope-boundaries"); Inspect(window, "all-scope-boundaries", true);
+                int dynastyRows = 0;
+                foreach (Text text in window.GetComponentsInChildren<Text>(true)) if (text.name == "cn_chronicle_dynasty") dynastyRows++;
+                Check("three dynasty boundary rows render", dynastyRows == 3);
+                Check("all-scope includes three dynasty labels", ContainsText(window, "周") && ContainsText(window, "赵") && ContainsText(window, "梁"));
+                ExerciseScroll(window);
+                FindNamed(window, "cn_chronicle_scroll").GetComponentInChildren<ScrollRect>(true).verticalNormalizedPosition = 0f;
+                yield return Frames(2);
+                yield return Capture("bottom-long-history"); Inspect(window, "bottom-long-history", false);
+
+                ChronicleWindow.Close(); yield return Frames(2);
+                ChronicleWindow.OpenHistory(987654322L, anchor, DynastyScope.All); yield return Frames(2);
+                Transform empty = FindWindow(canvas.transform);
+                Check("empty history uses production empty-state text", empty != null && ContainsText(empty, "尚无本纪记录"));
+                if (empty != null) yield return Capture("empty-history");
+                Log("EXPORT NOT RUN: GenealogyArchive.Reset keeps Folder null; no disk export attempted.");
+                Log("INPUT LIMITATION: ScrollRect wheel and drag handlers were invoked programmatically; no physical-input claim.");
+                ChronicleWindow.Close();
+
+        }
+
+        private void Finish(string path)
+        {
+            Log("TOTAL passed=" + _passed + " failed=" + _failed);
+            try { File.WriteAllText(path, _report.ToString(), Encoding.UTF8); }
+            catch (Exception e) { Debug.LogError("[CHRONICLE-BENCH] report write failed: " + e); }
+            StartCoroutine(QuitNextFrame());
+        }
+
+        private IEnumerator QuitNextFrame() { yield return null; Application.Quit(); }
+        private static IEnumerator Frames(int count) { for (int i = 0; i < count; i++) yield return null; }
+
+        private static bool ReaderBoundaries(Transform root)
+        {
+            foreach (Text text in root.GetComponentsInChildren<Text>(true))
+            {
+                if (text.name != "cn_chronicle_king" && text.name != "cn_chronicle_event") continue;
+                var settings = text.GetGenerationSettings(text.rectTransform.rect.size);
+                settings.verticalOverflow = VerticalWrapMode.Overflow;
+                var generator = new TextGenerator(); generator.Populate(text.text, settings);
+                foreach (UILineInfo line in generator.lines)
+                {
+                    if (line.startCharIdx <= 0 || line.startCharIdx >= text.text.Length) continue;
+                    if ("，。；：！？、）》」』】〉〕％%）,.!?;:".IndexOf(text.text[line.startCharIdx]) >= 0) return false;
+                }
+            }
+            return true;
+        }
+
+        private static string Normalize(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            return Regex.Replace(value.Replace("\r", string.Empty), "\\s+", " " ).Trim().Normalize(NormalizationForm.FormC);
+        }
+
+        private static Canvas FindActiveCanvas()
+        {
+            foreach (ClanWindow native in Resources.FindObjectsOfTypeAll<ClanWindow>())
+            {
+                if (!native.gameObject.scene.IsValid()) continue;
+                Canvas owner = native.GetComponentInParent<Canvas>();
+                if (owner != null && owner.gameObject.activeInHierarchy) return owner;
+            }
+            Canvas[] all = FindObjectsOfType<Canvas>();
+            foreach (Canvas c in all) if (c != null && c.isRootCanvas && c.renderMode != RenderMode.WorldSpace && c.isActiveAndEnabled && c.gameObject.activeInHierarchy) return c;
+            return null;
+        }
+
+        private static Transform FindAnchor(Transform root)
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.gameObject.activeInHierarchy && (t.name.IndexOf("screen", StringComparison.OrdinalIgnoreCase) >= 0 || t.name.IndexOf("main", StringComparison.OrdinalIgnoreCase) >= 0)) return t;
+            return root;
+        }
+
+        private static Transform FindWindow(Transform canvas)
+        {
+            foreach (Transform t in canvas.GetComponentsInChildren<Transform>(true))
+                if (t.name == "cn_window" && t.gameObject.activeInHierarchy && FindNamed(t, "cn_chronicle_scroll") != null) return t;
+            return null;
+        }
+
+        private static Button ButtonAt(Transform root, string name)
+        {
+            Transform t = root.Find("cn_window_frame/cn_window_content/" + name);
+            if (t == null) t = FindNamed(root, name);
+            return t == null ? null : t.GetComponent<Button>();
+        }
+
+        private static Transform FindNamed(Transform root, string name)
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true)) if (t.name == name) return t;
+            return null;
+        }
+
+        private void Click(Transform root, string name)
+        {
+            Button b = ButtonAt(root, name);
+            Check(name + " onClick invoked", b != null && b.interactable);
+            if (b != null && b.interactable) b.onClick.Invoke();
+        }
+
+        private IEnumerator Capture(string label)
+        {
+            string path = Path.Combine(Root, "chronicle-" + label + ".png");
+            yield return new WaitForEndOfFrame();
+            ScreenCapture.CaptureScreenshot(path);
+            yield return new WaitForEndOfFrame();
+            yield return null;
+            Log("SCREENSHOT " + path);
+        }
+
+        private void Inspect(Transform root, string label, bool verifyFit)
+        {
+            Canvas.ForceUpdateCanvases();
+            Transform scrollRoot = FindNamed(root, "cn_chronicle_scroll");
+            ScrollRect scroll = scrollRoot == null ? null : scrollRoot.GetComponentInChildren<ScrollRect>(true);
+            RectTransform viewport = FindNamed(root, "cn_scroll_viewport") as RectTransform;
+            RectTransform content = FindNamed(root, "cn_scroll_content") as RectTransform;
+            Check(label + " scroll viewport and content exist", scroll != null && viewport != null && content != null);
+            if (scroll != null && viewport != null && content != null)
+            {
+                Check(label + " content geometry is nonnegative", content.rect.height > 0f && viewport.rect.height > 0f);
+                Text[] texts = content.GetComponentsInChildren<Text>(true);
+                foreach (Text text in texts)
+                {
+                    if (!text.gameObject.activeInHierarchy) continue;
+                    var settings = text.GetGenerationSettings(text.rectTransform.rect.size);
+                    var bounded = new TextGenerator(); bounded.Populate(text.text, settings);
+                    settings.verticalOverflow = VerticalWrapMode.Overflow;
+                    var unbounded = new TextGenerator(); unbounded.Populate(text.text, settings);
+                    Check(label + " full glyph generation " + text.name, bounded.characterCountVisible == unbounded.characterCountVisible);
+                    if (verifyFit) Check(label + " preferred height fits " + text.name, text.preferredHeight <= text.rectTransform.rect.height + 1.5f);
+                }
+                Check(label + " no paragraph overlap", ParagraphsDoNotOverlap(content));
+                if (label == "bottom-long-history")
+                    Check("bottom last content row is inside viewport", BottomRowInside(scroll, viewport, content));
+                Check(label + " semantic font roles present", HasFontRole(root, "cn_chronicle_head") && HasFontRole(content, "cn_chronicle_king"));
+            }
+            Check(label + " heading and tool bounds", HeaderToolsInside(root));
+            Check(label + " Chinese punctuation line boundaries", ReaderBoundaries(root));
+        }
+
+        private static bool ParagraphsDoNotOverlap(RectTransform content)
+        {
+            var boxes = new System.Collections.Generic.List<Bounds>();
+            foreach (Text t in content.GetComponentsInChildren<Text>(true))
+            {
+                if (!t.gameObject.activeInHierarchy || string.IsNullOrEmpty(t.text)) continue;
+                boxes.Add(RectTransformUtility.CalculateRelativeRectTransformBounds(content, t.rectTransform));
+            }
+            for (int i = 0; i < boxes.Count; i++) for (int j = i + 1; j < boxes.Count; j++)
+                if (Mathf.Min(boxes[i].max.x, boxes[j].max.x) - Mathf.Max(boxes[i].min.x, boxes[j].min.x) > 0.5f
+                    && Mathf.Min(boxes[i].max.y, boxes[j].max.y) - Mathf.Max(boxes[i].min.y, boxes[j].min.y) > 0.5f) return false;
+            return true;
+        }
+
+        private static bool BottomRowInside(ScrollRect scroll, RectTransform viewport, RectTransform content)
+        {
+            scroll.verticalNormalizedPosition = 0f;
+            Canvas.ForceUpdateCanvases();
+            RectTransform last = content.childCount > 0 ? content.GetChild(content.childCount - 1) as RectTransform : null;
+            if (last == null) return false;
+            Text[] texts = last.GetComponentsInChildren<Text>(true);
+            if (texts.Length == 0) return false;
+            Bounds b = RectTransformUtility.CalculateRelativeRectTransformBounds(viewport, texts[texts.Length - 1].rectTransform);
+            return b.min.y >= viewport.rect.yMin - 3f && b.max.y <= viewport.rect.yMax + 3f;
+        }
+
+        private static bool HeaderToolsInside(Transform root)
+        {
+            RectTransform content = FindNamed(root, "cn_window_content") as RectTransform;
+            UiWindow uiWindow = root.GetComponentInChildren<UiWindow>(true);
+            if (content == null && uiWindow != null) content = uiWindow.Content;
+            if (content == null) return false;
+            string[] names = { "cn_chronicle_head", "cn_chronicle_stats", "cn_chronicle_extent", "cn_chronicle_scope", "cn_chronicle_expand", "cn_chronicle_collapse", "cn_chronicle_annotate" };
+            foreach (string name in names)
+            {
+                Transform item = FindNamed(content, name);
+                if (item == null) return false;
+                Bounds b = RectTransformUtility.CalculateRelativeRectTransformBounds(content, item);
+                if (b.min.x < content.rect.xMin - 2f || b.max.x > content.rect.xMax + 2f || b.min.y < content.rect.yMin - 2f || b.max.y > content.rect.yMax + 2f) return false;
+            }
+            return true;
+        }
+
+        private static bool HasFontRole(Transform root, string name)
+        {
+            Transform t = FindNamed(root, name);
+            Text text = t == null ? null : t.GetComponent<Text>();
+            return text != null && text.font != null && text.font != LocalizedTextManager.current_font;
+        }
+
+        private static bool ContainsText(Transform root, string part)
+        {
+            foreach (Text t in root.GetComponentsInChildren<Text>(true)) if (t.text != null && t.text.Contains(part)) return true;
+            return false;
+        }
+
+        private void ExerciseScroll(Transform root)
+        {
+            Transform scrollRoot = FindNamed(root, "cn_chronicle_scroll");
+            ScrollRect scroll = scrollRoot == null ? null : scrollRoot.GetComponentInChildren<ScrollRect>(true);
+            if (scroll == null) { Check("programmatic ScrollRect input hooks", false); return; }
+            var data = new PointerEventData(EventSystem.current) { scrollDelta = new Vector2(0f, -8f) };
+            Vector2 beforeWheel = scroll.content.anchoredPosition;
+            scroll.OnScroll(data);
+            Canvas.ForceUpdateCanvases();
+            Check("programmatic ScrollRect wheel handler changes position", (scroll.content.anchoredPosition - beforeWheel).sqrMagnitude > 1f);
+            var drag = new PointerEventData(EventSystem.current) { position = new Vector2(300, 400), pointerDrag = scroll.gameObject };
+            Vector2 beforeDrag = scroll.content.anchoredPosition;
+            ExecuteEvents.Execute(scroll.gameObject, drag, ExecuteEvents.beginDragHandler);
+            drag.position += new Vector2(0, 80);
+            ExecuteEvents.Execute(scroll.gameObject, drag, ExecuteEvents.dragHandler);
+            ExecuteEvents.Execute(scroll.gameObject, drag, ExecuteEvents.endDragHandler);
+            Check("programmatic ScrollRect drag changes position", (scroll.content.anchoredPosition - beforeDrag).sqrMagnitude > 1f);
+        }
+
+        private void Seed()
+        {
+            GenealogyArchive.Reset();
+            CountryRecord country = LineageLedger.ObserveCountry(KingdomId, "周氏河山万世国");
+            KingdomLedger ledger = LineageLedger.Get(KingdomId, "周氏河山万世国");
+            country.dynasties.Clear();
+            string[] realms = { "周", "赵", "梁" };
+            int seq = 0;
+            for (int d = 0; d < realms.Length; d++)
+            {
+                country.dynasties.Add(new DynastyRecord { index = d + 1, realm = realms[d], firstName = realms[d] + "氏河山万世国", lastName = realms[d] + "氏河山万世国", founderId = 7000 + d * 100, founderName = "太祖昭襄皇帝长名" + realms[d], foundedYear = 1100 + d * 60, endedYear = d == 2 ? 1280 : 1159 + d * 60, endKind = d == 2 ? CountryEndKind.Removed : CountryEndKind.DynastyFall });
+                for (int r = 0; r < 6; r++)
+                {
+                    seq++;
+                    long id = 7000 + d * 100 + r;
+                    var record = new ReignRecord
+                    {
+                        seq = seq, year = 1100 + d * 60 + r * 10, toId = id, fromId = r == 0 ? -1 : id - 1,
+                        fromName = r == 0 ? string.Empty : "先帝承统长名" + r, toName = "皇帝全名万世昭明" + realms[d] + "第" + r + "世",
+                        clanName = realms[d] + "氏族", sameClan = true, relation = r == 0 ? "开国" : "父子承统", degree = 1,
+                        accessionKind = r == 0 ? AccessionKinds.DynastyFounded : AccessionKinds.LawfulAccession,
+                        dynastyGeneration = r + 1, generationKnown = !(d == 1 && r == 4), restored = d == 0 && r == 5,
+                        realm = realms[d], era = "承天广运太平" + r, temple = "太宗", posthumous = "文武圣明孝皇帝", posthumousReason = "勤政爱民，修文偃武，兴学恤孤，通商惠农，故谥文武圣明孝皇帝。",
+                        statsKnown = true, reignCities = 18 + r, reignPopulation = 500 + r * 80, endCities = 20 + r, endPopulation = 600 + r * 90
+                    };
+                    if (d == 2 && r == 5) { record.year = 1270; record.toName = "末代皇帝长名终局测试"; }
+                    for (int e = 0; e < 8; e++) record.events.Add(new ReignEvent(record.year + e, "benchmark", "皇帝巡幸河山，诏令修缮长城与水利，赈济沿途百姓，并命史官详录军民所见，长篇测试正文第" + e + "条，卷末识别标记【终篇" + seq + "-" + e + "】"));
+                    ledger.records.Add(record);
+                }
+            }
+            country.Current().endedYear = 1280;
+            country.Current().endKind = CountryEndKind.Removed;
+            country.lastKingId = ledger.records[ledger.records.Count - 1].toId;
+            country.lastKingName = ledger.records[ledger.records.Count - 1].toName;
+        }
+    }
+}

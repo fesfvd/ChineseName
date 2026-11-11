@@ -18,10 +18,20 @@ public struct DeathFact
     public string killer;   // 动手者姓名
     public string war;      // 在册战名
     public bool away;       // 死在都城之外（都城有据时才为真）
+    public int year;        // 死亡调用前现场快照；<=0 未知
+    public int age;         // <=0 未知
+    public string city;     // 死亡调用后 city 会清空，必须随事实携带
+    public string detail;   // 原版 AttackType 子类，只供成句选词，不落盘
 
     /// <summary>只有死因、没有别的现场：读档回放与用例构造事实时用。</summary>
     public static DeathFact Of(string pCause)
     {
         return new DeathFact { cause = pCause };
+    }
+
+    /// <summary>死因带原版攻击类型：新死亡成句时用，冻结后不再依赖。</summary>
+    public static DeathFact Of(string pCause, string pDetail)
+    {
+        return new DeathFact { cause = pCause, detail = pDetail };
     }
 }

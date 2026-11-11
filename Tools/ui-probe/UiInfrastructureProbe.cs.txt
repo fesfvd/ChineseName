@@ -1,0 +1,183 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Reflection;
+using Chinese_Name.ui.kit;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.EventSystems;
+namespace Chinese_Name {
+ public class UiInfrastructureProbePatch : IPatch {
+  public void Initialize() { new GameObject("UI infrastructure probe").AddComponent<UiInfrastructureProbe>(); }
+ }
+ public class UiInfrastructureProbe : MonoBehaviour {
+  int passed, failed;
+  string Root { get { return ModClass.Instance.GetDeclaration().FolderPath; } }
+  void Log(string text) { File.AppendAllText(Path.Combine(Root,"ui-probe-results.txt"), text+Environment.NewLine); Debug.Log("[UIPROBE] "+text); }
+  void Check(string name, bool ok) { if(ok) passed++; else failed++; Log((ok?"PASS ":"FAIL ")+name); }
+  static RectTransform Area(float w,float h) {
+   var go=new GameObject("test canvas",typeof(RectTransform),typeof(Canvas));
+   var c=go.GetComponent<Canvas>(); c.renderMode=RenderMode.WorldSpace;
+   var rt=(RectTransform)go.transform; rt.sizeDelta=new Vector2(w,h); return rt;
+  }
+  bool Inside(UiWindow w, RectTransform area) {
+   var corners=new Vector3[4]; w.Frame.GetWorldCorners(corners);
+   foreach(var p in corners) { var q=area.InverseTransformPoint(p); if(!area.rect.Contains(new Vector2(q.x,q.y))) return false; }
+   return true;
+  }
+  IEnumerator Start() {
+   yield return new WaitForSecondsRealtime(15);
+   File.WriteAllText(Path.Combine(Root,"ui-probe-results.txt"),"");
+   try { Basic(); } catch(Exception e) { Log("EXCEPTION "+e); failed++; }
+   yield return null;
+   try { Header(); } catch(Exception e) { Log("EXCEPTION HEADER "+e); failed++; }
+   yield return null;
+   if(header!=null) {
+    Check("native header title survives Start", header.Find("cn_native_header_title").GetComponent<Text>().font==UiFont.Title);
+    var local=header.Find("cn_native_header_title").GetComponent<LocalizedText>();
+    if(local!=null && local.enabled) Relocalize(local);
+    Check("native header title survives localization without manual font refresh",header.Find("cn_native_header_title").GetComponent<Text>().font==UiFont.Title);
+    Destroy(header.gameObject);
+   }
+   yield return StartCoroutine(Integration());
+   yield return StartCoroutine(NestedClicks());
+   Log("TOTAL passed="+passed+" failed="+failed);
+   Application.Quit();
+  }
+  IEnumerator NestedClicks() {
+   var area=Area(800,600);
+   var list=new GameObject("click scroll",typeof(RectTransform),typeof(ScrollRect)); list.transform.SetParent(area,false);
+   var row=new GameObject("click row",typeof(RectTransform),typeof(Image),typeof(Button)); row.transform.SetParent(list.transform,false);
+   var hit=new GameObject("king hit",typeof(RectTransform),typeof(Image)); hit.transform.SetParent(row.transform,false);
+   int singles=0,doubles=0; UiDoubleClick.Attach(hit,()=>singles++,()=>doubles++);
+   var ev=new PointerEventData(EventSystem.current); ev.button=PointerEventData.InputButton.Left;
+   var press=ExecuteEvents.ExecuteHierarchy(hit,ev,ExecuteEvents.pointerDownHandler);
+   if(press==null) press=ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit);
+   Check("nested title press/click target agrees",press==ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit));
+   RoutedClick(hit); yield return new WaitForSecondsRealtime(0.35f);
+   Check("nested title routed single reaches handler",singles==1 && doubles==0);
+   RoutedClick(hit); RoutedClick(hit); yield return new WaitForSecondsRealtime(0.35f);
+   Check("nested title routed double suppresses pending single",singles==1 && doubles==1);
+   Check("nested title leaves drag bubbling to ScrollRect",ExecuteEvents.GetEventHandler<IDragHandler>(hit)==list);
+   Destroy(area.gameObject);
+  }
+  static void RoutedClick(GameObject hit) {
+   var ev=new PointerEventData(EventSystem.current); ev.button=PointerEventData.InputButton.Left;
+   var press=ExecuteEvents.ExecuteHierarchy(hit,ev,ExecuteEvents.pointerDownHandler);
+   if(press==null) press=ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit);
+   ev.pointerPress=press;
+   ExecuteEvents.Execute(press,ev,ExecuteEvents.pointerUpHandler);
+   if(press==ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit)) ExecuteEvents.Execute(press,ev,ExecuteEvents.pointerClickHandler);
+  }
+  static void Relocalize(LocalizedText local) {
+   typeof(LocalizedText).GetMethod("updateText",BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic).Invoke(local,new object[]{true});
+  }
+  IEnumerator Integration() {
+   var area=Area(800,600);
+   var patch=new UiInfrastructurePatch(); patch.Initialize(); patch.Initialize();
+   var backTarget=HarmonyLib.AccessTools.Method(typeof(HotkeyLibrary),"navigateWindowBack");
+   var localizeTarget=HarmonyLib.AccessTools.Method(typeof(LocalizedText),"updateText");
+   int backCount=0,localizeCount=0;
+   foreach(var p in HarmonyLib.Harmony.GetPatchInfo(backTarget).Prefixes) if(p.owner==nameof(UiInfrastructurePatch)) backCount++;
+   foreach(var p in HarmonyLib.Harmony.GetPatchInfo(localizeTarget).Postfixes) if(p.owner==nameof(UiInfrastructurePatch)) localizeCount++;
+   Check("repeated initialization keeps one native back prefix",backCount==1);
+   Check("repeated initialization keeps one localization postfix",localizeCount==1);
+   // Actual native localization object and Harmony dispatch, with no manual ApplyFont.
+   var title=UiKit.Label(area,"title",7,TextAnchor.MiddleCenter,null,100,22,UiFontRole.Title);
+   var loc=title.gameObject.AddComponent<LocalizedText>(); loc.key="cn_chronicle_title";
+   yield return null;
+   Check("explicit small title survives native Start",title.font==UiFont.Title);
+   Relocalize(loc);
+   Check("explicit title survives native updateText",title.font==UiFont.Title);
+   var titleClone=Instantiate(title.gameObject,area,false);
+   UiKit.ApplyFont(titleClone.transform);
+   Check("cloned title retains semantic role",titleClone.GetComponent<Text>().font==UiFont.Title);
+   var native=new GameObject("native localized",typeof(RectTransform),typeof(Text),typeof(LocalizedText));
+   native.transform.SetParent(area,false); native.GetComponent<LocalizedText>().key="cn_chronicle_title";
+   yield return null;
+   Relocalize(native.GetComponent<LocalizedText>());
+   Check("unbound native localizer keeps game font",native.GetComponent<Text>().font==LocalizedTextManager.current_font);
+   var tabgo=new GameObject("tip tab",typeof(RectTransform),typeof(Image),typeof(Button),typeof(TipButton));
+   tabgo.transform.SetParent(area,false);
+   var tip=tabgo.GetComponent<TipButton>(); tip.textOnClick="cn_chronicle_title"; tip.textOnClickDescription="";
+   var tab=tabgo.AddComponent<WindowMetaTab>();
+   var cache=typeof(WindowMetaTab).GetField("_worldtip_text",BindingFlags.Instance|BindingFlags.NonPublic);
+   LineageTabKit.ConfigureTooltip(tab,"cn_window_close","cn_chronicle_title");
+   Check("awakened tab cache refreshed",(string)cache.GetValue(tab)==tab.getWorldTipText());
+   LineageTabKit.ConfigureTooltip(tab,"cn_window_close","cn_chronicle_title");
+   Check("tooltip refresh idempotent",(string)cache.GetValue(tab)==tab.getWorldTipText());
+   var clone=Instantiate(tabgo,area,false); var ct=clone.GetComponent<WindowMetaTab>();
+   LineageTabKit.ConfigureTooltip(ct,"cn_chronicle_title",null);
+   Check("active cloned tab title-only cache refreshed",(string)cache.GetValue(ct)==LocalizedTextManager.getText("cn_chronicle_title"));
+   var one=UiWindow.OpenCardDesign(area,"drag one",720,600,null);
+   var two=UiWindow.OpenCardDesign(area,"drag two",720,600,null);
+   var drag=one.Frame.GetComponentInChildren<UiDrag>();
+   var ev=new PointerEventData(EventSystem.current); ev.position=new Vector2(400,300); drag.OnBeginDrag(ev);
+   ev.position+=new Vector2(30,20); drag.OnDrag(ev); drag.OnEndDrag(ev);
+   Check("drag converts pointer delta",Vector2.Distance(one.Frame.anchoredPosition,new Vector2(30,20))<0.1f);
+   foreach(var offset in new[]{new Vector2(-9000,-9000),new Vector2(9000,9000)}) {
+    one.Frame.anchoredPosition=offset; drag.ClampToArea();
+    var b=RectTransformUtility.CalculateRelativeRectTransformBounds(area,drag.transform);
+    Check("title handle stays vertically visible "+offset,b.min.y>=area.rect.yMin-0.1f && b.max.y<=area.rect.yMax+0.1f);
+    Check("title handle remains horizontally reachable "+offset,b.max.x>area.rect.xMin && b.min.x<area.rect.xMax);
+   }
+   var back=typeof(HotkeyLibrary).GetMethod("navigateWindowBack",BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance);
+   bool consumed=(bool)back.Invoke(AssetManager.hotkey_library,new object[]{null});
+   Check("native back closes raised oldest only",consumed && !one.gameObject.activeSelf && two.gameObject.activeSelf);
+   back.Invoke(AssetManager.hotkey_library,new object[]{null});
+   Check("same-frame repeated back leaves next window",two.gameObject.activeSelf);
+   yield return null;
+   consumed=(bool)back.Invoke(AssetManager.hotkey_library,new object[]{null});
+   Check("next-frame back closes remaining window",consumed && !two.gameObject.activeSelf);
+   yield return null;
+   Check("empty custom stack releases native back",!UiWindow.TryCloseTopmost());
+   int closes=0; var close=UiWindow.OpenCardDesign(area,"close",720,600,()=>closes++);close.Close();close.Close();
+   Check("close callback idempotent",closes==1);
+   var full=UiWindow.Open(area,"fullscreen",null);float width=full.ContentWidth,height=full.ContentHeight;
+   Check("fullscreen fits",Inside(full,area));
+   area.sizeDelta=new Vector2(320,900);Canvas.ForceUpdateCanvases();
+   Check("fullscreen refits after orientation change",Inside(full,area));
+   Check("fullscreen preserves logical content on resize",Mathf.Abs(full.ContentWidth-width)<0.1f && Mathf.Abs(full.ContentHeight-height)<0.1f);
+   full.Close(); Destroy(area.gameObject);
+  }
+  RectTransform header;
+  void Header() {
+   var area=Area(800,600); Text counter; float height;
+   header=UiNativeListHeader.Build(area,600,"cn_chronicle_title","本纪","",12,out counter,out height);
+   Check("native header builds",header!=null);
+  }
+  void Basic() {
+   foreach(var size in new[]{new Vector2(1280,720),new Vector2(720,1280),new Vector2(320,720),new Vector2(1920,1080)}) {
+    var a=Area(size.x,size.y); var w=UiWindow.OpenCardDesign(a,"test",960,880,null);
+    Check("card fits "+size,Inside(w,a));
+    Check("card logical width "+size,Mathf.Abs(w.ContentWidth-(960-16))<0.1f);
+    Check("card logical height "+size,Mathf.Abs(w.ContentHeight-(880-40))<0.1f);
+    Check("card uniform scale "+size,Mathf.Abs(w.Frame.rect.width/w.Frame.rect.height-960f/880)<0.001f);
+    if(size.x==1280) {
+     Check("fit once",Mathf.Abs(w.DesignScale-700f/880)<0.001f);
+     a.sizeDelta=new Vector2(500,600);
+     Canvas.ForceUpdateCanvases();
+     Check("resize stays inside",Inside(w,a));
+     Check("resize preserves content width",Mathf.Abs(w.ContentWidth-944)<0.1f);
+    }
+    w.Close(); Destroy(a.gameObject);
+   }
+   var root=Area(800,600);
+   var body=UiKit.Label(root,"大号正文",24,TextAnchor.MiddleLeft);
+   UiKit.ApplyFont(root); Check("large body retains body font",body.font==UiFont.Body);
+   var native=new GameObject("native text",typeof(RectTransform),typeof(Text)); native.transform.SetParent(root,false);
+   var nt=native.GetComponent<Text>(); nt.font=LocalizedTextManager.current_font;
+   UiKit.ApplyFont(root); Check("native font untouched",nt.font==LocalizedTextManager.current_font);
+   var row=new GameObject("row",typeof(RectTransform));row.transform.SetParent(root,false);
+   UiKit.Clear(root); Check("clear deactivates old row synchronously",!row.activeSelf);
+   var one=UiWindow.OpenCardDesign(root,"one",720,600,null);
+   var two=UiWindow.OpenCardDesign(root,"two",720,600,null);
+   one.transform.SetAsLastSibling();
+   var top=typeof(UiWindow).GetMethod("IsTopmost",BindingFlags.NonPublic|BindingFlags.Instance);
+   Check("raised oldest is topmost",top!=null && (bool)top.Invoke(one,null));
+   two.gameObject.SetActive(false);
+   Check("inactive newest excluded",top!=null && (bool)top.Invoke(one,null));
+   one.Close();two.Close();Destroy(root.gameObject);
+  }
+ }
+}

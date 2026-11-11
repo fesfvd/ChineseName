@@ -283,6 +283,17 @@ namespace Chinese_Name.lineage
             return TryLookup(orders, pParentId, pChildId, out pOrder);
         }
 
+        /// <summary>仅供继承事实使用；展示用估算序不能冒充出生事件证据。</summary>
+        public bool TryGetReliableBirthOrder(long pParentId, long pChildId, out int pOrder)
+        {
+            pOrder = 0;
+            KinNode child;
+            if (!_graph.TryGet(pChildId, out child) || child.birthEvidenceVersion <= 0) return false;
+            if (child.father == pParentId) pOrder = child.fatherBirthOrder;
+            else if (child.mother == pParentId) pOrder = child.motherBirthOrder;
+            return pOrder > 0;
+        }
+
         /// <summary>某节点在其父、母两边的序次里较早的那个，用于「家中排行」。</summary>
         public int BirthOrder(long pId)
         {

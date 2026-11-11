@@ -32,7 +32,6 @@ internal static class KingdomLineageTab
     private static Transform _column;
     private static Transform _content_parent;
     private static RectTransform _window_viewport;
-    private static int _row_index;
     private static bool _retrying;
     private static float _last_width = -1f;
     private static long _last_kingdom_id = -1L;
@@ -396,7 +395,7 @@ internal static class KingdomLineageTab
 
         Text title = ClanPanelUi.Label(band.transform,
             ClanLineageCanvas.L("cn_kingdom_chronicle_header", "君主纪略"),
-            PageFontSize, TextAnchor.MiddleCenter, UiPalette.Gold, bandWidth - 120f,
+            KingdomLineageTable.PageFontSize, TextAnchor.MiddleCenter, UiPalette.Gold, bandWidth - 120f,
             SectionHeaderHeight);
         title.gameObject.name = "cn_lineage_header_title";
         RectTransform titleRect = title.rectTransform;
@@ -407,7 +406,7 @@ internal static class KingdomLineageTab
         title.raycastTarget = false;
 
         _section_header_count = ClanPanelUi.Label(band.transform, string.Empty,
-            PageFontSize, TextAnchor.MiddleRight, UiPalette.Muted, 54f, SectionHeaderHeight);
+            KingdomLineageTable.PageFontSize, TextAnchor.MiddleRight, UiPalette.Muted, 54f, SectionHeaderHeight);
         _section_header_count.gameObject.name = "cn_lineage_header_count";
         RectTransform countRect = _section_header_count.rectTransform;
         countRect.anchorMin = countRect.anchorMax = new Vector2(1f, 0.5f);
@@ -481,64 +480,8 @@ internal static class KingdomLineageTab
         return root;
     }
 
-    // 一行两段：上面是「图标 + 姓名 / 与前任关系」，下面是「第 A–B 年 · 在位 N 年」。
-    // 上一版把年表拼进姓名那一行，9pt 折行后被 17px 的行高截掉，「在位 48 年」整段看不见。
-    // 字号与行高按 1180×880 设计稿的读数定：姓名 11、其余 9，一行 38 高。
-    // 上一版 9/8 号配 30 高，在整屏窗里偏小偏挤（用户 m08345）。
-    // D66（Q24）：一条数据占一行。原版 KeyValueField 是一行 26 高、9 号字，
-    // 我们之前 38 高、11 号字、一行塞两段，读起来比原版挤也比原版大。
-    private const float RowHeight = 26f;
-    private const float HeaderHeight = 24f;
-    private const float FooterHeight = 26f;
-    // 右列不再顶到裁切边：所有右对齐文本统一停在这里，给覆盖式滚动条留 10px 呼吸。
-    private const float RightTextPad = 10f;
-    // 整页唯一字号：与原来的君王姓名一致（DetailSize，8 号）。标题/列头/页脚全部降到这一档。
-    private const int PageFontSize = UiPalette.DetailSize;
-    private const float RelationWidth = 50f;
-    // 在位列：只写年数（「48 年」）或「至今」。
-    private const float ReignWidth = 36f;
-    // 序号列：第几任。铺在图标右边，灰色小字。
-    private const float IndexWidth = 12f;
-    // 2026-11-07：取消展开箭头，行宽全部让给帝系列。
-    private const float IconSize = 16f;    // 行首图标
-    private const float IconSlot = 18f;    // 图标槽：2px 左内边距 + 16px 图标，无图标的行也占这一格
-    // 行尾的展开箭头（▲ 收起 / ▼ 展开）。每一行都留这条窄列，关系列与名号列右缘跟着内移，
-    // 这样展开与折叠的行右缘在同一条竖线上，不会一行比一行宽。
-    // 展开区的行高：四行小字（疆域两行 + 战事 + 战损）
-
-    // 斑马纹（Q27）：原版 KeyValueField 的深浅两档（#2A2C26 / #30322B）直接沿用。
-    private static readonly Color RowBandColor = UiPalette.TableRow;
-    private static readonly Color RowBandAltColor = UiPalette.TableRowAlt;
-    private static readonly Color HeaderBandColor = new Color(0f, 0f, 0f, 0.42f);
-    private static readonly Color HairLineColor = new Color(1f, 1f, 1f, 0.12f);
-
-    /// <summary>
-    /// 传承表列宽的唯一计算入口。表头、数据行、以后任何新列都必须走这里，
-    /// 否则会出现「表头在位列和数据行不在同一条竖线上」的经典错位。
-    /// </summary>
-    private struct LineageColumns
-    {
-        public float StyleX;
-        public float StyleWidth;
-        public float ReignX;
-        public float ReignWidth;
-        public float RelationX;
-        public float RelationWidth;
-    }
-
-    private static LineageColumns Columns(float pWidth)
-    {
-        LineageColumns columns = new LineageColumns();
-        columns.RelationWidth = Mathf.Min(RelationWidth, pWidth * 0.24f);
-        columns.ReignWidth = Mathf.Min(ReignWidth, pWidth * 0.16f);
-
-        // 右对齐列全部停在 pWidth - RightTextPad，最后一个字不会压到裁切边/滚动条。
-        columns.RelationX = pWidth - RightTextPad - columns.RelationWidth;
-        columns.ReignX = columns.RelationX - columns.ReignWidth;
-        columns.StyleX = IconSlot + IndexWidth;
-        columns.StyleWidth = Mathf.Max(40f, columns.ReignX - columns.StyleX - 4f);
-        return columns;
-    }
+    // 行高、列宽、条纹与配色从 2026-11-09 起只有一份：Code/UI/KingdomLineageTable.cs。
+    // 内嵌页签与独立宽窗共用它，两边不再各留一套常量。
 
     public static void Refresh()
     {
@@ -559,7 +502,6 @@ internal static class KingdomLineageTab
         _last_kingdom_id = kingdom.getID();
 
         ClanPanelUi.Clear(_column);
-        _row_index = 0;
 
         // 每次重画都按实时窗口重算宽度：页签内容可能是在窗口还没布好时建的，
         // 初值一旦偏大，之后不重算就会永久溢出（用户 2026-11-07 复现）。
@@ -603,18 +545,14 @@ internal static class KingdomLineageTab
                     : ClanLineageCanvas.L("cn_kingdom_chronicle_count_current", "本朝 {0} 任"),
                 summary.total);
 
-        // 列头（Q4/Q29）：帝系 → 在位 → 承继。序号的槽位留空，让表头与行文字左缘对齐。
-        // 底下压一根金色细线，和下面的行分开。
-        AddHeader(width,
-            ClanLineageCanvas.L("cn_ledger_header_name", "帝系"),
+        // 表头 → 数据行 → 页脚全部走共享画法（KingdomLineageTable）：
+        // 页签与独立宽窗同源，列宽、条纹、行图标、右列配色才不会两边各画一套。
+        KingdomLineageTable.Writer writer = new KingdomLineageTable.Writer(_column, width);
+        writer.Header(ClanLineageCanvas.L("cn_ledger_header_name", "帝系"),
             ClanLineageCanvas.L("cn_ledger_header_relation", "承继"));
 
         if (rows.Count == 0)
-        {
-            RectTransform empty = NewRow(width, RowHeight, RowBandColor, null);
-            ClanPanelUi.AnchoredText(empty, ClanLineageCanvas.L("cn_ledger_empty", "尚无继位记录"), PageFontSize, TextAnchor.MiddleLeft,
-                ClanPanelUi.MutedColor, IconSlot, 0f, width - IconSlot - 4f, RowHeight);
-        }
+            writer.Empty(ClanLineageCanvas.L("cn_ledger_empty", "尚无继位记录"));
 
         int last_dynasty = 0;
         foreach (LedgerRow row in rows)
@@ -622,40 +560,40 @@ internal static class KingdomLineageTab
             if (_scope == DynastyScope.All && row.recorded && row.dynastyFirst
                 && row.dynastyIndex != last_dynasty)
             {
-                AddDynastyRow(width, row);
+                writer.DynastyRow(row);
                 last_dynasty = row.dynastyIndex;
             }
 
-            AddRow(width, row, RowIcon(row));
+            writer.Row(row);
         }
 
-        AddDivider(width);
+        writer.Divider();
 
-        AddFooter(width, ClanLineageCanvas.L("cn_ledger_overview", "传承概况"), summary.ShortText(),
+        writer.Footer(ClanLineageCanvas.L("cn_ledger_overview", "传承概况"), summary.ShortText(),
             ClanPanelUi.MutedColor, null);
 
-        AddFooter(width, ClanLineageCanvas.L("cn_ledger_scope", "范围"),
+        writer.Footer(ClanLineageCanvas.L("cn_ledger_scope", "范围"),
             _scope == DynastyScope.All
                 ? ClanLineageCanvas.L("cn_ledger_scope_all", "历代全史")
                 : ClanLineageCanvas.L("cn_ledger_scope_current", "本朝"),
             ClanPanelUi.GoldColor, ToggleScope);
 
         // 本纪：整屏卷轴。与这一页同源（LineageReport.Build），但当成史传读，不是核对表。
-        AddFooter(width, "本纪", "整屏卷轴 · 逐年编年", ClanPanelUi.TextColor, delegate
+        writer.Footer("本纪", "整屏卷轴 · 逐年编年", ClanPanelUi.TextColor, delegate
         {
             if (_content == null) return;
             ChronicleWindow.Open(SelectedMetas.selected_kingdom, _content.transform, _scope);
         });
 
         // 国史：国号沿革、朝代、邦国关系、终局；亡国后仍可查（D103/F）。
-        AddFooter(width, "国史", "沿革 · 国号 · 亡国", ClanPanelUi.TextColor, delegate
+        writer.Footer("国史", "沿革 · 国号 · 亡国", ClanPanelUi.TextColor, delegate
         {
             Kingdom selected = SelectedMetas.selected_kingdom;
             if (selected == null || _content == null) return;
             CountryHistoryWindow.Open(selected.getID(), _content.transform);
         });
 
-        AddFooter(width, ClanLineageCanvas.L("cn_ledger_export", "导出文本"),
+        writer.Footer(ClanLineageCanvas.L("cn_ledger_export", "导出文本"),
             ClanLineageCanvas.L("cn_ledger_export_hint", "写入存档目录"), ClanPanelUi.TextColor, delegate
         {
             string path = LineageReport.Export(SelectedMetas.selected_kingdom, _scope);
@@ -667,6 +605,15 @@ internal static class KingdomLineageTab
 
             WorldTip.showNowTop("已导出：" + path, false);
             Debug.Log("[CN_Lineage] 传承核查导出：" + path);
+        });
+
+        // 宽窗（形态 B）：原页签一字不动，另开一扇同数据的大窗；关窗回到这里。
+        writer.Footer(ClanLineageCanvas.L("cn_ledger_wide", "宽窗"),
+            ClanLineageCanvas.L("cn_ledger_wide_hint", "独立大窗 · 全表"), ClanPanelUi.TextColor, delegate
+        {
+            Kingdom selected = SelectedMetas.selected_kingdom;
+            if (selected == null || _content == null) return;
+            KingdomLineageWindow.Open(selected.getID(), _content.transform);
         });
 
         if (pResetScroll && _scroll_list != null) _scroll_list.ResetToTop();
@@ -681,287 +628,9 @@ internal static class KingdomLineageTab
         }
     }
 
-    internal static Color MarkerColor(LedgerRow pRow)
-    {
-        if (!pRow.recorded) return ClanPanelUi.MutedColor;
-        if (pRow.isFirst) return ClanPanelUi.GoldColor;
-
-        switch (pRow.degree)
-        {
-            case KinDegree.Direct: return ClanPanelUi.TextColor;
-            case KinDegree.Sibling: return ClanPanelUi.TextColor;
-            case KinDegree.Collateral: return new Color(1f, 0.62f, 0.40f, 1f);
-            case KinDegree.Ancestor: return new Color(0.72f, 0.78f, 1f, 1f);
-            case KinDegree.Unrelated: return ClanPanelUi.MutedColor;
-            default: return ClanPanelUi.MutedColor;
-        }
-    }
-
-    /// <summary>
-    /// 行首图标：开国王冠 / 复辟回环 / 断代改朝与异姓夺位用战火，同族内继空着。
-    /// 空着的行也占同一格图标槽，整列左缘才不会参差。
-    /// </summary>
-    internal static string RowIcon(LedgerRow pRow)
-    {
-        if (pRow == null || !pRow.recorded) return null;
-        if (pRow.isFirst) return "ui/Icons/iconKings";
-        if (pRow.restored) return "ui/Icons/iconArrowBack";
-        if (pRow.IsGap) return "ui/Icons/iconWar";
-        if (pRow.degree == KinDegree.Unrelated && !pRow.sameClan) return "ui/Icons/iconWar";
-        return null;
-    }
-
-    /// <summary>
-    /// 帝系列（Q21/Q20）：庙号 + 谥号 + 姓名，年号作括注，如「太宗昭襄王（光武） 梦寂言」。
-    /// 旧档三者都没有，就只剩姓名——不硬造名号。
-    /// </summary>
-    private static string StyleText(LedgerRow pRow)
-    {
-        return pRow == null ? string.Empty : pRow.Style;
-    }
-
-    /// <summary>在位列：现任写「至今」；其余只写年数，避免窄列里折行。</summary>
-    private static string ReignShort(LedgerRow pRow)
-    {
-        if (pRow == null) return string.Empty;
-        if (!pRow.recorded) return "—";
-        if (pRow.reigning) return "至今";
-        int years = pRow.reignUntil - pRow.year;
-        if (years <= 0) return "当年";
-        return years + " 年";
-    }
-
-    /// <summary>帝系按来源分色：有谥号（成王号）金，只有年号淡金，都没有留灰。</summary>
-    private static Color StyleColor(LedgerRow pRow)
-    {
-        if (pRow == null) return ClanPanelUi.MutedColor;
-        if (!string.IsNullOrEmpty(pRow.posthumous)) return ClanPanelUi.GoldColor;
-        if (!string.IsNullOrEmpty(pRow.era) || !string.IsNullOrEmpty(pRow.temple))
-            return new Color(0.88f, 0.80f, 0.58f, 1f);
-        return ClanPanelUi.MutedColor;
-    }
-
-    /// <summary>
-    /// 一行一任：图标 │ 序号 │ 帝系（庙号+谥号+年号+姓名）│ 在位 │ 承继。
-    /// 2026-11-07 用户定谳：具体的在位信息看本纪，这一页不再展开，行尾箭头与四行纪略全部删掉。
-    /// 帝系列用 7 号字并吃下整条箭头列，庙号/谥号/年号才能完整显示。
-    /// </summary>
-    private static void AddRow(float pWidth, LedgerRow pRow, string pIcon)
-    {
-        Color band = _row_index % 2 == 0 ? RowBandColor : RowBandAltColor;
-        _row_index++;
-
-        RectTransform rect = NewRow(pWidth, RowHeight, band, null);
-        LineageColumns columns = Columns(pWidth);
-
-        // 自绘行也要有原版的悬停反馈（Q17）；行本身不可点，但鼠标扫过仍应提一档。
-        Image row_background = rect.GetComponent<Image>();
-        if (row_background != null)
-        {
-            row_background.raycastTarget = true;
-            UiHover.Attach(row_background, band, UiPalette.TableHover);
-            AttachStyleTip(row_background, pRow);
-        }
-
-        if (!string.IsNullOrEmpty(pIcon))
-        {
-            Sprite sprite = SpriteTextureLoader.getSprite(pIcon);
-            if (sprite != null)
-            {
-                GameObject icon_object = new GameObject("cn_lineage_row_icon",
-                    typeof(RectTransform), typeof(Image));
-                icon_object.transform.SetParent(rect, false);
-                RectTransform icon_rect = icon_object.GetComponent<RectTransform>();
-                UiKit.AnchorTopLeft(icon_rect);
-                icon_rect.anchoredPosition = new Vector2(2f, -2f);
-                icon_rect.sizeDelta = new Vector2(IconSize, IconSize);
-                Image icon = icon_object.GetComponent<Image>();
-                icon.sprite = sprite;
-                icon.preserveAspect = true;
-                icon.raycastTarget = false;
-            }
-        }
-
-        // 序号：本朝卷次。补录的行没有席位号，留空。
-        ClanPanelUi.AnchoredText(rect, pRow.recorded && pRow.volume > 0 ? pRow.volume.ToString() : string.Empty,
-            PageFontSize, TextAnchor.MiddleCenter, ClanPanelUi.MutedColor,
-            IconSlot, 0f, IndexWidth, RowHeight);
-
-        // 帝系：庙号 + 谥号 + 年号 + 姓名。密集表格用 8 号；先保完整，仍放不下才退简写。
-        string style_value = UiTextFit.Fit(StyleText(pRow), pRow.StyleShort,
-            columns.StyleWidth, PageFontSize);
-        Text style_text = ClanPanelUi.AnchoredText(rect, style_value, PageFontSize,
-            TextAnchor.MiddleLeft,
-            pRow.isFirst ? ClanPanelUi.GoldColor : StyleColor(pRow),
-            columns.StyleX, 0f, columns.StyleWidth, RowHeight);
-        style_text.horizontalOverflow = HorizontalWrapMode.Wrap;
-        style_text.raycastTarget = false;
-
-        // 在位：只写年数；完整区间在本纪里。
-        Text reign_text = ClanPanelUi.AnchoredText(rect, ReignShort(pRow), PageFontSize,
-            TextAnchor.MiddleRight, ClanPanelUi.MutedColor,
-            columns.ReignX, 0f, columns.ReignWidth, RowHeight);
-        reign_text.horizontalOverflow = HorizontalWrapMode.Overflow;
-        reign_text.raycastTarget = false;
-
-        // 承继：与前任的关系词。
-        string relation_value = UiTextFit.Fit(pRow.relation, pRow.relation,
-            columns.RelationWidth, PageFontSize);
-        Text relation_text = ClanPanelUi.AnchoredText(rect, relation_value, PageFontSize,
-            TextAnchor.MiddleRight, MarkerColor(pRow),
-            columns.RelationX, 0f, columns.RelationWidth, RowHeight);
-        relation_text.horizontalOverflow = HorizontalWrapMode.Wrap;
-        relation_text.raycastTarget = false;
-    }
-
-    /// <summary>
-    /// 帝系被列宽截断时的完整信息入口（原版指导 5.4/7.2B：长文本给 Tooltip，
-    /// 不要靠压字号硬塞）。桌面悬停、触屏点击都能看。
-    ///
-    /// 这里刻意不用原版 TipButton：它会给行根挂 EventTrigger，而 EventTrigger 实现了拖动与
-    /// 滚轮接口，UGUI 命中它就不再冒泡到外层 ScrollRect——列表停在任意一行上就滚不动、
-    /// 从中部也拖不动（Q42）。<see cref="UiRowTip"/> 只实现指针进出/点击，滚动链保持完整。
-    /// </summary>
-    private static void AttachStyleTip(Graphic pTarget, LedgerRow pRow)
-    {
-        if (pTarget == null || pRow == null) return;
-
-        string title = string.IsNullOrEmpty(pRow.Style) ? pRow.toName : pRow.Style;
-        // 玩家看的是承继叙述（Q46）；共祖/代距/两条路径属于核查证据，只留在导出里核对。
-        string description = !string.IsNullOrEmpty(pRow.narrative)
-            ? pRow.narrative
-            : (!string.IsNullOrEmpty(pRow.relation) ? pRow.relation + " · " + pRow.tier : pRow.brief);
-
-        UiRowTip.Attach(pTarget.gameObject, title, description);
-    }
-
-    /// <summary>
-    /// 列头：一条深色横带压在金色细线上，列序与行一致——国王·在位 / 名号 / 与前任关系。
-    /// 各列的 x 与行内文字用同一套坐标（IconSlot、IndexWidth、ReignWidth、RelationWidth），列头才不会错位。
-    /// </summary>
-    private static void AddHeader(float pWidth, string pName, string pRight)
-    {
-        RectTransform rect = NewRow(pWidth, HeaderHeight, HeaderBandColor, null);
-        LineageColumns columns = Columns(pWidth);
-
-        // 表头用史书术语（Q4）：帝系（含年号/庙号/谥号与姓名）、在位（年数）、承继（与前任关系）。
-        Text left = ClanPanelUi.AnchoredText(rect, pName, PageFontSize, TextAnchor.MiddleLeft,
-            ClanPanelUi.GoldColor, columns.StyleX, 0f, columns.StyleWidth, HeaderHeight);
-        left.horizontalOverflow = HorizontalWrapMode.Overflow;
-
-        Text reign_head = ClanPanelUi.AnchoredText(rect,
-            ClanLineageCanvas.L("cn_ledger_header_reign", "在位"), PageFontSize, TextAnchor.MiddleRight,
-            ClanPanelUi.MutedColor, columns.ReignX, 0f, columns.ReignWidth, HeaderHeight);
-        reign_head.horizontalOverflow = HorizontalWrapMode.Overflow;
-
-        Text right = ClanPanelUi.AnchoredText(rect, pRight, PageFontSize, TextAnchor.MiddleRight,
-            ClanPanelUi.MutedColor, columns.RelationX, 0f, columns.RelationWidth, HeaderHeight);
-        right.horizontalOverflow = HorizontalWrapMode.Overflow;
-
-        Line(rect, 0f, HeaderHeight - 1f, Mathf.Max(8f, pWidth - RightTextPad), new Color(1f, 0.84f, 0.42f, 0.45f));
-    }
-
-    /// <summary>全史视图的朝标题行：本朝/前朝 + 国号 + 起年。</summary>
-    private static void AddDynastyRow(float pWidth, LedgerRow pRow)
-    {
-        RectTransform rect = NewRow(pWidth, RowHeight, HeaderBandColor, null);
-        string label = (pRow.dynastyCurrent
-            ? ClanLineageCanvas.L("cn_chronicle_dynasty_current", "本朝")
-            : ClanLineageCanvas.L("cn_chronicle_dynasty_past", "前朝"))
-            + " · " + pRow.dynastyRealm;
-        if (pRow.dynastyStartYear > 0) label += "（第 " + pRow.dynastyStartYear + " 年起）";
-
-        ClanPanelUi.AnchoredText(rect, label, PageFontSize, TextAnchor.MiddleLeft,
-            ClanPanelUi.GoldColor, IconSlot, 0f, pWidth - IconSlot - RightTextPad, RowHeight);
-    }
-
     private static void ToggleScope()
     {
         _scope = _scope == DynastyScope.All ? DynastyScope.Current : DynastyScope.All;
         Refresh();
-    }
-
-    /// <summary>段与段之间的分隔：9px 的空白带，中间一根 1px 细线。</summary>
-    private static void AddDivider(float pWidth)
-    {
-        RectTransform rect = NewRow(pWidth, 9f, new Color(0f, 0f, 0f, 0f), null);
-        Line(rect, RightTextPad, 4f, Mathf.Max(8f, pWidth - RightTextPad * 2f), HairLineColor);
-    }
-
-    /// <summary>
-    /// 页脚行：左标签右数值。底色与信息行一致，可点行只靠整行 hover 反馈，
-    /// 不再整块染金——金色只留给「范围」这类状态值，避免一屏黄色。
-    /// </summary>
-    private static void AddFooter(float pWidth, string pName, string pValue, Color pValueColor,
-                                  UnityAction pOnClick)
-    {
-        bool clickable = pOnClick != null;
-        RectTransform rect = NewRow(pWidth, FooterHeight, UiPalette.Row, pOnClick);
-
-        float usable = Mathf.Max(120f, pWidth - RightTextPad);
-        float half = Mathf.Max(60f, usable * 0.5f);
-
-        Text name_text = ClanPanelUi.AnchoredText(rect, pName, PageFontSize, TextAnchor.MiddleLeft,
-            ClanPanelUi.MutedColor, 6f, -1f, half - 6f, 20f);
-        // 概况那句会随任数/世数变长（8 任 · 6 世 · 旁支 1），右半边放不下就截断。
-        Text value_text = ClanPanelUi.AnchoredText(rect,
-            UiTextFit.Fit(pValue, pValue, usable - half - 6f, PageFontSize), PageFontSize,
-            TextAnchor.MiddleRight, pValueColor, half, -1f, usable - half - 6f, 20f);
-
-        if (!clickable) return;
-
-        // 整行可点：文字不再单独吃点击，落到底色上才触发
-        name_text.raycastTarget = false;
-        value_text.raycastTarget = false;
-    }
-
-    /// <summary>行底板：底色 + LayoutElement，可选整行按钮。行宽跟列走，高度自己定。</summary>
-    private static RectTransform NewRow(float pWidth, float pHeight, Color pColor, UnityAction pOnClick)
-    {
-        GameObject row = new GameObject("cn_lineage_row", typeof(RectTransform), typeof(Image),
-            typeof(LayoutElement));
-        row.transform.SetParent(_column, false);
-
-        RectTransform rect = row.GetComponent<RectTransform>();
-        UiKit.AnchorTopLeft(rect);
-        rect.sizeDelta = new Vector2(pWidth, pHeight);
-
-        Image background = row.GetComponent<Image>();
-        background.color = pColor;
-        background.raycastTarget = pOnClick != null;
-
-        // 悬停反馈（Q17）：原版的统计行鼠标一过就提亮一档。只有能点的行才给，
-        // 否则一页里几十行都在闪，反而不知道哪行能点。
-        if (pOnClick != null) UiHover.Attach(background, pColor);
-
-        LayoutElement layout = row.GetComponent<LayoutElement>();
-        layout.preferredWidth = pWidth;
-        layout.preferredHeight = pHeight;
-        layout.minHeight = pHeight;
-
-        if (pOnClick == null) return rect;
-
-        Button button = row.AddComponent<Button>();
-        button.targetGraphic = background;
-        button.transition = Selectable.Transition.None;
-        button.onClick.AddListener(pOnClick);
-
-        return rect;
-    }
-
-    /// <summary>1px 细线：Unity 的 Image 画不了边框，用一条高 1 的矩形代替。</summary>
-    private static void Line(Transform pParent, float pX, float pY, float pWidth, Color pColor)
-    {
-        GameObject line = new GameObject("cn_lineage_line", typeof(RectTransform), typeof(Image));
-        line.transform.SetParent(pParent, false);
-
-        RectTransform rect = line.GetComponent<RectTransform>();
-        UiKit.AnchorTopLeft(rect);
-        rect.anchoredPosition = new Vector2(pX, pY);
-        rect.sizeDelta = new Vector2(pWidth, 1f);
-
-        Image image = line.GetComponent<Image>();
-        image.color = pColor;
-        image.raycastTarget = false;
     }
 }

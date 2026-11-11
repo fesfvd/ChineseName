@@ -132,11 +132,15 @@ internal static partial class Program
         }
 
         lines.Add(string.Empty);
-        lines.Add("── 改朝取族姓 ──");
-        string[] surnames = { "房柳烟", "长孙", "玄晶", "慕容", "司马", "欧阳" };
-        foreach (string surname in surnames)
+        lines.Add("── 国名剥号（国号只从国名来，不取族姓、不取都城） ──");
+        string[] kingdoms =
         {
-            lines.Add("  " + surname + " → " + RealmName.Derive(true, "天池灵境", "琉璃甸国", surname));
+            "琉璃甸国", "金狼庭国", "黑水靺鞨国", "乌秅国", "乌贪訾离国",
+            "吐火罗国", "元帝国", "陈帝国", "齐朝", "大唐国", "天池灵境"
+        };
+        foreach (string kingdom in kingdoms)
+        {
+            lines.Add("  " + kingdom + " → " + RealmName.Derive(kingdom));
         }
 
         File.WriteAllText("realms.txt", string.Join(Environment.NewLine, lines), new UTF8Encoding(false));

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
 
@@ -18,7 +19,6 @@ internal static class ChronicleEvents
     /// <summary>去重只看文本前几个字：同一年同一类、开头一样，就当作同一条。</summary>
     private const int DEDUPE_HEAD = 8;
 
-    private static readonly string[] DigitText = { "零", "一", "二", "三", "四", "五", "六", "七", "八", "九" };
 
     // ── 挂载与去重 ────────────────────────────────────────────────
 
@@ -27,6 +27,7 @@ internal static class ChronicleEvents
         public int year;
         public string kind;
         public string text;
+        public int tag;
     }
 
     /// <summary>即位瞬间最多挂起多少条公族播报；防异常循环，不是业务上限。</summary>
@@ -51,6 +52,8 @@ internal static class ChronicleEvents
             case ReignEvent.PEOPLE: return 2;
             case ReignEvent.TERRITORY: return 6;
             case ReignEvent.DIVISION: return 4;
+            case ReignEvent.BOOK: return 3;
+            case ReignEvent.PLOT: return 2;
             default: return 0; // accession / war 不设上限
         }
     }
@@ -85,24 +88,51 @@ internal static class ChronicleEvents
     /// </summary>
     public static bool Register(Kingdom pKingdom, int pYear, string pKind, string pText)
     {
+        return Register(pKingdom, pYear, pKind, pText, ReignTag.None);
+    }
+
+    public static bool Register(Kingdom pKingdom, int pYear, string pKind, string pText, int pTag)
+    {
         ReignRecord record;
         if (!LineageLedger.TryGetReigningRecord(pKingdom, out record)) return false;
-        return Register(record, pYear, pKind, pText);
+        return Register(record, pYear, pKind, pText, pTag);
     }
 
     /// <summary>把一条编年挂到指定的一任。所有写入最终都走这里。</summary>
     public static bool Register(ReignRecord pRecord, int pYear, string pKind, string pText)
+    {
+        return Register(pRecord, pYear, pKind, pText, ReignTag.None);
+    }
+
+    public static bool Register(ReignRecord pRecord, int pYear, string pKind, string pText, int pTag)
     {
         if (!LineageLedger.WorldReady) return false;
         if (pRecord == null) return false;
         if (pYear <= 0) return false;
         if (string.IsNullOrEmpty(pKind) || string.IsNullOrEmpty(pText)) return false;
         if (IsDuplicate(pRecord, pYear, pKind, pText)) return false;
-        if (!TakeYearSlot(pRecord, pYear, pKind)) return false;
+        // 迁都是国体大事，不受当年营建条数上限影响；普通营建仍按 cap 截流。
+        if (!ReignTag.Has(pTag, ReignTag.MoveCapital)
+            && !TakeYearSlot(pRecord, pYear, pKind)) return false;
         if (pRecord.events == null) pRecord.events = new List<ReignEvent>();
-        pRecord.events.Add(new ReignEvent(pYear, pKind, pText));
+        pRecord.events.Add(new ReignEvent(pYear, pKind, pText, pTag));
         LineageLedger.FlushChronicle();
         return true;
+    }
+
+    /// <summary>个人事件：作者可能已退位/死亡，按 actor id 找到他那一任，不挂到现任头上。</summary>
+    public static bool RegisterForActor(Kingdom pKingdom, Actor pActor, int pYear, string pKind,
+        string pText, int pTag)
+    {
+        if (pActor == null || pActor.data == null) return false;
+        ReignRecord record;
+        if (LineageLedger.TryGetRecordForActor(pKingdom, pActor.data.id, out record))
+            return Register(record, pYear, pKind, pText, pTag);
+        // 即位同年的个人事件可能先于 RecordAccession 完成：只认当前王本人，不挂到别人头上。
+        if (LineageLedger.TryGetReigningRecord(pKingdom, out record)
+            && record.toId == pActor.data.id)
+            return Register(record, pYear, pKind, pText, pTag);
+        return false;
     }
 
     /// <summary>
@@ -112,9 +142,15 @@ internal static class ChronicleEvents
     public static bool RegisterForDeceased(Kingdom pKingdom, string pKingName, int pYear,
         string pKind, string pText)
     {
+        return RegisterForDeceased(pKingdom, pKingName, pYear, pKind, pText, ReignTag.None);
+    }
+
+    public static bool RegisterForDeceased(Kingdom pKingdom, string pKingName, int pYear,
+        string pKind, string pText, int pTag)
+    {
         ReignRecord record;
         if (!LineageLedger.TryGetDeathRecord(pKingdom, pKingName, out record)) return false;
-        return Register(record, pYear, pKind, pText);
+        return Register(record, pYear, pKind, pText, pTag);
     }
 
     /// <summary>
@@ -124,9 +160,14 @@ internal static class ChronicleEvents
     /// </summary>
     public static bool RegisterToLastRecord(Kingdom pKingdom, int pYear, string pKind, string pText)
     {
+        return RegisterToLastRecord(pKingdom, pYear, pKind, pText, ReignTag.None);
+    }
+
+    public static bool RegisterToLastRecord(Kingdom pKingdom, int pYear, string pKind, string pText, int pTag)
+    {
         ReignRecord record;
         if (!LineageLedger.TryGetLastRecord(pKingdom, out record)) return false;
-        return Register(record, pYear, pKind, pText);
+        return Register(record, pYear, pKind, pText, pTag);
     }
 
     /// <summary>
@@ -135,12 +176,17 @@ internal static class ChronicleEvents
     /// </summary>
     public static bool RegisterForRoyalClan(Clan pClan, int pYear, string pKind, string pText)
     {
+        return RegisterForRoyalClan(pClan, pYear, pKind, pText, ReignTag.None);
+    }
+
+    public static bool RegisterForRoyalClan(Clan pClan, int pYear, string pKind, string pText, int pTag)
+    {
         if (pClan == null || World.world == null || World.world.kingdoms == null) return false;
 
         foreach (Kingdom kingdom in pClan.getKingdoms())
         {
             if (kingdom == null || kingdom.data == null) continue;
-            if (Register(kingdom, pYear, pKind, pText)) return true;
+            if (Register(kingdom, pYear, pKind, pText, pTag)) return true;
         }
         return false;
     }
@@ -151,6 +197,11 @@ internal static class ChronicleEvents
     /// 此刻先按王国 id 存起来，建好记录后由 FlushPending 挂到新王名下。
     /// </summary>
     public static bool QueuePending(Kingdom pKingdom, int pYear, string pKind, string pText)
+    {
+        return QueuePending(pKingdom, pYear, pKind, pText, ReignTag.None);
+    }
+
+    public static bool QueuePending(Kingdom pKingdom, int pYear, string pKind, string pText, int pTag)
     {
         if (!LineageLedger.WorldReady) return false;
         if (pKingdom == null || pKingdom.data == null) return false;
@@ -175,7 +226,7 @@ internal static class ChronicleEvents
         }
 
         if (list.Count >= MAX_PENDING) return false;
-        list.Add(new PendingEvent { year = pYear, kind = pKind, text = pText });
+        list.Add(new PendingEvent { year = pYear, kind = pKind, text = pText, tag = pTag });
         return true;
     }
 
@@ -200,7 +251,7 @@ internal static class ChronicleEvents
         {
             PendingEvent item = list[i];
             if (item == null) continue;
-            Register(record, item.year, item.kind, item.text);
+            Register(record, item.year, item.kind, item.text, item.tag);
         }
     }
 
@@ -263,53 +314,32 @@ internal static class ChronicleEvents
 
     // ── 数字与纪年 ────────────────────────────────────────────────
 
-    /// <summary>阿拉伯年数 → 文言纪年，如 7 → 「七年」、23 → 「二十三年」。</summary>
+    /// <summary>阿拉伯年数 → 文言纪年，如 7 → 「七年」、23 → 「二十三年」。实现只在 ChronicleText 一处。</summary>
     public static string YearText(int pYear)
     {
-        return CountText(pYear) + "年";
+        return ChronicleText.Year(pYear);
     }
 
     /// <summary>整数 → 文言数字（三百 / 一千零五 / 二十）。史书用汉字，不用阿拉伯数字。</summary>
     public static string CountText(int pCount)
     {
-        if (pCount == 0) return "零";
-        if (pCount < 0) return "若干";
-        StringBuilder text = new StringBuilder();
-        if (pCount >= 100000000)
-        {
-            text.Append(CountText(pCount / 100000000)).Append("亿");
-            pCount %= 100000000;
-            if (pCount > 0 && pCount < 1000) text.Append("零");
-        }
-        if (pCount >= 10000)
-        {
-            text.Append(CountText(pCount / 10000)).Append("万");
-            pCount %= 10000;
-            if (pCount > 0 && pCount < 1000) text.Append("零");
-        }
-        if (pCount >= 1000)
-        {
-            text.Append(DigitText[pCount / 1000]).Append("千");
-            pCount %= 1000;
-            if (pCount > 0 && pCount < 100) text.Append("零");
-        }
-        if (pCount >= 100)
-        {
-            text.Append(DigitText[pCount / 100]).Append("百");
-            pCount %= 100;
-            if (pCount > 0 && pCount < 10) text.Append("零");
-        }
-        if (pCount >= 10)
-        {
-            int tens = pCount / 10;
-            // 十至十九写「十八」不写「一十八」；百位以上按汉语习惯补「一」
-            // （一百一十、一千零一十）。D107/P2。
-            if (tens > 1 || text.Length > 0) text.Append(DigitText[tens]);
-            text.Append("十");
-            pCount %= 10;
-        }
-        if (pCount > 0) text.Append(DigitText[pCount]);
-        return text.ToString();
+        return ChronicleText.Count(pCount);
+    }
+
+    /// <summary>
+    /// 编年句的变体种子：国 + 年 + 事件键。事件键必须带名物（城名、对方国、役名），
+    /// 否则同国同年两件事会挑中同一副笔墨；键不含序号，重算仍是同一句。
+    /// </summary>
+    public static int Seed(Kingdom pKingdom, int pYear, string pKey)
+    {
+        if (pKingdom == null || pKingdom.data == null) return 0;
+        return ChronicleText.StableSeed(pKingdom.getID(), 0L, pYear, pKey ?? string.Empty);
+    }
+
+    /// <summary>没有王国可挂的事件（宗族、分宗）用当事人 id 做种子，口径同 <see cref="Seed"/>。</summary>
+    public static int ActorSeed(long pActorId, int pYear, string pKey)
+    {
+        return ChronicleText.StableSeed(0L, pActorId, pYear, pKey ?? string.Empty);
     }
 
     /// <summary>史书常用的约数：万余 / 千余 / 数百。数字太小则给准确数。</summary>
@@ -333,12 +363,16 @@ internal static class ChronicleEvents
     }
 
     /// <summary>营建：「筑新城东鄙，徙民三百。」新城建在荒地上，城名是宾语；城名已带「城」时不重复。</summary>
-    public static string BuildText(string pPlace, int pMovedPeople)
+    public static string BuildText(string pPlace, int pMovedPeople, int pSeed = 0)
     {
         string place = Clean(pPlace, string.Empty);
         if (place.Length > 1 && place.EndsWith("城", StringComparison.Ordinal))
             place = place.Substring(0, place.Length - 1);
-        string text = string.IsNullOrEmpty(place) ? "筑新城" : "筑新城" + place;
+
+        string text = place.Length == 0
+            ? ChronicleText.Pick(pSeed, "筑新城", "筑城", "作新城")
+            : ChronicleText.Pick(pSeed, "筑新城" + place, "筑" + place + "城", "作新城" + place);
+
         if (pMovedPeople > 0) text += "，徙民" + CountText(pMovedPeople);
         return text + "。";
     }
@@ -375,85 +409,341 @@ internal static class ChronicleEvents
 
     // ── 原版播报没有 kingdom 的源头钩子 ──────────────────────────
 
-    /// <summary>宣战（攻方）：「王兴兵伐南越。」</summary>
-    public static string AttackText(string pOther)
+    /// <summary>宣战（攻方）：「王兴兵伐南越。」三说同一件事，下同：候选[0] 是旧句。</summary>
+    public static string AttackText(string pOther, int pSeed = 0)
     {
-        return "王兴兵伐" + Clean(pOther, "邻国") + "。";
+        string other = Clean(pOther, "邻国");
+        return ChronicleText.Pick(pSeed,
+            "王兴兵伐" + other + "。",
+            "王帅师伐" + other + "。",
+            "王加兵于" + other + "。");
     }
 
     /// <summary>受战（守方）：「南越来伐，王御之。」</summary>
-    public static string DefendText(string pOther)
+    public static string DefendText(string pOther, int pSeed = 0)
     {
-        return Clean(pOther, "邻国") + "来伐，王御之。";
+        string other = Clean(pOther, "邻国");
+        return ChronicleText.Pick(pSeed,
+            other + "来伐，王御之。",
+            other + "举兵来犯，王御之于境。",
+            other + "入寇，王发兵拒之。");
     }
 
     /// <summary>总体战：「王尽起国中兵。」</summary>
-    public static string TotalWarText()
+    public static string TotalWarText(int pSeed = 0)
     {
-        return "王尽起国中兵。";
+        return ChronicleText.Pick(pSeed,
+            "王尽起国中兵。",
+            "王悉发国中丁壮。",
+            "王举国之兵皆出。");
     }
 
-    /// <summary>同盟解散：「东吴之盟散。」</summary>
-    public static string AllianceEndText(string pName)
+    /// <summary>宣战播报（两国对称）：「南越与东吴构兵。」播报没有攻守字段，只写两国交兵。</summary>
+    public static string WarBeginText(string pNation, string pOther, int pSeed = 0)
     {
-        return Clean(pName, "其盟") + "之盟散。";
+        string nation = Clean(pNation, "其国");
+        string other = Clean(pOther, "邻国");
+        return ChronicleText.Pick(pSeed,
+            nation + "与" + other + "构兵。",
+            nation + "与" + other + "交兵，边境绎骚。",
+            nation + "与" + other + "构怨，遂动干戈。");
     }
 
-    /// <summary>城陷（攻方）：「王取长安城。」不重复叠「城」。</summary>
-    public static string CityTakenText(string pCity)
+    /// <summary>战事收场（播报只有役名，没有交战方）：「「建制之役」罢。」只引战名本身，不再补「之役」；
+    /// 开战与收场用同一个战名锚点（CHRONICLE_STYLE §3.2）。</summary>
+    public static string WarEndText(string pWarName, int pSeed = 0)
     {
-        return "王取" + CityName(pCity) + "。";
+        string raw = (pWarName ?? string.Empty).Trim();
+        if (raw.Length == 0)
+        {
+            return ChronicleText.Pick(pSeed,
+                "战事罢。",
+                "战事解。",
+                "战事息，两军各还。");
+        }
+        string name = ChronicleText.Quoted(raw);
+        return ChronicleText.Pick(pSeed,
+            name + "罢。",
+            name + "解。",
+            name + "息，两军各还。");
     }
 
-    /// <summary>城陷（守方）：「长安城陷。」不把失城写成王的主动行为。</summary>
-    public static string CityLostText(string pCity)
+    /// <summary>总体战播报（只点一国）：「西羌国尽起国中兵。」</summary>
+    public static string TotalWarNationText(string pNation, int pSeed = 0)
     {
-        return CityName(pCity) + "陷。";
+        string nation = Clean(pNation, "其国");
+        return ChronicleText.Pick(pSeed,
+            nation + "尽起国中兵。",
+            nation + "悉发国中丁壮。",
+            nation + "举国之兵皆出。");
+    }
+
+    /// <summary>同盟解散：「「东吴之盟」散。」盟名自带盟/会/约/军/邦后缀时不再叠「之盟」。</summary>
+    public static string AllianceEndText(string pName, int pSeed = 0)
+    {
+        string raw = (pName ?? string.Empty).Trim();
+        if (raw.Length == 0)
+        {
+            return ChronicleText.Pick(pSeed,
+                "其盟散。",
+                "其盟解。",
+                "其盟罢。");
+        }
+        string name = ChronicleText.AllianceTitle(raw);
+        return ChronicleText.Pick(pSeed,
+            name + "散。",
+            name + "解。",
+            name + "罢。");
+    }
+
+    /// <summary>结盟播报（只有盟名/当事方）：「「东吴之盟」立。」</summary>
+    public static string AllianceNewText(string pName, int pSeed = 0)
+    {
+        string raw = (pName ?? string.Empty).Trim();
+        if (raw.Length == 0)
+        {
+            return ChronicleText.Pick(pSeed,
+                "诸侯结盟。",
+                "诸侯盟成。",
+                "诸侯会盟。");
+        }
+        string name = ChronicleText.AllianceTitle(raw);
+        return ChronicleText.Pick(pSeed,
+            name + "立。",
+            name + "成。",
+            name + "定。");
+    }
+
+    /// <summary>
+    /// 城陷（攻方）：「魏军破长安城。」夺方作主语并带「军」，
+    /// 读者才知道是谁的兵；「取」「拔」太轻（§四 B4 / D4）。
+    /// </summary>
+    public static string CityTakenText(string pCity, string pTaker, int pSeed = 0)
+    {
+        string city = CityName(pCity);
+        string taker = Clean(pTaker, "敌");
+        if (taker.Length > 0 && !taker.EndsWith("军", StringComparison.Ordinal)) taker += "军";
+        return ChronicleText.Pick(pSeed,
+            taker + "破" + city + "。",
+            taker + "克" + city + "。",
+            city + "破，" + taker + "入之。");
+    }
+
+    /// <summary>城陷（守方）：「长安城陷。」「长安城失。」不把失城写成王的主动行为。</summary>
+    public static string CityLostText(string pCity, int pSeed = 0)
+    {
+        string city = CityName(pCity);
+        return ChronicleText.Pick(pSeed,
+            city + "陷。",
+            city + "失。",
+            city + "没。");
+    }
+
+    /// <summary>城叛（守方）：「长安城叛。」不写「讨平」，胜负未定不预判。</summary>
+    public static string CityRevoltText(string pCity, int pSeed = 0)
+    {
+        string city = Clean(pCity, "其城");
+        return ChronicleText.Pick(pSeed,
+            city + "叛。",
+            city + "叛，据城自守。",
+            city + "不奉朝命。");
+    }
+
+    /// <summary>裂国：「南越国裂，强藩自立。」（宪法 11.18：只有负忠诚的非首都城裂出，不是诸城尽叛）</summary>
+    public static string FractureText(string pNation, int pSeed = 0)
+    {
+        string nation = Clean(pNation, "其国");
+        return ChronicleText.Pick(pSeed,
+            nation + "裂，强藩自立。",
+            nation + "内叛，强藩自立。",
+            nation + "诸城叛，强藩各自立。");
+    }
+
+    /// <summary>碎国：「王冠碎于南越国，诸城分王。」</summary>
+    public static string ShatterText(string pNation, int pSeed = 0)
+    {
+        string nation = Clean(pNation, "其国");
+        return ChronicleText.Pick(pSeed,
+            "王冠碎于" + nation + "，诸城分王。",
+            nation + "社稷崩，诸城分王。",
+            nation + "王纲解纽，诸城裂土为王。");
+    }
+
+    /// <summary>亡国：「魏亡。」唯一句式——亡国是国体大事，不轮换说法（§四 B4）。</summary>
+    public static string KingdomFallText(string pNation, int pSeed = 0)
+    {
+        string nation = Clean(pNation, "其国");
+        return nation + "亡。";
+    }
+
+    /// <summary>开国：「魏开国。」「肇建社稷」「定社稷」是三个同义词堆在一起，删到只留一个。</summary>
+    public static string KingdomFoundText(string pNation, int pSeed = 0)
+    {
+        string nation = Clean(pNation, "其国");
+        return ChronicleText.Pick(pSeed,
+            nation + "开国。",
+            nation + "建国。");
+    }
+
+    /// <summary>新立公族：「南越国立某氏为公族。」</summary>
+    public static string RoyalClanNewText(string pNation, string pClan, int pSeed = 0)
+    {
+        string nation = Clean(pNation, "其国");
+        string clan = Clean(pClan, "新族");
+        return ChronicleText.Pick(pSeed,
+            nation + "立" + clan + "为公族。",
+            nation + "定" + clan + "为公族。",
+            nation + "以" + clan + "为公族。");
+    }
+
+    /// <summary>公族更替：「南越国以某氏代某氏为公族。」只换说法，不写旧族「绝」——更替不等于绝嗣。</summary>
+    public static string RoyalClanChangedText(string pNation, string pOldClan, string pNewClan, int pSeed = 0)
+    {
+        string nation = Clean(pNation, "其国");
+        string old_clan = Clean(pOldClan, "旧族");
+        string new_clan = Clean(pNewClan, "新族");
+        return ChronicleText.Pick(pSeed,
+            nation + new_clan + "代" + old_clan + "为公族。",
+            nation + "易" + old_clan + "以" + new_clan + "，为公族。");
+    }
+
+    /// <summary>公族绝嗣：「南越国某氏绝嗣。」</summary>
+    public static string RoyalClanDeadText(string pNation, string pClan, int pSeed = 0)
+    {
+        string nation = Clean(pNation, "其国");
+        string clan = Clean(pClan, "宗室");
+        return ChronicleText.Pick(pSeed,
+            nation + clan + "绝嗣。",
+            nation + clan + "无后。",
+            nation + clan + "之祀绝。");
+    }
+
+    /// <summary>
+    /// 清君侧纪年（宪法 11.18）：群雄逐鹿中开战的强藩，在旧国本纪里留下举兵的名义。
+    /// 只写「声言」——是否真是清君侧，史官不替当事人担保。
+    /// </summary>
+    public static string ContestedSuccessionText(string pCity, int pSeed = 0)
+    {
+        string city = Clean(pCity, "其城");
+        return ChronicleText.Pick(pSeed, city + "守臣举兵争立。",
+            city + "守臣起兵，争立新国。", city + "守臣举兵，自立为国。");
+    }
+
+    public static string QingJunCeText(string pCity, int pSeed = 0)
+    {
+        string city = Clean(pCity, "其城");
+        return ChronicleText.Pick(pSeed,
+            city + "守臣举兵，声言清君侧。",
+            city + "守臣称兵，以清君侧为名。",
+            city + "守臣兴师，声言清君侧。");
     }
 
     /// <summary>营建（有名建筑）：「于长安起章华观。」先地后物。</summary>
-    public static string BuildStructureText(string pName, string pCity)
+    public static string BuildStructureText(string pName, string pCity, int pSeed = 0)
     {
-        return "于" + Clean(pCity, "其城") + "起" + Clean(pName, "宫室") + "。";
+        string name = Clean(pName, "宫室");
+        string city = Clean(pCity, "其城");
+        return ChronicleText.Pick(pSeed,
+            "于" + city + "起" + name + "。",
+            city + "起" + name + "。",
+            "作" + name + "于" + city + "。");
     }
 
-    /// <summary>宗子更替：「王立某某为宗子。」</summary>
-    public static string ClanChiefText(string pChief)
+    /// <summary>迁都：「自旧都迁都新都。」旧都失载时只说新都，不编一个旧都。</summary>
+    public static string MoveCapitalText(string pFrom, string pTo, int pSeed = 0)
     {
-        return "王立" + Clean(pChief, "宗子") + "为宗子。";
+        string to = Clean(pTo, "新都");
+        string from = Clean(pFrom, string.Empty);
+        if (from.Length == 0)
+            return ChronicleText.Pick(pSeed, "徙都" + to + "。", "迁都" + to + "。");
+        return ChronicleText.Pick(pSeed,
+            "自" + from + "迁都" + to + "。",
+            "自" + from + "徙都" + to + "。");
+    }
+
+    /// <summary>
+    /// 宗子更替。pIsKing 为真（受立者就是本国国君）时写「王为宗子」——
+    /// 君统与宗统由同一人兼任是制度结果，不是「王立自己」的事件，不能把王写成宾语（CHRONICLE_STYLE §3.3）。
+    /// </summary>
+    public static string ClanChiefText(string pChief, bool pIsKing, int pSeed = 0)
+    {
+        return ChronicleText.ChiefSentence(pChief, pIsKing, pSeed);
     }
 
     /// <summary>分宗：「王命别子某某出为小宗，别族曰某。」</summary>
-    public static string BranchSplitText(string pBranch, string pNewClan)
+    public static string BranchSplitText(string pBranch, string pNewClan, int pSeed = 0)
     {
-        return "王命别子" + Clean(pBranch, "宗子") + "出为小宗，别族曰" + Clean(pNewClan, "别族") + "。";
+        string branch = Clean(pBranch, "宗子");
+        string clan = Clean(pNewClan, "别族");
+        return ChronicleText.Pick(pSeed,
+            "王命别子" + branch + "出为小宗，别族曰" + clan + "。",
+            "别子" + branch + "出为小宗，别族曰" + clan + "。");
     }
 
     /// <summary>王位空悬：「王位空悬，待续。」</summary>
-    public static string InterregnumText()
+    public static string InterregnumText(int pSeed = 0)
     {
-        return "王位空悬，待续。";
+        return ChronicleText.Pick(pSeed,
+            "王位空悬，待续。",
+            "国无主，位虚待继。");
     }
 
-    /// <summary>建筑类型 → 文言名词。0.51.2 没有城墙/道路/粮仓/奇观建筑类型。</summary>
-    public static string BuildingName(string pType)
+    /// <summary>
+    /// 建筑类型 → 营建细类。表是唯一来源：写账时把细类存进 <see cref="ReignTag"/>，
+    /// 本纪十年聚合时按细类计数，不再从成文里抠建筑名。
+    /// 0.51.2 没有城墙/道路/粮仓/奇观建筑类型。
+    /// </summary>
+    public static int BuildType(string pType)
     {
         switch (pType)
         {
-            case "type_temple": return "神庙";
-            case "type_hall": return "大殿";
-            case "type_library": return "藏书阁";
-            case "type_market": return "市集";
-            case "type_docks": return "码头";
-            case "type_barracks": return "兵营";
-            case "type_watch_tower": return "望楼";
-            case "type_statue": return "石像";
-            case "type_mine": return "矿场";
-            case "type_well": return "水井";
-            case "type_windmill": return "风车";
-            case "type_stockpile": return "货栈";
+            case "type_temple": return ReignTag.BuildTypeTemple;
+            case "type_hall": return ReignTag.BuildTypeHall;
+            case "type_library": return ReignTag.BuildTypeLibrary;
+            case "type_market": return ReignTag.BuildTypeMarket;
+            case "type_docks": return ReignTag.BuildTypeDocks;
+            case "type_barracks": return ReignTag.BuildTypeBarracks;
+            case "type_watch_tower": return ReignTag.BuildTypeWatchTower;
+            case "type_statue": return ReignTag.BuildTypeStatue;
+            case "type_mine": return ReignTag.BuildTypeMine;
+            case "type_well": return ReignTag.BuildTypeWell;
+            case "type_windmill": return ReignTag.BuildTypeWindmill;
+            case "type_stockpile": return ReignTag.BuildTypeStockpile;
+            default: return ReignTag.BuildTypeNone;
+        }
+    }
+
+    /// <summary>营建细类 → 文言名词；未分类也写「宫室」，与旧句口径一致。</summary>
+    public static string BuildingName(int pType)
+    {
+        switch (pType)
+        {
+            case ReignTag.BuildTypeTemple: return "神庙";
+            case ReignTag.BuildTypeHall: return "大殿";
+            case ReignTag.BuildTypeLibrary: return "藏书阁";
+            case ReignTag.BuildTypeMarket: return "市集";
+            case ReignTag.BuildTypeDocks: return "码头";
+            case ReignTag.BuildTypeBarracks: return "兵营";
+            case ReignTag.BuildTypeWatchTower: return "望楼";
+            case ReignTag.BuildTypeStatue: return "石像";
+            case ReignTag.BuildTypeMine: return "矿场";
+            case ReignTag.BuildTypeWell: return "水井";
+            case ReignTag.BuildTypeWindmill: return "风车";
+            case ReignTag.BuildTypeStockpile: return "货栈";
             default: return "宫室";
         }
+    }
+
+    /// <summary>建筑资产类型 → 文言名词；保留给只拿到 asset.type 的旧调用方。</summary>
+    public static string BuildingName(string pType)
+    {
+        return BuildingName(BuildType(pType));
+    }
+
+    /// <summary>营建量词：码头论「座」，其余论「所」（货栈三所、码头二座）。</summary>
+    public static string BuildingUnit(int pType)
+    {
+        return pType == ReignTag.BuildTypeDocks ? "座" : "所";
     }
 
     /// <summary>城名补「城」：名字本身已带「城」就不重复。</summary>
@@ -472,20 +762,33 @@ internal static class ChronicleEvents
     // ── 灾异 ──────────────────────────────────────────────────────
 
     /// <summary>饥荒：「大饥，饿死者万余，开仓赈之。」</summary>
-    public static string DisasterFamineText(string pRelief, int pDead)
+    public static string DisasterFamineText(string pRelief, int pDead, int pSeed = 0)
     {
-        string text = "大饥";
-        if (pDead > 0) text += "，饿死者" + ApproxCountText(pDead);
+        string dead = pDead > 0 ? "，饿死者" + ApproxCountText(pDead) : string.Empty;
         string relief = Clean(pRelief, string.Empty);
-        if (!string.IsNullOrEmpty(relief)) text += "，" + relief;
-        return text + "。";
+        string tail = string.IsNullOrEmpty(relief) ? string.Empty : "，" + relief;
+        return ChronicleText.Pick(pSeed,
+            "大饥" + dead + tail + "。",
+            "岁大饥" + dead + tail + "。",
+            "大饥，仓廪空" + dead + tail + "。");
     }
 
     /// <summary>瘟疫：「疫大作，病死者三千余。」</summary>
-    public static string DisasterPlagueText(int pDead)
+    public static string DisasterPlagueText(int pDead, int pSeed = 0)
     {
-        if (pDead <= 0) return "疫大作，死者相枕。";
-        return "疫大作，病死者" + ApproxCountText(pDead) + "。";
+        if (pDead <= 0)
+        {
+            return ChronicleText.Pick(pSeed,
+                "疫大作，死者相枕。",
+                "大疫，民多夭札。",
+                "疫疠大作，死者相枕。");
+        }
+
+        string dead = ApproxCountText(pDead);
+        return ChronicleText.Pick(pSeed,
+            "疫大作，病死者" + dead + "。",
+            "大疫，死者" + dead + "。",
+            "疫疠行，病死者" + dead + "。");
     }
 
     /// <summary>火山：「地火发于其地，焚其城郭。」</summary>
@@ -547,9 +850,13 @@ internal static class ChronicleEvents
     // ── 外交 ──────────────────────────────────────────────────────
 
     /// <summary>结盟：「与南越结盟，约为兄弟之国。」</summary>
-    public static string AllianceText(string pOther)
+    public static string AllianceText(string pOther, int pSeed = 0)
     {
-        return "与" + Clean(pOther, "其国") + "结盟，约为兄弟之国。";
+        string other = Clean(pOther, "其国");
+        return ChronicleText.Pick(pSeed,
+            "与" + other + "结盟，约为兄弟之国。",
+            "与" + other + "盟，约不相攻。",
+            "与" + other + "合盟，共守疆场。");
     }
 
     /// <summary>和亲：「与南越和亲，边境以安。」</summary>
@@ -558,10 +865,14 @@ internal static class ChronicleEvents
         return "与" + Clean(pOther, "其国") + "和亲，边境以安。";
     }
 
-    /// <summary>罢兵：「与南越罢兵，复通使。」</summary>
-    public static string PeaceText(string pOther)
+    /// <summary>罢兵/讲和：「与南越罢兵，复通使。」</summary>
+    public static string PeaceText(string pOther, int pSeed = 0)
     {
-        return "与" + Clean(pOther, "其国") + "罢兵，复通使。";
+        string other = Clean(pOther, "其国");
+        return ChronicleText.Pick(pSeed,
+            "与" + other + "罢兵，复通使。",
+            "与" + other + "讲和，罢兵。",
+            "与" + other + "休兵，通使如故。");
     }
 
     /// <summary>朝贡：「南越遣使来朝，贡方物。」</summary>
@@ -633,17 +944,38 @@ internal static class ChronicleEvents
     }
 
     /// <summary>暴增：「户口滋息，增万余。」</summary>
-    public static string BoomText(int pCount)
+    public static string BoomText(int pCount, int pSeed = 0)
     {
-        if (pCount <= 0) return "户口滋息，民物阜康。";
-        return "户口滋息，增" + ApproxCountText(pCount) + "。";
+        if (pCount <= 0)
+        {
+            return ChronicleText.Pick(pSeed,
+                "户口滋息，民物阜康。",
+                "生齿日繁，民物阜康。");
+        }
+
+        string count = ApproxCountText(pCount);
+        return ChronicleText.Pick(pSeed,
+            "户口滋息，增" + count + "。",
+            "民物阜康，户口增" + count + "。",
+            "生齿日繁，增" + count + "。");
     }
 
     /// <summary>流亡：「民多流亡，散者万余。」</summary>
-    public static string ExileText(int pCount)
+    public static string ExileText(int pCount, int pSeed = 0)
     {
-        if (pCount <= 0) return "民多流亡，城邑为空。";
-        return "民多流亡，散者" + ApproxCountText(pCount) + "。";
+        if (pCount <= 0)
+        {
+            return ChronicleText.Pick(pSeed,
+                "民多流亡，城邑为空。",
+                "流民载道，城邑为空。",
+                "民多流徙，城邑为空。");
+        }
+
+        string count = ApproxCountText(pCount);
+        return ChronicleText.Pick(pSeed,
+            "民多流亡，散者" + count + "。",
+            "流民载道，散者" + count + "。",
+            "民多流徙，散者" + count + "。");
     }
 
     private static string Clean(string pValue, string pFallback)

@@ -25,18 +25,23 @@ internal sealed class ReignEvent
     public const string REVOLT = "revolt";         // 内乱：叛乱 / 内战 / 篡位 / 割据
     public const string LAW = "law";               // 法理：入继 / 过继 / 复国 / 立储
     public const string PEOPLE = "people";         // 人口：大迁徙 / 暴增 / 流亡
+    public const string BOOK = "book";             // 个人：君主著书
+    public const string PLOT = "plot";             // 个人：创制 / 战盟 / 仪轨 / 构乱
 
     public int year;
     public string kind = string.Empty;
     public string text = string.Empty;
+    /// <summary>ReignTag 位标记；0 = 旧档或无需机器判读的普通事件。</summary>
+    public int tag;
 
     public ReignEvent() { }
 
-    public ReignEvent(int pYear, string pKind, string pText)
+    public ReignEvent(int pYear, string pKind, string pText, int pTag = 0)
     {
         year = pYear;
         kind = pKind;
         text = pText;
+        tag = pTag;
     }
 
     /// <summary>

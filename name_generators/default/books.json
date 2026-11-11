@@ -21,6 +21,23 @@
     ]
   },
   {
+    "id": "book_name_love_story_plain",
+    "templates": [
+      {
+        "format": "$author$<love_story作者后缀>",
+        "weight": 1.5
+      },
+      {
+        "format": "$author_clan$<love_story作者后缀>",
+        "weight": 0.8
+      },
+      {
+        "format": "$author_kingdom$<love_story作者后缀>",
+        "weight": 0.5
+      }
+    ]
+  },
+  {
     "id": "book_name_bad_story",
     "templates": [
       {

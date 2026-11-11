@@ -25,8 +25,8 @@ namespace SuccessionSim
             Check("世代称谓·零为空", LineageTerms.Absolute(0) == string.Empty);
             Check("世代称谓·负数为空", LineageTerms.Absolute(-3) == string.Empty);
             Check("世代称谓·一世即始祖", LineageTerms.Absolute(1) == "始祖");
-            Check("世代称谓·二世起写第几世", LineageTerms.Absolute(7) == "第 7 世");
-            Check("世代称谓·大数不失真", LineageTerms.Absolute(120) == "第 120 世");
+            Check("世代称谓·二世起写第几世", LineageTerms.Absolute(7) == "第七世");
+            Check("世代称谓·大数不失真", LineageTerms.Absolute(120) == "第一百二十世");
         }
     }
 }

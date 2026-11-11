@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Chinese_Name.naming;
 using Chinese_Name.exceptions;
 using NeoModLoader.api.attributes;
 using Newtonsoft.Json;
@@ -61,12 +62,17 @@ public class CN_NameTemplate
     [Hotfixable]
     public string GenerateName(Dictionary<string, string> pParameters)
     {
+        return GenerateName(pParameters, null);
+    }
+
+    internal string GenerateName(Dictionary<string, string> pParameters, NameContext context)
+    {
         StringBuilder builder = new();
 
         foreach (var atom in atoms_before_generate)
         {
             if (pParameters.TryGetValue(atom.Tag, out string para) && !string.IsNullOrEmpty(para)) continue;
-            pParameters[atom.Tag] = WordLibraryManager.GetRandomWord(atom.GetFilledTemplate(pParameters));
+            pParameters[atom.Tag] = WordLibraryManager.GetRandomWord(atom.GetFilledTemplate(pParameters), context);
         }
 
         foreach (var atom in atoms)
@@ -92,7 +98,7 @@ public class CN_NameTemplate
                     builder.Append(atom.Format);
                     continue;
                 case AtomType.WordLibrary:
-                    string word = WordLibraryManager.GetRandomWord(atom.GetFilledTemplate(pParameters));
+                    string word = WordLibraryManager.GetRandomWord(atom.GetFilledTemplate(pParameters), context);
                     if (string.IsNullOrEmpty(word) && atom.AllParametersRequired)
                     {
                         return string.Empty;

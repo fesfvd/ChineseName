@@ -3,16 +3,8 @@
         "id": "elf_name",
         "templates": [
             {
-                "format": "{中式西幻精灵姓氏:family_name}{虚字}{实字}",
-                "weight": 10
-            },
-            {
-                "format": "{中式西幻精灵姓氏:family_name}{实字}{实字}",
-                "weight": 10
-            },
-            {
                 "format": "{中式西幻精灵姓氏:family_name}{中式西幻精灵名字}",
-                "weight": 40
+                "weight": 60
             }
         ]
     },
@@ -20,16 +12,8 @@
         "id": "orc_name",
         "templates": [
             {
-                "format": "{中式西幻兽人姓氏:family_name}{虚字}{实字}",
-                "weight": 10
-            },
-            {
-                "format": "{中式西幻兽人姓氏:family_name}{实字}{实字}",
-                "weight": 10
-            },
-            {
                 "format": "{中式西幻兽人姓氏:family_name}{中式西幻兽人名字}",
-                "weight": 40
+                "weight": 60
             }
         ]
     },
@@ -37,16 +21,8 @@
         "id": "dwarf_name",
         "templates": [
             {
-                "format": "{中式西幻矮人姓氏:family_name}{虚字}{实字}",
-                "weight": 10
-            },
-            {
-                "format": "{中式西幻矮人姓氏:family_name}{实字}{实字}",
-                "weight": 10
-            },
-            {
                 "format": "{中式西幻矮人姓氏:family_name}{中式西幻矮人名字}",
-                "weight": 40
+                "weight": 60
             }
         ]
     }

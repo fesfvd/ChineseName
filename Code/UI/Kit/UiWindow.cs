@@ -21,6 +21,15 @@ namespace Chinese_Name.ui.kit
         /// <summary>框内内容距框左/右/底的内边距。</summary>
         internal const float Margin = 8f;
 
+        /// <summary>
+        /// 阅读窗的版式基准：国史、氏谱、传承核查、往昔之国、家谱五扇窗共用。
+        /// 以前每扇各写一份，改一次版式要改五处，漏一处就出现「家谱比国史小」。
+        /// </summary>
+        internal const float ReaderDesignWidth = 1000f;
+        internal const float ReaderDesignHeight = 880f;
+        internal const float ReaderInset = 28f;
+        internal const float ReaderToolHeight = 32f;
+
         /// <summary>整窗距画布边缘：留 10 才是「全屏级」，但不至于顶到屏幕边。</summary>
         private const float Edge = 10f;
 
@@ -79,6 +88,21 @@ namespace Chinese_Name.ui.kit
                                                 float pHeightDesign, UnityAction pOnClose)
         {
             return Open(pAnchor, pTitle, pOnClose, pWidthDesign, pHeightDesign, true);
+        }
+
+        /// <summary>
+        /// 定尺阅读窗的设计宽度：先按画布实际高度换算可用设计宽，再夹到 pMaxDesignWidth。
+        /// 国史与家谱共用这一条，窄屏才不会被固定宽度整块压小。
+        /// </summary>
+        internal static float ReaderWidth(Transform pAnchor, float pMaxDesignWidth)
+        {
+            if (pAnchor == null) return pMaxDesignWidth;
+            Canvas canvas = pAnchor.GetComponentInParent<Canvas>();
+            RectTransform rect = canvas == null ? null : canvas.transform as RectTransform;
+            if (rect == null || rect.rect.height <= 1f) return pMaxDesignWidth;
+            float height = Mathf.Max(1f, rect.rect.height - Edge * 2f);
+            return Mathf.Min(pMaxDesignWidth, Mathf.Max(320f,
+                (rect.rect.width - Edge * 2f) / UiDesign.ScaleByHeight(height)));
         }
 
         private static UiWindow Open(Transform pAnchor, string pTitle, UnityAction pOnClose,

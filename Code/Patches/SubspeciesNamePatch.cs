@@ -37,13 +37,14 @@ public class SubspeciesNamePatch : IPatch
             template_id = "nonhuman_subspecies";
         }
         
-        var generator = CN_NameGeneratorLibrary.Instance.get(template_id);
+        var generator = NameStyleRuntime.GetGenerator(__instance.species_id, "subspecies", template_id, out var context);
         if (generator == null) return;
 
         var para = new Dictionary<string, string>();
 
         ParameterGetters.GetSubspeciesParameterGetter(generator.parameter_getter)(__instance, para);
 
-        __instance.data.name = generator.GenerateName(para);
+        string name = NameStyleRuntime.Generate(generator, para, context);
+        if (!string.IsNullOrEmpty(name)) __instance.data.name = name;
     }
 }

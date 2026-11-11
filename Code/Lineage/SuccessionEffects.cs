@@ -107,6 +107,12 @@ namespace Chinese_Name.lineage
             // 之后再读就只能拿到新值，前朝会被贴上下一朝的名字（D111）。
             string outgoing_realm = LineageLedger.CurrentDynastyRealm(pKingdom.getID());
             string outgoing_name = pKingdom.name ?? string.Empty;
+            string oldSurname = pRequest.OutgoingClanSurname;
+            string newSurname = ClanSurname(actor.clan);
+            // 冻结原在任领主与忠诚，InstallKing会卸领主，royal clan提交会改变族姓证据。
+            List<RebellionCity> cities = CaptureCities(pKingdom);
+            foreach (var city in cities)
+                if (city.LeaderId == actor_id) city.CanFound = false; // 新君保位，其原城不能再以他发起。
 
             // P5：幼主辅政记录。必须在 setKing 之前写，账本交接时才能读到。
             ApplyRegentRecord(pKingdom, actor);
@@ -146,13 +152,29 @@ namespace Chinese_Name.lineage
             }
 
             ApplyRoyalClanPolicy(pKingdom, actor, reform);
+            PatriarchalSystem.RefreshRoyalClanAfterCommit(pKingdom);
 
             if (pDecision.ConsumesReign) AppendReigned(pKingdom, actor_id);
 
-            // 本轮继承结束：清群雄「一次门」，下一次绝嗣重新掷。
+            // 本轮继承结束：清掉旧版一次门标记（新规则不再掷骰，一次门由 RebellionPlanner 版本化键负责）。
             pKingdom.data.set(DataS.schism_rolled_for, -1L);
             PendingLogged.Remove(pKingdom.data.id);
             PatriarchalSystem.MarkKingdomForRetry(pKingdom);
+
+            long term = actor_id; // 一生一次即位使actor id在本国唯一标识此任。
+            long previousId = pRequest != null ? pRequest.PreviousId : -1L;
+            pKingdom.data.get(DataS.regent_id, out long regentId, -1L);
+            pKingdom.data.get(DataS.regent_kind, out string regentKind, RegentKinds.None);
+            Actor regent = regentId > 0 ? World.world.units.get(regentId) : null;
+            bool actualRegent = regent != null && regent.isAlive() && !regent.isRekt();
+            if (pKingdom.king == actor)
+            {
+                CheckAccessionRebellion(pKingdom, term, previousId, RebellionCause.MinorRegency, cities,
+                    actor.isAdult(), actualRegent, regentKind, oldSurname, newSurname);
+                if (pDecision.Outcome == KingdomOutcome.LordReform)
+                    CheckAccessionRebellion(pKingdom, term, previousId, RebellionCause.ForeignReform, cities,
+                        actor.isAdult(), actualRegent, regentKind, oldSurname, newSurname);
+            }
 
             UnityEngine.Debug.Log("[CN_Lineage] 继承内核：" + Describe(pKingdom, pDecision, actor));
         }
@@ -164,7 +186,7 @@ namespace Chinese_Name.lineage
         private static void ApplyRegentRecord(Kingdom pKingdom, Actor pKing)
         {
             pKingdom.data.set(DataS.regent_id, -1L);
-            pKingdom.data.set(DataS.regent_kind, string.Empty);
+            pKingdom.data.set(DataS.regent_kind, RegentKinds.None);
             pKingdom.data.set(DataS.regent_reason, string.Empty);
 
             if (pKing == null || pKing.data == null || pKing.isAdult()) return;
@@ -174,7 +196,7 @@ namespace Chinese_Name.lineage
                 mother.kingdom == pKingdom)
             {
                 pKingdom.data.set(DataS.regent_id, mother.data.id);
-                pKingdom.data.set(DataS.regent_kind, "Mother");
+                pKingdom.data.set(DataS.regent_kind, RegentKinds.Mother);
                 pKingdom.data.set(DataS.regent_reason, "幼主在位，母后辅政");
                 return;
             }
@@ -186,13 +208,13 @@ namespace Chinese_Name.lineage
                     chief.isAlive() && !chief.isRekt() && chief.isAdult())
                 {
                     pKingdom.data.set(DataS.regent_id, chief.data.id);
-                    pKingdom.data.set(DataS.regent_kind, "ClanElder");
+                    pKingdom.data.set(DataS.regent_kind, RegentKinds.ClanElder);
                     pKingdom.data.set(DataS.regent_reason, "幼主在位，宗正辅政");
                     return;
                 }
             }
 
-            pKingdom.data.set(DataS.regent_kind, "RecordedCounsel");
+            pKingdom.data.set(DataS.regent_kind, RegentKinds.RecordedCounsel);
             pKingdom.data.set(DataS.regent_reason, "幼主在位");
         }
 
@@ -247,90 +269,136 @@ namespace Chinese_Name.lineage
         // ── 群雄逐鹿 ────────────────────────────────────────────────
 
         /// <summary>
-        /// 宪法 11.11.6：非首都、有活城主的城按兵力从强到弱排序，最强的 1–2 家走原版清君侧——
-        /// makeOwnKingdom(leader, pRebellion:true, pFellApart:false) + 叛乱战争；其余仍按 pFellApart:true
-        /// 和平独立。旧国保留首都，不销毁、法统不置 None。原版方法 internal，运行期经 AccessTools 调用。
+        /// 宪法 11.18.3/11.18.6：参与城 1–6/7–12/13+ 时取最多 2/3/4 家强藩（RebellionPlanner.Build）。
+        /// 先对全部种子执行 makeOwnKingdom(leader, pRebellion:true, pFellApart:false) 并各开一场叛乱战争，
+        /// 再沿邻接把其余参与城归附最近的强藩（joinAnotherKingdom）；种子失败的城留在旧国。
+        /// 全部强藩加入同一场 rebellion 战争；旧国保留首都，不销毁、法统不置 None。
+        /// 原版方法 internal，运行期经 AccessTools 调用。
         /// </summary>
         private static void PerformSchism(Kingdom pKingdom, KingdomSuccessionRequest pRequest)
         {
-            // 没有首都就没有「旧国只余首都」可言；宁可留给下一轮 Pending，也不把全部城市拆走。
-            if (!pKingdom.hasCapital() || pKingdom.capital == null)
-            {
-                UnityEngine.Debug.LogWarning("[CN_Lineage] 群雄逐鹿跳过：王国没有首都（" +
-                    pKingdom.name + "），保王国等下一轮。");
-                return;
-            }
-
-            List<City> rebels = new List<City>();
-            foreach (City city in pKingdom.getCities())
-            {
-                if (city == pKingdom.capital || !city.hasLeader()) continue;
-                rebels.Add(city);
-            }
-
-            // 强藩先反：城内兵力多者先，同兵力 id 小者先（确定性，不掷骰）。
-            rebels.Sort(CompareRebelPower);
-
-            List<long> city_ids = new List<long>();
-            List<long> new_kingdom_ids = new List<long>();
-            int year = Date.getCurrentYear();
-
-            int founded = 0;
-            int rebellions = 0;
-            int wars = 0;
-            for (int i = 0; i < rebels.Count; i++)
-            {
-                Actor leader = rebels[i].leader;
-                if (leader == null || !leader.isAlive()) continue;
-
-                City city = rebels[i];
-                bool rebellion = rebellions < LineageRules.SCHISM_WAR_REBELS;
-                Kingdom founded_kingdom = InvokeMakeOwnKingdom(city, leader, rebellion);
-                if (founded_kingdom == null) continue;
-
-                founded++;
-                city_ids.Add(city.getID());
-                new_kingdom_ids.Add(founded_kingdom.getID());
-
-                if (rebellion)
-                {
-                    rebellions++;
-                    if (InvokeStartRebellionWar(pKingdom, founded_kingdom)) wars++;
-                }
-
-                // 裂国关系双侧落账：母国 SplitOff、子国 SplitFrom + 子国 Founded（D103/c）。
-                LineageLedger.RecordCountrySplit(pKingdom.getID(), pKingdom.name,
-                    founded_kingdom.getID(), founded_kingdom.name, year, "群雄逐鹿");
-            }
-
-            if (founded > 0)
-            {
-                if (pKingdom.hasAlliance()) pKingdom.getAlliance().leave(pKingdom, true);
-                WorldLog.logFracturedKingdom(pKingdom);
-
-                // 宪法 11.11.6：账本记旧王、roll、自立城清单、新国 id 与开战家数。
-                LineageLedger.RecordSchism(pKingdom,
-                    pRequest != null ? pRequest.PreviousId : -1L,
-                    pRequest != null ? pRequest.SchismRoll : -1f,
-                    city_ids, new_kingdom_ids, wars);
-                GenealogyArchive.Flush();
-            }
-
-            UnityEngine.Debug.Log("[CN_Lineage] 群雄逐鹿命中（" + pKingdom.name + "）：roll=" +
-                (pRequest != null ? pRequest.SchismRoll.ToString("0.###") : "?") +
-                "，自立 " + founded + "/" + rebels.Count + " 城（清君侧开战 " + wars + " 家），" +
-                "旧国只余首都，下一轮按领主改朝或空位收尾。");
+            ExecuteRebellion(pKingdom, pRequest.RebellionCities, pRequest.RebellionPlan,
+                RebellionCause.Extinction, pRequest.PreviousId);
         }
 
-        /// <summary>城内兵力多者先；同兵力按 id 升序，保证同一存档反复重算次序一致。</summary>
-        private static int CompareRebelPower(City pLeft, City pRight)
+        public static List<RebellionCity> CaptureCities(Kingdom kingdom)
         {
-            int left = pLeft != null ? pLeft.countUnits() : 0;
-            int right = pRight != null ? pRight.countUnits() : 0;
-            if (left != right) return right.CompareTo(left);
-            long left_id = pLeft != null ? pLeft.getID() : 0L;
-            long right_id = pRight != null ? pRight.getID() : 0L;
-            return left_id.CompareTo(right_id);
+            var result = new List<RebellionCity>();
+            if (!kingdom.hasCapital()) return result;
+            foreach (City city in kingdom.getCities())
+            {
+                // 必须先重算：原版 neighbours_cities_kingdom 只在 updateCityStatus / capture 后刷新，
+                // 走 joinAnotherKingdom 的归属变化不一定即时反映，直接读缓存会按旧国算邻城。
+                city.recalculateNeighbourCities();
+                var neighbours = new List<long>();
+                foreach (City next in city.neighbours_cities)
+                    if (next.kingdom == kingdom) neighbours.Add(next.getID());
+                Actor leader = city.leader;
+                result.Add(new RebellionCity { Id = city.getID(), Capital = city == kingdom.capital,
+                    Loyalty = city.getLoyalty(true), Warriors = city.countWarriors(),
+                    LeaderId = leader != null && leader.data != null ? leader.getID() : -1L,
+                    CanFound = leader != null && leader.kingdom == kingdom &&
+                        PatriarchalSystem.CanFoundKingdom(leader), Neighbours = neighbours });
+            }
+            return result;
+        }
+
+        private static string GateKey(RebellionCause cause)
+        {
+            return cause == RebellionCause.Extinction ? DataS.rebellion_extinction_v1 :
+                cause == RebellionCause.MinorRegency ? DataS.rebellion_regency_v1 : DataS.rebellion_reform_v1;
+        }
+
+        public static bool RebellionConsumed(Kingdom kingdom, long term, RebellionCause cause)
+        {
+            kingdom.data.get(GateKey(cause), out string saved, string.Empty);
+            return RebellionPlanner.Consumed(saved, kingdom.getID(), term, cause);
+        }
+
+        public static void ConsumeRebellion(Kingdom kingdom, long term, RebellionCause cause)
+        { kingdom.data.set(GateKey(cause), RebellionPlanner.Gate(kingdom.getID(), term, cause)); }
+
+        internal static string ClanSurname(Clan clan)
+        {
+            if (clan == null || clan.data == null) return string.Empty;
+            clan.data.get(DataS.clan_surname, out string surname, string.Empty);
+            return surname ?? string.Empty;
+        }
+
+        private static void CheckAccessionRebellion(Kingdom kingdom, long term, long previousId,
+            RebellionCause cause, List<RebellionCity> cities, bool adult, bool actualRegent,
+            string regentKind, string oldSurname, string newSurname)
+        {
+            if (RebellionConsumed(kingdom, term, cause)) return;
+            ConsumeRebellion(kingdom, term, cause); // 先消费，重入/保存重载不重做；仅新任提交入口调用。
+            if (!RebellionPlanner.ShouldRise(cause, adult, actualRegent, regentKind, oldSurname, newSurname)) return;
+            // term 只做「一次门」的键；账本里的前任另有其人，两者不能混用。
+            ExecuteRebellion(kingdom, cities, RebellionPlanner.Build(cities), cause, previousId);
+        }
+
+        private static void ExecuteRebellion(Kingdom old, IReadOnlyList<RebellionCity> snapshots,
+            RebellionPlan plan, RebellionCause cause, long previous)
+        {
+            if (plan == null || plan.Seeds.Count == 0)
+            {
+                // 绝嗣裂国本应至少有一个可立之城；为空说明无首都或全城忠诚不为负，留一条线索。
+                if (cause == RebellionCause.Extinction)
+                    UnityEngine.Debug.Log("[CN_Lineage] 分国未发生：" + old.name +
+                        " 无可立之城（首都或忠诚条件不满足），保王国等下一轮。");
+                return;
+            }
+            var cities = new Dictionary<long, City>();
+            foreach (City city in old.getCities()) cities.Add(city.getID(), city);
+            var facts = new Dictionary<long, RebellionCity>();
+            foreach (var city in snapshots) facts.Add(city.Id, city);
+            var founded = new Dictionary<long, Kingdom>();
+            var cityIds = new List<long>(); var kingdomIds = new List<long>();
+            int wars = 0; int year = Date.getCurrentYear();
+            // 国史的分裂事由按宪法 11.18.4 分写：绝嗣只记争立，不以清君侧为旗号。
+            string splitNote = cause == RebellionCause.Extinction ? "强藩争立" :
+                cause == RebellionCause.MinorRegency ? "幼主践祚，强藩争立" : "异姓承统，强藩争立";
+            // 全部种子先执行，失败后不补选、不把其附城塞给其它强藩。
+            foreach (long seed in plan.Seeds)
+            {
+                // 快照与实时城集合之间隔着立君、改名与皇家氏族提交，城可能已灭或易主。
+                City city;
+                RebellionCity fact;
+                if (!cities.TryGetValue(seed, out city) || !facts.TryGetValue(seed, out fact)) continue;
+                Actor leader = World.world.units.get(fact.LeaderId);
+                if (city.kingdom != old || leader == null || !PatriarchalSystem.CanFoundKingdom(leader)) continue;
+                Kingdom next = InvokeMakeOwnKingdom(city, leader, true);
+                if (next == null) continue;
+                leader.joinCity(city);
+                founded.Add(seed, next); cityIds.Add(seed); kingdomIds.Add(next.getID());
+                if (InvokeStartRebellionWar(old, next))
+                {
+                    wars++;
+                    string text = cause == RebellionCause.Extinction
+                        ? ChronicleEvents.ContestedSuccessionText(city.name, ChronicleEvents.Seed(old, year, "contested|" + seed))
+                        : ChronicleEvents.QingJunCeText(city.name, ChronicleEvents.Seed(old, year, "qingjunce|" + seed));
+                    if (!ChronicleEvents.Register(old, year, ReignEvent.REVOLT, text, ReignTag.CivilWar))
+                        ChronicleEvents.RegisterToLastRecord(old, year, ReignEvent.REVOLT, text, ReignTag.CivilWar);
+                }
+                LineageLedger.RecordCountrySplit(old.getID(), old.name, next.getID(), next.name, year, splitNote);
+            }
+            var assignments = new List<long>(plan.Owners.Keys); assignments.Sort();
+            foreach (long id in assignments)
+            {
+                long seed = plan.Owners[id]; Kingdom next;
+                if (id == seed || !founded.TryGetValue(seed, out next)) continue;
+                // 与种子循环同一类失效：快照城可能在执行期已灭或易主，取不到就跳过。
+                City city;
+                if (!cities.TryGetValue(id, out city)) continue;
+                if (city.kingdom == old) city.joinAnotherKingdom(next, false, true);
+            }
+            if (founded.Count > 0)
+            {
+                WorldLog.logFracturedKingdom(old);
+                LineageLedger.RecordSchism(old, previous, cityIds, kingdomIds, wars, (int)cause);
+                GenealogyArchive.Flush();
+            }
+            UnityEngine.Debug.Log("[CN_Lineage] rebellion kingdom=" + old.getID() + " cause=" + cause +
+                " seeds=" + founded.Count + "/" + plan.Seeds.Count + " warParticipants=" + wars);
         }
 
         /// <summary>
@@ -380,9 +448,19 @@ namespace Chinese_Name.lineage
 
             try
             {
-                object war = _startWar.Invoke(World.world.diplomacy,
-                    new object[] { pOld, pNew, WarTypeLibrary.rebellion, true });
-                return war != null;
+                foreach (War existing in pOld.getWars(false))
+                    if (existing.isMainAttacker(pOld) && existing.getAsset() == WarTypeLibrary.rebellion)
+                    {
+                        existing.joinDefenders(pNew);
+                        return existing.data.list_defenders.Contains(pNew.getID());
+                    }
+                War war = _startWar.Invoke(World.world.diplomacy,
+                    new object[] { pOld, pNew, WarTypeLibrary.rebellion, true }) as War;
+                if (war == null) throw new InvalidOperationException("startWar returned null");
+                if (pOld.hasAlliance())
+                    foreach (Kingdom ally in pOld.getAlliance().kingdoms_hashset)
+                        if (ally != pOld && ally.isOpinionTowardsKingdomGood(pOld)) war.joinAttackers(ally);
+                return true;
             }
             catch (Exception e)
             {
@@ -407,12 +485,14 @@ namespace Chinese_Name.lineage
 
             LineageLedger.RecordPending(pKingdom,
                 pRequest != null ? pRequest.PreviousId : -1L, pDecision.Reason);
-            ChronicleEvents.RegisterToLastRecord(pKingdom, Date.getCurrentYear(),
-                ReignEvent.LAW, ChronicleEvents.InterregnumText());
+            int year = Date.getCurrentYear();
+            ChronicleEvents.RegisterToLastRecord(pKingdom, year,
+                ReignEvent.LAW, ChronicleEvents.InterregnumText(
+                    ChronicleEvents.Seed(pKingdom, year, "interregnum")));
             GenealogyArchive.Flush();
 
             UnityEngine.Debug.Log("[CN_Lineage] 王位空悬待续（" + pKingdom.name + "）：" +
-                pDecision.Reason + "。保王国、不裂国、不选路人、不立女性，等事件重试。");
+                pDecision.Reason + "。保王国、不裂国、不选路人、不越法度，等事件重试。");
         }
 
         // ── 一生一次即位 ────────────────────────────────────────────

@@ -7,11 +7,11 @@ namespace Chinese_Name.lineage
     /// <summary>
     /// P2 继承内核：所有「该由谁继位」的判断都收在这里，纯函数、无副作用。
     ///
-    /// 输入是事实（候选、谱系证明、四维、城数、掷骰值），输出是决策；
+    /// 输入是事实（候选、谱系证明、四维、一次门状态），输出是决策；
     /// 不读 Actor / Kingdom / Clan / World.world / DataS，不取当前时间，不掷骰。
-    /// P3 的 SuccessionEffects 负责把决策写回世界，P2 阶段生产代码不调用本类。
+    /// 生产入口是 PatriarchalSystem 的请求构建与 SelectKing；SuccessionEffects 负责把决策写回世界。
     ///
-    /// 规则来源：docs/PATRIARCHAL_CONSTITUTION.md 4.2–4.6、5.1–5.4、6.2、11.9–11.11。
+    /// 规则来源：docs/PATRIARCHAL_CONSTITUTION.md 4.2–4.6、5.1–5.4、6.2、11.9–11.11、11.18、11.21。
     /// </summary>
     public static class SuccessionKernel
     {
@@ -38,6 +38,7 @@ namespace Chinese_Name.lineage
         /// <summary>
         /// 选王。顺序：血亲 1–7 档 → 群雄逐鹿 → 本国领主改朝 → 举国择贤改朝 → Pending。
         /// 女性在 MaleOnly/FemaleOnly 下不进正常档；平权法度男女同池。
+        /// 改朝（领主/择贤，宪法 11.21）任何法度都只出男性：女性可承接既有法统，不得为太祖。
         /// </summary>
         public static KingdomDecision SelectKing(KingdomSuccessionRequest pRequest)
         {
@@ -45,9 +46,13 @@ namespace Chinese_Name.lineage
 
             KingdomCandidate best = null;
             int best_tier = 0;
+            var snapshot = new RankSnapshot();
 
             if (pRequest.Candidates != null)
             {
+                foreach (var c in pRequest.Candidates)
+                    if (KingEligible(c, pRequest) && KingTier(c, pRequest) > 0)
+                        snapshot.Add(c.Proof, c.PathConsort, c.PathBirthOrder);
                 for (int i = 0; i < pRequest.Candidates.Count; i++)
                 {
                     KingdomCandidate candidate = pRequest.Candidates[i];
@@ -57,7 +62,7 @@ namespace Chinese_Name.lineage
                     if (tier <= 0) continue;
 
                     if (best == null ||
-                        CompareKing(candidate, tier, best, best_tier, pRequest.Descent) < 0)
+                        CompareKing(candidate, tier, best, best_tier, snapshot) < 0)
                     {
                         best = candidate;
                         best_tier = tier;
@@ -158,7 +163,8 @@ namespace Chinese_Name.lineage
 
         /// <summary>
         /// 选宗子。宗祧只纵向：嫡子 → 其余子 → 直系后代 → 兄弟之子 → 下一辈同线；
-        /// 兄弟本人不算（6.2.1 不认兄终弟及），女性不为宗子 → 摄理。
+        /// 兄弟本人不算（6.2.1 不认兄终弟及）；性别按族法（6.5：MaleOnly 只收男、
+        /// FemaleOnly 只收女、Equal 男女都收），无合法宗子才由摄理补位。
         /// </summary>
         public static ChiefDecision SelectChief(ChiefRequest pRequest)
         {
@@ -166,9 +172,13 @@ namespace Chinese_Name.lineage
 
             ChiefCandidate best = null;
             int best_tier = 0;
+            var snapshot = new RankSnapshot();
 
             if (pRequest.Candidates != null)
             {
+                foreach (var c in pRequest.Candidates)
+                    if (ChiefEligible(c, pRequest) && ChiefTier(c, pRequest) > 0)
+                        snapshot.Add(c.Proof, c.PathConsort, c.PathBirthOrder);
                 for (int i = 0; i < pRequest.Candidates.Count; i++)
                 {
                     ChiefCandidate candidate = pRequest.Candidates[i];
@@ -178,7 +188,7 @@ namespace Chinese_Name.lineage
                     if (tier <= 0) continue;
 
                     if (best == null ||
-                        CompareChief(candidate, tier, best, best_tier) < 0)
+                        CompareChief(candidate, tier, best, best_tier, snapshot) < 0)
                     {
                         best = candidate;
                         best_tier = tier;
@@ -255,9 +265,17 @@ namespace Chinese_Name.lineage
         }
 
         private static int CompareKing(KingdomCandidate pLeft, int pLeftTier,
-            KingdomCandidate pRight, int pRightTier, DescentLaw pDescent)
+            KingdomCandidate pRight, int pRightTier, RankSnapshot pSnapshot)
         {
-            if (pLeftTier != pRightTier) return pLeftTier < pRightTier ? -1 : 1;
+            if (SortGroup(pLeftTier) != SortGroup(pRightTier))
+                return SortGroup(pLeftTier).CompareTo(SortGroup(pRightTier));
+            if (pLeftTier <= TierDescendant && pRightTier <= TierDescendant)
+            {
+                int house = CompareHouseCore(pLeft.Proof.Path, pLeft.PathConsort, pLeft.PathBirthOrder,
+                    pRight.Proof.Path, pRight.PathConsort, pRight.PathBirthOrder, pSnapshot);
+                if (house != 0) return house;
+                return pLeft.Id.CompareTo(pRight.Id);
+            }
 
             int order = 0;
             switch (pLeftTier)
@@ -265,12 +283,8 @@ namespace Chinese_Name.lineage
                 case TierPrimaryChild:
                 case TierOtherChild:
                 case TierSibling:
-                    order = CompareOwn(pLeft, pRight);
-                    break;
-
-                case TierDescendant:
-                    order = CompareHouse(pLeft, pRight);
-                    if (order == 0) order = CompareOwn(pLeft, pRight);
+                    order = CompareHouseCore(pLeft.Proof.Path, pLeft.PathConsort, pLeft.PathBirthOrder,
+                        pRight.Proof.Path, pRight.PathConsort, pRight.PathBirthOrder, pSnapshot);
                     break;
 
                 case TierSiblingChild:
@@ -284,8 +298,8 @@ namespace Chinese_Name.lineage
                         if (order != 0) break;
                     }
 
-                    order = CompareBranch(pLeft, pRight);
-                    if (order == 0) order = CompareBirth(pLeft.BirthOrder, pRight.BirthOrder);
+                    order = CompareBranch(pLeft, pRight, pSnapshot);
+
                     break;
             }
 
@@ -300,21 +314,6 @@ namespace Chinese_Name.lineage
             return pLeft.Id.CompareTo(pRight.Id);
         }
 
-        /// <summary>候选人自己的嫡庶（嫡先）与出生序（长先）。</summary>
-        private static int CompareOwn(KingdomCandidate pLeft, KingdomCandidate pRight)
-        {
-            if (pLeft.ConsortClass == ConsortPrimary && pRight.ConsortClass != ConsortPrimary) return -1;
-            if (pRight.ConsortClass == ConsortPrimary && pLeft.ConsortClass != ConsortPrimary) return 1;
-            return CompareBirth(pLeft.BirthOrder, pRight.BirthOrder);
-        }
-
-        /// <summary>王位房秩：承重序口径见 <see cref="CompareHouseCore"/>。</summary>
-        private static int CompareHouse(KingdomCandidate pLeft, KingdomCandidate pRight)
-        {
-            return CompareHouseCore(pLeft.Proof.Path, pLeft.PathConsort, pLeft.PathBirthOrder,
-                pRight.Proof.Path, pRight.PathConsort, pRight.PathBirthOrder);
-        }
-
         /// <summary>
         /// 房秩（承重序）：沿证明路径从根往下一层层比「该层祖先是否嫡出 → 出生序」，
         /// 第一个可判定的层决定胜负；路径完全相同才轮到候选人自己（由调用方补）。
@@ -322,88 +321,73 @@ namespace Chinese_Name.lineage
         /// 那只是确定性的稳定次序，不冒充礼制证据（同一次比较里保证可复现，不代表优先级）。
         /// 王位与宗祧共用本核心：D22 的用途差异在档位与后续补键，不在房秩。
         /// </summary>
-        private static int CompareHouseCore(long[] pLeftPath, int[] pLeftConsort, int[] pLeftBirth,
-            long[] pRightPath, int[] pRightConsort, int[] pRightBirth)
+        private static int SortGroup(int pTier) { return pTier <= 3 ? 1 : pTier; }
+
+        // 同一候选快照内，各同胞组统一启用可比维度，禁止两两跳过未知造成比较环。
+        private sealed class RankSnapshot
         {
-            int left_length = pLeftPath == null ? 0 : pLeftPath.Length;
-            int right_length = pRightPath == null ? 0 : pRightPath.Length;
-            int length = Math.Min(left_length, right_length);
-
-            for (int i = 1; i < length - 1; i++)
+            private readonly Dictionary<long, int> _complete = new Dictionary<long, int>();
+            public void Add(GenealogyProof proof, int[] consorts, int[] orders)
             {
-                if (pLeftConsort == null || i >= pLeftConsort.Length) continue;
-                if (pLeftBirth == null || i >= pLeftBirth.Length) continue;
-                if (pRightConsort == null || i >= pRightConsort.Length) continue;
-                if (pRightBirth == null || i >= pRightBirth.Length) continue;
-
-                int left_consort = pLeftConsort[i];
-                int right_consort = pRightConsort[i];
-                if (left_consort != right_consort) return left_consort < right_consort ? -1 : 1;
-
-                int left_birth = pLeftBirth[i];
-                int right_birth = pRightBirth[i];
-                if (left_birth > UnknownOrder && right_birth > UnknownOrder && left_birth != right_birth)
-                    return left_birth < right_birth ? -1 : 1;
-
-                // 嫡庶与出生序都没分出胜负时才比节点 id：只为排序确定性，不是礼制判据。
-                long left_node = pLeftPath[i];
-                long right_node = pRightPath[i];
-                if (left_node != right_node) return left_node < right_node ? -1 : 1;
+                var path = proof.Path;
+                if (path == null) return;
+                for (int i = 0; i + 1 < path.Length; i++)
+                {
+                    int child = i < proof.UpDepth ? i : i + 1;
+                    long parent = path[i < proof.UpDepth ? i + 1 : i];
+                    int mask = consorts != null && child < consorts.Length && consorts[child] > 0 ? 1 : 0;
+                    if (orders != null && child < orders.Length && orders[child] > 0) mask |= 2;
+                    int before;
+                    _complete[parent] = _complete.TryGetValue(parent, out before) ? before & mask : mask;
+                }
             }
+            public int Compare(long parent, long left, int lc, int lb, long right, int rc, int rb)
+            {
+                int mask;
+                _complete.TryGetValue(parent, out mask);
+                if ((mask & 1) != 0 && lc != rc) return lc.CompareTo(rc);
+                if ((mask & 2) != 0 && lb != rb) return lb.CompareTo(rb);
+                return left.CompareTo(right);
+            }
+        }
 
-            return 0;
+        private static int Fact(int[] pFacts, int pIndex)
+        { return pFacts != null && pIndex >= 0 && pIndex < pFacts.Length ? pFacts[pIndex] : 0; }
+
+        private static int CompareHouseCore(long[] pLeftPath, int[] pLeftConsort, int[] pLeftBirth,
+            long[] pRightPath, int[] pRightConsort, int[] pRightBirth, RankSnapshot pSnapshot = null)
+        {
+            int leftLength = pLeftPath == null ? 0 : pLeftPath.Length;
+            int rightLength = pRightPath == null ? 0 : pRightPath.Length;
+            for (int i = 1; i < Math.Min(leftLength, rightLength); i++)
+            {
+                if (pLeftPath[i] == pRightPath[i]) continue;
+                if (pSnapshot == null) return pLeftPath[i].CompareTo(pRightPath[i]);
+                return pSnapshot.Compare(pLeftPath[i - 1], pLeftPath[i], Fact(pLeftConsort, i),
+                    Fact(pLeftBirth, i), pRightPath[i], Fact(pRightConsort, i), Fact(pRightBirth, i));
+            }
+            return leftLength.CompareTo(rightLength); // 同支合法亲长先于后代。
         }
 
         /// <summary>
         /// 旁支房秩：兄弟之子看其父（兄弟）那一房，堂亲看其父（叔伯）那一房，
         /// 其他宗亲看共同祖先下的第一个下行节点；本人就是该节点时比本人。
         /// </summary>
-        private static int CompareBranch(KingdomCandidate pLeft, KingdomCandidate pRight)
+        private static int CompareBranch(KingdomCandidate pLeft, KingdomCandidate pRight, RankSnapshot pSnapshot)
         {
-            int left_index = BranchIndex(pLeft.Proof);
-            int right_index = BranchIndex(pRight.Proof);
-            if (left_index < 0 || right_index < 0) return 0;
-
-            if (!NodeFacts(pLeft, left_index, out int left_consort, out int left_birth)) return 0;
-            if (!NodeFacts(pRight, right_index, out int right_consort, out int right_birth)) return 0;
-
-            if (left_consort != right_consort) return left_consort < right_consort ? -1 : 1;
-
-            if (left_birth > UnknownOrder && right_birth > UnknownOrder && left_birth != right_birth)
-                return left_birth < right_birth ? -1 : 1;
-
-            long left_node = pLeft.Proof.Path[left_index];
-            long right_node = pRight.Proof.Path[right_index];
-            if (left_node != right_node) return left_node < right_node ? -1 : 1;
-            return 0;
-        }
-
-        private static int BranchIndex(GenealogyProof pProof)
-        {
-            if (pProof.Path == null || pProof.Path.Length < 2) return -1;
-            if (pProof.DownDepth >= 2) return pProof.UpDepth + 1;
-            return pProof.Path.Length - 1;
-        }
-
-        private static bool NodeFacts(KingdomCandidate pCandidate, int pIndex,
-            out int pConsort, out int pBirth)
-        {
-            pConsort = 0;
-            pBirth = 0;
-            if (pCandidate.Proof.Path == null || pIndex < 0 || pIndex >= pCandidate.Proof.Path.Length)
-                return false;
-            if (pCandidate.PathConsort == null || pIndex >= pCandidate.PathConsort.Length) return false;
-            if (pCandidate.PathBirthOrder == null || pIndex >= pCandidate.PathBirthOrder.Length) return false;
-
-            pConsort = pCandidate.PathConsort[pIndex];
-            pBirth = pCandidate.PathBirthOrder[pIndex];
-            return true;
-        }
-
-        private static int CompareBirth(int pLeft, int pRight)
-        {
-            if (pLeft <= UnknownOrder || pRight <= UnknownOrder || pLeft == pRight) return 0;
-            return pLeft < pRight ? -1 : 1;
+            int li = pLeft.Proof.UpDepth + 1;
+            int ri = pRight.Proof.UpDepth + 1;
+            var lp = pLeft.Proof.Path;
+            var rp = pRight.Proof.Path;
+            while (li < lp.Length && ri < rp.Length)
+            {
+                if (lp[li] != rp[ri])
+                    return pSnapshot.Compare(lp[li - 1], lp[li], Fact(pLeft.PathConsort, li),
+                        Fact(pLeft.PathBirthOrder, li), rp[ri], Fact(pRight.PathConsort, ri),
+                        Fact(pRight.PathBirthOrder, ri));
+                li++; ri++;
+            }
+            return (lp.Length - li).CompareTo(rp.Length - ri);
         }
 
         private static int CompareDistance(GenealogyProof pLeft, GenealogyProof pRight)
@@ -475,31 +459,32 @@ namespace Chinese_Name.lineage
             // 但「下一辈同线宗亲」还包括堂兄弟之子（Up2Down3）、从堂侄孙（Up3Down4）……
             // 旧实现 P2 把这一档写成只认 Up1，导致大宗绝嗣后明明有下一辈男丁，
             // 内核却一直返回无宗子、只能年年摄理（2026-11-07 实机反馈）。
-            if (proof.DownDepth <= proof.UpDepth) return 0;
+            if (proof.DownDepth != proof.UpDepth + 1) return 0;
 
             if (proof.UpDepth == 1 && proof.DownDepth == 2) return ChiefTierNephew;
             return ChiefTierNextGeneration;
         }
 
         private static int CompareChief(ChiefCandidate pLeft, int pLeftTier,
-            ChiefCandidate pRight, int pRightTier)
+            ChiefCandidate pRight, int pRightTier, RankSnapshot pSnapshot)
         {
-            if (pLeftTier != pRightTier) return pLeftTier < pRightTier ? -1 : 1;
-
+            if (SortGroup(pLeftTier) != SortGroup(pRightTier))
+                return SortGroup(pLeftTier).CompareTo(SortGroup(pRightTier));
             int order;
-            if (pLeftTier == ChiefTierDescendant)
+            if (pLeftTier <= ChiefTierDescendant && pRightTier <= ChiefTierDescendant)
             {
-                order = CompareChiefHouse(pLeft, pRight);
-                if (order == 0) order = CompareChiefOwn(pLeft, pRight);
-            }
-            else if (pLeftTier == ChiefTierPrimaryChild || pLeftTier == ChiefTierOtherChild)
-            {
-                order = CompareChiefOwn(pLeft, pRight);
+                order = CompareHouseCore(pLeft.Proof.Path, pLeft.PathConsort, pLeft.PathBirthOrder,
+                    pRight.Proof.Path, pRight.PathConsort, pRight.PathBirthOrder, pSnapshot);
             }
             else
             {
-                order = CompareChiefBranch(pLeft, pRight);
-                if (order == 0) order = CompareBirth(pLeft.BirthOrder, pRight.BirthOrder);
+                if (pLeftTier == ChiefTierNextGeneration)
+                {
+                    order = CompareDistance(pLeft.Proof, pRight.Proof);
+                    if (order != 0) return order;
+                }
+                order = CompareChiefBranch(pLeft, pRight, pSnapshot);
+
             }
 
             if (order != 0) return order;
@@ -512,78 +497,37 @@ namespace Chinese_Name.lineage
             return pLeft.Id.CompareTo(pRight.Id);
         }
 
-        private static int CompareChiefOwn(ChiefCandidate pLeft, ChiefCandidate pRight)
+        private static int CompareChiefBranch(ChiefCandidate pLeft, ChiefCandidate pRight, RankSnapshot pSnapshot)
         {
-            if (pLeft.ConsortClass == ConsortPrimary && pRight.ConsortClass != ConsortPrimary) return -1;
-            if (pRight.ConsortClass == ConsortPrimary && pLeft.ConsortClass != ConsortPrimary) return 1;
-            return CompareBirth(pLeft.BirthOrder, pRight.BirthOrder);
-        }
-
-        /// <summary>宗祧房秩：与王位同口径，见 <see cref="CompareHouseCore"/>。</summary>
-        private static int CompareChiefHouse(ChiefCandidate pLeft, ChiefCandidate pRight)
-        {
-            return CompareHouseCore(pLeft.Proof.Path, pLeft.PathConsort, pLeft.PathBirthOrder,
-                pRight.Proof.Path, pRight.PathConsort, pRight.PathBirthOrder);
-        }
-
-        private static int CompareChiefBranch(ChiefCandidate pLeft, ChiefCandidate pRight)
-        {
-            int left_index = BranchIndex(pLeft.Proof);
-            int right_index = BranchIndex(pRight.Proof);
-            if (left_index < 0 || right_index < 0) return 0;
-
-            if (!ChiefNodeFacts(pLeft, left_index, out int left_consort, out int left_birth)) return 0;
-            if (!ChiefNodeFacts(pRight, right_index, out int right_consort, out int right_birth)) return 0;
-
-            if (left_consort != right_consort) return left_consort < right_consort ? -1 : 1;
-
-            if (left_birth > UnknownOrder && right_birth > UnknownOrder && left_birth != right_birth)
-                return left_birth < right_birth ? -1 : 1;
-
-            long left_node = pLeft.Proof.Path[left_index];
-            long right_node = pRight.Proof.Path[right_index];
-            if (left_node != right_node) return left_node < right_node ? -1 : 1;
-            return 0;
-        }
-
-        private static bool ChiefNodeFacts(ChiefCandidate pCandidate, int pIndex,
-            out int pConsort, out int pBirth)
-        {
-            pConsort = 0;
-            pBirth = 0;
-            if (pCandidate.Proof.Path == null || pIndex < 0 || pIndex >= pCandidate.Proof.Path.Length)
-                return false;
-            if (pCandidate.PathConsort == null || pIndex >= pCandidate.PathConsort.Length) return false;
-            if (pCandidate.PathBirthOrder == null || pIndex >= pCandidate.PathBirthOrder.Length) return false;
-
-            pConsort = pCandidate.PathConsort[pIndex];
-            pBirth = pCandidate.PathBirthOrder[pIndex];
-            return true;
+            int li = pLeft.Proof.UpDepth + 1;
+            int ri = pRight.Proof.UpDepth + 1;
+            var lp = pLeft.Proof.Path;
+            var rp = pRight.Proof.Path;
+            while (li < lp.Length && ri < rp.Length)
+            {
+                if (lp[li] != rp[ri])
+                    return pSnapshot.Compare(lp[li - 1], lp[li], Fact(pLeft.PathConsort, li),
+                        Fact(pLeft.PathBirthOrder, li), rp[ri], Fact(pRight.PathConsort, ri),
+                        Fact(pRight.PathBirthOrder, ri));
+                li++; ri++;
+            }
+            return (lp.Length - li).CompareTo(rp.Length - ri);
         }
 
         // ── 改朝阶梯 ────────────────────────────────────────────────
 
         /// <summary>
-        /// 群雄逐鹿三条门槛（宪法 11.11.3）：血亲为空由调用点保证，这里只判城、城主、骰值。
-        /// 概率按城数分档（宪法 11.11.4）：2–3 城 0.70、≥4 城 0.85；请求显式给 >0 的值时以请求为准。
-        /// 请求永远来自运行时决策（无王 tick / UI 预览），不从读档恢复，所以没有「读档不掷」分支；
-        /// 上一轮的骰值由边界层持久化成 schism_rolled_for，再由 SchismGate 换算成有效 roll 传进来。
+        /// 群雄逐鹿门槛（宪法 11.18）：血亲为空由调用点保证；这里只判本 tick 是否已查过，
+        /// 再让 RebellionPlanner 按城池/兵力/忠诚做确定性规划（不掷全国骰，也没有 roll）。
         /// </summary>
         private static bool CanSchism(KingdomSuccessionRequest pRequest)
         {
-            if (pRequest.CityCount < 2) return false;
-            if (pRequest.NonCapitalCitiesWithLeader < 1) return false;
-
-            float chance = pRequest.SchismChance > 0f
-                ? pRequest.SchismChance
-                : LineageRules.SchismChance(pRequest.CityCount);
-            float roll = pRequest.SchismRoll;
-            if (roll < 0f) roll = 0f;
-            if (roll > 1f) roll = 1f;
-            return roll < chance;
+            if (!pRequest.RebellionCheckAllowed) return false;
+            pRequest.RebellionPlan = RebellionPlanner.Build(pRequest.RebellionCities);
+            return pRequest.RebellionPlan.Seeds.Count > 0;
         }
 
-        /// <summary>领主排序：领城多者先，同城数 id 小者先（确定性，不掷骰）。</summary>
+        /// <summary>领主排序：真实战士数降序 → 城市 id 升序 → id 升序（宪法 11.18.4，确定性，不掷骰）。</summary>
         private static LordCandidate PickLord(KingdomSuccessionRequest pRequest)
         {
             LordCandidate best = null;
@@ -594,11 +538,14 @@ namespace Chinese_Name.lineage
                 LordCandidate lord = pRequest.Lords[i];
                 if (lord == null || lord.Id <= 0L || lord.Id == pRequest.PreviousId) continue;
                 if (!lord.Alive || !lord.Adult || lord.Reigned) continue;
+                // 改朝即立新朝太祖；女性可以继承既有法统，但任何法度下都不得为太祖（宪法 11.21）。
+                if (lord.Female) continue;
                 if (!SexAllowed(lord.Female, pRequest.Gender)) continue;
 
                 if (best == null ||
-                    lord.CityCount > best.CityCount ||
-                    (lord.CityCount == best.CityCount && lord.Id < best.Id))
+                    lord.Warriors > best.Warriors ||
+                    (lord.Warriors == best.Warriors && lord.CityId < best.CityId) ||
+                    (lord.Warriors == best.Warriors && lord.CityId == best.CityId && lord.Id < best.Id))
                 {
                     best = lord;
                 }
@@ -620,6 +567,8 @@ namespace Chinese_Name.lineage
                 SageCandidate sage = pRequest.Sages[i];
                 if (sage == null || sage.Id <= 0L || sage.Id == pRequest.PreviousId) continue;
                 if (!sage.Alive || !sage.Adult || !sage.InKingdom || sage.Reigned) continue;
+                // 同上：择贤也意味着改朝，女性不得为太祖（宪法 11.21）。
+                if (sage.Female) continue;
                 if (!SexAllowed(sage.Female, pRequest.Gender)) continue;
 
                 int score = SageScore(sage);
@@ -651,7 +600,8 @@ namespace Chinese_Name.lineage
 
         // ── 公共小工具 ──────────────────────────────────────────────
 
-        /// <summary>法度性别：平权不限；MaleOnly 只收男；FemaleOnly 只收女。</summary>
+        /// <summary>法度性别：平权不限；MaleOnly 只收男；FemaleOnly 只收女。
+        /// 改朝路径已先行排除女性（11.21），此处只再挡「母系法度下的男性」。</summary>
         public static bool SexAllowed(bool pFemale, GenderLaw pLaw)
         {
             if (pLaw == GenderLaw.Equal) return true;
@@ -674,6 +624,7 @@ namespace Chinese_Name.lineage
         {
             if (pKingId <= 0L) return pCurrent;
 
+            // 旧档缺 polity 数据时按新君补朝界：只补法统起点，不构成开国/太祖叙事（7.6.1/C3）。
             if (pCurrent.Authority == PolityAuthority.None)
                 return PolityState.Dynastic(pKingId);
 

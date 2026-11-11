@@ -95,8 +95,8 @@ internal static class ChronicleYearly
             && Math.Abs(delta) >= previous.population * POPULATION_RATE)
         {
             string text = delta > 0
-                ? ChronicleEvents.BoomText(delta)
-                : ChronicleEvents.ExileText(-delta);
+                ? ChronicleEvents.BoomText(delta, ChronicleEvents.Seed(pKingdom, pYear, "boom"))
+                : ChronicleEvents.ExileText(-delta, ChronicleEvents.Seed(pKingdom, pYear, "exile"));
             ChronicleEvents.Register(pKingdom, pYear, ReignEvent.PEOPLE, text);
         }
 
@@ -104,14 +104,17 @@ internal static class ChronicleYearly
         if (hungry >= MIN_DEATHS)
         {
             ChronicleEvents.Register(pKingdom, pYear, ReignEvent.DISASTER,
-                ChronicleEvents.DisasterFamineText("开仓赈之", (int)Math.Min(hungry, int.MaxValue)));
+                ChronicleEvents.DisasterFamineText("开仓赈之",
+                    (int)Math.Min(hungry, int.MaxValue),
+                    ChronicleEvents.Seed(pKingdom, pYear, "famine")), ReignTag.Famine);
         }
 
         long sick = plague - previous.plague;
         if (sick >= MIN_DEATHS)
         {
             ChronicleEvents.Register(pKingdom, pYear, ReignEvent.DISASTER,
-                ChronicleEvents.DisasterPlagueText((int)Math.Min(sick, int.MaxValue)));
+                ChronicleEvents.DisasterPlagueText((int)Math.Min(sick, int.MaxValue),
+                    ChronicleEvents.Seed(pKingdom, pYear, "plague")), ReignTag.Plague);
         }
 
         previous.year = pYear;

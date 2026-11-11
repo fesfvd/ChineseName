@@ -69,8 +69,8 @@ if ($WithChecks) {
 # 文件：必须存在的在 $requiredFiles 里校验；可选的存在才收。
 # 目录：整个拷入，但拷完后全树扫 bin/obj 与可疑文件，见尾部验收。
 $copyFiles = @('mod.json', 'icon.png', 'default_config.json', 'LICENSE')
-$copyDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries')
-$requiredFiles = @('mod.json', 'icon.png')
+$copyDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries', 'naming', 'AssetBundles')
+$requiredFiles = @('mod.json', 'icon.png', 'naming/style_catalog.json')
 $requiredDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries')
 
 if (Test-Path -LiteralPath $ReleaseDir) {
@@ -160,6 +160,19 @@ foreach ($file in $allFiles) {
 
 $csCount = @($allFiles | Where-Object { $_.Extension -eq '.cs' }).Count
 if ($csCount -eq 0) { [void]$failures.Add('包里没有任何 .cs（Code 目录可能没拷进来）') }
+
+# 字体 bundle 可选（缺了代码会回退系统字体/游戏字体），但一旦带上就必须带 OFL 许可全文。
+$fontBundle = Join-Path $StageDir 'AssetBundles\fonts'
+if (Test-Path -LiteralPath $fontBundle) {
+    if ((Get-Item -LiteralPath $fontBundle).PSIsContainer) {
+        [void]$failures.Add('AssetBundles\fonts 是目录，bundle 应拷成单个文件')
+    }
+    foreach ($lic in @('SourceHanSerif-OFL.txt', 'LXGWWenKai-OFL.txt')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $StageDir ('AssetBundles\LICENSES\' + $lic)))) {
+            [void]$failures.Add("字体 bundle 随包但缺少许可：AssetBundles\LICENSES\$lic")
+        }
+    }
+}
 
 # 包内只允许一个 mod.json（NML 按 GUID 识别模组，多份会串）
 $modJsonCount = @($allFiles | Where-Object { $_.Name -eq 'mod.json' }).Count

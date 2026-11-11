@@ -15,17 +15,15 @@ public class LanguageNamePatch : IPatch
     {
         if (__instance == null || pActor == null || pActor.asset == null) return;
         var template_id = $"{pActor.asset.id}_lang";
-        var generator = CN_NameGeneratorLibrary.Instance.get(template_id);
-        if (generator == null)
-        {
-            generator = CN_NameGeneratorLibrary.Instance.get("human_lang");
-            if (generator == null) return;
-        }
+        var generator = NameStyleRuntime.GetGenerator(pActor.asset.id, "language", template_id, out var context);
+        if (generator == null && context == null) generator = CN_NameGeneratorLibrary.Instance.get("human_lang");
+        if (generator == null) return;
 
         var para = new Dictionary<string, string>();
 
         ParameterGetters.GetLanguageParameterGetter(generator.parameter_getter)(__instance, para);
 
-        __instance.data.name = generator.GenerateName(para);
+        string name = NameStyleRuntime.Generate(generator, para, context);
+        if (!string.IsNullOrEmpty(name)) __instance.data.name = name;
     }
 }

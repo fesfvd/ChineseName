@@ -46,7 +46,7 @@ internal static class ExportTables
             if (wars[i] != null && !wars[i].ended) ongoing++;
 
         StringBuilder text = new StringBuilder(2048);
-        text.Append("《世界总览》第 ").Append(pYear).Append(" 年\n");
+        text.Append("《世界总览》").Append(ChronicleText.Year(pYear)).Append("\n");
         text.Append("====================\n");
         text.Append("纪年：第 ").Append(pYear).Append(" 年\n");
         text.Append("国家：共 ").Append(countries.Count)
@@ -88,8 +88,8 @@ internal static class ExportTables
             int years = CountryHistoryReport.PolityYears(row, pYear);
             pText.Append("　　").Append(Name(row.name)).Append("　　")
                 .Append(Name(row.realm)).Append("　　")
-                .Append(row.foundedYear > 0 ? "第 " + row.foundedYear + " 年" : "失载").Append("　　")
-                .Append(years > 0 ? years + " 年" : "失载").Append("　　")
+                .Append(row.foundedYear > 0 ? ChronicleEvents.YearText(row.foundedYear) : "失载").Append("　　")
+                .Append(years > 0 ? ChronicleEvents.CountText(years) + "年" : "失载").Append("　　")
                 .Append(Name(row.lastKingName)).Append('\n');
         }
     }
@@ -118,11 +118,11 @@ internal static class ExportTables
         {
             PolityView row = rows[i];
             int years = CountryHistoryReport.PolityYears(row, pYear);
-            string span = (row.foundedYear > 0 ? "第 " + row.foundedYear + " 年" : "失载")
-                + " — " + (row.endedYear > 0 ? "第 " + row.endedYear + " 年" : "失载");
+            string span = (row.foundedYear > 0 ? ChronicleEvents.YearText(row.foundedYear) : "失载")
+                + " — " + (row.endedYear > 0 ? ChronicleEvents.YearText(row.endedYear) : "失载");
             pText.Append("　　").Append(Name(row.name)).Append("　　")
                 .Append(span).Append("　　")
-                .Append(years > 0 ? years + " 年" : "失载").Append("　　")
+                .Append(years > 0 ? ChronicleEvents.CountText(years) + "年" : "失载").Append("　　")
                 .Append(Name(row.lastKingName)).Append("　　")
                 .Append(EndKindText(row.endKind)).Append('\n');
         }
@@ -176,7 +176,6 @@ internal static class ExportTables
 
             List<ReignRecord> records = ledger.records;
             if (records == null) continue;
-            List<DynastyEpoch> epochs = DynastyEpochs.Build(ledger);
             string country = Name(record.Name());
 
             for (int k = 0; k < records.Count; k++)
@@ -184,15 +183,15 @@ internal static class ExportTables
                 ReignRecord reign = records[k];
                 if (reign == null) continue;
 
-                int endYear = k + 1 < records.Count && records[k + 1] != null && records[k + 1].year > 0
+                int fallbackYear = k + 1 < records.Count && records[k + 1] != null && records[k + 1].year > 0
                     ? records[k + 1].year
-                    : (reign.deathYear > 0 ? reign.deathYear
-                        : (record.HasEnded() && record.EndedYear() > 0 ? record.EndedYear() : Date.getCurrentYear()));
-                int years = reign.year > 0 && endYear >= reign.year ? endYear - reign.year + 1 : -1;
+                    : (record.HasEnded() && record.EndedYear() > 0 ? record.EndedYear() : Date.getCurrentYear());
+                int endYear = reign.EndYear(fallbackYear);
+                int years = reign.Duration(fallbackYear);
 
                 text.Append(record.kingdomId).Append(',')
                     .Append(Csv(country)).Append(',')
-                    .Append(EpochOf(epochs, k)).Append(',')
+                    .Append(reign.dynastyIndex > 0 ? reign.dynastyIndex.ToString() : string.Empty).Append(',')
                     .Append(k + 1).Append(',')
                     .Append(Csv(reign.Regnal)).Append(',')
                     .Append(Csv(reign.toName)).Append(',')
@@ -240,7 +239,7 @@ internal static class ExportTables
     internal static string CountryEventsCsv()
     {
         StringBuilder text = new StringBuilder(1024);
-        text.Append("国id,年,类型,旧名,新名,相关国id,城id,城名,附记\n");
+        text.Append("国id,年,类型,旧名,新名,相关国id,城id,城名,附记,相关国名\n");
 
         List<CountryRecord> countries = SortedCountries();
         for (int i = 0; i < countries.Count; i++)
@@ -259,7 +258,8 @@ internal static class ExportTables
                     .Append(item.relatedKingdomId >= 0L ? item.relatedKingdomId.ToString() : string.Empty).Append(',')
                     .Append(item.cityId >= 0L ? item.cityId.ToString() : string.Empty).Append(',')
                     .Append(Csv(item.cityName)).Append(',')
-                    .Append(Csv(item.note)).Append('\n');
+                    .Append(Csv(item.note)).Append(',')
+                    .Append(Csv(item.relatedKingdomName)).Append('\n');
             }
         }
         return text.ToString();
@@ -287,17 +287,9 @@ internal static class ExportTables
         return pPolity.endedYear;
     }
 
-    /// <summary>某条继位流水所属的朝次；朝界与国史同源（DynastyEpochs）。</summary>
-    private static int EpochOf(List<DynastyEpoch> pEpochs, int pIndex)
-    {
-        for (int i = 0; i < pEpochs.Count; i++)
-            if (pIndex >= pEpochs[i].start && pIndex < pEpochs[i].end) return pEpochs[i].index;
-        return 0;
-    }
-
     private static string DeathText(ReignRecord pReign)
     {
-        if (pReign.deathYear <= 0) return "在位";
+        if (pReign.deathYear <= 0) return pReign.reignEndYear > 0 ? "去位" : "在位";
         string word = ChronicleText.DeathCauseWord(pReign.deathCause);
         return string.IsNullOrEmpty(word) ? "卒" : word;
     }

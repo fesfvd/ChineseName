@@ -26,6 +26,8 @@ import zlib
 SAVES_ROOT = os.path.join(os.environ.get("LOCALAPPDATA", ""), "..", "LocalLow",
                           "mkarpenko", "WorldBox", "saves")
 LAW_CN = {0: "男性独占", 1: "女性独占", 2: "平权", None: "未记录"}
+LAW_SRC_CN = {"previous": "前任上下文", "kingdom": "本国多数",
+              "successor": "继任者上下文", "none": "无证据"}
 RACE_CN = {"human": "人类", "elf": "精灵", "orc": "兽人", "dwarf": "矮人",
            "skeleton": "骷髅", "rat": "鼠"}
 # 原版三条规模特质 → 模组改档后的上限（Code/Patches/ClanSizePatch.cs）
@@ -72,6 +74,7 @@ class Save:
         self.contexts = self.ledger.get("contexts") or {}
         self.clans = {c["id"]: c for c in self.world.get("clans") or []}
         self.wkingdoms = {k["id"]: k for k in self.world.get("kingdoms") or []}
+        self.cultures = {c["id"]: c for c in self.world.get("cultures") or []}
         self.actors = self.world.get("actors_data") or []
         self.kingdom_data = {}
         if self.db:
@@ -125,6 +128,39 @@ class Save:
     def record_law(self, rec):
         ctx = self.contexts.get(str(rec.get("toId"))) or self.contexts.get(rec.get("toId")) or {}
         return ctx.get("gender")
+
+    def succession_law(self, recs, i, kid):
+        """继位法度按内核 ResolveLaws 的口径取。
+
+        内核在判定继承时优先取**前任**的上下文；前任无证据时按种族/文化回退。
+        本脚本没有文化字段，回退用本国多数法度近似，最后才退到继任者自己的
+        上下文（只作证据，不作判定依据）。返回 (law, source)。
+        """
+        if i > 0:
+            law = self.record_law(recs[i - 1])
+            if law is not None:
+                return law, "previous"
+        law = self.kingdom_law(kid)
+        if law is not None:
+            return law, "kingdom"
+        law = self.record_law(recs[i])
+        if law is not None:
+            return law, "successor"
+        return None, "none"
+
+    def kingdom_culture_law(self, kid):
+        """地图侧文化法度，只用于解释内核在「前任 Actor 不可用」时的回退。
+
+        目前只识别 matriarchy → 女性独占；平权种族由 ledger 的法度计数覆盖，
+        不在这里重复推断种族。
+        """
+        kd = self.kingdom_data.get(str(kid))
+        if not kd:
+            return None
+        cult = self.cultures.get(kd.get("id_culture"))
+        if not cult:
+            return None
+        return 1 if "matriarchy" in (cult.get("saved_traits") or []) else None
 
     def race_of(self, name, clan, kid):
         if not name:
@@ -199,15 +235,24 @@ class Save:
             for i, rec in enumerate(recs):
                 if not self.node(rec.get("toId")).get("female"):
                     continue
-                law = self.record_law(rec)
+                law, law_src = self.succession_law(recs, i, kid)
                 race, conf = self.race_of(rec.get("toName"), rec.get("clanName"), kid)
                 nxt = recs[i + 1]["year"] if i + 1 < len(recs) else None
                 end = nxt if nxt is not None else self.kingdom_end_year(kid)
                 k_law = self.kingdom_law(kid)
-                verdict = "合规" if law == 2 else "疑点：非平权法度下女性在位"
+                if law == 2:
+                    verdict = "合规：平权法度"
+                elif law == 1:
+                    verdict = "合规：女性法度"
+                elif law == 0:
+                    verdict = "疑点：男性独占下女性在位"
+                else:
+                    verdict = "待核：法度证据不足"
                 rows.append(dict(kingdom=k["name"], kid=kid, year=rec["year"],
                                  name=rec["toName"], relation=rec.get("relation"),
-                                 law=law, kingdom_law=k_law, race=race, conf=conf,
+                                 law=law, law_src=law_src, kingdom_law=k_law,
+                                 culture_law=self.kingdom_culture_law(kid),
+                                 race=race, conf=conf,
                                  clan=rec.get("clanName") or "",
                                  reign=round(end - rec["year"], 1) if end else None,
                                  verdict=verdict, fromName=rec.get("fromName")))
@@ -333,32 +378,42 @@ def render(sv, out):
     females = sv.female_successions()
     add("## 一、女性继位：%d 次" % len(females))
     add("")
-    add("| 国 | 年 | 女王 | 与前任关系 | 该任法度 | 本国法度 | 种族 | 在位年 | 判定 |")
-    add("|---|---|---|---|---|---|---|---|---|")
+    add("| 国 | 年 | 女王 | 与前任关系 | 继位法度 | 法度依据 | 本国法度 | 种族 | 在位年 | 判定 |")
+    add("|---|---|---|---|---|---|---|---|---|---|")
     for r in females:
-        add("| %s | %d | %s | %s | %s | %s | %s | %s | %s |" % (
+        add("| %s | %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             r["kingdom"], r["year"], r["name"], r["relation"],
-            LAW_CN.get(r["law"], r["law"]), LAW_CN.get(r["kingdom_law"], r["kingdom_law"]),
+            LAW_CN.get(r["law"], r["law"]), LAW_SRC_CN.get(r["law_src"], r["law_src"]),
+            LAW_CN.get(r["kingdom_law"], r["kingdom_law"]),
             RACE_CN.get(r["race"], r["race"]), r["reign"], r["verdict"]))
     add("")
-    bad = [r for r in females if r["verdict"] != "合规"]
-    add("- 合规（平权法度）：%d 次；疑点：%d 次。" % (len(females) - len(bad), len(bad)))
-    for r in bad:
-        add("  - %s %d 年 %s：本国多数法度 %s，该任上下文 %s，前任 %s。"
+    bad = [r for r in females if r["verdict"].startswith("疑点")]
+    pending = [r for r in females if r["verdict"].startswith("待核")]
+    good = len(females) - len(bad) - len(pending)
+    add("- 合规（法度允许）：%d 次；疑点（男性独占下女性在位）：%d 次；待核（法度证据不足）：%d 次。"
+        % (good, len(bad), len(pending)))
+    for r in bad + pending:
+        note = ""
+        if r["law"] == 0 and r["culture_law"] == 1:
+            note = ("；本国文化为女性独占（matriarchy），运行时前任 Actor 不可用时"
+                    "内核会回退到文化法度，须按 §34 实机核对")
+        add("  - %s %d 年 %s：法度=%s（依据=%s），本国多数法度 %s，前任 %s%s。"
             % (r["kingdom"], r["year"], r["name"],
-               LAW_CN.get(r["kingdom_law"], r["kingdom_law"]),
-               LAW_CN.get(r["law"], r["law"]), r["fromName"]))
-    mixed = [r for r in females if r["verdict"] == "合规" and r["law"] != r["kingdom_law"]]
+               LAW_CN.get(r["law"], r["law"]), LAW_SRC_CN.get(r["law_src"], r["law_src"]),
+               LAW_CN.get(r["kingdom_law"], r["kingdom_law"]), r["fromName"], note))
+    mixed = [r for r in females if r["verdict"].startswith("合规") and r["law"] != r["kingdom_law"]]
     if mixed:
-        add("- 另有 %d 次女性继位处在「当时法度平权、但该国多数年份不是平权」的国家"
+        add("- 另有 %d 次女性继位处在「继位法度与本国多数法度不同」的国家"
             "（多为统治种族更替带来法度翻转）：%s。"
             % (len(mixed), "；".join("%s %d 年 %s" % (r["kingdom"], r["year"], r["name"])
                                      for r in mixed)))
-    summary.append("- 女性继位 %d 次：%d 次在平权法度下合规，%d 次疑点（%s）；另有 %d 次合法但发生在"
-                   "「多数年份非平权」的国家（法度随统治种族翻转）。"
-                   % (len(females), len(females) - len(bad), len(bad),
-                      "；".join("%s %d 年 %s（法度未记录）" % (r["kingdom"], r["year"], r["name"])
-                                for r in bad) or "无", len(mixed)))
+    summary.append("- 女性继位 %d 次：%d 次法度允许，%d 次男性独占疑点（%s），%d 次待核（%s）；"
+                   "另有 %d 次继位法度与本国多数法度不同。"
+                   % (len(females), good, len(bad),
+                      "；".join("%s %d 年 %s" % (r["kingdom"], r["year"], r["name"])
+                                for r in bad) or "无", len(pending),
+                      "；".join("%s %d 年 %s" % (r["kingdom"], r["year"], r["name"])
+                                for r in pending) or "无", len(mixed)))
     add("")
 
     over = sv.over_limit_clans()
@@ -372,17 +427,21 @@ def render(sv, out):
             r["excess"], "/".join(r["traits"]) or "（无）", "是" if r["royal"] else ""))
     add("")
     royal_over = [r for r in over if r["royal"]]
-    add("- 判读：一岁结算 `ActorAgeNamePatch.SettleFirstYear` 已按出生路径补 `clan.isFull()`"
-        "（宗子子女放行，N22）；本报告反映的是存档快照，旧档已超限成员不会自动回落，"
-        "新档应按上限收敛。")
+    add("- 口径：本脚本按氏族 `saved_traits` 的硬上限统计存档快照中的现存成员；"
+        "游戏侧 `ActorAgeNamePatch.SettleFirstYear` 对宗子子女放行 `clan.isFull()`，"
+        "两种口径可能相差 1 人。是否属于放行需按成员名单复核，本审计不据此判定缺陷。")
     add("- 王室氏族超限 %d 个：%s。" % (len(royal_over), "；".join(
         "%s %d/%d（%s）" % (r["name"], r["members"], r["limit"],
                             RACE_CN.get(r["race"], r["race"])) for r in royal_over) or "无"))
-    summary.append("- 氏族超限 %d / %d：超出上限最多的 %s %d/%d（+%d）；王室氏族 %d 个在列（%s）。"
-                   "根因是一岁入族绕过上限（N22；代码已补 isFull，旧档不回溯）。"
-                   % (len(over), len(sv.clans), over[0]["name"], over[0]["members"],
-                      over[0]["limit"], over[0]["excess"], len(royal_over),
-                      "、".join(r["name"] for r in royal_over) or "无"))
+    if over:
+        worst = over[0]
+        summary.append("- 氏族超限 %d / %d：超出上限最多的 %s %d/%d（+%d）；王室氏族 %d 个在列（%s）。"
+                       "按存档快照硬上限统计，与游戏侧宗子子女放行口径可能差 1 人，需按成员名单复核。"
+                       % (len(over), len(sv.clans), worst["name"], worst["members"],
+                          worst["limit"], worst["excess"], len(royal_over),
+                          "、".join(r["name"] for r in royal_over) or "无"))
+    else:
+        summary.append("- 氏族超限 0 / %d：无成员数超过上限的氏族。" % len(sv.clans))
     add("")
 
     events = sv.royal_clan_events()
@@ -459,19 +518,35 @@ def render(sv, out):
                 t["name"], RACE_CN.get(c["frm"], c["frm"]), RACE_CN.get(c["to"], c["to"]),
                 c["year"], c["king"], c["clan"], c["conf"]))
     add("")
-    add("- 法度随种族翻转：绿蔓共和国 104 年由平权转男性独占（矮人王朝）；越王国 431 年起由男性独占转平权"
-        "（精灵王朝），此前 223–430 年为矮人男性独占。")
-    add("- 越王国是唯一「统治种族两度更替、且原种族几乎消失」的国家：人类建国，现人口精灵 758 / 矮人 683 /"
-        " 人类 20（立国人类仅存 20 人），国名始终未改。")
-    ye = [t for t in timelines if t["name"] == "越王国"]
-    if ye:
-        summary.append("- 国家种族变更：%d 国 %d 次 — %s；越王国现人口精灵 758/矮人 683/人类 20，"
-                       "人类建国者近乎消失且国名未改。" % (
-                           len(changed), sum(len(t["changes"]) for t in changed),
-                           "；".join("%s %s→%s（%d 年）" % (
-                               t["name"], RACE_CN.get(c["frm"], c["frm"]),
-                               RACE_CN.get(c["to"], c["to"]), c["year"])
-                               for t in changed for c in t["changes"])))
+    # 结论一律按本次 timelines 生成；不写死任何存档的国名、年份或人口数。
+    add("- 统治种族更替：%d 国 %d 次；逐条见上表。法度（line_mode）以 map 侧为准，"
+        "本审计不由种族序列反推法度翻转年份。" % (
+            len(changed), sum(len(t["changes"]) for t in changed)))
+    declined = []
+    for t in changed:
+        total = sum(t["pop"].values())
+        if total <= 0:
+            continue
+        founding = t["founding"]
+        left = t["pop"].get(founding, 0)
+        if len(t["changes"]) >= 2 and left * 20 <= total:
+            mix = " / ".join("%s %d" % (RACE_CN.get(k, k), v) for k, v in
+                             sorted(t["pop"].items(), key=lambda kv: -kv[1])[:4])
+            declined.append("- %s：%s 建国，更替 %d 次，立国种族现存 %d / %d，人口 %s。" % (
+                t["name"], RACE_CN.get(founding, founding), len(t["changes"]),
+                left, total, mix))
+    if declined:
+        add("- 立国种族近乎消失（更替 ≥2 次且现存不足 5%%）的国家：%d 个。" % len(declined))
+        for line in declined:
+            add("  " + line)
+    else:
+        add("- 立国种族近乎消失的国家：无。")
+    summary.append("- 国家种族变更：%d 国 %d 次 — %s。" % (
+        len(changed), sum(len(t["changes"]) for t in changed),
+        "；".join("%s %s→%s（%d 年）" % (
+            t["name"], RACE_CN.get(c["frm"], c["frm"]),
+            RACE_CN.get(c["to"], c["to"]), c["year"])
+            for t in changed for c in t["changes"]) or "无"))
     add("")
 
     unrel = sv.unrelated_successions()
@@ -507,14 +582,18 @@ def render(sv, out):
     add("")
     rec = 1
     if over:
-        add("%d. N22（一岁入族绕过上限）：%d 个氏族超限（王室 %d 个）；若代码尚未补"
-            " `ActorAgeNamePatch.SettleFirstYear` 的 `clan.isFull()` 就先补；已补则用新档快进复验"
-            "（旧档已超限成员不回溯）。"
+        add("%d. 氏族超限 %d 个（王室 %d 个）：逐族核对成员名单，区分「宗子子女放行」"
+            "与「一岁入族绕过上限」；本脚本按硬上限统计，不预设根因。"
             % (rec, len(over), len(royal_over)))
         rec += 1
     if bad:
-        add("%d. 女性继位疑点 %d 次：用调试存档回溯该帧的 GenderLaw 证据；确为男性独占的，"
-            "查紧急继位为何选出女性。" % (rec, len(bad)))
+        add("%d. 女性继位疑点 %d 次（男性独占法度下女性在位）：按内核 ResolveLaws 口径"
+            "（前任上下文优先）回溯该帧证据；确为男性独占的，查择贤/改朝为何选出女性。"
+            % (rec, len(bad)))
+        rec += 1
+    if pending:
+        add("%d. 女性继位待核 %d 次：前任与本国都没有法度证据；补上下文或按种族/文化重算后再判。"
+            % (rec, len(pending)))
         rec += 1
     if same:
         add("%d. 旧新同名氏族事件 %d 条：查是否同名分支被当成新王朝（事件去重键 / 氏族 ID 对比）。"

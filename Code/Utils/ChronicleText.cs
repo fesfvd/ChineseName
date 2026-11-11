@@ -7,13 +7,16 @@ namespace Chinese_Name.utils;
 /// 本纪的文本体例：年份、卷次、卷首统计、君主标题、谥法注。
 ///
 /// 全部是纯函数，不碰 Unity、不读游戏状态——本纪窗口只负责把它们拼出来的字摆上屏，
-/// 工具链（Tools/sim）也能直接断言。体例参考旧史「卷之一」「元年」「在位二十四年」，
-/// 但年份栏用阿拉伯数字（第 364 年这类跨百年的数字写成汉字反而难扫）。
+/// 工具链（Tools/sim）也能直接断言。体例参旧史「卷之一」「元年」「在位二十四年」。
+/// 纪年一律汉字（「二十七年」）：全书一套时间轴，不给读者两套换算（CHRONICLE_STYLE §2.1）。
 /// </summary>
 public static class ChronicleText
 {
     /// <summary>国号缺失时的卷名用字。</summary>
     public const string FallbackRealm = "未名";
+
+    /// <summary>死因失载时的年龄分界：六十以上作「病笃」，未六十作「暴崩」。只影响叙述用字，不改死因档位。</summary>
+    private const int InfirmAge = 60;
 
     private static readonly string[] Digits =
     {
@@ -52,6 +55,59 @@ public static class ChronicleText
     }
 
     /// <summary>
+    /// 整数 → 汉字，全范围（亿 / 万 / 千 / 百）。史书不用阿拉伯数字，
+    /// 年份、户口、兵数、朝次都走这一处，避免两套转换分叉。
+    /// <see cref="Number"/> 只到 999，年份会跨千，所以另设这一个。
+    /// </summary>
+    public static string Count(int pValue)
+    {
+        if (pValue == 0) return "零";
+        if (pValue < 0) return "若干";
+
+        StringBuilder text = new StringBuilder();
+        if (pValue >= 100000000)
+        {
+            text.Append(Count(pValue / 100000000)).Append("亿");
+            pValue %= 100000000;
+            if (pValue > 0 && pValue < 1000) text.Append("零");
+        }
+        if (pValue >= 10000)
+        {
+            text.Append(Count(pValue / 10000)).Append("万");
+            pValue %= 10000;
+            if (pValue > 0 && pValue < 1000) text.Append("零");
+        }
+        if (pValue >= 1000)
+        {
+            text.Append(Digits[pValue / 1000]).Append("千");
+            pValue %= 1000;
+            if (pValue > 0 && pValue < 100) text.Append("零");
+        }
+        if (pValue >= 100)
+        {
+            text.Append(Digits[pValue / 100]).Append("百");
+            pValue %= 100;
+            if (pValue > 0 && pValue < 10) text.Append("零");
+        }
+        if (pValue >= 10)
+        {
+            int tens = pValue / 10;
+            // 十至十九写「十八」不写「一十八」；百位以上按汉语习惯补「一」（一百一十、一千零一十）。
+            if (tens > 1 || text.Length > 0) text.Append(Digits[tens]);
+            text.Append("十");
+            pValue %= 10;
+        }
+        if (pValue > 0) text.Append(Digits[pValue]);
+        return text.ToString();
+    }
+
+    /// <summary>绝对纪年：27 → 「二十七年」。全书唯一纪年格式，四条渲染路径共用。</summary>
+    public static string Year(int pYear)
+    {
+        return pYear > 0 ? Count(pYear) + "年" : "是年";
+    }
+
+    /// <summary>
     /// 卷内纪年：即位当年为「元年」，次年为「二年」。
     /// 事件年份早于即位年（旧档记错年）时也回落「元年」，绝不出现「零年」。
     /// </summary>
@@ -70,6 +126,21 @@ public static class ChronicleText
         string label = YearLabel(pYear, pStartYear);
         string era = (pEra ?? string.Empty).Trim();
         return era.Length == 0 ? label : era + label;
+    }
+
+    /// <summary>在位年数含首尾；缺年或倒序为未知。</summary>
+    public static int ReignYears(int pStartYear, int pEndYear)
+    {
+        return pStartYear > 0 && pEndYear >= pStartYear ? pEndYear - pStartYear + 1 : 0;
+    }
+
+    /// <summary>绝对年为主，一律汉字纪年；只在任期内且请求附注时标年号，绝不把去位后事件延长为年号。</summary>
+    public static string DatedYear(string pEra, int pYear, int pStartYear, int pEndYear, bool pAnnotate)
+    {
+        string year = Year(pYear);
+        if (!pAnnotate || string.IsNullOrEmpty(pEra) || pStartYear <= 0 || pYear < pStartYear
+            || pEndYear <= 0 || pYear > pEndYear) return year;
+        return year + "（" + EraYear(pEra, pYear, pStartYear) + "）";
     }
 
     /// <summary>
@@ -142,7 +213,7 @@ public static class ChronicleText
             return Stats(pRealm, pSurname, pGenerations, pRulers, pYears, pCities, pPeople);
 
         StringBuilder text = new StringBuilder();
-        text.Append("第 ").Append(Number(pDynastyIndex)).Append(" 朝　");
+        text.Append("第").Append(Number(pDynastyIndex)).Append("朝　");
         text.Append("国 ").Append(string.IsNullOrEmpty(pRealm) ? FallbackRealm : pRealm);
         text.Append("　氏 ").Append(string.IsNullOrEmpty(pSurname) ? "—" : pSurname);
         text.Append("　世 ").Append(pGenerations > 0 ? Number(pGenerations) : "—");
@@ -175,10 +246,10 @@ public static class ChronicleText
 
         if (!string.IsNullOrEmpty(pEra)) text.Append("　").Append(pEra);
 
-        if (pReigning) text.Append("　第 ").Append(pStartYear).Append(" 年起在位");
-        else text.Append("　").Append(pStartYear).Append('–').Append(pEndYear).Append(" 年");
+        if (pReigning) text.Append("　").Append(Year(pStartYear)).Append("起在位");
+        else text.Append("　").Append(Year(pStartYear)).Append("至").Append(Year(pEndYear));
 
-        if (pYears > 0) text.Append("　在位 ").Append(pYears).Append(" 年");
+        if (pYears > 0) text.Append("　在位").Append(Count(pYears)).Append("年");
         return text.ToString();
     }
 
@@ -313,6 +384,12 @@ public static class ChronicleText
     /// <summary>死因：疫病。</summary>
     public const string DeathCausePlague = "疫";
 
+    /// <summary>死因：久病、肿瘤等非疫病症。</summary>
+    public const string DeathCauseIllness = "病殁";
+
+    /// <summary>死因：饥馑、中毒、水火、坠亡、天罚等横死。</summary>
+    public const string DeathCauseViolent = "横死";
+
     /// <summary>死因：无据可考。</summary>
     public const string DeathCauseUnknown = "未知";
 
@@ -340,6 +417,21 @@ public static class ChronicleText
         }
 
         return (int)(hash & 0x7FFFFFFFUL);
+    }
+
+    /// <summary>
+    /// 同一桩事的几种等价说法：按稳定种子挑一句，只换措辞，不换事实。
+    ///
+    /// 候选句由调用方把已解析的名物拼进每一句（国名、城名、数字），本方法不做替换；
+    /// 第一个候选必须是改造前的旧句——seed=0 时与旧输出逐字一致，历史账本里的旧文本、
+    /// 既有推演用例都按这一条对齐。种子一律来自 <see cref="StableSeed"/>，
+    /// 不用 GetHashCode / UnityEngine.Random，重开与重渲染才得到同一句（§零.4 稳定性）。
+    /// </summary>
+    public static string Pick(int pSeed, params string[] pOptions)
+    {
+        if (pOptions == null || pOptions.Length == 0) return string.Empty;
+        int seed = pSeed & 0x7FFFFFFF;
+        return pOptions[seed % pOptions.Length];
     }
 
     /// <summary>
@@ -371,13 +463,70 @@ public static class ChronicleText
         return name.Length == 0 ? string.Empty : Chinese_Name.debug.RealmName.FromName(name);
     }
 
+    /// <summary>战名/盟名等事件专名一律用「」隔断，避免与国名、人名连读（CHRONICLE_STYLE 符号规则）。
+    /// 空名返回空串，由调用方决定兜底；不在引号里塞占位。</summary>
+    public static string Quoted(string pName)
+    {
+        string name = (pName ?? string.Empty).Trim();
+        return name.Length == 0 ? string.Empty : "「" + name + "」";
+    }
+
+    /// <summary>战名是否自带事件后缀。自带者不再补「之役」，否则会出现「席卷之役之役」。</summary>
+    public static bool HasWarSuffix(string pName)
+    {
+        string name = (pName ?? string.Empty).Trim();
+        if (name.Length == 0) return false;
+        for (int i = 0; i < WarSuffixes.Length; i++)
+            if (name.EndsWith(WarSuffixes[i], StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    /// <summary>战殁句用的战名短语：只把战名本身加「」，缺后缀时在引号外补「之役」。
+    /// 开战/收场条目引用战名时只用 Quoted，不补后缀，保证同一役两处锚点同名。</summary>
+    public static string WarTitle(string pName)
+    {
+        string name = (pName ?? string.Empty).Trim();
+        if (name.Length == 0) return string.Empty;
+        return HasWarSuffix(name) ? Quoted(name) : Quoted(name) + "之役";
+    }
+
+    /// <summary>盟名是否自带「盟/会/约/军/邦」类后缀，自带者不再补「之盟」。</summary>
+    public static bool HasAllianceSuffix(string pName)
+    {
+        string name = (pName ?? string.Empty).Trim();
+        if (name.Length == 0) return false;
+        char last = name[name.Length - 1];
+        return last == '盟' || last == '会' || last == '约' || last == '军' || last == '邦';
+    }
+
+    /// <summary>盟名的史书短语：整段加「」，缺后缀补「之盟」。空名返回空串。</summary>
+    public static string AllianceTitle(string pName)
+    {
+        string name = (pName ?? string.Empty).Trim();
+        if (name.Length == 0) return string.Empty;
+        return Quoted(HasAllianceSuffix(name) ? name : name + "之盟");
+    }
+
+    private static readonly string[] WarSuffixes =
+    {
+        "全面战争", "征服战争", "保卫战", "攻防战", "渗透战", "复仇战", "雪耻战",
+        "毁灭战", "灭门战", "灭国战", "吞并战", "独立战争", "内战", "战争",
+        "之役", "之战", "战役", "之争", "会战", "决战", "死战", "血战", "暗战",
+        "之乱", "起义", "革命", "反正", "勤王", "中兴", "光复", "新政", "兵变",
+        "之变", "事变", "之祸", "劫难", "屠戮", "兵祸", "荡寇", "冲突", "动员",
+        "蓄谋", "密谋", "之影", "诡局", "风语", "蚕食", "谍影", "图变", "之谋",
+        "暗潮", "之潮", "号角", "血线", "决裂", "之焰", "导火索"
+    };
+
     /// <summary>
-    /// 死亡播报（Q47 / D108）：只换句法与用字，不改事实。
+    /// 死亡播报（Q47 / D108 / D138）：只换句法与用字，不改事实。
     ///
+    /// 六体各有其句：寿终「崩」、病殁「寝疾/遇疫」、遇弑「为某国兵所弑」、
+    /// 战殁「殁于某役」、横死「饥馑/中毒/溺/焚/天罚/邪祟/化异」、暴崩「病笃/暴崩/崩」。
     /// 主语是政权而非凶手：他杀一律写成「为{某国}兵（姓名）所杀/所弑」，
     /// 战殁优先写战名（「殁于某役」），凶手姓名只是限定语。
     /// 缺项整段省略：没城不写「于」，没年不写「享年」，没国名不硬凑。
-    /// 候选句按现场可证的事实生成，再用稳定种子在类内挑一句——不猜、不填占位。
+    /// 不猜、不填占位，尤其不把「死因失载」写成「临终受某兵攻击」。
     /// </summary>
     public static string DeathSentence(string pFormalTitle, string pRecordedName, DeathFact pFact,
                                        string pCity, int pAge, int pSeed)
@@ -387,6 +536,7 @@ public static class ChronicleText
         string force = (pFact.force ?? string.Empty).Trim();
         string killer = (pFact.killer ?? string.Empty).Trim();
         string war = (pFact.war ?? string.Empty).Trim();
+        string detail = (pFact.detail ?? string.Empty).Trim();
 
         string place = city.Length == 0 ? string.Empty : "于" + city;
         string host = city.Length == 0 ? string.Empty : "于行在" + city;
@@ -394,73 +544,44 @@ public static class ChronicleText
         // 会让读者以为两处是两个不同的数，且古代「春秋」多指年岁而非寿数。
         string age = pAge > 0 ? "，享年" + Number(pAge) : string.Empty;
 
-        string[] options = new string[4];
-        int count = 0;
-
+        string body;
         switch (pFact.cause)
         {
             case DeathCauseBattle:
-                if (war.Length > 0) options[count++] = subject + "殁于" + war + "之役" + age + "。";
-                if (force.Length > 0)
-                    options[count++] = subject + "殁于阵，为" + force + "兵所斫" + age + "。";
-                options[count++] = subject + "殁于王事" + age + "。";
+                // 地点并进「殁于」：有战名用战名，无战名用城名。不写「，地在X」这种白话后置（§五 语序 3）。
+                if (war.Length > 0) body = "殁于" + WarTitle(war);
+                else body = city.Length > 0 ? "殁于" + city + "之阵" : "殁于阵";
+                if (force.Length > 0 || killer.Length > 0)
+                    body += "，为" + force + (force.Length > 0 ? "兵" : string.Empty) + killer + "所杀";
                 break;
-
             case DeathCauseRaid:
-                if (force.Length > 0)
-                {
-                    if (killer.Length > 0)
-                        options[count++] = subject + "为" + force + "兵" + killer + "所害" + age + "。";
-                    options[count++] = subject + "为" + force + "兵所杀" + age + "。";
-                }
-                else
-                {
-                    options[count++] = subject + "为乱兵所害" + age + "。";
-                    options[count++] = subject + "殁于道" + age + "。";
-                }
-                break;
-
             case DeathCauseSlain:
-                if (force.Length > 0 && killer.Length > 0)
-                    options[count++] = subject + "为" + force + "兵" + killer + "所弑" + age + "。";
-                if (killer.Length > 0)
-                    options[count++] = subject + "为帐下" + killer + "所弑" + age + "。";
-                options[count++] = subject + "遇弑" + place + age + "。";
-                options[count++] = subject + "见弑" + place + age + "。";
+                string verb = pFact.cause == DeathCauseSlain ? "所弑" : "所杀";
+                body = force.Length > 0 || killer.Length > 0
+                    ? "为" + force + (force.Length > 0 ? "兵" : string.Empty) + killer + verb
+                    : pFact.cause == DeathCauseSlain ? "遇弑" : "为兵所害";
+                body += place;
                 break;
-
             case DeathCauseBeast:
-                options[count++] = subject + "为猛兽所害" + age + "。";
-                options[count++] = subject + "殁于野兽" + age + "。";
+                body = (detail == "Eaten" ? "为猛兽所啖" : "为猛兽所害") + place;
                 break;
-
-            case DeathCausePlague:
-                options[count++] = subject + "遇疫，崩" + place + age + "。";
-                options[count++] = subject + "寝疾，以疫崩" + age + "。";
-                break;
-
-            case DeathCauseNatural:
-                if (pFact.away && host.Length > 0)
-                {
-                    options[count++] = subject + "崩" + host + age + "。";
-                    options[count++] = subject + "崩" + place + age + "。";
-                    break;
-                }
-                options[count++] = subject + "崩" + place + age + "。";
-                options[count++] = subject + "崩逝" + place + age + "。";
-                options[count++] = subject + "奄弃群臣" + age + "。";
-                break;
-
+            case DeathCausePlague: body = "遇疫，崩" + place; break;
+            case DeathCauseIllness: body = "寝疾，崩" + place; break;
+            case DeathCauseViolent: body = ViolentBody(detail, place); break;
+            case DeathCauseNatural: body = "崩" + (pFact.away && host.Length > 0 ? host : place); break;
             default:
-                options[count++] = subject + "卒" + age + "。";
-                options[count++] = subject + "薨" + place + age + "。";
+                // 死因失载不等于身份失载：本函数只服务在位君主（调用方全是 ReignRecord / King），
+                // 死因不明仍写「崩」，不许降格为「卒」——那是「卒」「崩」混用的根源（§四 规则 1）。
+                // 死因仍记 Unknown，不伪造具体病因；只按年龄补一句或然叙述：
+                // 六十以上作「病笃」，未六十作「暴崩」，年龄缺省只写「崩」（CHRONICLE_STYLE §四 规则 7）。
+                if (pAge >= InfirmAge) body = "病笃，崩" + place;
+                else if (pAge > 0) body = "暴崩" + place;
+                else body = "崩" + place;
+                // 凶手只属于可证的弑、战、兵害；死因失载时不能拿旧 attackedBy 补一句
+                // 「临终受某兵攻击」，那不是史书笔法，也把「不知死因」写成了「被攻击」。
                 break;
         }
-
-        if (count == 0) return subject + "卒" + age + "。";
-
-        int seed = pSeed < 0 ? -pSeed : pSeed;
-        return options[seed % count];
+        return subject + body + age + "。";
     }
 
     // ── 出奔 / 去位：同一件事的几副笔墨 ───────────────────────────
@@ -514,6 +635,50 @@ public static class ChronicleText
         return subject + options[seed % options.Length] + "。";
     }
 
+    /// <summary>
+    /// 宗子更替（CHRONICLE_STYLE §3.3）。受立者就是本国国君时写「王为宗子」：
+    /// 君统与宗统由同一人兼任是制度结果，不是「王立自己」的事件，不能把王写成宾语。
+    /// 受立者另有其人时才写「王立某为宗子」，三种措辞按稳定种子取一。
+    /// </summary>
+    public static string ChiefSentence(string pChief, bool pIsKing, int pSeed)
+    {
+        if (pIsKing) return "王为宗子。";
+
+        string chief = (pChief ?? string.Empty).Trim();
+        // 名字缺失时不写「王立宗子为宗子」这种同语反复，退成不带宾语的一句。
+        if (chief.Length == 0) return "王立宗子。";
+        int seed = pSeed & 0x7FFFFFFF;
+        string[] options =
+        {
+            "王立" + chief + "为宗子。",
+            "王命" + chief + "为宗子。",
+            "王以" + chief + "为宗子。"
+        };
+        return options[seed % options.Length];
+    }
+
+    /// <summary>
+    /// 横死的具体笔法：原版 AttackType 只在这里选词，不改变死因档位。
+    /// 饥馑、中毒、水火、坠亡、天罚、邪祟、化异各有其句，缺证据时才退回「暴崩」。
+    /// </summary>
+    private static string ViolentBody(string pDetail, string pPlace)
+    {
+        switch (pDetail)
+        {
+            case "Starvation": return "饥馑，崩" + pPlace;
+            case "Poison": return "中毒，崩" + pPlace;
+            case "Drowning": case "Water": return "溺于水，崩" + pPlace;
+            case "Fire": return "焚于火，崩" + pPlace;
+            case "Acid": return "为毒所蚀，崩" + pPlace;
+            case "Gravity": return "坠而崩" + pPlace;
+            case "Divine": return "为天所罚，崩" + pPlace;
+            case "Smile": return "为邪祟所摄，崩" + pPlace;
+            case "Metamorphosis": return "化为异物";
+            case "Explosion": return "爆裂而崩" + pPlace;
+            default: return "暴崩" + pPlace;
+        }
+    }
+
     /// <summary>世系行/目录用的短死因词；未记录返回空，由调用方决定写「卒」还是「去位」。</summary>
     public static string DeathCauseWord(string pCause)
     {
@@ -524,6 +689,8 @@ public static class ChronicleText
             case DeathCauseRaid: return "为兵所害";
             case DeathCauseBeast: return "为兽所害";
             case DeathCausePlague: return "遇疫";
+            case DeathCauseIllness: return "病殁";
+            case DeathCauseViolent: return "横死";
             case DeathCauseNatural: return "崩";
             case DeathCauseUnknown: return "卒";
             default: return string.Empty;

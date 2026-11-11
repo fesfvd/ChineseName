@@ -15,17 +15,14 @@ public class ReligionNamePatch : IPatch
     {
         if (__instance == null || __instance.data == null) return;
         string template_id = $"{__instance.data.creator_species_id}_religion";
-        var generator = CN_NameGeneratorLibrary.Instance.get(template_id);
-        if (generator == null)
-        {
-            generator = CN_NameGeneratorLibrary.Instance.get("human_religion");
-        }
+        var generator = NameStyleRuntime.GetGenerator(__instance.data.creator_species_id, "religion", template_id, out var context);
+        if (generator == null && context == null) generator = CN_NameGeneratorLibrary.Instance.get("human_religion");
 
         if (generator != null)
         {
             var para = new Dictionary<string, string>();
             ParameterGetters.GetReligionParameterGetter(generator.parameter_getter)(__instance, para);
-            string name = generator.GenerateName(para);
+            string name = NameStyleRuntime.Generate(generator, para, context);
             if (!string.IsNullOrEmpty(name))
             {
                 __instance.data.name = name;
@@ -33,6 +30,7 @@ public class ReligionNamePatch : IPatch
             }
         }
 
+        if (context != null) return;
         string religionName = WordLibraryManager.GetRandomWord("宗教名");
         if (!string.IsNullOrEmpty(religionName))
         {

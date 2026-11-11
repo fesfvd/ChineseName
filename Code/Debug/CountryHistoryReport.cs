@@ -112,13 +112,14 @@ internal sealed class CountryHistoryReport
 
     private static string SpanText(int pStart, int pEnd, bool pEnded)
     {
-        if (pStart <= 0) return pEnded ? "第 " + pEnd + " 年亡国（始见不可考）" : "始见不可考";
+        if (pStart <= 0) return pEnded ? ChronicleEvents.YearText(pEnd) + "亡国（始见不可考）" : "始见不可考";
 
         int years = pEnd - pStart + 1;
         if (years < 1) years = 1;
         return pEnded
-            ? "第 " + pStart + " 年 — 第 " + pEnd + " 年（" + years + " 年）"
-            : "第 " + pStart + " 年 — 今（" + years + " 年）";
+            ? ChronicleEvents.YearText(pStart) + " — " + ChronicleEvents.YearText(pEnd)
+              + "（" + ChronicleEvents.CountText(years) + "年）"
+            : ChronicleEvents.YearText(pStart) + " — 今（" + ChronicleEvents.CountText(years) + "年）";
     }
 
     /// <summary>
@@ -292,17 +293,14 @@ internal sealed class CountryHistoryReport
     {
         if (pLedger == null || pLedger.records == null) return;
 
-        if (pPolity == null || epochs.Count != polityCount)
+        if (pPolity == null) { reigns.AddRange(pLedger.records); return; }
+        for (int i = 0; i < pLedger.records.Count; i++)
         {
-            reigns.AddRange(pLedger.records);
-            return;
+            ReignRecord item = pLedger.records[i];
+            if (item == null || item.dynastyIndex != pPolity.index) continue;
+            if (reigns.Count == 0) reignOffset = i;
+            reigns.Add(item);
         }
-
-        DynastyEpoch epoch = epochs[pPolity.index - 1];
-        reignOffset = epoch.start < 0 ? 0 : epoch.start;
-
-        int end = epoch.end > pLedger.records.Count ? pLedger.records.Count : epoch.end;
-        for (int i = epoch.start; i < end; i++) reigns.Add(pLedger.records[i]);
     }
 
     /// <summary>
@@ -311,20 +309,29 @@ internal sealed class CountryHistoryReport
     /// </summary>
     private void TrimToPolity()
     {
-        if (polityCount <= 1) return;
+        if (polityCount <= 0) return;
 
         int from = SpanStart;
         int to = SpanEnd;
-        if (from <= 0 || to < from) return;
+        if (polityCount > 1 && from > 0 && to >= from)
+            events.RemoveAll(pEvent => pEvent == null || pEvent.year < from || pEvent.year > to);
 
-        events.RemoveAll(delegate(CountryEvent pEvent)
-        {
-            return pEvent == null || pEvent.year < from || pEvent.year > to;
-        });
-
+        KingdomLedger ledger;
+        LineageLedger.TryGet(kingdomId, out ledger);
         warRecords.RemoveAll(delegate(WarRecord pWar)
         {
-            return pWar == null || pWar.startYear < 0 || pWar.startYear < from || pWar.startYear > to;
+            if (pWar == null) return true;
+            // 有逐国现场证据时，王任身份是唯一归属；失载不能回退到当前王或年份窗口。
+            if (pWar.participants != null && pWar.participants.Count > 0)
+            {
+                WarParticipantRecord participant = pWar.participants.Find(p => p != null && p.kingdomId == kingdomId);
+                if (participant == null || participant.reignId < 0 || ledger == null || ledger.records == null) return true;
+                ReignRecord record = ledger.records.Find(r => r != null && r.reignId == participant.reignId);
+                return record == null || record.dynastyIndex <= 0 || record.dynastyIndex != polityIndex;
+            }
+            // 旧档没有 participant，维持原有只读年份回退；多朝起年不可考时不猜归属。
+            if (polityCount <= 1) return false;
+            return from <= 0 || to < from || pWar.startYear < from || pWar.startYear > to;
         });
     }
 
@@ -379,7 +386,7 @@ internal sealed class CountryHistoryReport
             {
                 kind = item.kind,
                 kingdomId = item.relatedKingdomId,
-                name = other == null ? string.Empty : other.Name(),
+                name = item.relatedKingdomName ?? string.Empty,
                 year = item.year,
                 current = other == null || !other.HasEnded()
             });

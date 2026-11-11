@@ -18,6 +18,16 @@ internal sealed class ActorData
     public string name { get; set; } = string.Empty;
     public long lover { get; set; } = -1L;
     public double died_time { get; set; }
+    // 个人层：生产代码在死亡时快照这几个字段。
+    public int kills { get; set; }
+    public int loot { get; set; }
+    public int level { get; set; } = 1;
+    public List<string> saved_traits { get; set; } = new List<string>();
+}
+
+internal sealed class ActorTrait
+{
+    public string id = string.Empty;
 }
 
 internal sealed class Actor
@@ -43,6 +53,7 @@ internal sealed class Actor
     public bool isRekt() { return Rekt; }
     public int getAge() { return Age; }
     public bool hasClan() { return clan != null; }
+    public IReadOnlyCollection<ActorTrait> getTraits() { return Array.Empty<ActorTrait>(); }
     public string getName()
     {
         NameCalls++;
@@ -74,10 +85,22 @@ internal sealed class City
     public string name { get; set; } = string.Empty;
 }
 
+// Mirrors the game's LeaderEntry shape; the linked ledger only reads id/name/timestamp_ago.
+internal sealed class LeaderEntry
+{
+    public long id;
+    public int color_id = 0;
+    public string name = string.Empty;
+    public double timestamp_ago;
+    public double timestamp_end = 0.0;
+}
+
 internal sealed class KingdomData
 {
     public long id { get; set; } = -1L;
     public long kingID { get; set; } = -1L;
+    public long royal_clan_id { get; set; } = -1L;
+    public List<LeaderEntry> past_rulers { get; set; } = new List<LeaderEntry>();
 
     // Only the custom-data boundary the linked ledger touches (P5 regent keys).
     private readonly Dictionary<string, long> _longs = new Dictionary<string, long>();
@@ -97,10 +120,35 @@ internal sealed class KingdomData
     public void set(string pKey, string pValue) { _strings[pKey] = pValue; }
 }
 
+// Mirrors WarWinner in the game assembly; ledger code only reads it as an int.
+internal enum WarWinner
+{
+    Nobody,
+    Attackers,
+    Defenders,
+    Peace,
+    Merged
+}
+
 internal sealed class WarData
 {
+    // BaseSystemData / MetaObjectData boundary used by the war ledger (D107).
+    public long id { get; set; } = -1L;
+    public string name { get; set; } = string.Empty;
+    public string war_type { get; set; } = "normal";
+    public long main_attacker { get; set; } = -1L;
+    public long main_defender { get; set; } = -1L;
+    public long started_by_actor_id { get; set; } = -1L;
+    public string started_by_actor_name { get; set; } = string.Empty;
+    public long started_by_kingdom_id { get; set; } = -1L;
+    public string started_by_kingdom_name { get; set; } = string.Empty;
+    public WarWinner winner { get; set; }
     public int dead_attackers { get; set; }
     public int dead_defenders { get; set; }
+    public List<long> list_attackers { get; set; } = new List<long>();
+    public List<long> list_defenders { get; set; } = new List<long>();
+    public List<long> past_attackers { get; set; } = new List<long>();
+    public List<long> past_defenders { get; set; } = new List<long>();
 }
 
 // Wars are only read for the reign chronicle: who took part, how many died.
@@ -110,6 +158,9 @@ internal sealed class War
     public Kingdom main_attacker { get; set; }
     public Kingdom main_defender { get; set; }
     public bool Alive { get; set; } = true;
+    public bool Ended { get; set; }
+    public bool TotalWar { get; set; }
+    public bool hasEnded() { return Ended || !Alive; }
     public Kingdom getMainAttacker() { return main_attacker; }
     public Kingdom getMainDefender() { return main_defender; }
     public bool isAttacker(Kingdom pKingdom) { return pKingdom != null && pKingdom == main_attacker; }
@@ -117,6 +168,28 @@ internal sealed class War
     public int getDeadAttackers() { return data.dead_attackers; }
     public int getDeadDefenders() { return data.dead_defenders; }
     public bool isAlive() { return Alive; }
+    public bool isTotalWar() { return TotalWar; }
+
+    public IEnumerable<Kingdom> getAttackers() { return Resolve(data.list_attackers); }
+    public IEnumerable<Kingdom> getDefenders() { return Resolve(data.list_defenders); }
+    public IEnumerable<Kingdom> getAllAttackers() { return ResolveAll(data.list_attackers, data.past_attackers); }
+    public IEnumerable<Kingdom> getAllDefenders() { return ResolveAll(data.list_defenders, data.past_defenders); }
+
+    private static IEnumerable<Kingdom> Resolve(List<long> pIds)
+    {
+        if (pIds == null) yield break;
+        for (int i = 0; i < pIds.Count; i++)
+        {
+            Kingdom kingdom = World.world.kingdoms.get(pIds[i]);
+            if (kingdom != null) yield return kingdom;
+        }
+    }
+
+    private static IEnumerable<Kingdom> ResolveAll(List<long> pCurrent, List<long> pPast)
+    {
+        foreach (Kingdom kingdom in Resolve(pCurrent)) yield return kingdom;
+        foreach (Kingdom kingdom in Resolve(pPast)) yield return kingdom;
+    }
 }
 
 internal sealed class Kingdom
@@ -128,6 +201,9 @@ internal sealed class Kingdom
     public int Cities { get; set; }
     public int Population { get; set; }
     public List<War> Wars { get; set; } = new List<War>();
+    // 导出中心（D110）只用来筛「活着的文明王国」，桩按默认文明国处理。
+    public bool wild { get; set; }
+    public bool isCiv() { return !wild; }
     public long getID() { return data.id; }
     public bool hasKing() { return king != null; }
     public int countCities() { return Cities; }
@@ -156,11 +232,19 @@ internal sealed class KingdomCollection
     }
 }
 
+internal sealed class ClanCollection
+{
+    private readonly Dictionary<long, Clan> _clans = new Dictionary<long, Clan>();
+    public Clan get(long id) { return _clans.TryGetValue(id, out Clan clan) ? clan : null; }
+    public void Add(Clan clan) { if (clan != null && clan.data != null) _clans[clan.data.id] = clan; }
+}
+
 internal sealed class World
 {
     public static World world { get; set; } = new World();
     public ActorCollection units { get; set; } = new ActorCollection();
     public KingdomCollection kingdoms { get; set; } = new KingdomCollection();
+    public ClanCollection clans { get; set; } = new ClanCollection();
 }
 
 internal static class Date
@@ -169,10 +253,18 @@ internal static class Date
     public static int getCurrentYear() { return CurrentYear; }
     // Matches the game's Date.getYear: 60 world-time units per year, first year = 1.
     public static int getYear(double time) { return (int)(time / 60.0) + 1; }
+    public static int getYearsSince(double pFrom)
+    {
+        int years = CurrentYear - (int)pFrom;
+        return years > 0 ? years : 0;
+    }
 }
 
 internal static class SaveManager
 {
+    // 与生产同名：导出目录名用「存档N_时间戳」，没存过档时保持 0。
+    public static int currentSlot = 0;
+
     public static string folderPath(string folder)
     {
         // The game's method only appends a separator. The extra ownership check
@@ -184,10 +276,34 @@ internal static class SaveManager
 
 namespace Chinese_Name
 {
+    // 生产代码用 ModClass.Instance.GetDeclaration().FolderPath 定位模组目录；
+    // 替身把声明目录指到 sandbox 里可写的 Mods/ChineseName，保证导出不碰真实目录。
+    internal sealed class DeclarationStub
+    {
+        public string FolderPath;
+    }
+
+    internal sealed class ModClassApi
+    {
+        private DeclarationStub _declaration;
+
+        public DeclarationStub GetDeclaration()
+        {
+            if (_declaration == null)
+            {
+                string folder = Path.Combine(LedgerSim.OwnedSandbox.Current.Root, "Mods", "ChineseName");
+                Directory.CreateDirectory(folder);
+                _declaration = new DeclarationStub { FolderPath = folder };
+            }
+            return _declaration;
+        }
+    }
+
     internal static class ModClass
     {
         public static readonly List<string> Warnings = new List<string>();
         public static void LogWarning(string message) { Warnings.Add(message); }
+        public static readonly ModClassApi Instance = new ModClassApi();
     }
 }
 
@@ -215,6 +331,11 @@ namespace UnityEngine
     {
         public static string dataPath { get { return LedgerSim.OwnedSandbox.Current.Root; } }
         public static string persistentDataPath { get { return LedgerSim.OwnedSandbox.Current.Root; } }
+    }
+
+    internal static class Debug
+    {
+        public static void LogWarning(object message) { }
     }
 }
 #endif

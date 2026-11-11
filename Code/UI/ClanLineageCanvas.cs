@@ -68,6 +68,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     // 延迟动作是从画布空间拾取（缩略态）来的：收尾要「定位到可读档位」，而不是只换焦点。
     private bool _pendingFromCanvas;
     private Clan _clan;
+    // 身份描边与悬停提示的数据源：打开/刷新谱面时建一次，不在每帧扫城市与账本。
+    private LineageIdentityIndex _identities;
     private KinGraph _archive;
     private ClanLineageGraph _graph;
     private ClanLineageLayout _layout;
@@ -228,13 +230,16 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         Color[] colors =
         {
             ClanTierColor.Home, ClanTierColor.Royal, ClanTierColor.Major, ClanTierColor.Minor,
-            new Color(0.55f, 0.45f, 0.2f, 0.9f)
+            new Color(0.55f, 0.45f, 0.2f, 0.9f),
+            UiPalette.Gold, UiPalette.IdentityChief, UiPalette.IdentityLord
         };
         string[] labels =
         {
             L("cn_lineage_legend_home", "本宗"), L("cn_lineage_legend_royal", "君统"),
             L("cn_lineage_legend_major", "大宗"), L("cn_lineage_legend_minor", "小宗"),
-            L("cn_lineage_legend_fold", "折叠")
+            L("cn_lineage_legend_fold", "折叠"),
+            L("cn_lineage_legend_king", "国王"), L("cn_lineage_legend_chief", "宗子"),
+            L("cn_lineage_legend_lord", "领主")
         };
 
         float x = 6f;
@@ -400,6 +405,10 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                            bool pMissingFounder, long pWantedFocus, bool pSame)
     {
         _clan = pClan;
+        _identities = new LineageIdentityIndex(pClan);
+        // 已实例化的卡不会因为重开窗口而重新 Bind，这里把身份按新索引刷一遍，免得留着旧描边。
+        foreach (KeyValuePair<long, ClanLineageNode> pair in _active)
+            pair.Value.SetIdentity(_identities.Resolve(pair.Key, Live(pair.Key)));
         _archive = pArchive ?? LineageLedger.Graph;
         _missingFounder = pMissingFounder;
         _graph = pFounderOverride.HasValue
@@ -1164,6 +1173,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         string state = L("cn_kin_spouse", "配偶");
         string years = known ? Years(pId, snapshot) : YearsOfActor(actor);
         pNode.Bind(pId, actor, Name(pId), years, state, female, NodeClick, false, true);
+        if (_identities != null) pNode.SetIdentity(_identities.Resolve(pId, actor));
     }
 
     /// <summary>
@@ -1774,6 +1784,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                     else
                         node.Bind(id, actor, Name(id), string.Empty, string.Empty, Female(id, new KinNode()), NodeClick,
                             _siblingTerms.ContainsKey(id));
+                    if (_identities != null) node.SetIdentity(_identities.Resolve(id, actor));
                 }
                 _active.Add(id, node);
             }
@@ -2187,6 +2198,16 @@ internal sealed class ClanLineageNode : MonoBehaviour
     private Image _frameRight;
     private Image _portraitFrame;
 
+    // 选中态不再抢身份色（国王金与选中金会分不清），改成卡片外侧一圈亮白描边。
+    private Image _selectTop;
+    private Image _selectBottom;
+    private Image _selectLeft;
+    private Image _selectRight;
+
+    // 曾任身份与提示文案：Bind 时清零、SetIdentity 时写入，Position 只读，不每帧算。
+    private LineageIdentity _identity;
+    private string _personName = string.Empty;
+
     /// <summary>整张卡片的命中层：外部手势转发（例如家谱的中键平移）挂在这上面。</summary>
     internal GameObject Hit { get { return _hit; } }
 
@@ -2228,6 +2249,23 @@ internal sealed class ClanLineageNode : MonoBehaviour
         Line(go.transform, "cn_lineage_portrait_frame_b", 24f, 35f, 32f, 1f);
         Line(go.transform, "cn_lineage_portrait_frame_l", 24f, 4f, 1f, 32f);
         Line(go.transform, "cn_lineage_portrait_frame_r", 55f, 4f, 1f, 32f);
+
+        // 选中环：在卡片外侧再画一圈，和身份色（王金/宗子紫/领主银）叠着看也不打架。
+        Color select = new Color(0.96f, 0.94f, 0.86f, 0.95f);
+        node._selectTop = Line(go.transform, "cn_lineage_select_t", -2f, -2f, ClanLineageCanvas.NodeWidth + 4f, 1f);
+        node._selectBottom = Line(go.transform, "cn_lineage_select_b", -2f, ClanLineageCanvas.NodeHeight + 1f,
+            ClanLineageCanvas.NodeWidth + 4f, 1f);
+        node._selectLeft = Line(go.transform, "cn_lineage_select_l", -2f, -2f, 1f, ClanLineageCanvas.NodeHeight + 4f);
+        node._selectRight = Line(go.transform, "cn_lineage_select_r", ClanLineageCanvas.NodeWidth + 1f, -2f, 1f,
+            ClanLineageCanvas.NodeHeight + 4f);
+        node._selectTop.color = select;
+        node._selectBottom.color = select;
+        node._selectLeft.color = select;
+        node._selectRight.color = select;
+        node._selectTop.gameObject.SetActive(false);
+        node._selectBottom.gameObject.SetActive(false);
+        node._selectLeft.gameObject.SetActive(false);
+        node._selectRight.gameObject.SetActive(false);
 
         GameObject placeholder = ClanLineageCanvas.Box("cn_lineage_no_portrait", go.transform, 30f, 30f);
         ClanLineageCanvas.Place(placeholder.transform as RectTransform, 25f, 5f, 30f, 30f);
@@ -2298,6 +2336,15 @@ internal sealed class ClanLineageNode : MonoBehaviour
         node._tip = hit.AddComponent<TipButton>();
         node._tip.hoverAction = delegate
         {
+            // 有身份的人（含死者）一律显示身份提示：第几代宗子 / 什么王 / 哪几城的领主。
+            if (node._identity != null && node._identity.Has)
+            {
+                TooltipData data = new TooltipData();
+                data.tip_name = string.IsNullOrEmpty(node._personName) ? node._name.text : node._personName;
+                data.tip_description = string.Join("\n", node._identity.lines.ToArray());
+                Tooltip.show(hit, "tip", data);
+                return;
+            }
             if (node._actor == null || node._actor.isRekt() || !node._actor.isAlive()) return;
             node._actor.showTooltip(hit.transform);
         };
@@ -2322,6 +2369,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _click = pClick;
         _sibling = pSibling;
         _spouse = pSpouse;
+        _identity = null;
+        _personName = pName ?? string.Empty;
         _sex.gameObject.SetActive(true);
         _sex.text = pFemale ? ClanLineageCanvas.L("cn_sex_female", "女") : ClanLineageCanvas.L("cn_sex_male", "男");
         _sex.color = pFemale ? new Color(0.87f, 0.62f, 0.70f, 0.95f) : new Color(0.55f, 0.73f, 0.86f, 0.95f);
@@ -2342,6 +2391,12 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _background.color = pActor == null ? new Color(0.18f, 0.17f, 0.15f, 0.92f) : new Color(0.13f, 0.12f, 0.10f, 0.94f);
     }
 
+    /// <summary>写入曾任身份（王/宗子/领主）；每张卡只 Bind 时算一次，复用池里的旧值必须先清。</summary>
+    internal void SetIdentity(LineageIdentity pIdentity)
+    {
+        _identity = pIdentity != null && pIdentity.Has ? pIdentity : null;
+    }
+
     /// <summary>同代过载折叠成的「…」卡片：只留一个展开提示，不画头像也不显示生卒。</summary>
     internal void BindMarker(long pId, int pCount, Action<long> pClick)
     {
@@ -2350,6 +2405,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _click = pClick;
         _sibling = false;
         _spouse = false;
+        _identity = null;
+        _personName = string.Empty;
         _name.fontSize = 14;
         _name.text = "…";
         _name.color = ClanPanelUi.GoldColor;
@@ -2368,11 +2425,12 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _rect.localScale = Vector3.one * pZoom;
         Color accent;
         if (_id <= -1000000L) accent = new Color(0.55f, 0.45f, 0.2f, 0.9f);
-        else if (pSelected) accent = ClanPanelUi.GoldColor;
+        // 曾任身份优先于关系色与选中色：国王金 > 宗子紫 > 领主银（用户裁定的优先级）。
+        else if (_identity != null) accent = _identity.Accent;
         else if (_spouse) accent = new Color(0.80f, 0.50f, 0.46f, 0.95f);
-        else if (_actor != null && _actor.isKing()) accent = ClanPanelUi.GoldColor;
         else if (_sibling) accent = new Color(0.87f, 0.62f, 0.70f, 0.95f);
         else if (_actor == null) accent = Color.gray;
+        else if (_actor.isKing()) accent = ClanPanelUi.GoldColor;
         else if (_actor.isCityLeader()) accent = new Color(0.8f, 0.84f, 0.88f, 0.8f);
         else if (_actor.clan != null && _actor.clan.getChief() == _actor) accent = new Color(0.55f, 0.42f, 0.12f, 0.8f);
         else accent = ClanPanelUi.LineColor;
@@ -2385,5 +2443,11 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _frameLeft.color = hair;
         _frameRight.color = hair;
         _portraitFrame.color = new Color(accent.r, accent.g, accent.b, Mathf.Max(0.25f, accent.a * 0.7f));
+
+        // 选中只加外侧亮白环，不覆盖身份色。
+        _selectTop.gameObject.SetActive(pSelected);
+        _selectBottom.gameObject.SetActive(pSelected);
+        _selectLeft.gameObject.SetActive(pSelected);
+        _selectRight.gameObject.SetActive(pSelected);
     }
 }

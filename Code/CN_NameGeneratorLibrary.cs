@@ -11,6 +11,7 @@ public class CN_NameGeneratorLibrary : AssetLibrary<CN_NameGeneratorAsset>
 
     private static bool initialized;
     private static readonly HashSet<string> loaded_ids = new();
+    private static readonly Dictionary<string, Dictionary<string, CN_NameGeneratorAsset>> profiles = new();
 
     public override void init()
     {
@@ -18,7 +19,7 @@ public class CN_NameGeneratorLibrary : AssetLibrary<CN_NameGeneratorAsset>
         base.init();
         id = "CN_NameGeneratorLibrary";
         initialized = true;
-        ApplyProfile(NameModeSettings.HumanWestern, NameModeSettings.OtherSpeciesAssimilation);
+        Reload();
     }
 
     public static CN_NameGeneratorAsset Get(string pId)
@@ -28,58 +29,45 @@ public class CN_NameGeneratorLibrary : AssetLibrary<CN_NameGeneratorAsset>
 
     internal void Reload()
     {
-        ApplyProfile(NameModeSettings.HumanWestern, NameModeSettings.OtherSpeciesAssimilation);
+        if (!initialized) return;
+        foreach (string generatorId in loaded_ids) dict.Remove(generatorId);
+        loaded_ids.Clear();
+        profiles.Clear();
+        string root = Path.Combine(ModClass.Instance.GetDeclaration().FolderPath, "name_generators");
+        foreach (string profile in new[] { "default", "W_西幻", "中式西幻" })
+        {
+            var assets = new Dictionary<string, CN_NameGeneratorAsset>();
+            profiles[profile] = assets;
+            var groups = GeneralUtils.DeserializeAllFromResource<List<CN_NameGeneratorAsset>>(Path.Combine(root, profile));
+            foreach (var group in groups)
+            foreach (var asset in group)
+            {
+                if (!Prepare(asset)) continue;
+                assets[asset.id] = asset;
+                if (profile == "default") Submit(asset);
+            }
+        }
     }
 
-    internal void ApplyProfile(bool pHumanWestern, bool pOtherSpeciesAssimilation)
+    internal static CN_NameGeneratorAsset GetProfile(string profile, string generatorId)
     {
-        if (!initialized) return;
+        return profiles.TryGetValue(profile, out var assets) && assets.TryGetValue(generatorId, out var asset)
+            ? asset : null;
+    }
 
-        string root = ModClass.Instance.GetDeclaration().FolderPath;
-
-        foreach (string generatorId in loaded_ids)
+    private static bool Prepare(CN_NameGeneratorAsset asset)
+    {
+        asset.default_template?.ReParse();
+        for (int i = asset.templates.Count - 1; i >= 0; i--)
         {
-            dict.Remove(generatorId);
-        }
-        loaded_ids.Clear();
-
-        LoadDirectory(Path.Combine(root, "name_generators/default"), null);
-
-        var overlayIds = new HashSet<string>();
-        if (pHumanWestern)
-        {
-            overlayIds.UnionWith(new[]
+            try { asset.templates[i].Parse(); }
+            catch (Exception e)
             {
-                "human_name",
-                "human_city",
-                "human_clan",
-                "human_culture",
-                "human_kingdom",
-                "human_lang",
-                "human_religion",
-                "human_subspecies",
-                "family_name"
-            });
+                ModClass.LogWarning($"Invalid name template in {asset.id}: {e.Message}");
+                asset.templates.RemoveAt(i);
+            }
         }
-        if (pOtherSpeciesAssimilation)
-        {
-            // 第二个开关只覆盖三族人物姓名；城市、王国、文化等对象保持当前 profile。
-            overlayIds.Add("elf_name");
-            overlayIds.Add("orc_name");
-            overlayIds.Add("dwarf_name");
-        }
-
-        if (pHumanWestern)
-        {
-            LoadDirectory(Path.Combine(root, "name_generators/W_西幻"), overlayIds);
-        }
-
-        if (pOtherSpeciesAssimilation)
-        {
-            // 第二个开关使用独立 profile，不依赖 W_西幻；只覆盖三族人物姓名。
-            LoadDirectory(Path.Combine(root, "name_generators/中式西幻"),
-                          new HashSet<string> { "elf_name", "orc_name", "dwarf_name" });
-        }
+        return asset.templates.Count > 0;
     }
 
     public override CN_NameGeneratorAsset get(string pID)

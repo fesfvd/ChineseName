@@ -1,0 +1,67 @@
+// 字体 AssetBundle 构建器（Unity 编辑器脚本模板，不是运行时源码）。
+// 由 Tools/scripts/build-font-bundle.ps1 拷进临时 Unity 工程的 Assets/Editor/ 后以 batchmode 执行：
+//   Unity.exe -batchmode -quit -projectPath <工程> -executeMethod BuildFontBundles.Build
+// 产物：<工程>/Output/chinese_name_fonts，脚本再拷到 <模组>/AssetBundles/fonts。
+using System;
+using System.IO;
+using UnityEditor;
+using UnityEngine;
+
+public static class BuildFontBundles
+{
+    private const string FontDir = "Assets/Fonts";
+    private const string BundleName = "chinese_name_fonts";
+    private const string OutputDir = "Output";
+
+    public static void Build()
+    {
+        try
+        {
+            Directory.CreateDirectory(OutputDir);
+
+            AssetDatabase.Refresh();
+            string[] guids = AssetDatabase.FindAssets("t:Font", new[] { FontDir });
+            if (guids.Length == 0)
+            {
+                Debug.LogError("[fontbundle] Assets/Fonts 下没有字体文件");
+                EditorApplication.Exit(2);
+                return;
+            }
+
+            foreach (string guid in guids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                TrueTypeFontImporter importer = AssetImporter.GetAtPath(path) as TrueTypeFontImporter;
+                if (importer == null) continue;
+
+                // 必须是 Dynamic：静态图集只烘设定字符集里的字，中文姓名千变万化，静态必缺字。
+                importer.fontTextureCase = FontTextureCase.Dynamic;
+                importer.includeFontData = true;
+                importer.SaveAndReimport();
+
+                AssetImporter.GetAtPath(path).assetBundleName = BundleName;
+                Debug.Log("[fontbundle] " + path + " -> " + BundleName);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetBundleManifest manifest = BuildPipeline.BuildAssetBundles(OutputDir,
+                BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.ForceRebuildAssetBundle,
+                BuildTarget.StandaloneWindows64);
+
+            if (manifest == null)
+            {
+                Debug.LogError("[fontbundle] BuildAssetBundles 返回 null");
+                EditorApplication.Exit(3);
+                return;
+            }
+
+            Debug.Log("[fontbundle] 完成: " + string.Join(", ", manifest.GetAllAssetBundles()));
+            EditorApplication.Exit(0);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[fontbundle] 异常: " + e);
+            EditorApplication.Exit(4);
+        }
+    }
+}

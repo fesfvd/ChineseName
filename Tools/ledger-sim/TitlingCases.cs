@@ -40,19 +40,43 @@ internal static partial class Program
 
     private static void TitlingTempleRules(string folder)
     {
-        Equal("太祖", ReignTitling.Temple(new ReignRecord { dynastyGeneration = 1, relation = "首任" }),
-            "founder is 太祖");
-        Equal("太宗", ReignTitling.Temple(new ReignRecord { dynastyGeneration = 2, relation = "长子" }),
-            "second generation is 太宗");
-        Equal("中宗", ReignTitling.Temple(new ReignRecord { dynastyGeneration = 5, restored = true }),
-            "restoration is 中宗");
-        Equal("世宗", ReignTitling.Temple(new ReignRecord { dynastyGeneration = 3, relation = "侄孙" }),
-            "first collateral entry is 世宗");
-        HashSet<string> usedTemples = new HashSet<string> { "世宗" };
-        Equal("仁宗", ReignTitling.Temple(new ReignRecord { dynastyGeneration = 4, relation = "侄孙" }, usedTemples),
-            "collateral entries walk the pool in order");
-        Equal("高宗", ReignTitling.Temple(new ReignRecord { dynastyGeneration = 4, relation = "长子" }),
-            "straight line entries start at 高宗");
+        KingdomLedger ledger = new KingdomLedger { kingdomId = 500 };
+        ReignRecord founder = new ReignRecord { year = 1, reignEndYear = 20, deathAge = 50, posthumous = "武" };
+        ReignRecord second = new ReignRecord { year = 20, reignEndYear = 30, deathAge = 40, posthumous = "文" };
+        ReignRecord later = new ReignRecord { year = 30, reignEndYear = 45, deathAge = 40, posthumous = "成" };
+        ReignRecord restored = new ReignRecord { year = 45, reignEndYear = 70, deathAge = 50, posthumous = "宣", restored = true };
+        ledger.records.Add(founder);
+        ledger.records.Add(second);
+        ledger.records.Add(later);
+        ledger.records.Add(restored);
+
+        Equal("太祖", ReignTitling.Temple(ledger, founder, null), "founder is 太祖");
+        Equal("太宗", ReignTitling.Temple(ledger, second, null), "adult second ruler is 太宗");
+        Equal("显宗", ReignTitling.Temple(ledger, later, null), "later stable ruler gets a 宗号");
+        Equal("中宗", ReignTitling.Temple(ledger, restored, null), "restoration is 中宗");
+
+        // 兄终弟及仍是第二任：不得因为 generation 还是 1 就发高祖。
+        KingdomLedger siblingLedger = new KingdomLedger { kingdomId = 502 };
+        ReignRecord first = new ReignRecord { year = 1, reignEndYear = 20, deathAge = 50, posthumous = "武" };
+        ReignRecord sibling = new ReignRecord { year = 20, reignEndYear = 30, deathAge = 40, posthumous = "文", dynastyGeneration = 1 };
+        siblingLedger.records.Add(first);
+        siblingLedger.records.Add(sibling);
+        Equal("太宗", ReignTitling.Temple(siblingLedger, sibling, null), "sibling second ruler is 太宗, not 高祖");
+
+        HashSet<string> used = new HashSet<string> { "太祖" };
+        Equal("太宗", ReignTitling.Temple(ledger, second, used), "used founder temple is skipped");
+
+        ReignRecord bad = new ReignRecord { year = 30, reignEndYear = 45, deathAge = 40, posthumous = "殇" };
+        KingdomLedger badLedger = new KingdomLedger { kingdomId = 503 };
+        badLedger.records.Add(new ReignRecord { year = 1, reignEndYear = 20, deathAge = 50, posthumous = "武" });
+        badLedger.records.Add(new ReignRecord { year = 20, reignEndYear = 30, deathAge = 40, posthumous = "文" });
+        badLedger.records.Add(bad);
+        Equal(string.Empty, ReignTitling.Temple(badLedger, bad, null), "殇/伤 gets no temple");
+
+        KingdomLedger ephemeral = new KingdomLedger { kingdomId = 504 };
+        ReignRecord one = new ReignRecord { year = 100, reignEndYear = 101, deathAge = 30, posthumous = "武" };
+        ephemeral.records.Add(one);
+        Equal(string.Empty, ReignTitling.Temple(ephemeral, one, null), "one-year 草头王 gets no temple");
     }
 
     private static void TitlingPosthumousRules(string folder)
@@ -81,31 +105,36 @@ internal static partial class Program
             won: 0, lost: 0, peace: 0, startYear: 100);
         Equal("武成", ReignTitling.Posthumous(expansion, 140, out reason), "bloodless expansion is 武成");
 
-        // 败绩丧地：落到下谥，且仍是一个字
+        // 败绩丧地：可称哀/愍/悼，但不自动落成厉/炀/丑
         ReignRecord defeat = Known(cities: 10, endCities: 9, pop: 100, endPop: 60,
             won: 0, lost: 2, peace: 0, startYear: 100);
         string defeatWord = ReignTitling.Posthumous(defeat, 120, out reason);
-        Check(ReignScore.Evaluate(defeat, 120).grade == ReignScore.Lower, "defeat falls to a lower grade");
-        Check(defeatWord.Length == 1, "defeat still gets one word: " + defeatWord);
+        Check(ReignScore.Evaluate(defeat, 120).grade == ReignScore.Middle, "defeat stays middle, not a dark lower");
+        Check("哀愍悼怀平".IndexOf(defeatWord, StringComparison.Ordinal) >= 0,
+            "defeat reads as mourning, not 厉/炀/丑: " + defeatWord);
 
-        // 户口腰斩、只余和议：也是下谥
+        // 户口腰斩、只余和议：可称哀/愍，不自动判恶
         ReignRecord collapse = Known(cities: 10, endCities: 7, pop: 100, endPop: 40,
             won: 0, lost: 0, peace: 1, startYear: 100);
-        Check(ReignScore.Evaluate(collapse, 120).grade == ReignScore.Lower, "collapse falls to a lower grade");
+        Check(ReignScore.Evaluate(collapse, 120).grade == ReignScore.Middle, "collapse stays middle");
         ReignTitling.Posthumous(collapse, 120, out reason);
-        Check(reason.Contains("灾"), "collapse reason keeps the disaster metric: " + reason);
+        Check("哀愍悼怀平".IndexOf(ReignTitling.Posthumous(collapse, 120, out reason), StringComparison.Ordinal) >= 0,
+            "collapse reads as mourning: " + reason);
 
         // 户口增长而无战：文治上谥
         ReignRecord growth = Known(cities: 10, endCities: 10, pop: 100, endPop: 140,
             won: 0, lost: 0, peace: 0, startYear: 100);
         Equal("文", ReignTitling.Posthumous(growth, 150, out reason), "growth without war is the single word 文");
 
-        // 无功无过、在位长久：守成中谥；在位一年：殇
+        // 无功无过、在位长久：守成中谥；短祚但年龄未知：仍是守成平谥，不自动殇
         ReignRecord idle = Known(cities: 10, endCities: 10, pop: 100, endPop: 100,
             won: 0, lost: 0, peace: 0, startYear: 100);
-        // 中谥一律单字：周平王、周桓王这一路，守成之君不靠加字抬高
-        Equal("和", ReignTitling.Posthumous(idle, 140, out reason), "long idle reign reads the single word 和");
-        Equal("殇", ReignTitling.Posthumous(idle, 101, out reason), "short idle reign is 殇");
+        string idleWord = ReignTitling.Posthumous(idle, 140, out reason);
+        Check("和安靖定静".IndexOf(idleWord, StringComparison.Ordinal) >= 0,
+            "long idle reign stays a steady middle word: " + idleWord);
+        ReignVerdict shortIdle = ReignScore.Evaluate(idle, 101);
+        Check(shortIdle.family != ReignScore.FamilyMourning, "short reign without age does not auto-殇");
+        Equal(ReignScore.Middle, shortIdle.grade, "short idle reign stays middle");
 
         ReignRecord unknown = new ReignRecord { year = 100, statsKnown = false };
         Equal("平", ReignTitling.Posthumous(unknown, 140, out reason), "missing data is 平");
@@ -147,8 +176,20 @@ internal static partial class Program
             record.toId = 9000 + i;
             record.dynastyGeneration = i + 1;
             record.relation = i % 5 == 4 ? "侄孙" : "长子";
+            record.reignEndYear = record.year + 10;
             ledger.records.Add(record);
             ReignTitling.Grant(ledger, record, i == 0 ? null : ledger.records[i - 1], record.year + 10);
+            if (i > 0)
+            {
+                string reason;
+                ReignRecord previous = ledger.records[i - 1];
+                previous.posthumous = ReignTitling.Posthumous(previous, record.year,
+                    ReignTitling.UsedPosthumous(ledger, previous), out reason);
+                previous.posthumousReason = reason;
+                previous.temple = ReignTitling.Temple(ledger, previous,
+                    ReignTitling.UsedTemples(ledger, previous));
+                previous.posthumousFinalized = true;
+            }
         }
 
         HashSet<string> temples = new HashSet<string>();
@@ -214,34 +255,48 @@ internal static partial class Program
         ledger.records.Add(second);
         ReignTitling.Grant(ledger, second, first, 130);
 
-        Equal("武", first.posthumous, "outgoing king is judged at handover");
-        Check(!string.IsNullOrEmpty(first.posthumousReason), "posthumous reason is stored with the title");
-        Equal("武王", first.Regnal, "regnal name reads 武王 when the realm is unknown");
-        Check(first.Regnal.EndsWith("王"), "kings are 王, not 帝: " + first.Regnal);
-
-        // 国号在案时王号带国名：楚武王、秦昭襄王这一路
-        first.realm = "楚";
-        Equal("楚武王", first.Regnal, "regnal name reads 国号 + 谥号 + 王");
-        first.realm = string.Empty;
-        Check(first.events.Exists(e => e.kind == ReignEvent.TERRITORY), "territory change becomes an event");
+        Equal(string.Empty, first.posthumous, "handover alone does not prove death");
+        Equal(string.Empty, first.posthumousReason, "no premature death verdict");
+        Equal(string.Empty, first.Regnal, "living retired king has no posthumous title");
         Check(second.events.Exists(e => e.kind == ReignEvent.ACCESSION), "accession becomes an event");
         Check(second.events[0].text.Contains(second.era), "accession event quotes the era");
 
         // 年号与庙号随存档走
-        Equal(second.era, ReignTitling.UsedEras(ledger).Contains(second.era) ? second.era : string.Empty,
-            "era is registered in the ledger");
+        Equal(second.era, ReignTitling.UsedEras(ledger, 0, ledger.records.Count).Contains(second.era)
+            ? second.era : string.Empty, "era is registered in the ledger");
     }
 
     private static void TitlingWarEventText(string folder)
     {
         ReignRecord record = new ReignRecord { year = 100 };
-        ReignTitling.AddWarEvent(record, 105, LineageLedger.WAR_WON, "西羌", 12, 340);
-        Equal(1, record.events.Count, "one event per outcome");
-        Check(record.events[0].text.Contains("伐西羌"), "win reads as an expedition: " + record.events[0].text);
-        Check(record.events[0].text.Contains("我折12"), "losses are quoted: " + record.events[0].text);
 
-        ReignTitling.AddWarEvent(record, 106, LineageLedger.WAR_PEACE, string.Empty, 0, 0);
-        Check(record.events[1].text.Contains("邻国"), "unknown opponent falls back: " + record.events[1].text);
+        // 我攻：胜写「王伐 X，克之」，败写「王伐 X，败绩」。
+        ReignTitling.AddWarEvent(record, 105, LineageLedger.WAR_WON, "西羌", 12, 340,
+            ReignTitling.STANCE_ATTACKER);
+        Equal(1, record.events.Count, "one event per outcome");
+        Check(record.events[0].text.Contains("王伐西羌"), "attacker win reads as an expedition: " + record.events[0].text);
+        Check(record.events[0].text.Contains("我折 12"), "losses are quoted: " + record.events[0].text);
+
+        // 我守：胜不得写「伐 X」——旧实现把守方胜利写成攻方，是事实错误。
+        ReignTitling.AddWarEvent(record, 106, LineageLedger.WAR_WON, "北狄", 5, 9,
+            ReignTitling.STANCE_DEFENDER);
+        Check(record.events[1].text.Contains("北狄来伐"), "defender win reads as a defence: " + record.events[1].text);
+        Check(record.events[1].text.Contains("王御之"), "defender win names the ruler: " + record.events[1].text);
+        Check(!record.events[1].text.Contains("伐北狄"), "defender win is not written as an expedition: " + record.events[1].text);
+
+        // 盟友/第三方：只写「与 X 战」，不冒充攻守。
+        ReignTitling.AddWarEvent(record, 107, LineageLedger.WAR_LOST, "犬戎", 0, 0,
+            ReignTitling.STANCE_ALLY);
+        Check(record.events[2].text.Contains("王与犬戎战"), "ally reads as a shared war: " + record.events[2].text);
+        Check(!record.events[2].text.Contains("伐犬戎"), "ally is not written as an expedition: " + record.events[2].text);
+
+        // 未知立场：不声称攻守；旧事件/判定失败走这一路。
+        ReignTitling.AddWarEvent(record, 108, LineageLedger.WAR_WON, "南蛮", 0, 0);
+        Check(record.events[3].text.Contains("与南蛮战"), "unknown stance stays neutral: " + record.events[3].text);
+        Check(!record.events[3].text.Contains("伐南蛮"), "unknown stance does not claim an attack: " + record.events[3].text);
+
+        ReignTitling.AddWarEvent(record, 109, LineageLedger.WAR_PEACE, string.Empty, 0, 0);
+        Check(record.events[4].text.Contains("邻国"), "unknown opponent falls back: " + record.events[4].text);
     }
 
     private static ReignRecord Known(int cities, int endCities, int pop, int endPop,

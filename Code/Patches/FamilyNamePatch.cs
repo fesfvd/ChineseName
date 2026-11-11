@@ -15,21 +15,22 @@ public class FamilyNamePatch : IPatch
     private static void set_family_name(Family __instance, Actor pActor)
     {
         if (__instance == null || __instance.data == null || pActor == null) return;
-        var generator = CN_NameGeneratorLibrary.Instance.get("family_name");
+        var generator = NameStyleRuntime.GetGenerator(pActor.asset?.id, "family", "family_name", out var context);
         if (generator == null) return;
         var parameters = new Dictionary<string, string>();
         parameters["founder"] = pActor.getName();
         parameters["city"] = pActor.city?.name ?? string.Empty;
         parameters["kingdom"] = pActor.kingdom?.data.name ?? string.Empty;
-        // 家族名统一成「地名 + 姓 + 家/氏」：根族带地望，小宗另立时才能区分同姓不同地。
-        // 城、国都取不到时退回随机真实城名，避免再出现光秃秃的「高氏」。
+        // 缺地望时由当前族的家庭方案提供地名，不借用另一族词库。
         string familyHome = pActor.city?.name;
         if (string.IsNullOrEmpty(familyHome)) familyHome = pActor.kingdom?.data.name;
-        if (string.IsNullOrEmpty(familyHome)) familyHome = WordLibraryManager.GetRandomWord("真实城名");
+        if (string.IsNullOrEmpty(familyHome)) familyHome = context == null
+            ? WordLibraryManager.GetRandomWord("真实城名")
+            : NameStyleRuntime.GetParameterWord(context, "family_home");
         parameters["family_home"] = familyHome ?? string.Empty;
         pActor.data.get(Chinese_Name.constants.DataS.family_name, out var familyName, "");
         parameters["family_name"] = familyName;
-        string name = generator.GenerateName(parameters);
+        string name = NameStyleRuntime.Generate(generator, parameters, context);
         if (!string.IsNullOrWhiteSpace(name)) __instance.data.name = name;
     }
 }

@@ -28,9 +28,6 @@ namespace SuccessionSim
             request.Lords = new List<LordCandidate>();
             request.Sages = new List<SageCandidate>();
             request.ReignedIds = new List<long>();
-            request.CityCount = 6;
-            request.NonCapitalCitiesWithLeader = 4;
-            request.SchismRoll = 1f;
 
             // 预热，避免把 JIT 计进基准。
             for (int i = 0; i < 5; i++) SuccessionKernel.SelectKing(request);

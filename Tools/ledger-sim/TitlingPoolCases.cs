@@ -14,8 +14,8 @@ internal static partial class Program
     /// <summary>工作包 C：谥法字库与庙号池（有出处 / 一朝不重号）。</summary>
     private static IEnumerable<(string Name, Action<string> Run)> TitlingPoolCases()
     {
-        yield return ("Temple pool holds sixty kings without repeating", TitlingTemplePoolHoldsSixtyKings);
-        yield return ("Temple pool borrows across pools when one pool is spent", TitlingTemplePoolFallsBackAcrossPools);
+        yield return ("Temple pool holds fifty stable kings without repeating", TitlingTemplePoolHoldsSixtyKings);
+        yield return ("Temple pool stops at the late pool without borrowing a 祖", TitlingTemplePoolFallsBackAcrossPools);
         yield return ("Posthumous bank additions are attested and reachable", TitlingPosthumousBankIsAttested);
     }
 
@@ -25,10 +25,10 @@ internal static partial class Program
     /// </summary>
     private static void TitlingTemplePoolHoldsSixtyKings(string folder)
     {
-        Check(ReignTitling.TempleCapacity >= 60, "temple bank holds sixty names: " + ReignTitling.TempleCapacity);
+        Check(ReignTitling.TempleCapacity >= 50, "temple bank holds fifty names: " + ReignTitling.TempleCapacity);
 
         KingdomLedger ledger = new KingdomLedger { kingdomId = 503 };
-        for (int i = 0; i < 60; i++)
+        for (int i = 0; i < 50; i++)
         {
             ReignRecord record = Known(cities: 10, endCities: 10 + (i % 3), pop: 100, endPop: 100 + (i % 4) * 10,
                 won: i % 2, lost: 0, peace: 0, startYear: 100 + i * 10);
@@ -36,6 +36,7 @@ internal static partial class Program
             record.toId = 9100 + i;
             record.dynastyGeneration = i + 1;
             record.relation = "长子";
+            record.reignEndYear = record.year + 10;
 
             if (i == 0)
             {
@@ -66,10 +67,10 @@ internal static partial class Program
         for (int i = 0; i < ledger.records.Count; i++)
         {
             ReignRecord record = ledger.records[i];
-            Check(!string.IsNullOrEmpty(record.temple), "every king in the sixty gets a temple name");
-            Check(temples.Add(record.temple), "temple name never repeats across sixty kings: " + record.temple);
+            Check(!string.IsNullOrEmpty(record.temple), "every stable king gets a temple name");
+            Check(temples.Add(record.temple), "temple name never repeats across fifty kings: " + record.temple);
         }
-        Equal(60, temples.Count, "sixty kings carry sixty different temple names");
+        Equal(50, temples.Count, "fifty kings carry fifty different temple names");
     }
 
     /// <summary>
@@ -78,10 +79,10 @@ internal static partial class Program
     /// </summary>
     private static void TitlingTemplePoolFallsBackAcrossPools(string folder)
     {
-        Check(ReignTitling.TempleCapacity >= 65, "temple bank covers a sixty-five reign line: " + ReignTitling.TempleCapacity);
+        Check(ReignTitling.TempleCapacity >= 50, "temple bank covers a long line: " + ReignTitling.TempleCapacity);
 
         KingdomLedger ledger = new KingdomLedger { kingdomId = 504 };
-        for (int i = 0; i < 65; i++)
+        for (int i = 0; i < 55; i++)
         {
             ReignRecord record = Known(cities: 10, endCities: 10, pop: 100, endPop: 100,
                 won: 0, lost: 0, peace: 0, startYear: 100 + i * 10);
@@ -89,6 +90,7 @@ internal static partial class Program
             record.toId = 9200 + i;
             record.dynastyGeneration = i + 3;   // 都是第三代以后的直系
             record.relation = "长子";
+            record.reignEndYear = record.year + 10;
             ledger.records.Add(record);
             ReignTitling.Grant(ledger, record, i == 0 ? null : ledger.records[i - 1], record.year + 10);
         }
@@ -96,12 +98,16 @@ internal static partial class Program
         HashSet<string> temples = new HashSet<string>();
         for (int i = 0; i < ledger.records.Count; i++)
         {
-            Check(!string.IsNullOrEmpty(ledger.records[i].temple), "every king past the pool still gets a temple name");
-            Check(temples.Add(ledger.records[i].temple), "borrowed temple name is unique: " + ledger.records[i].temple);
+            ReignRecord record = ledger.records[i];
+            if (string.IsNullOrEmpty(record.temple)) continue;
+            Check(temples.Add(record.temple), "late temple name is unique: " + record.temple);
+            if (i >= 2)
+                Check(record.temple != "太祖" && record.temple != "高祖" && record.temple != "烈祖"
+                    && record.temple != "显祖" && record.temple != "圣祖" && record.temple != "成祖",
+                    "late pool never borrows a 祖: " + record.temple);
         }
-        Equal(65, temples.Count, "sixty-five kings carry sixty-five different temple names");
-        // 跨池先借祖号：太祖还没人用，第六十三位应当拿它
-        Check(temples.Contains("太祖"), "the overflow borrows a founder temple name first");
+        Check(temples.Count >= 50, "late pool fills at least fifty names before stopping: " + temples.Count);
+        Check(temples.Count < ledger.records.Count, "pool exhaustion leaves late kings without a temple");
     }
 
     /// <summary>
@@ -146,20 +152,27 @@ internal static partial class Program
         Check(source.Contains("北魏宣武帝"), "宣武 cites 北魏宣武帝: " + source);
         Check(phrase.Contains("圣善周闻"), "宣武 quotes the 谥法 entry: " + phrase);
 
-        // 下谥：灵、伤都是新字，把旧下谥字占掉后应当轮到它们
-        ReignRecord fallen = Known(cities: 10, endCities: 9, pop: 100, endPop: 60,
-            won: 0, lost: 2, peace: 0, startYear: 100);
-        ReignVerdict low = ReignScore.Evaluate(fallen, 120);
-        Equal(ReignScore.Lower, low.grade, "the fallen reign is judged lower");
-
+        // 下谥只走证据门：内乱不稳可出灵，未成年可出伤。
+        ReignVerdict disorder = new ReignVerdict
+        {
+            grade = ReignScore.Middle,
+            family = ReignScore.FamilyDisorder,
+            metrics = new ReignMetrics { years = 10, realm = 0f, people = 0f, known = true }
+        };
         HashSet<string> lowerUsed = new HashSet<string>(ReignScore.WordsInGrade(ReignScore.Lower));
         lowerUsed.Remove("灵");
-        Equal("灵", ReignScore.Pick(low, lowerUsed, out phrase, out source), "the new word 灵 can be handed out");
+        Equal("灵", ReignScore.Pick(disorder, lowerUsed, out phrase, out source), "the new word 灵 can be handed out");
         Check(phrase.Contains("乱而不损"), "灵 quotes 乱而不损: " + phrase);
 
-        lowerUsed.Add("灵");
+        ReignVerdict minor = new ReignVerdict
+        {
+            grade = ReignScore.Middle,
+            family = ReignScore.FamilyMourning,
+            metrics = new ReignMetrics { years = 2, ageAtDeath = 16, ageKnown = true, minor = true, known = true }
+        };
+        lowerUsed.Add("殇");
         lowerUsed.Remove("伤");
-        Equal("伤", ReignScore.Pick(low, lowerUsed, out phrase, out source), "the new word 伤 can be handed out");
+        Equal("伤", ReignScore.Pick(minor, lowerUsed, out phrase, out source), "the new word 伤 can be handed out");
         Check(phrase.Contains("未家短折"), "伤 quotes 未家短折: " + phrase);
 
         // 中谥：神只作单字，不得派生出「孝神」

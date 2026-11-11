@@ -32,6 +32,12 @@ internal static class UiPalette
     /// </summary>
     internal const string GoldHex = "#E8C87A";
 
+    /// <summary>身份描边：曾任宗子（紫）。只用于谱面身份，不拿它当普通强调色。</summary>
+    internal static readonly Color IdentityChief = new Color(0.72f, 0.55f, 0.95f, 1f);
+
+    /// <summary>身份描边：曾任领主（银）。</summary>
+    internal static readonly Color IdentityLord = new Color(0.82f, 0.85f, 0.90f, 1f);
+
     /// <summary>普通分隔线。</summary>
     internal static readonly Color Line = new Color(1f, 1f, 1f, 0.20f);
 
@@ -109,6 +115,13 @@ internal static class UiPalette
     internal const int ReaderDetailSize = 16;
     internal const int ReaderNoteSize = 14;
     internal const float ReaderLineSpacing = 1.5f;
+
+    // 原版阅读窗的暖色档；按页启用，不改变尚未迁移的窗口/表格。
+    internal static readonly Color ReaderText = new Color32(233, 225, 203, 255);
+    internal static readonly Color ReaderMuted = new Color32(189, 179, 154, 255);
+    internal static readonly Color ReaderGold = new Color32(226, 192, 124, 255);
+    internal static readonly Color ReaderSheet = new Color(0.07f, 0.08f, 0.05f, 0.28f);
+    internal static readonly Color ReaderButtonTint = new Color(1f, 0.86f, 0.68f, 1f);
 
     // ---------------------------------------------------------------- 行高
 

@@ -12,7 +12,7 @@ namespace Chinese_Name.utils;
 internal static class RealmNamer
 {
     /// <summary>
-    /// 按王国种族模板重新生成国号并写入；模板缺失时回退人类模板，再缺失则保持原名。
+    /// 按王国原始种族的有效方案重新生成国号；资源缺失时保持原名。
     /// 建国时原版已先给过一个随机名，那次覆盖不是历史改名，只记首次观测。
     /// </summary>
     public static void RenameKingdom(Kingdom pKingdom, bool pFounding = false)
@@ -21,18 +21,15 @@ internal static class RealmNamer
 
         string template_id = ResolveTemplateId(pKingdom);
 
-        var generator = CN_NameGeneratorLibrary.Instance.get(template_id);
-        if (generator == null)
-        {
-            template_id = "human_kingdom";
-            generator = CN_NameGeneratorLibrary.Instance.get(template_id);
-        }
+        string race = pKingdom.data.original_actor_asset;
+        var generator = NameStyleRuntime.GetGenerator(race, "kingdom", template_id, out var context);
+        if (generator == null && context == null) generator = CN_NameGeneratorLibrary.Instance.get("human_kingdom");
         if (generator == null) return;
 
         var para = new Dictionary<string, string>();
         ParameterGetters.GetKingdomParameterGetter(generator.parameter_getter)(pKingdom, para);
 
-        string name = generator.GenerateName(para);
+        string name = NameStyleRuntime.Generate(generator, para, context);
         if (string.IsNullOrWhiteSpace(name)) return;
 
         string old_name = pKingdom.data.name ?? string.Empty;
@@ -50,13 +47,7 @@ internal static class RealmNamer
 
     private static string ResolveTemplateId(Kingdom pKingdom)
     {
-        // getActorAsset 取自现任国王（建国时即开国之君），改朝后即新太祖；取不到回退人类模板。
-        ActorAsset asset = pKingdom.getActorAsset();
-        if (asset != null && !string.IsNullOrEmpty(asset.id))
-        {
-            return asset.id + "_kingdom";
-        }
-
-        return "human_kingdom";
+        string race = pKingdom.data.original_actor_asset;
+        return string.IsNullOrEmpty(race) ? "human_kingdom" : race + "_kingdom";
     }
 }

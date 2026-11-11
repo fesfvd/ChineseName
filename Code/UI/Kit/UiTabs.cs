@@ -42,6 +42,17 @@ internal static class UiTabs
     /// </summary>
     internal static Button Add(Transform pRow, string pName, string pText, int pIndex, UnityAction pAction)
     {
+        return Add(pRow, pName, pText, pIndex, pAction,
+            UiPalette.TabWidth, UiPalette.TabHeight, UiPalette.BodySize);
+    }
+
+    /// <summary>
+    /// 放大版页签：尺寸与字号由调用方给。设置类窗口（种族命名风格）行少、字要看得清，
+    /// 用 66×22、9 号字排四行等于让人凑到屏幕前看；版式件统一后只改这里的数字。
+    /// </summary>
+    internal static Button Add(Transform pRow, string pName, string pText, int pIndex, UnityAction pAction,
+                               float pWidth, float pHeight, int pFontSize)
+    {
         GameObject go = new GameObject(pName, typeof(RectTransform), typeof(Image), typeof(Button));
         go.transform.SetParent(pRow, false);
 
@@ -54,10 +65,10 @@ internal static class UiTabs
         button.colors = UiPalette.TabTint();
         if (pAction != null) button.onClick.AddListener(pAction);
 
-        Place(button, pIndex);
+        Place(button, pIndex, pWidth, pHeight);
 
-        Text label = UiKit.AnchoredText(go.transform, pText, UiPalette.BodySize, TextAnchor.MiddleCenter,
-            UiPalette.Text, 0f, 0f, UiPalette.TabWidth, UiPalette.TabHeight);
+        Text label = UiKit.AnchoredText(go.transform, pText, pFontSize, TextAnchor.MiddleCenter,
+            UiPalette.Text, 0f, 0f, pWidth, pHeight);
         label.name = "cn_tab_label";
         label.raycastTarget = false;
         label.resizeTextForBestFit = false;
@@ -65,8 +76,7 @@ internal static class UiTabs
         label.horizontalOverflow = HorizontalWrapMode.Overflow;
         label.verticalOverflow = VerticalWrapMode.Truncate;
 
-        Image rule = UiKit.Hairline(go.transform, 0f, UiPalette.TabHeight - 1f, UiPalette.TabWidth,
-            UiPalette.RuleDim);
+        Image rule = UiKit.Hairline(go.transform, 0f, pHeight - 1f, pWidth, UiPalette.RuleDim);
         rule.name = "cn_tab_rule";
 
         ApplyLook(button, false);
@@ -76,6 +86,11 @@ internal static class UiTabs
     /// <summary>按序号摆位：第 i 块的左缘 = i × (宽 + 间距)。</summary>
     internal static void Place(Button pButton, int pIndex)
     {
+        Place(pButton, pIndex, UiPalette.TabWidth, UiPalette.TabHeight);
+    }
+
+    internal static void Place(Button pButton, int pIndex, float pWidth, float pHeight)
+    {
         if (pButton == null) return;
 
         RectTransform rect = pButton.transform as RectTransform;
@@ -83,8 +98,8 @@ internal static class UiTabs
 
         // 新建的 RectTransform 默认锚在父级中心，不压到左上就会跑到行中间去。
         UiKit.AnchorTopLeft(rect);
-        rect.sizeDelta = new Vector2(UiPalette.TabWidth, UiPalette.TabHeight);
-        rect.anchoredPosition = new Vector2(pIndex * (UiPalette.TabWidth + UiPalette.TabGap), 0f);
+        rect.sizeDelta = new Vector2(pWidth, pHeight);
+        rect.anchoredPosition = new Vector2(pIndex * (pWidth + UiPalette.TabGap), 0f);
     }
 
     /// <summary>

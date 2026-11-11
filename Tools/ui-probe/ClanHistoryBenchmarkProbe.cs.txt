@@ -1,0 +1,464 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using Chinese_Name.constants;
+using Chinese_Name.debug;
+using Chinese_Name.lineage;
+using Chinese_Name.ui;
+using Chinese_Name.ui.kit;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Chinese_Name
+{
+    // Template only: the coordinated runner installs this as .cs in the isolated copy.
+    public sealed class ClanHistoryBenchmarkProbePatch : IPatch
+    {
+        public void Initialize()
+        {
+            string token = ClanHistoryBenchmarkProbe.RunToken();
+            string game = Path.GetFullPath(Path.Combine(Application.dataPath, "..")).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (token == null || !game.Equals(Path.GetFullPath("E:/Game/_fontprobe_game"), StringComparison.OrdinalIgnoreCase)) return;
+            if (GameObject.Find("Clan history benchmark probe") == null)
+                new GameObject("Clan history benchmark probe").AddComponent<ClanHistoryBenchmarkProbe>();
+        }
+    }
+
+    /// <summary>
+    /// 氏族宗谱宽窗的隔离探针：只种 detached Clan 与内存账本（不读存档、不导出、不写盘），
+    /// 验壳、宽表列宽、代际/关系/摄理、页脚入口、空态、换族自动关窗与单例。
+    /// 世系图/大宗小宗需要真实世界与真实 Actor，探针只验入口存在，不点开。
+    /// </summary>
+    public sealed class ClanHistoryBenchmarkProbe : MonoBehaviour
+    {
+        private const long ClanId = 654321L;
+        private const long OtherClanId = 654322L;
+        private const int ExpectRows = 24;
+        private const int FixedYear = 2026;
+        private readonly StringBuilder _report = new StringBuilder();
+        private int _passed, _failed;
+        private UiWindow _control;
+        private Clan _clan;
+        private string Root { get { return ModClass.Instance.GetDeclaration().FolderPath; } }
+        private string Evidence { get { return Path.Combine(Root, "clan-history-probe-" + RunToken()); } }
+
+        internal static string RunToken()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < args.Length; i++)
+            {
+                if (args[i] != "-clanHistoryProbeRun") continue;
+                string value = args[i + 1];
+                if (value.Length < 1 || value.Length > 100) return null;
+                foreach (char c in value) if (!char.IsLetterOrDigit(c) && c != '-' && c != '_') return null;
+                return value;
+            }
+            return null;
+        }
+
+        private void Log(string value) { _report.AppendLine(value); Debug.Log("[CLAN-HISTORY-BENCH] " + value); }
+        private void Check(string name, bool ok) { if (ok) _passed++; else _failed++; Log((ok ? "PASS " : "FAIL ") + name); }
+        private static void MemoryOnly()
+        {
+            if (LineageLedger.Folder != null || !LineageLedger.WorldReady)
+                throw new InvalidOperationException("Probe requires a reset memory-only ledger; no player archive may be loaded.");
+        }
+
+        private IEnumerator Start()
+        {
+            yield return new WaitForSecondsRealtime(12f);
+            Directory.CreateDirectory(Evidence);
+            Log("RUN " + RunToken() + " resolution=" + Screen.width + "x" + Screen.height);
+            var stack = new Stack<IEnumerator>(); stack.Push(Run());
+            while (stack.Count > 0)
+            {
+                object step = null; bool moved;
+                try { moved = stack.Peek().MoveNext(); if (moved) step = stack.Peek().Current; }
+                catch (Exception e) { Check("unhandled probe exception", false); Log("EXCEPTION " + e); break; }
+                if (!moved) { stack.Pop(); continue; }
+                IEnumerator nested = step as IEnumerator;
+                if (nested != null) { stack.Push(nested); continue; }
+                yield return step;
+            }
+            ClanHistoryWindow.Close();
+            if (_control != null) _control.Close();
+            Check("ledger remains memory-only after every UI action", LineageLedger.Folder == null && LineageLedger.WorldReady);
+            Log("INPUT LIMITATION: Button.onClick invoked programmatically; no physical mouse/touch claim.");
+            Log("TAB LIMITATION: embedded ClanWindow tab needs a live clan window; its shared renderer is compile-verified here.");
+            Log("NAVIGATION NOT RUN: lineage/tree entries need a real world and real actors; callbacks exist but were not invoked.");
+            Log("TOTAL passed=" + _passed + " failed=" + _failed);
+            File.WriteAllText(Path.Combine(Evidence, "results.txt"), _report.ToString(), Encoding.UTF8);
+            yield return new WaitForEndOfFrame(); yield return null;
+            Application.Quit();
+        }
+
+        private IEnumerator Run()
+        {
+            Canvas canvas = ActiveCanvas();
+            Check("native active Canvas", canvas != null);
+            if (canvas == null) yield break;
+            Log("CANVAS " + canvas.name + " size=" + ((RectTransform)canvas.transform).rect.size);
+
+            Seed(); MemoryOnly();
+            Check("seeded detached clan with long real chief list", _clan != null && _clan.data.past_chiefs.Count == ExpectRows);
+
+            // 数据层先单独复算：宽表与窄栏共用同一份行数据。
+            ClanChiefTable.TableData narrow = ClanChiefTable.Build(_clan, 268f, FixedYear);
+            ClanChiefTable.TableData wide = ClanChiefTable.Build(_clan, 940f, FixedYear);
+            Check("narrow and wide tables hold the same rows", narrow.rows.Count == ExpectRows && wide.rows.Count == ExpectRows);
+            Check("first chief keeps first-term relation", narrow.rows[0].relation == "首任");
+            Check("unknown relation stays a dash", narrow.rows[1].relation == "—");
+            Check("generation comes from the chief-generation map", narrow.rows[0].generation == "始祖" && wide.rows[0].generation == "始祖"
+                && narrow.rows[1].generation == "第 2 世" && wide.rows[1].generation == "第 2 世");
+            Check("acting chief flagged without consuming an ordinal", narrow.rows[2].acting && !narrow.rows[2].left.Contains("1.") && narrow.rows[3].ordinal == 2);
+
+            _control = UiWindow.OpenCardDesign(canvas.transform, "Unrelated window style control", 400f, 400f, null);
+            Sprite controlSprite = _control == null ? null : _control.Frame.GetComponent<Image>().sprite;
+            Check("unrelated window initial style is not native reader", controlSprite != null && controlSprite.name != "windowBig");
+
+            SelectedMetas.selected_clan = _clan;
+            ClanHistoryWindow.Open(_clan, canvas.transform);
+            yield return Frames(3);
+            Transform window = WindowWith(canvas.transform, "cn_clan_history_window_scroll");
+            Check("production Open creates wide clan window", window != null);
+            if (window == null) yield break;
+            Inspect(window);
+            yield return Capture("wide-clan-top");
+
+            ScrollRect scroll = Scroll(window);
+            if (scroll != null)
+            {
+                Check("one ScrollRect in wide window", window.GetComponentsInChildren<ScrollRect>(true).Length == 1);
+                scroll.StopMovement(); scroll.verticalNormalizedPosition = 0f;
+                yield return Frames(3);
+                Check("last chief row reachable at bottom", LastRowInside(scroll));
+                yield return Capture("wide-clan-bottom");
+            }
+
+            // 同族再开一次：必须复用单扇窗（Open 先关旧窗）。
+            ClanHistoryWindow.Open(_clan, canvas.transform);
+            yield return Frames(2);
+            Check("reopening same clan leaves exactly one wide window", CountWideWindows(canvas.transform) == 1);
+            Check("unrelated UiWindow retains exact frame Sprite", _control != null && _control.Frame.GetComponent<Image>().sprite == controlSprite);
+
+            ClanHistoryWindow.Close(); yield return Frames(2);
+            Check("Close removes wide window", CountWideWindows(canvas.transform) == 0);
+
+            // 空族：不伪造表头，只留空态与页脚。
+            Clan empty = MakeClan(OtherClanId, "梁氏空宗", 0);
+            SelectedMetas.selected_clan = empty;
+            ClanHistoryWindow.Open(empty, canvas.transform);
+            yield return Frames(3);
+            Transform emptyWindow = WindowWith(canvas.transform, "cn_clan_history_window_scroll");
+            Check("empty clan still opens wide window", emptyWindow != null);
+            if (emptyWindow != null)
+            {
+                Check("empty clan message", HasText(emptyWindow, "尚无宗子记录"));
+                Check("empty clan still shows footer entries", HasText(emptyWindow, "宗子概况") && HasText(emptyWindow, "世系图"));
+                Check("empty clan has no chief rows", CountNamed(emptyWindow, "cn_chief_locate") == 0);
+                yield return Capture("wide-clan-empty");
+            }
+
+            // 换族：窗口应自己收掉，不能留在屏幕上报旧族数据。
+            SelectedMetas.selected_clan = _clan;
+            yield return Frames(2);
+            ClanHistoryWindow.Open(_clan, canvas.transform);
+            yield return Frames(2);
+            SelectedMetas.selected_clan = empty;
+            yield return Frames(3);
+            Check("selection change closes the stale wide window", CountWideWindows(canvas.transform) == 0);
+
+            SelectedMetas.selected_clan = _clan;
+            ClanHistoryWindow.Open(_clan, canvas.transform);
+            yield return Frames(2);
+            Check("topmost return closes wide window", UiWindow.TryCloseTopmost()); yield return Frames(2);
+            Check("unrelated control window survives", _control != null && _control.gameObject.activeInHierarchy);
+            SelectedMetas.selected_clan = null;
+            MemoryOnly();
+        }
+
+        private void Inspect(Transform root)
+        {
+            MemoryOnly(); Canvas.ForceUpdateCanvases();
+            Check("wide window alive", root != null && root.gameObject.activeInHierarchy);
+            if (root == null) return;
+
+            ClanHistoryWindow shell = root.GetComponent<ClanHistoryWindow>();
+            Check("window clan field", shell != null && Field<Clan>(shell, "_clan") == _clan);
+
+            Text head = TextAt(root, "cn_clan_history_head");
+            Check("heading is recorded clan name", head != null && Normalize(head.text) == Normalize("梁氏山河一统长名国宗"));
+            Text sub = TextAt(root, "cn_clan_history_sub");
+            Check("subtitle carries section and member summary", sub != null
+                && Normalize(sub.text).Contains("氏族宗谱")
+                && Normalize(sub.text).Contains("已记录"));
+
+            Check("header cell 宗子", HasText(root, "宗子"));
+            Check("header cell 与前任关系", HasText(root, "与前任关系"));
+            Check("header cell 代际", HasText(root, "代际"));
+            Check("first chief row rendered", HasText(root, "梁氏山河一统长名"));
+            Check("last chief row rendered", HasText(root, "第 24 世"));
+            Check("acting legend rendered before acting row", HasText(root, "「摄理」＝摄政 · 不占宗子序号"));
+            Check("acting row carries 摄理", HasText(root, "摄理 · "));
+            Check("footer overview", HasText(root, "宗子概况"));
+            Check("footer counts only lawful chiefs", HasText(root, "23 位"));
+            Check("footer founder", HasText(root, "始祖"));
+            Check("footer lineage entry", HasText(root, "整屏画布 · 全族后代"));
+            Check("footer clan-tree entry", HasText(root, "分宗树 · 以本宗为中心"));
+            Check("chief rows rendered", CountNamed(root, "cn_chief_locate") == ExpectRows);
+
+            foreach (string suffix in new[] { "lineage", "tree" })
+            {
+                Button b = ButtonAt(root, "cn_clan_history_tool_" + suffix);
+                Check("toolbar button " + suffix, b != null && b.interactable);
+                if (b != null) NativeButton(b, suffix);
+            }
+
+            Image frame = Named(root, "cn_window_frame") == null ? null : Named(root, "cn_window_frame").GetComponent<Image>();
+            Check("native-only frame", frame != null && frame.sprite != null && frame.sprite.name == "windowBig");
+
+            ScrollRect scroll = Scroll(root);
+            Check("one ScrollRect", root.GetComponentsInChildren<ScrollRect>(true).Length == 1 && scroll != null);
+            if (scroll != null)
+            {
+                Check("rows wider than viewport never occur", scroll.content.rect.width <= scroll.viewport.rect.width + 1.5f);
+                int dataRows = 0;
+                bool dataFont = true;
+                foreach (Transform candidate in scroll.content.GetComponentsInChildren<Transform>(true))
+                {
+                    if (candidate.name != "cn_chief_row") continue;
+                    if (Mathf.Abs(((RectTransform)candidate).rect.height - 52f) >= 0.6f) continue;
+                    dataRows++;
+                    bool rowDetail = false;
+                    foreach (Text rowText in candidate.GetComponentsInChildren<Text>(true))
+                    {
+                        if (rowText.fontSize == UiPalette.ReaderDetailSize) rowDetail = true;
+                        else if (rowText.fontSize != UiPalette.ReaderNoteSize) dataFont = false;
+                    }
+                    if (!rowDetail) dataFont = false;
+                }
+                Check("wide chief rows use reader detail font", dataRows == ExpectRows && dataFont);
+                Check("wide chief row height 52", dataRows == ExpectRows);
+                DebugLayout(root, scroll);
+                Check("table header inside viewport", InWorld(scroll.viewport, Named(scroll.content, "cn_chief_row") as RectTransform, 3f));
+                Check("toolbar above viewport", Toolbar(root, scroll));
+            }
+        }
+
+        private void DebugLayout(Transform root, ScrollRect scroll)
+        {
+            RectTransform vp = scroll.viewport;
+            Log("DBG vp.rect=" + vp.rect + " content.rect=" + scroll.content.rect);
+            Transform row = Named(scroll.content, "cn_chief_row");
+            if (row != null) Log("DBG row.rect=" + ((RectTransform)row).rect + " localPos=" + row.localPosition);
+            Text head = TextAt(root, "cn_clan_history_head"); Text sub = TextAt(root, "cn_clan_history_sub");
+            if (head != null) Log("DBG head.rect=" + head.rectTransform.rect);
+            if (sub != null) Log("DBG sub.text='" + sub.text + "' rect=" + sub.rectTransform.rect);
+            Transform frame = Named(root, "cn_window_frame");
+            if (frame != null) Log("DBG frame.rect=" + ((RectTransform)frame).rect);
+        }
+
+        private void NativeButton(Button b, string label)
+        {
+            Image image = b.targetGraphic as Image;
+            Check(label + " buttonLong " + b.name, image != null && image.sprite != null && image.sprite.name == "buttonLong");
+        }
+
+        private static T Field<T>(object owner, string name)
+        {
+            FieldInfo field = owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+            if (field == null) throw new MissingFieldException(owner.GetType().FullName, name);
+            return (T)field.GetValue(owner);
+        }
+
+        private static bool HasText(Transform root, string value)
+        {
+            foreach (Text t in root.GetComponentsInChildren<Text>(true))
+                if (t.gameObject.activeInHierarchy && t.text != null && t.text.Contains(value)) return true;
+            return false;
+        }
+
+        private static int CountNamed(Transform root, string name)
+        {
+            int count = 0;
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.gameObject.activeInHierarchy && t.name == name) count++;
+            return count;
+        }
+
+        private static bool LastRowInside(ScrollRect scroll)
+        {
+            if (scroll == null || scroll.content == null) return false;
+            Text last = null;
+            foreach (Text t in scroll.content.GetComponentsInChildren<Text>(true))
+                if (t.gameObject.activeInHierarchy) last = t;
+            return last != null && Inside(scroll.viewport, last.rectTransform, 3f);
+        }
+
+        private bool Toolbar(Transform root, ScrollRect scroll)
+        {
+            RectTransform frame = Named(root, "cn_window_frame") as RectTransform;
+            var items = new List<RectTransform>();
+            foreach (Button b in root.GetComponentsInChildren<Button>(true))
+            {
+                if (!b.gameObject.activeInHierarchy || !b.name.StartsWith("cn_clan_history_tool_", StringComparison.Ordinal)) continue;
+                RectTransform r = b.transform as RectTransform;
+                if (scroll != null && r.IsChildOf(scroll.content)) continue;
+                if (frame == null || !InWorld(frame, r, 2f)) return false;
+                items.Add(r);
+            }
+            Text head = TextAt(root, "cn_clan_history_head"), sub = TextAt(root, "cn_clan_history_sub");
+            if (head != null) items.Add(head.rectTransform);
+            if (sub != null && !string.IsNullOrEmpty(sub.text)) items.Add(sub.rectTransform);
+            if (scroll != null) items.Add(scroll.viewport);
+            for (int i = 0; i < items.Count; i++)
+            {
+                for (int j = i + 1; j < items.Count; j++)
+                {
+                    bool hit = OverlapWorld(items[i], items[j]);
+                    if (hit) Log("DBG overlap " + items[i].name + " / " + items[j].name);
+                    if (hit) return false;
+                }
+            }
+            return true;
+        }
+
+        private static Rect WorldRect(RectTransform rect)
+        {
+            var corners = new Vector3[4]; rect.GetWorldCorners(corners);
+            float xMin = corners[0].x, xMax = corners[0].x, yMin = corners[0].y, yMax = corners[0].y;
+            foreach (Vector3 c in corners) { xMin = Mathf.Min(xMin, c.x); xMax = Mathf.Max(xMax, c.x); yMin = Mathf.Min(yMin, c.y); yMax = Mathf.Max(yMax, c.y); }
+            return new Rect(xMin, yMin, xMax - xMin, yMax - yMin);
+        }
+
+        private static bool InWorld(RectTransform outer, RectTransform inner, float tolerance)
+        {
+            if (outer == null || inner == null) return false;
+            Rect a = WorldRect(outer), b = WorldRect(inner);
+            return b.xMin >= a.xMin - tolerance && b.xMax <= a.xMax + tolerance
+                && b.yMin >= a.yMin - tolerance && b.yMax <= a.yMax + tolerance;
+        }
+
+        private static bool OverlapWorld(RectTransform a, RectTransform b)
+        {
+            Rect x = WorldRect(a), y = WorldRect(b);
+            return Mathf.Min(x.xMax, y.xMax) - Mathf.Max(x.xMin, y.xMin) > 0.5f
+                && Mathf.Min(x.yMax, y.yMax) - Mathf.Max(x.yMin, y.yMin) > 0.5f;
+        }
+
+        private static bool Inside(RectTransform outer, RectTransform inner, float tolerance)
+        {
+            if (outer == null || inner == null) return false;
+            Bounds b = RectTransformUtility.CalculateRelativeRectTransformBounds(outer, inner);
+            return b.min.x >= outer.rect.xMin - tolerance && b.max.x <= outer.rect.xMax + tolerance
+                && b.min.y >= outer.rect.yMin - tolerance && b.max.y <= outer.rect.yMax + tolerance;
+        }
+
+        private static string Normalize(string value)
+        {
+            var result = new StringBuilder();
+            if (value != null) foreach (char c in value) if (!char.IsWhiteSpace(c)) result.Append(c);
+            return result.ToString();
+        }
+
+        private static Transform Named(Transform root, string name)
+        {
+            if (root == null) return null;
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == name && t.gameObject.activeInHierarchy) return t;
+            return null;
+        }
+
+        private static Text TextAt(Transform root, string name) { Transform t = Named(root, name); return t == null ? null : t.GetComponent<Text>(); }
+
+        private static Button ButtonAt(Transform root, string name)
+        {
+            if (root == null) return null;
+            foreach (Button b in root.GetComponentsInChildren<Button>(true)) if (b.name == name) return b;
+            return null;
+        }
+
+        private static ScrollRect Scroll(Transform root)
+        {
+            Transform t = Named(root, "cn_clan_history_window_scroll");
+            return t == null ? null : t.GetComponentInChildren<ScrollRect>(true);
+        }
+
+        private static Transform WindowWith(Transform root, string child)
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == "cn_window" && t.gameObject.activeInHierarchy && Named(t, child) != null) return t;
+            return null;
+        }
+
+        private static int CountWideWindows(Transform root)
+        {
+            int count = 0;
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == "cn_window" && t.gameObject.activeInHierarchy && Named(t, "cn_clan_history_window_scroll") != null) count++;
+            return count;
+        }
+
+        private static Canvas ActiveCanvas()
+        {
+            foreach (ClanWindow native in Resources.FindObjectsOfTypeAll<ClanWindow>())
+            { if (!native.gameObject.scene.IsValid()) continue; Canvas c = native.GetComponentInParent<Canvas>(); if (c != null && c.gameObject.activeInHierarchy) return c; }
+            foreach (Canvas c in UnityEngine.Object.FindObjectsOfType<Canvas>())
+                if (c.isRootCanvas && c.renderMode != RenderMode.WorldSpace && c.isActiveAndEnabled) return c;
+            return null;
+        }
+
+        private static IEnumerator Frames(int count) { for (int i = 0; i < count; i++) yield return null; }
+
+        private IEnumerator Capture(string label)
+        {
+            yield return new WaitForEndOfFrame();
+            string path = Path.Combine(Evidence, label + ".png"); ScreenCapture.CaptureScreenshot(path);
+            yield return new WaitForEndOfFrame(); yield return null; Log("SCREENSHOT " + path);
+        }
+
+        private void Seed()
+        {
+            GenealogyArchive.Reset(); MemoryOnly();
+            _clan = MakeClan(ClanId, "梁氏山河一统长名国宗", ExpectRows);
+            SelectedMetas.selected_clan = _clan;
+            MemoryOnly();
+        }
+
+        private static Clan MakeClan(long pId, string pName, int pRows)
+        {
+            Clan clan = new Clan();
+            if (clan.data == null) clan.setData(new ClanData());
+            clan.data.id = pId;
+            clan.data.name = pName;
+            clan.data.founder_actor_name = "太祖昭襄长名梁";
+            clan.data.past_chiefs = new List<LeaderEntry>();
+            clan.data.set(DataS.founder_generation, 1);
+
+            var generations = new StringBuilder();
+            for (int i = 0; i < pRows; i++)
+            {
+                long id = 8100 + i;
+                clan.data.past_chiefs.Add(new LeaderEntry
+                {
+                    id = id, color_id = 0, name = pName + "第" + i + "世长名",
+                    timestamp_ago = 1000 + i * 20, timestamp_end = 1010 + i * 20
+                });
+                generations.Append(id).Append(':').Append(i + 1).Append(';');
+            }
+            clan.data.set(DataS.chief_generations, generations.ToString());
+
+            // 第 3 位按任期标摄理：与生产同一格式 id@起始年，验证不占宗子序号。
+            if (pRows > 3)
+            {
+                long actingId = 8102;
+                int actingYear = Date.getYear(1000 + 2 * 20);
+                clan.data.set(DataS.acting_chiefs, actingId + "@" + actingYear);
+            }
+            return clan;
+        }
+    }
+}

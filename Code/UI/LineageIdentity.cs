@@ -1,0 +1,191 @@
+using System.Collections.Generic;
+using Chinese_Name.constants;
+using Chinese_Name.debug;
+using Chinese_Name.lineage;
+using Chinese_Name.ui.kit;
+using UnityEngine;
+
+namespace Chinese_Name.ui;
+
+/// <summary>谱面身份档。颜色优先级：国王 &gt; 宗子 &gt; 领主。</summary>
+internal enum LineageIdentityTier
+{
+    None = 0,
+    Lord = 1,
+    Chief = 2,
+    King = 3
+}
+
+/// <summary>
+/// 一个人「担任过什么」的只读摘要：王号、第几代宗子、哪几城的领主。
+/// 只装文字与档位，不持 Actor；死者也能有身份，谱面因此不再一律涂灰。
+/// </summary>
+internal sealed class LineageIdentity
+{
+    internal LineageIdentityTier tier;
+    internal readonly List<string> lines = new List<string>();
+
+    internal bool Has { get { return tier != LineageIdentityTier.None && lines.Count > 0; } }
+
+    /// <summary>描边色。国王用 UiPalette.Gold，宗子紫、领主银。</summary>
+    internal Color Accent
+    {
+        get
+        {
+            switch (tier)
+            {
+                case LineageIdentityTier.King: return UiPalette.Gold;
+                case LineageIdentityTier.Chief: return UiPalette.IdentityChief;
+                case LineageIdentityTier.Lord: return UiPalette.IdentityLord;
+                default: return UiPalette.Line;
+            }
+        }
+    }
+}
+
+/// <summary>
+/// 谱面身份索引：打开/刷新谱面时建一次，按人取用，绝不在每帧扫城市与账本。
+/// 数据全部来自现有档案：账本任期（王）、氏族 past_chiefs + 摄理流水（宗子）、
+/// 城市 leaderID + past_rulers（领主）。城市只保留最近 30 任、氏族失载等上限照旧接受。
+/// </summary>
+internal sealed class LineageIdentityIndex
+{
+    private readonly Clan _fallbackClan;
+    // 城市名可能重复（同名新城），按人收不重复的地名。
+    private readonly Dictionary<long, List<string>> _lords = new Dictionary<long, List<string>>();
+    private readonly Dictionary<long, LineageIdentity> _cache = new Dictionary<long, LineageIdentity>();
+    private readonly List<string> _titles = new List<string>();
+
+    internal LineageIdentityIndex(Clan pFallbackClan)
+    {
+        _fallbackClan = pFallbackClan;
+
+        if (World.world == null || World.world.cities == null) return;
+        foreach (City city in World.world.cities)
+        {
+            if (city == null || city.data == null || string.IsNullOrEmpty(city.name)) continue;
+
+            AddLord(city.data.leaderID, city.name);
+
+            List<LeaderEntry> past = city.data.past_rulers;
+            if (past == null) continue;
+            for (int i = 0; i < past.Count; i++)
+            {
+                LeaderEntry entry = past[i];
+                if (entry != null) AddLord(entry.id, city.name);
+            }
+        }
+    }
+
+    private void AddLord(long pId, string pCity)
+    {
+        if (pId <= 0L) return;
+
+        List<string> cities;
+        if (!_lords.TryGetValue(pId, out cities))
+        {
+            cities = new List<string>();
+            _lords[pId] = cities;
+        }
+
+        if (!cities.Contains(pCity)) cities.Add(pCity);
+    }
+
+    internal LineageIdentity Resolve(long pId, Actor pActor)
+    {
+        LineageIdentity cached;
+        if (_cache.TryGetValue(pId, out cached)) return cached;
+
+        LineageIdentity info = new LineageIdentity();
+        bool king = false;
+        bool chief = false;
+        bool lord = false;
+
+        // 王：账本里的历任任期（含追尊与复辟），按即位年排序去重。
+        _titles.Clear();
+        LineageLedger.CollectReignTitles(pId, _titles);
+        for (int i = 0; i < _titles.Count && i < 3; i++) info.lines.Add(_titles[i]);
+        king = _titles.Count > 0;
+
+        // 活王可能还没落任期（或尚未生成谥号），用当前国名兜底，至少提示得出是哪一国的王。
+        if (!king && pActor != null && pActor.isKing() && pActor.kingdom != null &&
+            !string.IsNullOrEmpty(pActor.kingdom.name))
+        {
+            info.lines.Add(pActor.kingdom.name + "王");
+            king = true;
+        }
+
+        // 宗子：只看合法宗祧，摄理不算（D58）。死者按氏族流水里的代际算「第 N 代」。
+        Clan clan = pActor != null && pActor.clan != null ? pActor.clan : _fallbackClan;
+        int rank;
+        if (IsLawfulChief(clan, pId, pActor, out rank))
+        {
+            chief = true;
+            info.lines.Add(rank > 0
+                ? string.Format(ClanLineageCanvas.L("cn_lineage_tip_chief", "第 {0} 代宗子"), rank)
+                : ClanLineageCanvas.L("cn_lineage_tip_chief_unknown", "宗子"));
+        }
+
+        List<string> cities;
+        if (_lords.TryGetValue(pId, out cities) && cities.Count > 0)
+        {
+            lord = true;
+            for (int i = 0; i < cities.Count && i < 3; i++)
+                info.lines.Add(string.Format(ClanLineageCanvas.L("cn_lineage_tip_lord", "{0} 領主"), cities[i]));
+        }
+
+        info.tier = king ? LineageIdentityTier.King
+            : chief ? LineageIdentityTier.Chief
+            : lord ? LineageIdentityTier.Lord
+            : LineageIdentityTier.None;
+
+        _cache[pId] = info;
+        return info;
+    }
+
+    /// <summary>是否做过合法宗子；pRank 是相对本族始祖的「第 N 代」（1 起，0 表示查不到）。</summary>
+    private static bool IsLawfulChief(Clan pClan, long pId, Actor pActor, out int pRank)
+    {
+        pRank = 0;
+        if (pClan == null || pClan.data == null || pId <= 0L) return false;
+
+        bool listed = false;
+        int start_year = -1;
+        List<LeaderEntry> past = pClan.data.past_chiefs;
+        if (past != null)
+        {
+            for (int i = 0; i < past.Count; i++)
+            {
+                LeaderEntry entry = past[i];
+                if (entry == null || entry.id != pId) continue;
+                listed = true;
+                start_year = Date.getYear(entry.timestamp_ago);
+                break;
+            }
+        }
+
+        bool current = false;
+        Actor chief = pClan.getChief();
+        if (chief != null && chief.data != null && chief.data.id == pId) current = true;
+
+        if (!listed && !current) return false;
+
+        if (listed)
+        {
+            // 摄理照旧进 past_chiefs，但不是合法宗子；按任期（起始年）排除，不能把整个人抹掉。
+            pClan.data.get(DataS.acting_chiefs, out string acting_raw, string.Empty);
+            if (ActingChiefs.Contains(acting_raw, pId, start_year)) return false;
+        }
+        else
+        {
+            // 现任但不在流水里：合法继位会写 last_chief_id；对不上就是未经决定的 setChief（摄理）。
+            pClan.data.get(DataS.last_chief_id, out long last_chief, -1L);
+            if (last_chief > 0L && last_chief != pId) return false;
+        }
+
+        int founder_generation = ClanChiefTable.GetFounderGeneration(pClan);
+        int generation = ClanChiefTable.LookupGeneration(pClan, pId, pActor);
+        pRank = generation > 0 && founder_generation > 0 ? generation - founder_generation + 1 : 0;
+        return true;
+    }
+}

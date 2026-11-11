@@ -24,3 +24,10 @@ _tmp/
 # Python 脚本缓存
 __pycache__/
 *.pyc
+
+# CodeGraph 本地索引（SQLite 派生数据，约 13MB；换机器跑 codegraph index 重建）
+.codegraph/
+
+# 字体 AssetBundle：Unity 构建产物（约 25MB），换机器用 Tools/scripts/build-font-bundle.ps1 重打；
+# 许可全文（LICENSES/）是纯文本，必须进版本库并随包分发。
+AssetBundles/fonts

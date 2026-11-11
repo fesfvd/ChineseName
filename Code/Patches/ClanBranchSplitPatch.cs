@@ -31,6 +31,7 @@ public class ClanBranchSplitPatch : IPatch
     /// 世数、直系证明、满员停止、建族失败不动人，全在 PatriarchalSystem 里。
     /// </summary>
     [Hotfixable]
+    [HarmonyAfter(nameof(ClanSuccessionPatch))]
     private static void on_chief_set(Clan __instance, Actor pActor)
     {
         try

@@ -1,63 +1,104 @@
 using System;
+using System.Collections.Generic;
 using Chinese_Name.debug;
 using HarmonyLib;
 using UnityEngine;
 
 namespace Chinese_Name;
 
-/// <summary>
-/// 战事收场采集：王国的胜、败、和三个逐国回调，加上 WarManager.endWar 的统一收场钩子。
-///
-/// 两路都要挂（D114）：
-///   · 逐国回调（wonWar/lostWar/madePeace）给出「本国 + 这场 war + 本方胜负」，不用自己判赢家；
-///     但它只覆盖收场时仍在 War 的 hashset 里的参战国，离战/被移除的一方拿不到；
-///     endForSides 传 Nobody 时更是一个回调都不发（save22 的建制之役即此）。
-///   · endWar 的 postfix 在收场落定后按逐战事实里的参战国名单逐国补记，漏掉的人由它补上。
-/// 重复计数由账本侧 ReignRecord.warIds 去重，两路都调也只记一次。
-/// </summary>
+/// <summary>逐国退出与整战终结分别确认；嵌套 endWar 延迟至离场确认之后提交。</summary>
 public class KingdomWarPatch : IPatch
 {
+    private static bool _initialized;
+    private sealed class Departure
+    {
+        public War war;
+        public Kingdom kingdom;
+        public int outcome;
+        public bool closed;
+    }
+    [ThreadStatic] private static Stack<Departure> _departures;
+
     public void Initialize()
     {
+        if (_initialized) return;
         Harmony harmony = new Harmony(nameof(KingdomWarPatch));
-
-        harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.wonWar), new Type[] { typeof(War) }),
-            postfix: new HarmonyMethod(GetType(), nameof(after_won)));
-
-        harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.lostWar), new Type[] { typeof(War) }),
-            postfix: new HarmonyMethod(GetType(), nameof(after_lost)));
-
-        harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.madePeace), new Type[] { typeof(War) }),
-            postfix: new HarmonyMethod(GetType(), nameof(after_peace)));
-
+        harmony.Patch(AccessTools.Method(typeof(War), "removeFromWar", new[] { typeof(Kingdom), typeof(bool) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_departure)),
+            finalizer: new HarmonyMethod(GetType(), nameof(finalize_departure)));
         harmony.Patch(AccessTools.Method(typeof(WarManager), nameof(WarManager.endWar),
-                new Type[] { typeof(War), typeof(WarWinner) }),
-            postfix: new HarmonyMethod(GetType(), nameof(after_war_closed)));
-
-        Debug.Log("[CN_Lineage] 战事采集已挂接：wonWar / lostWar / madePeace / endWar");
+                new[] { typeof(War), typeof(WarWinner) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_close)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_close)));
+        harmony.Patch(AccessTools.Method(typeof(War), nameof(War.joinAttackers), new[] { typeof(Kingdom) }),
+            postfix: new HarmonyMethod(GetType(), nameof(after_join)));
+        harmony.Patch(AccessTools.Method(typeof(War), nameof(War.joinDefenders), new[] { typeof(Kingdom) }),
+            postfix: new HarmonyMethod(GetType(), nameof(after_join)));
+        _initialized = true;
+        Debug.Log("[CN_Lineage] 战事采集已挂接：removeFromWar / endWar / joinAttackers / joinDefenders");
     }
 
-    private static void after_won(Kingdom __instance, War pWar)
+    private static void before_departure(War __instance, Kingdom pKingdom, bool pInPeace, out Departure __state)
     {
-        try { LineageLedger.RecordWarOutcome(__instance, pWar, LineageLedger.WAR_WON); }
-        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 记录胜仗失败：" + e); }
+        __state = null;
+        if (!LineageLedger.WorldReady || __instance == null || __instance.data == null
+            || !__instance.isAlive() || __instance.hasEnded() || pKingdom == null || pKingdom.data == null
+            || !IsMember(__instance, pKingdom)) return;
+        __state = new Departure { war = __instance, kingdom = pKingdom,
+            outcome = pInPeace ? LineageLedger.WAR_PEACE : LineageLedger.WAR_LOST };
+        if (_departures == null) _departures = new Stack<Departure>();
+        _departures.Push(__state);
     }
 
-    private static void after_lost(Kingdom __instance, War pWar)
+    private static Exception finalize_departure(Departure __state, Exception __exception)
     {
-        try { LineageLedger.RecordWarOutcome(__instance, pWar, LineageLedger.WAR_LOST); }
-        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 记录败仗失败：" + e); }
+        if (__state == null) return __exception;
+        try
+        {
+            // 其它 Harmony prefix 可取消原方法；只有原参战国确已离开才结算。
+            if (!IsMember(__state.war, __state.kingdom))
+                LineageLedger.RecordWarDeparture(__state.kingdom, __state.war, __state.outcome);
+            if (__state.closed && __state.war.hasEnded()) LineageLedger.RecordWarClosed(__state.war);
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 逐国离战入账失败：" + e.Message); }
+        finally
+        {
+            if (_departures != null && _departures.Count > 0 && ReferenceEquals(_departures.Peek(), __state))
+                _departures.Pop();
+        }
+        return __exception;
     }
 
-    private static void after_peace(Kingdom __instance, War pWar)
+    private static void before_close(War pWar, out bool __state)
     {
-        try { LineageLedger.RecordWarOutcome(__instance, pWar, LineageLedger.WAR_PEACE); }
-        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 记录和议失败：" + e); }
+        __state = LineageLedger.WorldReady && pWar != null && pWar.data != null
+            && pWar.isAlive() && !pWar.hasEnded();
     }
 
-    private static void after_war_closed(War pWar)
+    private static void after_close(War pWar, bool __state)
     {
+        if (!__state || pWar == null || !pWar.hasEnded()) return;
+        if (_departures != null)
+            foreach (Departure departure in _departures)
+                if (ReferenceEquals(departure.war, pWar)) { departure.closed = true; return; }
         try { LineageLedger.RecordWarClosed(pWar); }
-        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 记录战事收场失败：" + e); }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 整战终结入账失败：" + e.Message); }
+    }
+
+    // totalWar.isDefender 对任意非主攻国都为 true；真实成员只认原版维护的 ID 列表。
+    private static bool IsMember(War pWar, Kingdom pKingdom)
+    {
+        if (pWar == null || pWar.data == null || pKingdom == null) return false;
+        long id = pKingdom.getID();
+        return (pWar.data.list_attackers != null && pWar.data.list_attackers.Contains(id))
+            || (pWar.data.list_defenders != null && pWar.data.list_defenders.Contains(id));
+    }
+
+    private static void after_join(War __instance, Kingdom pKingdom)
+    {
+        if (!LineageLedger.WorldReady || __instance == null || __instance.data == null
+            || pKingdom == null || !IsMember(__instance, pKingdom)) return;
+        try { LineageLedger.RecordWarParticipation(pKingdom, __instance); }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 参战入账失败：" + e.Message); }
     }
 }

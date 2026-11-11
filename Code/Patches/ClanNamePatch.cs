@@ -34,26 +34,18 @@ public class ClanNamePatch : IPatch
     if (__instance == null || pFounder == null || pFounder.asset == null) return;
     // 名字是懒生成的，不先落名会取到“无名”，族名与族姓从此不一致
     pFounder.getName();
-    string race_id = pFounder.asset.id;
+    string race_id = __instance.data.original_actor_asset ?? pFounder.asset.id;
     string template_id = $"{race_id}_clan";
-    
-    // 添加回退检测
-    if (CN_NameGeneratorLibrary.Instance.get(template_id) == null)
-    {
-        template_id = "human_clan"; // 回退到人类氏族模板
-    }
-    var generator = CN_NameGeneratorLibrary.Instance.get(template_id);
-    if (generator == null) 
-    {
-        generator = CN_NameGeneratorLibrary.Instance.get("human_clan");
-        if(generator == null) return;
-    }
+    var generator = NameStyleRuntime.GetGenerator(race_id, "clan", template_id, out var context);
+    if (generator == null && context == null) generator = CN_NameGeneratorLibrary.Instance.get("human_clan");
+    if (generator == null) return;
 
         var para = new Dictionary<string, string>();
 
         ParameterGetters.GetClanParameterGetter(generator.parameter_getter)(__instance, pFounder, para);
 
-        __instance.data.name = generator.GenerateName(para);
+        string name = NameStyleRuntime.Generate(generator, para, context);
+        if (!string.IsNullOrEmpty(name)) __instance.data.name = name;
     }
 
 }

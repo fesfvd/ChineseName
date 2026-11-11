@@ -33,7 +33,7 @@ namespace Chinese_Name.lineage
         /// <summary>宗祧命中，合法宗子。</summary>
         Chief = 1,
 
-        /// <summary>无合法男性宗子，由摄理主持（不是宗子）。</summary>
+        /// <summary>无合法宗子（性别按族法），由摄理主持（不是宗子）。</summary>
         Acting = 2,
 
         /// <summary>连摄理都没有，宗位空悬。</summary>
@@ -72,7 +72,8 @@ namespace Chinese_Name.lineage
     public sealed class LordCandidate
     {
         public long Id;
-        public int CityCount;
+        public long CityId;
+        public int Warriors;
         public bool Female;
         public bool Adult;
         public bool Alive;
@@ -99,12 +100,12 @@ namespace Chinese_Name.lineage
     }
 
     /// <summary>
-    /// 一次王位继承的全部输入。SchismRoll 由边界层掷好传入（0..1），
-    /// 内核只比较，保证同一局面可复现。
+    /// 一次王位继承的事实快照；规划与资格均不读取游戏对象。
     /// </summary>
     public sealed class KingdomSuccessionRequest
     {
         public long PreviousId = -1L;
+        public string OutgoingClanSurname = string.Empty;
         public long PrimaryPartnerId = -1L;
         public int PreviousGeneration;
 
@@ -119,14 +120,10 @@ namespace Chinese_Name.lineage
         /// <summary>一生一次即位：历次已即位者，永不再次入选。</summary>
         public IReadOnlyList<long> ReignedIds;
 
-        public int CityCount;
-        public int NonCapitalCitiesWithLeader;
+        public IReadOnlyList<RebellionCity> RebellionCities;
+        public bool RebellionCheckAllowed;
+        public RebellionPlan RebellionPlan;
 
-        /// <summary>0..1；边界层未掷时传 1f，等价于「不命中」。</summary>
-        public float SchismRoll = 1f;
-
-        /// <summary>可覆写的概率；&lt;= 0 时用 LineageRules.SchismChance(CityCount) 分档。</summary>
-        public float SchismChance;
     }
 
     /// <summary>一次继承的结论。KingId <= 0 表示本 tick 不立君（Schism / Pending）。</summary>

@@ -54,36 +54,57 @@ internal static class ChronicleFeed
     };
 
     /// <summary>
-    /// 灾异 asset_id → 文言灾异名。原版这些条目多数没有 text_replacer，special1 是肇事者名字
+    /// 灾异 asset_id → 一句灾异。原版这些条目多数没有 text_replacer，special1 是肇事者名字
     /// （远龙、妖巫之类）而非灾名，直接拼进句里会读成「某某为祸某某」，所以按 id 另给一句。
+    ///
+    /// 两条硬约束（CHRONICLE_VOICE §四 G 组）：
+    /// 1. **换外衣不换本体**。原版那些东西是有本体属性的——会杀人的凶物（寒冰恶魔、炎魔、
+    ///    雪人、南瓜、远地之龙）、有形之怪（畸形怪、血肉、肉瘤）、起于人的邪术（法师、亡灵巫师）、
+    ///    天象（地震、陨石、龙卷、热浪）、疫（疯狂念头）。凶物不许写成天气，天气不许写成凶物，
+    ///    四类互不串门。曾把寒冰恶魔写成「大寒」，等于把会挑人杀的东西降格成气候。
+    /// 2. **成对的素材成对写**：寒冰恶魔与炎魔是同一层级的一对（冰煞／火煞）。
+    ///
+    /// 模板占位：`{地}` 为地名，`{于地}` 为「于＋地名」整段（无地名时连「于」一起消失）。
     /// </summary>
     private static readonly Dictionary<string, string> DisasterNames = new Dictionary<string, string>
     {
-        { "disaster_tornado", "大风拔木" },
-        { "disaster_meteorite", "陨石天降" },
-        { "disaster_hellspawn", "群魔出" },
-        { "disaster_earthquake", "地震" },
-        { "disaster_greg_abominations", "异形出" },
-        { "disaster_ice_ones", "冰族至" },
-        { "disaster_sudden_snowman", "雪人骤现" },
-        { "disaster_garden_surprise", "妖瓜出" },
-        { "disaster_dragon_from_farlands", "远龙至" },
-        { "disaster_bandits", "群盗起" },
-        { "disaster_alien_invasion", "天外来客" },
-        { "disaster_biomass", "妖物蔓生" },
-        { "disaster_tumor", "肉瘤生" },
-        { "disaster_heatwave", "大旱" },
-        { "disaster_evil_mage", "妖巫出" },
-        { "disaster_underground_necromancer", "地下尸巫出" },
-        { "disaster_mad_thoughts", "狂疾行" }
+        { "disaster_tornado", "{地}大风，拔木毁屋" },
+        { "disaster_meteorite", "有星陨{于地}，光烛四野" },
+        { "disaster_hellspawn", "{地}火煞起，焚其庐舍" },
+        { "disaster_earthquake", "{地}地动，屋舍倾颓" },
+        { "disaster_greg_abominations", "{地}出异兽，形貌诡异，伤人" },
+        { "disaster_ice_ones", "{地}冰煞至，人畜冻毙" },
+        { "disaster_sudden_snowman", "{地}雪妖出，近之则僵" },
+        { "disaster_garden_surprise", "{地}瓜田生妖，食人禾稼" },
+        { "disaster_dragon_from_farlands", "{地}孽龙出，焚其城郭" },
+        { "disaster_bandits", "群盗起{于地}，掠乡里" },
+        { "disaster_alien_invasion", "妖星坠{于地}，化为异类焚掠" },
+        { "disaster_biomass", "{地}地生异肉，蔓衍食人" },
+        { "disaster_tumor", "{地}巨瘤破土，近之者病" },
+        { "disaster_heatwave", "{地}亢旱，河渠尽涸" },
+        { "disaster_evil_mage", "妖人作乱{于地}，纵火焚城" },
+        { "disaster_underground_necromancer", "{地}地中出妖人，驱尸为乱" },
+        { "disaster_mad_thoughts", "狂疾流行{于地}，人相攻杀" }
     };
 
-    /// <summary>灾异 asset_id → 文言灾名；未知的兜底「灾异」。</summary>
-    internal static string DisasterName(string pAssetId)
+    /// <summary>
+    /// 灾异成句：模板 + 地名。未收录的 asset_id 兜底「灾异」并打日志——
+    /// 静默兜底是这张表长期补不上的原因，新灾一出就该在日志里看见。
+    /// </summary>
+    internal static string DisasterLine(string pAssetId, string pCity)
     {
-        if (string.IsNullOrEmpty(pAssetId)) return "灾异";
-        string name;
-        return DisasterNames.TryGetValue(pAssetId, out name) ? name : "灾异";
+        string template;
+        if (string.IsNullOrEmpty(pAssetId) || !DisasterNames.TryGetValue(pAssetId, out template))
+        {
+            UnityEngine.Debug.LogWarning("[CN_Chronicle] 未收录的灾异 asset_id：" + pAssetId);
+            template = "灾异";
+        }
+
+        string city = (pCity ?? string.Empty).Trim();
+        // 先换 {于地} 再换 {地}：前者含后者字形，顺序反了会留下半截「于」。
+        return template
+            .Replace("{于地}", city.Length > 0 ? "于" + city : string.Empty)
+            .Replace("{地}", city);
     }
 
     /// <summary>
@@ -111,6 +132,23 @@ internal static class ChronicleFeed
         return false;
     }
 
+    /// <summary>原版播报 → 机器标签。只给谥法统计用，未识别的返回 None。</summary>
+    private static int TagFor(string pAssetId, string pKind)
+    {
+        switch (pAssetId)
+        {
+            case "city_new": return ReignTag.NewCity;
+            case "log_city_revolted": return ReignTag.CityRevolt;
+            case "kingdom_fractured":
+            case "kingdom_shattered": return ReignTag.CivilWar;
+            case "alliance_new": return ReignTag.AllianceCreate;
+            case "alliance_dissolved": return ReignTag.AllianceDestroy;
+            case "diplomacy_war_ended": return ReignTag.StopWar;
+            default:
+                return pKind == ReignEvent.DISASTER ? ReignTag.OtherDisaster : ReignTag.None;
+        }
+    }
+
     /// <summary>
     /// 采一条播报进账本；返回是否真的落了账。
     ///
@@ -131,6 +169,7 @@ internal static class ChronicleFeed
         // 同一条播报的记账年与显示年才一致，读档回放也不会被「今天」改写。
         int year = YearOf(pMessage);
         string asset = pMessage.asset_id ?? string.Empty;
+        int tag = TagFor(asset, kind);
 
         // 只有即位要用账本判「复国 / 旁支入继」，其余播报不需要先取记录。
         ReignRecord record = null;
@@ -150,9 +189,9 @@ internal static class ChronicleFeed
             ReignRecord deceased = ChronicleDeath.Active ? ChronicleDeath.Record : null;
             if (deceased == null) TryDeceasedRecord(pMessage, out deceased);
             if (deceased != null)
-                return ChronicleEvents.Register(deceased, year, kind, text);
+                return ChronicleEvents.Register(deceased, year, kind, text, tag);
 
-            return ChronicleEvents.RegisterForDeceased(kingdom, pMessage.special2, year, kind, text);
+            return ChronicleEvents.RegisterForDeceased(kingdom, pMessage.special2, year, kind, text, tag);
         }
 
         // 国体事件：有活王挂当前王，无王也值得记，退账本最后一任。
@@ -161,8 +200,8 @@ internal static class ChronicleFeed
         {
             ReignRecord current;
             if (LineageLedger.TryGetReigningRecord(kingdom, out current))
-                return ChronicleEvents.Register(current, year, kind, text);
-            return ChronicleEvents.RegisterToLastRecord(kingdom, year, kind, text);
+                return ChronicleEvents.Register(current, year, kind, text, tag);
+            return ChronicleEvents.RegisterToLastRecord(kingdom, year, kind, text, tag);
         }
 
         // 公族新建/更替发生在 setKing 内部，此时新王的记录还没建；先挂起，建好再落。
@@ -170,11 +209,11 @@ internal static class ChronicleFeed
         {
             ReignRecord current;
             if (LineageLedger.TryGetReigningRecord(kingdom, out current))
-                return ChronicleEvents.Register(current, year, kind, text);
-            return ChronicleEvents.QueuePending(kingdom, year, kind, text);
+                return ChronicleEvents.Register(current, year, kind, text, tag);
+            return ChronicleEvents.QueuePending(kingdom, year, kind, text, tag);
         }
 
-        return ChronicleEvents.Register(kingdom, year, kind, text);
+        return ChronicleEvents.Register(kingdom, year, kind, text, tag);
     }
 
     /// <summary>
@@ -233,20 +272,26 @@ internal static class ChronicleFeed
         string asset = pMessage.asset_id ?? string.Empty;
         if (IsDisaster(asset)) return DisasterSentence(asset, pMessage);
 
+        // 同一桩事备几种说法，按 VariantSeed（国 + 人 + 年 + asset）挑一句：
+        // Observe 记账与 Render 显示都走这里，所以同一条播报落账与重渲染得到同一句。
+        int seed = VariantSeed(pMessage, asset);
+
         switch (asset)
         {
             case "king_new":
                 return AccessionSentence(pMessage.special1, pMessage.special2, pRecord);
 
             case "kingdom_royal_clan_new":
-                return ChronicleEvents.LawText(Nation(pMessage.special1) + "立" + Name(pMessage.special2, "新族") + "为公族");
+                return ChronicleEvents.RoyalClanNewText(Nation(pMessage.special1),
+                    Name(pMessage.special2, "新族"), seed);
 
             case "kingdom_royal_clan_changed":
-                return ChronicleEvents.LawText(Nation(pMessage.special1)
-                    + Name(pMessage.special3, "新族") + "代" + Name(pMessage.special2, "旧族") + "为公族");
+                return ChronicleEvents.RoyalClanChangedText(Nation(pMessage.special1),
+                    Name(pMessage.special2, "旧族"), Name(pMessage.special3, "新族"), seed);
 
             case "kingdom_royal_clan_dead":
-                return ChronicleEvents.LawText(Nation(pMessage.special1) + Name(pMessage.special2, "宗室") + "绝嗣");
+                return ChronicleEvents.RoyalClanDeadText(Nation(pMessage.special1),
+                    Name(pMessage.special2, "宗室"), seed);
 
             case "king_dead":
             case "king_killed":
@@ -268,32 +313,33 @@ internal static class ChronicleFeed
                     pMessage.special3, true, VariantSeed(pMessage, asset));
 
             case "diplomacy_war_started":
-                return Nation(pMessage.special1) + "与" + Nation(pMessage.special2) + "构兵。";
+                return ChronicleEvents.WarBeginText(Nation(pMessage.special1), Nation(pMessage.special2), seed);
 
             case "diplomacy_war_ended":
                 // 这条播报只带战争名（s1），没有交战方，故用「某役罢」而不是「与某罢兵」。
-                return Name(pMessage.special1, "战事") + "之役罢。";
+                // 空名由 WarEndText 统一兜底；这里传原文，避免占位词被当成专名括起。
+                return ChronicleEvents.WarEndText(pMessage.special1, seed);
 
             case "total_war_started":
-                return Nation(pMessage.special1) + "尽起国中兵。";
+                return ChronicleEvents.TotalWarNationText(Nation(pMessage.special1), seed);
 
             case "alliance_new":
-                return Name(pMessage.special1, "诸侯") + "结盟。";
+                return ChronicleEvents.AllianceNewText(pMessage.special1, seed);
 
             case "alliance_dissolved":
-                return Name(pMessage.special1, "诸侯") + "之盟散。";
+                return ChronicleEvents.AllianceEndText(pMessage.special1, seed);
 
             case "log_city_revolted":
-                return NationOf(pMessage) + ChronicleEvents.RevoltText(Name(pMessage.special1, "城") + "叛", string.Empty);
+                return NationOf(pMessage) + ChronicleEvents.CityRevoltText(Name(pMessage.special1, "城"), seed);
 
             case "kingdom_fractured":
-                return ChronicleEvents.RevoltText(Nation(pMessage.special1) + "裂", "诸城自立");
+                return ChronicleEvents.FractureText(Nation(pMessage.special1), seed);
 
             case "kingdom_shattered":
-                return ChronicleEvents.RevoltText("王冠碎于" + Nation(pMessage.special1), "诸城分王");
+                return ChronicleEvents.ShatterText(Nation(pMessage.special1), seed);
 
             case "city_new":
-                return NationOf(pMessage) + ChronicleEvents.BuildText(pMessage.special1, 0);
+                return NationOf(pMessage) + ChronicleEvents.BuildText(pMessage.special1, 0, seed);
 
             case "city_destroyed":
                 // 战争胜负另有 war 通道；城毁记的是人事——城破则民散，故归 PEOPLE 而不归 WAR。
@@ -301,10 +347,10 @@ internal static class ChronicleFeed
                     + ChronicleEvents.PeopleText(Name(pMessage.special1, "城") + "陷，民散", 0);
 
             case "kingdom_destroyed":
-                return Nation(pMessage.special1) + "亡。";
+                return ChronicleEvents.KingdomFallText(Nation(pMessage.special1), seed);
 
             case "kingdom_new":
-                return ChronicleEvents.LawText(Nation(pMessage.special1) + "肇建社稷");
+                return ChronicleEvents.KingdomFoundText(Nation(pMessage.special1), seed);
         }
 
         return string.Empty;
@@ -383,13 +429,8 @@ internal static class ChronicleFeed
     /// </summary>
     private static string DisasterSentence(string pAssetId, WorldLogMessage pMessage)
     {
-        string disaster;
-        if (!DisasterNames.TryGetValue(pAssetId, out disaster)) disaster = "灾异";
-
         string city = Name(pMessage.special2, string.Empty);
-        if (city.Length > 0) disaster += "于" + city;
-
-        return ChronicleEvents.DisasterText(disaster, string.Empty);
+        return ChronicleEvents.DisasterText(DisasterLine(pAssetId, city), string.Empty);
     }
 
     /// <summary>
@@ -438,8 +479,13 @@ internal static class ChronicleFeed
     /// </summary>
     private static string Nation(string pName)
     {
-        string name = Name(pName, "其国");
-        return name.EndsWith("国", StringComparison.Ordinal) ? name : name + "国";
+        string name = Name(pName, string.Empty);
+        if (name.Length == 0) return "其国";
+        // 正文只称国号（§四 A4）：国名带「王朝」「帝国」时，硬拼通名会造出
+        // 「魏王朝国国除」「初号魏王朝」这种一句三个通名的句子。剥通名统一走 RealmName，
+        // 不在这里另写一张后缀表。
+        string realm = RealmName.FromName(name);
+        return string.IsNullOrEmpty(realm) ? name : realm;
     }
 
     /// <summary>取播报里的名字：空则用兜底词，避免句子里留出空洞。</summary>

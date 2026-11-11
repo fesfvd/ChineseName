@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>10.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <DefineConstants>$(DefineConstants);NAMING_RUNTIME_SIM</DefineConstants>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\worldbox_Data\Managed</GameManagedDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="..\..\Code\Naming\NameStyleRuntime.cs" Link="Production\NameStyleRuntime.cs" />
+    <Compile Include="..\..\Code\Naming\NameStyleCore.cs" Link="Production\NameStyleCore.cs" />
+    <Compile Include="..\..\Code\CN_NameTemplate.cs" Link="Production\CN_NameTemplate.cs" />
+    <Compile Include="..\..\Code\CN_NameGeneratorAsset.cs" Link="Production\CN_NameGeneratorAsset.cs" />
+    <Compile Include="..\..\Code\WordLibraryManager.cs" Link="Production\WordLibraryManager.cs" />
+    <Compile Include="..\..\Code\WordLibraryAsset.cs" Link="Production\WordLibraryAsset.cs" />
+    <Compile Include="..\..\Code\CN_NameGeneratorLibrary.cs" Link="Production\CN_NameGeneratorLibrary.cs" />
+    <Compile Include="..\..\Code\Exceptions\InvalidKeyCharException.cs" Link="Production\InvalidKeyCharException.cs" />
+    <Compile Include="..\..\Code\Constants\DataS.cs" Link="Production\DataS.cs" />
+    <Reference Include="Newtonsoft.Json"><HintPath>$(GameManagedDir)\Newtonsoft.Json.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+</Project>

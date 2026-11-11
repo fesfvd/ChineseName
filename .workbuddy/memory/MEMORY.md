@@ -7,5 +7,7 @@
 3. `docs/PATRIARCHAL_CONSTITUTION.md`：游戏规则唯一源。
 4. `docs/DECISIONS.md`：取舍与理由（只查，不改规则）。
 5. `docs/CHECKLIST_INGAME.md`：本轮临时验收单；`docs/reference/` 参考资料；`docs/archive/` 历史。
+6. `.claude/skills/`：项目级 skill；换会话/换模型先 `session-handoff`，改代码前看 `concurrent-edit` / `project-verify`。用户说「团队」→ `team-dispatch`（设计/质量/文风/工程/交接/交付小队）。
+7. `.workbuddy/tasks/`：任务卡（意图/路由/影响契约/验证/记录）；`python Tools/scripts/task.py list --status open` 看未完成。
 
 日期日志保留为历史记录；旧日志中的规则与验证数字不代表当前状态。

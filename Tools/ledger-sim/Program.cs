@@ -39,6 +39,7 @@ internal static partial class Program
         all.AddRange(ChronicleVariantCases());
         all.AddRange(BackendRepairCases());
         all.AddRange(AuditSaveCases());
+        all.AddRange(PersistenceCases());
         return all.ToArray();
     }
 

@@ -107,14 +107,15 @@ internal static class ExportRun
         return files;
     }
 
+    /// <summary>
+    /// 原始账本快照：序列化**当前内存账本**写入导出目录，不再复制存档目录的文件——
+    /// 存档文件只反映上次存档那一刻，导出要的是此刻的画面（中途未存档的进度也在）。
+    /// </summary>
     private static int ExportRaw()
     {
-        string folder = LineageLedger.Folder;
-        if (string.IsNullOrEmpty(folder)) return 0;
-
-        string source = Path.Combine(folder, LineageLedger.FILE_NAME);
         string path;
-        return ExportCenter.Copy(ExportCenter.Kind.Raw, source, LineageLedger.FILE_NAME, out path) == null
+        return ExportCenter.Write(ExportCenter.Kind.Raw, LineageLedger.FILE_NAME,
+            LineageLedger.SnapshotJson(), out path) == null
             ? 0
             : 1;
     }

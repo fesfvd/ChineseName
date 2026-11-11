@@ -146,8 +146,8 @@ internal static partial class Program
 
     /// <summary>
     /// 每条播报都整本重写账本会卡帧（长局账本能到 7MB），所以编年落盘有 1.5 秒合并窗口：
-    /// 窗口内的第一条写盘，随后的只标脏；Flush/Save 一并写出，事件不丢。
-    /// 这里用 pending 标志验证窗口本身，再读文件验证「被压住的条目确实写进去了」。
+    /// 窗口内的第一条写诊断快照，随后的只标脏；被压住的条目由下一次 Flush/Save 一并写出，事件不丢。
+    /// 这里用 pending 标志验证窗口本身，再读文件验证「Flush 写诊断快照、正式档只在 Save 时写」。
     /// </summary>
     private static void ChronicleFlushCoalesced(string folder)
     {
@@ -169,7 +169,16 @@ internal static partial class Program
 
         LineageLedger.Flush();
         Check(!LineageLedger.ChronicleFlushPending, "flush clears the pending flag");
-        Check(File.ReadAllText(path).Contains("姑苏台"), "flush writes the held entry");
+        // Fix1：Flush 只写诊断快照；存档槽里的正式账本必须等存档动作（Save）才更新。
+        Check(!File.ReadAllText(path).Contains("姑苏台"), "flush never writes the save slot");
+
+        string diagnostic = LineageLedger.DiagnosticSnapshotPath;
+        Check(!string.IsNullOrEmpty(diagnostic) && File.Exists(diagnostic),
+            "flush writes the diagnostic snapshot");
+        Check(File.ReadAllText(diagnostic).Contains("姑苏台"), "the held entry lands in the diagnostic snapshot");
+
+        LineageLedger.Save(folder);
+        Check(File.ReadAllText(path).Contains("姑苏台"), "Save writes the held entry into the save slot");
     }
 
     private static void ChronicleHasEventYear(string folder)

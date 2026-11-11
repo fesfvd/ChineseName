@@ -95,8 +95,9 @@ internal static partial class Program
         Check(polityCsv.StartsWith("国id,国名,朝次", StringComparison.Ordinal),
             "polity table starts with a stable header");
 
+        // Fix1：原始账本是当前内存的序列化快照，不是存档目录文件的复制。
         Check(File.Exists(Path.Combine(owned, ExportCenter.Kind.Raw, LineageLedger.FILE_NAME)),
-            "raw ledger is copied into the export root");
+            "the live ledger snapshot is written into the export root");
         Check(!File.Exists(Path.Combine(ExportFold(folder), LineageLedger.FILE_NAME + ".bak")),
             "export leaves no stray files behind");
     }

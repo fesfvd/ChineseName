@@ -214,35 +214,6 @@ internal static class ExportCenter
         }
     }
 
-    /// <summary>把已有文件收进导出目录（原始账本用）。返回落地路径。</summary>
-    internal static string Copy(string pKind, string pSource, string pFile, out string pPath)
-    {
-        pPath = null;
-        if (string.IsNullOrEmpty(pSource) || !File.Exists(pSource)) return null;
-
-        bool implicitRun = EnsureRun();
-        try
-        {
-            string dir = Dir(pKind);
-            if (dir == null) return null;
-
-            string path = Path.Combine(dir, pFile);
-            File.Copy(pSource, path, true);
-            Register(pKind, pFile);
-            pPath = path;
-            return path;
-        }
-        catch (Exception e)
-        {
-            ModClass.LogWarning("导出复制失败：" + pKind + "/" + pFile + "：" + e.Message);
-            return null;
-        }
-        finally
-        {
-            if (implicitRun) _run = null;
-        }
-    }
-
     private static void Register(string pKind, string pFile)
     {
         if (_run == null) return;

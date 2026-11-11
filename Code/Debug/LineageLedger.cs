@@ -528,12 +528,21 @@ internal sealed class LedgerFileDto
 ///   3. 国家档案与国家级事件流水（v9）—— 按 kingdomId 保留国名沿革、分裂关系与
 ///      终结事实，独立于继位/法统流水，不随 400 条上限裁剪。
 ///
-/// 落盘：跟存档同目录的 cn_lineage_ledger.json，随 loadWorld / saveWorldToDirectory 走。
+/// 落盘：正式账本 = 存档同目录的 cn_lineage_ledger.json，只在存档成功后（after_save_world）写；
+/// 运行期 Flush 只写 persistentDataPath 下的诊断快照，绝不写存档目录——否则读回更早的存档槽时，
+/// 账本会停在更晚的年份（Fix1，T-20261112-001）。
 /// 不写进王国 data，是因为谱系表是跨王国共用的，塞进某一个王国会重复几百份。
 /// </summary>
 internal static class LineageLedger
 {
     public const string FILE_NAME = "cn_lineage_ledger.json";
+
+    /// <summary>诊断快照的落点：persistentDataPath 下独立目录，与任何存档目录彻底分开。</summary>
+    private const string DIAGNOSTIC_ROOT_NAME = "ChineseName";
+    private const string DIAGNOSTIC_FOLDER_NAME = "diag-ledger";
+
+    /// <summary>诊断快照文件名。Load 不读它，只读存档目录的 <see cref="FILE_NAME"/>。</summary>
+    internal const string DIAGNOSTIC_FILE_NAME = "cn_lineage_ledger.diag.json";
 
     /// <summary>
     /// 落盘格式版本。v12 是结构替换（countries[].dynasties 取代 pastPolities 与七个顶层字段），
@@ -762,26 +771,33 @@ internal static class LineageLedger
         }
     }
 
+    /// <summary>
+    /// 写正式账本。这是 cn_lineage_ledger.json 的**唯一**写入口（由 after_save_world 经
+    /// GenealogyArchive.Save 调）。只有写成功才把 <c>_folder</c> 更新成这个存档槽：
+    /// _folder 表示「当前存档槽在哪」，写盘本身不负责改它。
+    /// </summary>
     public static void Save(string pFolder)
     {
         string folder = NormalizeFolder(pFolder);
         if (string.IsNullOrEmpty(folder)) folder = _folder;
         if (string.IsNullOrEmpty(folder)) return;
 
-        WriteTo(folder);
+        if (WriteTo(folder)) _folder = folder;
     }
 
-    /// <summary>每次交接后立刻落盘，避免崩档丢掉这一局的调试数据。被压住的编年也在这里写出。</summary>
+    /// <summary>
+    /// 每次交接/编年窗口后立即落盘。**只写诊断快照**（persistentDataPath 下独立目录），
+    /// 不碰存档目录：存档槽里的 cn_lineage_ledger.json 只由存档动作写。被压住的编年也写进快照。
+    /// </summary>
     public static void Flush()
     {
         _chroniclePending = false;
         _lastChronicleFlush = Environment.TickCount;
-        if (string.IsNullOrEmpty(_folder)) return;
-        WriteTo(_folder);
+        WriteDiagnostic();
     }
 
     /// <summary>
-    /// 编年层挂上事件后请求立即落盘。账本生命周期由本文件独占（守门脚本只放行本文件与
+    /// 编年层挂上事件后请求立即写诊断快照。账本生命周期由本文件独占（守门脚本只放行本文件与
     /// GenealogyArchive 调 Reset/Load/Save/Flush），所以外部一律走这个入口，不直接调 Flush。
     /// </summary>
     internal static void FlushChronicle()
@@ -806,77 +822,133 @@ internal static class LineageLedger
         _chroniclePending = false;
     }
 
-    private static void WriteTo(string pFolder)
+    /// <summary>当前内存账本的 JSON 文本：导出快照用。只序列化，不落盘、不改 _folder。</summary>
+    internal static string SnapshotJson()
+    {
+        return JsonConvert.SerializeObject(BuildFileDto(), Formatting.None);
+    }
+
+    /// <summary>诊断快照文件路径：persistentDataPath 下的独立目录，与任何存档目录无关。</summary>
+    internal static string DiagnosticSnapshotPath
+    {
+        get
+        {
+            try
+            {
+                return Path.Combine(Application.persistentDataPath, DIAGNOSTIC_ROOT_NAME,
+                    DIAGNOSTIC_FOLDER_NAME, DIAGNOSTIC_FILE_NAME);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 只写诊断快照：中途 Flush 绝不碰存档目录。失败只记日志——诊断写不进去不能挡住游戏进程，
+    /// 更不能因此回退去写存档目录。
+    /// </summary>
+    private static void WriteDiagnostic()
+    {
+        string path = DiagnosticSnapshotPath;
+        if (string.IsNullOrEmpty(path)) return;
+
+        try
+        {
+            string folder = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder)) Directory.CreateDirectory(folder);
+            WriteJsonFile(path, BuildFileDto());
+        }
+        catch (Exception e)
+        {
+            ModClass.LogWarning("传承账本诊断快照写入失败：" + e.Message);
+        }
+    }
+
+    /// <summary>当前内存账本的落盘结构（DTO / FILE_VERSION 不变，正式账本与诊断快照共用）。</summary>
+    private static LedgerFileDto BuildFileDto()
+    {
+        LedgerFileDto data = new LedgerFileDto { nextReignId = _nextReignId };
+
+        foreach (KinNode node in _graph.All())
+        {
+            data.nodes[node.id] = new KinNodeDto
+            {
+                id = node.id,
+                father = node.father,
+                mother = node.mother,
+                parent1 = node.parent1,
+                parent2 = node.parent2,
+                partner = node.partner,
+                lastPartner = node.lastPartner,
+                birthEvidenceVersion = node.birthEvidenceVersion,
+                fatherPrimaryPartnerAtBirth = node.fatherPrimaryPartnerAtBirth,
+                motherPrimaryPartnerAtBirth = node.motherPrimaryPartnerAtBirth,
+                fatherBirthOrder = node.fatherBirthOrder,
+                motherBirthOrder = node.motherBirthOrder,
+                female = node.female,
+                birth = node.birth,
+                generation = node.generation,
+                name = node.name,
+                alive = node.alive,
+                deathYear = node.deathYear
+            };
+        }
+
+        foreach (KeyValuePair<long, LineageContext> pair in _contexts)
+        {
+            LineageContext context = pair.Value;
+            data.contexts[context.ActorId] = new LineageContextDto
+            {
+                actorId = context.ActorId,
+                gender = (int)context.Gender,
+                descent = (int)context.Descent,
+                clanLine = (int)context.ClanLine,
+                lineParentId = context.LineParentId,
+                evidenceVersion = context.EvidenceVersion
+            };
+        }
+
+        data.kingdoms.AddRange(_kingdoms.Values);
+        data.clanEvents.AddRange(_clanEvents);
+        data.countries.AddRange(_countries.Values);
+        data.countryEvents.AddRange(_countryEvents);
+        data.wars.AddRange(_wars);
+
+        return data;
+    }
+
+    /// <summary>写正式账本。成功返回 true；_folder 由 Save 在成功后设置，写盘本身不改它。</summary>
+    private static bool WriteTo(string pFolder)
     {
         try
         {
             if (!Directory.Exists(pFolder)) Directory.CreateDirectory(pFolder);
-
-            LedgerFileDto data = new LedgerFileDto { nextReignId = _nextReignId };
-
-            foreach (KinNode node in _graph.All())
-            {
-                data.nodes[node.id] = new KinNodeDto
-                {
-                    id = node.id,
-                    father = node.father,
-                    mother = node.mother,
-                    parent1 = node.parent1,
-                    parent2 = node.parent2,
-                    partner = node.partner,
-                    lastPartner = node.lastPartner,
-                    birthEvidenceVersion = node.birthEvidenceVersion,
-                    fatherPrimaryPartnerAtBirth = node.fatherPrimaryPartnerAtBirth,
-                    motherPrimaryPartnerAtBirth = node.motherPrimaryPartnerAtBirth,
-                    fatherBirthOrder = node.fatherBirthOrder,
-                    motherBirthOrder = node.motherBirthOrder,
-                    female = node.female,
-                    birth = node.birth,
-                    generation = node.generation,
-                    name = node.name,
-                    alive = node.alive,
-                    deathYear = node.deathYear
-                };
-            }
-
-            foreach (KeyValuePair<long, LineageContext> pair in _contexts)
-            {
-                LineageContext context = pair.Value;
-                data.contexts[context.ActorId] = new LineageContextDto
-                {
-                    actorId = context.ActorId,
-                    gender = (int)context.Gender,
-                    descent = (int)context.Descent,
-                    clanLine = (int)context.ClanLine,
-                    lineParentId = context.LineParentId,
-                    evidenceVersion = context.EvidenceVersion
-                };
-            }
-
-            data.kingdoms.AddRange(_kingdoms.Values);
-            data.clanEvents.AddRange(_clanEvents);
-            data.countries.AddRange(_countries.Values);
-            data.countryEvents.AddRange(_countryEvents);
-            data.wars.AddRange(_wars);
-
-            string path = Path.Combine(pFolder, FILE_NAME);
-            string temp = path + ".tmp";
-            // 账本长局可到数 MB，缩进只是给人看的；机器读档不需要，改成紧凑格式能省一大截。
-            File.WriteAllText(temp, JsonConvert.SerializeObject(data, Formatting.None));
-
-            // 同卷改名本身是原子的：先删旧档，再把临时档改名到正名。不用 File.Replace ——
-            // ReplaceFileW 在只读父目录/受限环境会抛 UnauthorizedAccessException；也不用
-            // File.Move(src, dst, overwrite) —— NML 运行时按游戏程序集的 .NET Standard 面编译，
-            // 没有这个重载（CS1501）。旧档先删、崩溃窗口里是「无档」而非「半截档」。
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(temp, path);
-
-            _folder = pFolder;
+            WriteJsonFile(Path.Combine(pFolder, FILE_NAME), BuildFileDto());
+            return true;
         }
         catch (Exception e)
         {
             ModClass.LogWarning("传承账本写入失败：" + e.Message);
+            return false;
         }
+    }
+
+    /// <summary>
+    /// 原子写一个 JSON 文件：先写 .tmp，再删旧档、改名到正名。同卷改名本身是原子的。不用
+    /// File.Replace —— ReplaceFileW 在只读父目录/受限环境会抛 UnauthorizedAccessException；
+    /// 也不用 File.Move(src, dst, overwrite) —— NML 运行时按游戏程序集的 .NET Standard 面编译，
+    /// 没有这个重载（CS1501）。旧档先删、崩溃窗口里是「无档」而非「半截档」。
+    /// </summary>
+    private static void WriteJsonFile(string pPath, LedgerFileDto pData)
+    {
+        string temp = pPath + ".tmp";
+        // 账本长局可到数 MB，缩进只是给人看的；机器读档不需要，改成紧凑格式能省一大截。
+        File.WriteAllText(temp, JsonConvert.SerializeObject(pData, Formatting.None));
+
+        if (File.Exists(pPath)) File.Delete(pPath);
+        File.Move(temp, pPath);
     }
 
     private static string NormalizeFolder(string pFolder)

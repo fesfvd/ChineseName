@@ -69,9 +69,9 @@ if ($WithChecks) {
 # 文件：必须存在的在 $requiredFiles 里校验；可选的存在才收。
 # 目录：整个拷入，但拷完后全树扫 bin/obj 与可疑文件，见尾部验收。
 $copyFiles = @('mod.json', 'icon.png', 'default_config.json', 'LICENSE')
-$copyDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries', 'naming', 'AssetBundles')
+$copyDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries', 'naming', 'AssetBundles', '介绍')
 $requiredFiles = @('mod.json', 'icon.png', 'naming/style_catalog.json')
-$requiredDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries')
+$requiredDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries', '介绍')
 
 if (Test-Path -LiteralPath $ReleaseDir) {
     throw "输出目录已存在（换时间戳或手动清理）：$ReleaseDir"

@@ -10,7 +10,7 @@ namespace Chinese_Name;
 
 /// <summary>
 /// 「世界全史」入口注入点（D142）：原版历史窗（<c>world_history</c>）显示后，
-/// 在窗框下缘居中挂一枚按钮，点开自建宽窗 <see cref="WorldChronicleWindow"/>。
+/// 在窗标题「历史」二字上方挂一枚按钮，点开自建宽窗 <see cref="WorldChronicleWindow"/>。
 ///
 /// 两个注入点，缺一不可（2026-11-11 实机回归：只挂 clickShow 时按钮没出现）：
 /// 1. <c>ScrollWindow.clickShow</c>：与往昔之国页签同一条时序，窗口显示时进来；
@@ -34,6 +34,7 @@ public class WorldChronicleEntryPatch : IPatch
 
     private static bool _logged_click_show;
     private static bool _logged_enable;
+    private static bool _logged_place;
 
     public void Initialize()
     {
@@ -138,9 +139,10 @@ public class WorldChronicleEntryPatch : IPatch
     }
 
     /// <summary>
-    /// 摆在窗框下缘正中、贴框外侧（不压内容）：按钮上沿距框底 <see cref="EntryGap"/>，
-    /// 水平居中。位置由窗框（<c>_bg_rect</c>）的世界角点反算到窗根局部坐标，
-    /// 不假设窗框 pivot / 锚点，窗口尺寸或位置变化后重摆也准。
+    /// 摆在窗标题「历史」二字上方：按钮底边距标题顶边 <see cref="EntryGap"/>，水平居中。
+    /// 位置由标题（<c>ScrollWindow.titleText</c>）的世界角点反算到窗根局部坐标，
+    /// 不假设窗框 pivot / 锚点，窗口拖动、尺寸变化后重摆也准。
+    /// 取不到标题文本时退回窗框上沿（按钮收在框内），下一次显示仍会重试标题。
     /// </summary>
     private static void Place(ScrollWindow pWindow, Button pButton, RectTransform pFrame)
     {
@@ -150,27 +152,54 @@ public class WorldChronicleEntryPatch : IPatch
         if (rect == null || root == null) return;
 
         rect.sizeDelta = new Vector2(EntryWidth, EntryHeight);
-        rect.pivot = new Vector2(0.5f, 1f);
+        // 用底边 pivot：anchoredPosition 直接就是按钮底边的位置，贴标题上用不着再算一半高度。
+        rect.pivot = new Vector2(0.5f, 0f);
         rect.anchorMin = new Vector2(0.5f, 0.5f);
         rect.anchorMax = new Vector2(0.5f, 0.5f);
 
-        if (pFrame.rect.height > 1f && root.rect.height > 1f)
+        RectTransform anchor = TitleRect(pWindow);
+        float lift = EntryGap; // 标题在，按钮落在标题上方
+        if (anchor == null || anchor.rect.height <= 1f)
         {
-            // 窗框下缘中点：局部 (center.x, yMin) → 世界 → 窗根局部（相对 pivot）。
-            Vector3 bottom_center = pFrame.TransformPoint(
-                new Vector3(pFrame.rect.center.x, pFrame.rect.yMin, 0f));
-            Vector3 local = root.InverseTransformPoint(bottom_center);
-            Vector2 anchor_center = new Vector2(root.rect.center.x, root.rect.center.y);
-            rect.anchoredPosition = new Vector2(
-                local.x - anchor_center.x,
-                local.y - EntryGap - anchor_center.y);
+            if (pFrame == null || pFrame.rect.height <= 1f)
+            {
+                // 窗口还没排版（极少）：退回窗根底部居中，下一次显示会重摆。
+                rect.anchoredPosition = Vector2.zero;
+                rect.SetAsLastSibling();
+                return;
+            }
+
+            anchor = pFrame;
+            lift = -EntryGap; // 没有标题时收在窗框上沿以内
+            if (!_logged_place)
+            {
+                _logged_place = true;
+                Debug.Log("[CN_Lineage] 世界全史入口定位：取不到标题文本，改按窗框上沿");
+            }
         }
-        else
+        else if (!_logged_place)
         {
-            // 窗口还没排版（极少）：退回窗根底部居中，下一次显示会重摆。
-            rect.anchoredPosition = new Vector2(0f, 0f);
+            _logged_place = true;
+            Debug.Log("[CN_Lineage] 世界全史入口定位：按标题上沿（" + pWindow.titleText.name + "）");
         }
 
+        // 目标点：标题/窗框顶边中点。pivot 在按钮底边，底边落在该点 + lift 处。
+        Vector3 top_center = anchor.TransformPoint(
+            new Vector3(anchor.rect.center.x, anchor.rect.yMax, 0f));
+        Vector3 local = root.InverseTransformPoint(top_center);
+        Vector2 root_center = root.rect.center;
+        rect.anchoredPosition = new Vector2(
+            local.x - root_center.x,
+            local.y + lift - root_center.y);
+
         rect.SetAsLastSibling();
+    }
+
+    /// <summary>窗标题的 RectTransform；原版 <c>titleText</c> 为空时返回 null。</summary>
+    private static RectTransform TitleRect(ScrollWindow pWindow)
+    {
+        Text title = pWindow.titleText;
+        if (title == null) return null;
+        return title.transform as RectTransform;
     }
 }

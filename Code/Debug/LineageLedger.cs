@@ -547,8 +547,14 @@ internal static class LineageLedger
     /// <summary>每个王国最多保留多少条继位记录，防止长局把存档目录撑爆。</summary>
     private const int MAX_RECORDS = 400;
 
-    /// <summary>法统事件与宗族事件的保留上限。</summary>
-    private const int MAX_LEDGER_EVENTS = 400;
+    /// <summary>
+    /// 每个王国的法统事件（即位、改朝、绝嗣、裂国等）保留上限。
+    /// 2026-11-11 由 400 提到 2000（D143）：实测本机最长档每国也只有 32 条、单条约 180 字符，
+    /// 放宽后最坏约 360 KB/国，换国史法统流水与即位名单在长局中不被过早裁剪。
+    /// </summary>
+    internal const int MAX_LEDGER_EVENTS = 2000;
+
+    /// <summary>宗族事件（不挂王国、世界共用）的保留上限。</summary>
     private const int MAX_CLAN_EVENTS = 800;
 
     /// <summary>加冕时向上拍几代祖先。5 代够判到「五服」（同高祖的族兄弟）。</summary>

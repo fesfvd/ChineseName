@@ -20,7 +20,9 @@ internal static partial class Program
         yield return ("世界全史：裂国只写子国一条，同年子国 Founded 不重复", WorldChronicleSplitOnce);
         yield return ("世界全史：国除才写亡国并带末王，改朝之亡不进", WorldChronicleEndedOnlyWhenRemoved);
         yield return ("世界全史：大战开战/收场与胜负伤亡", WorldChronicleWars);
+        yield return ("世界全史：亡国写灭国者，缺失城事件退回旧句", WorldChronicleEndedNamesDestroyer);
         yield return ("世界全史：战争起年失载不补假年份", WorldChronicleWarStartUnknownSkipped);
+        yield return ("世界全史：改朝写无嗣异姓承统，国号未变不写改号", WorldChronicleDynastyRealmUnchanged);
         yield return ("世界全史：同年按立国→分裂→改朝→开战→收场→亡国排", WorldChronicleSameYearRankOrder);
         yield return ("世界全史：分节标题用汉字纪年，正文可导出", WorldChronicleYearTitleAndPlainText);
     }
@@ -131,9 +133,9 @@ internal static partial class Program
 
         string text = book.PlainText();
         Check(text.Contains("商伐周，役曰「牧野之战」。"), "war start carries the war title");
-        Check(text.Contains("「牧野之战」罢，商克之。两国死者30人。"), "attacker win with casualties");
-        Check(text.Contains("「守土之战」罢，周却敌。"), "defender win");
-        Check(text.Contains("「弭兵之役」罢，罢兵。"), "peace ending");
+        Check(text.Contains("「牧野之战」罢，商胜，周败。两国死者30人。"), "attacker win with casualties");
+        Check(text.Contains("「守土之战」罢，周胜，商败。"), "defender win");
+        Check(text.Contains("「弭兵之役」罢，两国罢兵。"), "peace ending");
 
         // 开战年 100/110/120、收场年 105/111/121 各归各节，不给收场补开战年。
         WorldChronicleSection startYear = FindWorldChronicleSection(book, 100);
@@ -141,6 +143,46 @@ internal static partial class Program
         Check(startYear != null && endYear != null, "war start and end land in their own years");
         Equal(WorldChronicle.RankWarStart, startYear.entries[0].rank, "start line rank at year 100");
         Equal(WorldChronicle.RankWarEnd, endYear.entries[0].rank, "end line rank at year 105");
+    }
+
+    private static void WorldChronicleEndedNamesDestroyer(string folder)
+    {
+        Date.CurrentYear = 10;
+        LineageLedger.RecordCountryFounded(701L, "宋国", 10, "");
+        LineageLedger.RecordCountryFounded(702L, "吴国", 10, "");
+
+        Date.CurrentYear = 19;
+        // 亡国前最后一次失城的受主就是灭国者：账本 Ended 事件本身不带对方（relatedKingdomId 恒 -1）。
+        LineageLedger.RecordCountryCityTransfer(9701L, "边城", 701L, "宋国", 702L, "吴国", 19, "");
+
+        Date.CurrentYear = 20;
+        LineageLedger.RecordCountryEnded(701L, "宋国", 20, 7L, "宋炎", 0, 0, true, "国除");
+
+        WorldChronicleBook book = WorldChronicle.Build();
+        Check(book.PlainText().Contains("宋国为吴国所灭，末王宋炎。"),
+            "removed country names the kingdom that took its last city");
+
+        // 没有失城记录的亡国（旧档、城被野国收走）仍要成句，不能写成「为所灭」。
+        Date.CurrentYear = 30;
+        LineageLedger.RecordCountryFounded(703L, "陈国", 30, "");
+        Date.CurrentYear = 31;
+        LineageLedger.RecordCountryEnded(703L, "陈国", 31, 8L, "陈胜", 0, 0, true, "国除");
+
+        string text = WorldChronicle.Build().PlainText();
+        Check(text.Contains("陈国亡，末王陈胜。"), "no city loss falls back to the plain death sentence");
+        Check(!text.Contains("为所灭"), "empty destroyer never prints an empty object");
+    }
+
+    private static void WorldChronicleDynastyRealmUnchanged(string folder)
+    {
+        Date.CurrentYear = 40;
+        LineageLedger.RecordCountryFounded(704L, "甲国", 40, "");
+        // 改国名但剥出来的国号仍是「甲」：只写改朝换代，不写同义反复的「改国号为「甲」」。
+        LineageLedger.RecordCountryDynastyChanged(704L, "甲", "甲国", "甲帝国", 60, "");
+
+        string text = WorldChronicle.Build().PlainText();
+        Check(text.Contains("甲国无嗣可继，异姓承统，改朝换代。"), "same realm keeps the generic tail");
+        Check(!text.Contains("改国号为「甲」"), "same realm does not print a tautological rename");
     }
 
     private static void WorldChronicleWarStartUnknownSkipped(string folder)
@@ -203,7 +245,7 @@ internal static partial class Program
         {
             Equal(expected[i], section.entries[i].rank, "rank order at position " + i);
         }
-        Check(book.PlainText().Contains("旧国改国号为「新」。"), "dynasty change uses the new realm in quotes");
+        Check(book.PlainText().Contains("旧国无嗣可继，异姓承统，改国号为「新」。"), "dynasty change says no heir, then new realm in quotes");
     }
 
     private static void WorldChronicleYearTitleAndPlainText(string folder)

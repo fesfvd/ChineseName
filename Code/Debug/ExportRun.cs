@@ -30,6 +30,9 @@ internal static class ExportRun
         {
             files += Write(ExportCenter.Kind.Overview,
                 ExportCenter.FileName("世界总览", year, "txt"), ExportTables.Overview(year));
+            // 世界全史用与窗内同一本书（D142）：空书写占位句，玩家能看出「确实没有大事」而不是文件缺失。
+            files += Write(ExportCenter.Kind.World,
+                ExportCenter.FileName("世界全史", year, "txt"), WorldChronicleText());
             files += ExportCountries(year);
             files += Write(ExportCenter.Kind.Tables,
                 ExportCenter.FileName("政体表", year, "csv"), ExportTables.PolitiesCsv());
@@ -114,6 +117,13 @@ internal static class ExportRun
         return ExportCenter.Copy(ExportCenter.Kind.Raw, source, LineageLedger.FILE_NAME, out path) == null
             ? 0
             : 1;
+    }
+
+    /// <summary>世界全史正文：只读账本，与 <see cref="WorldChronicle.Build"/> 同一本书。</summary>
+    private static string WorldChronicleText()
+    {
+        WorldChronicleBook book = WorldChronicle.Build();
+        return book.IsEmpty ? WorldChronicle.EmptyNotice : book.PlainText();
     }
 
     private static int Write(string pKind, string pFile, string pText)

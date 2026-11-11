@@ -248,7 +248,15 @@ internal static class WorldChronicle
 
         string renamed = Trim(pEvent.newName);
         string realm = RealmName.Derive(renamed.Length == 0 ? subject : renamed);
-        return subject + "改国号为" + ChronicleText.Quoted(realm) + "。";
+        string oldRealm = RealmName.Derive(subject);
+
+        // 改朝不是君主主动改号：内核只在血亲档全空（无嗣可继）时才走城主/贤者代立，
+        // 所以必须把「无嗣」写在前面，否则读成一次正常交接（2026-11-11 实机反馈）。
+        // 国号没变（新旧名剥出同一个号）时不写「改国号为」，免得出现「改国号为「元」」。
+        string tail = realm == oldRealm
+            ? "改朝换代。"
+            : "改国号为" + ChronicleText.Quoted(realm) + "。";
+        return subject + "无嗣可继，异姓承统，" + tail;
     }
 
     private static string EndedText(CountryEvent pEvent, CountryRecord pRecord)
@@ -257,7 +265,42 @@ internal static class WorldChronicle
         if (name.Length == 0) return string.Empty;
 
         string king = Trim(pRecord.lastKingName);
+        string destroyer = DestroyerOf(pEvent);
+        // 亡国要写「谁灭谁」：国除事件本身不带对方，只能反查最后一次失城（见 DestroyerOf）。
+        if (destroyer.Length > 0)
+        {
+            return name + "为" + destroyer + "所灭"
+                   + (king.Length == 0 ? "。" : "，末王" + king + "。");
+        }
         return name + "亡" + (king.Length == 0 ? "。" : "，末王" + king + "。");
+    }
+
+    /// <summary>
+    /// 灭国者：<see cref="LineageLedger.RecordCountryEnded"/> 由 KingdomEndPatch 在城已尽失时调用，
+    /// 事件里只有本国终局（relatedKingdomId 恒 -1），所以反查该国最后一条失城（CityLost）——
+    /// 亡国瞬间最后一次失城的受主即灭国者。旧档缺城事件、或城被野国/无主收走（不记账）时返回空。
+    /// </summary>
+    private static string DestroyerOf(CountryEvent pEvent)
+    {
+        IReadOnlyList<CountryEvent> items = LineageLedger.CountryEvents(pEvent.kingdomId);
+        long bestId = -1L;
+        string bestName = string.Empty;
+        int bestYear = int.MinValue;
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            CountryEvent item = items[i];
+            if (item == null || item.kind != CountryEventKind.CityLost) continue;
+            if (item.relatedKingdomId < 0L || item.relatedKingdomId == pEvent.kingdomId) continue;
+            if (item.year <= 0 || item.year > pEvent.year || item.year < bestYear) continue;
+
+            bestYear = item.year;
+            bestId = item.relatedKingdomId;
+            bestName = Trim(item.relatedKingdomName);
+        }
+
+        if (bestName.Length == 0) bestName = RecordName(bestId);
+        return bestName;
     }
 
     private static string WarStartText(WarRecord pWar)
@@ -277,20 +320,21 @@ internal static class WorldChronicle
         string title = WarTitle(pWar);
         string subject = title.Length == 0 ? attacker + "伐" + defender : title;
 
+        // 胜负直写「胜/败」：旧稿一律用「克之/却敌」，读不出谁输了（2026-11-11 实机反馈）。
         string outcome;
         switch (pWar.winner)
         {
             case LineageLedger.WAR_WINNER_ATTACKERS:
-                outcome = attacker + "克之";
+                outcome = attacker + "胜，" + defender + "败";
                 break;
             case LineageLedger.WAR_WINNER_DEFENDERS:
-                outcome = defender + "却敌";
+                outcome = defender + "胜，" + attacker + "败";
                 break;
             case LineageLedger.WAR_WINNER_PEACE:
-                outcome = "罢兵";
+                outcome = "两国罢兵";
                 break;
             default:
-                outcome = "未分胜负";
+                outcome = "胜负未分";
                 break;
         }
 

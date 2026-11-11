@@ -43,10 +43,11 @@ internal static class ExportCenter
         internal const string Lineage = "04-传承核查";
         internal const string Tables = "05-数据表";
         internal const string Raw = "06-原始账本";
+        internal const string World = "07-世界全史";
 
         internal static readonly string[] All =
         {
-            Overview, History, Chronicle, Lineage, Tables, Raw
+            Overview, History, Chronicle, Lineage, Tables, Raw, World
         };
     }
 

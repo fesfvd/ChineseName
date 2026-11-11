@@ -2,11 +2,12 @@
 
 > 由 `Tools/scripts/task.py index` 生成，不要手改。任务卡是开发记录，不是规则源。
 
-更新于 2026-11-11 22:30
+更新于 2026-11-11 23:29
 
 | ID | 日期 | 类型 | 标题 | 状态 | 小队 | 提交 |
 |---|---|---|---|---|---|---|
-| T-20261111-010 | 2026-11-11 | ui | 世界全史窗口与导出落点改造 | captured | 设计小队：ui-design（主判）/ project-verify（证明） | - |
+| T-20261111-011 | 2026-11-11 | ledger | 提高法统事件保留上限至 2000 | verified | 工程小队：ledger-change / project-verify | - |
+| T-20261111-010 | 2026-11-11 | ui | 世界全史窗口与导出落点改造 | done | 设计小队：ui-design（主判）/ project-verify（证明） | - |
 | T-20261111-009 | 2026-11-11 | rule | 史书符号隔断、女性改朝太祖禁令与群雄逐鹿可观测性 | verified | 工程小队：rule-change / code-elegance-review（守卫）/ project-verify（证明） | - |
 | T-20261111-008 | 2026-11-11 | rule | 君主死亡叙述改为六体 | verified | rule-change | - |
 | T-20261111-007 | 2026-11-11 | rule | 国名后缀补全与国王失载死因改写 | verified | 工程小队 | - |

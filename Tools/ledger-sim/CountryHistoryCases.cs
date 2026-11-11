@@ -29,7 +29,7 @@ internal static partial class Program
         yield return ("D103：裂国母子双侧成对，子国 Founded 与建国回调同键", CountrySplitRelations);
         yield return ("D103：城池转属双侧记录，重复投递与无主城不误记", CountryCityTransfers);
         yield return ("D103：国家终结快照冻结且幂等，亡国后可按 id 读取", CountryEndedSnapshot);
-        yield return ("D103：400 条继位流水裁剪不触国家档案与关系", CountryTrimKeepsHistory);
+        yield return ("D103：流水裁剪不触国家档案与关系（法统事件上限 2000）", CountryTrimKeepsHistory);
         yield return ("D103：换世界期间写入被拒，Reset 清空国家档案", CountryWorldChangeGuard);
         yield return ("D103：被动观测不伪造建国与改名", CountryObservationIsNotHistory);
         yield return ("D103：国家档案与事件按 kingdomId 只读过滤", CountryReadFiltering);
@@ -588,15 +588,20 @@ internal static partial class Program
 
     private static void CountryTrimKeepsHistory(string folder)
     {
+        // 继位记录上限仍是 400；法统事件上限随常量（D143：2000），两边各多写一条触发裁剪。
         StringBuilder records = new StringBuilder();
-        StringBuilder ledgerEvents = new StringBuilder();
         for (int i = 1; i <= 401; i++)
         {
             if (i > 1) records.Append(',');
             records.Append("{\"seq\":").Append(i).Append(",\"year\":").Append(i)
                 .Append(",\"toId\":").Append(7000 + i).Append(",\"toName\":\"王").Append(i)
                 .Append("\",\"events\":[]}");
+        }
 
+        StringBuilder ledgerEvents = new StringBuilder();
+        int eventFixture = LineageLedger.MAX_LEDGER_EVENTS + 1;
+        for (int i = 1; i <= eventFixture; i++)
+        {
             if (i > 1) ledgerEvents.Append(',');
             ledgerEvents.Append("{\"seq\":").Append(i).Append(",\"year\":").Append(i)
                 .Append(",\"kind\":\"LawfulAccession\",\"kingdomId\":700,\"fromId\":-1," +
@@ -618,7 +623,7 @@ internal static partial class Program
 
         Check(LineageLedger.TryGet(700, out KingdomLedger ledger), "long kingdom loads");
         Equal(401, ledger.records.Count, "fixture starts above the reign cap");
-        Equal(401, ledger.ledgerEvents.Count, "fixture starts above the lawful-event cap");
+        Equal(eventFixture, ledger.ledgerEvents.Count, "fixture starts above the lawful-event cap");
         Equal(1, LineageLedger.Countries().Count, "country record loaded");
         Equal(1, LineageLedger.CountryEvents(700).Count, "country event loaded");
 
@@ -629,7 +634,7 @@ internal static partial class Program
 
         Check(LineageLedger.TryGet(700, out ledger), "kingdom remains after trim");
         Equal(400, ledger.records.Count, "reign records are trimmed to the cap");
-        Equal(400, ledger.ledgerEvents.Count, "lawful events are trimmed to the cap");
+        Equal(LineageLedger.MAX_LEDGER_EVENTS, ledger.ledgerEvents.Count, "lawful events are trimmed to the cap");
         Equal(1, LineageLedger.Countries().Count, "trimming does not drop country records");
         Equal(1, LineageLedger.CountryEvents(700).Count, "trimming does not drop country events");
         Check(LineageLedger.TryGetCountry(700, out CountryRecord record), "country still readable");

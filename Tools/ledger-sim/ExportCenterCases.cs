@@ -72,6 +72,13 @@ internal static partial class Program
         Check(overviewBody.Contains("存续之国") && overviewBody.Contains("陈"),
             "overview lists living countries");
 
+        // 世界全史（D142）：独立分类、独立文件，正文与全史窗同源。
+        string worldChronicle = Path.Combine(owned, ExportCenter.Kind.World,
+            ExportCenter.FileName("世界全史", 300, "txt"));
+        Check(File.Exists(worldChronicle), "world chronicle is written under its own category");
+        string worldBody = File.ReadAllText(worldChronicle).TrimStart('\uFEFF');
+        Check(worldBody.Contains("卫立国。"), "world chronicle carries founding lines");
+
         // 国史：陈两朝两件（带朝次）+ 卫一件。
         string[] histories = Directory.GetFiles(Path.Combine(owned, ExportCenter.Kind.History));
         Equal(3, histories.Length, "one history file per polity");

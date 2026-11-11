@@ -2012,7 +2012,7 @@ if (proof.UpDepth != 1) return 0;
 **决定来源**：用户反馈——「模组运行后大部分数据都应该可以导出；现在有必要管理导出文件的输出路径与格式；按分发包那样分类、整理好的输出」。
 
 **决定**：
-- 统一根目录 `<存档目录>/中文名导出/`（没存过档时退到游戏根目录）。所有导出件按编号分类落子目录，不再往存档目录扔裸文件：`01-世界总览`、`02-国史`、`03-本纪`、`04-传承核查`、`05-数据表`、`06-原始账本`。**2026-11-11 修订**：根目录与入口已改（模组目录下按存档号与时间戳分包、入口移到世界全史窗），见 D142；本条的格式分工、命名规则、索引/清单与内容覆盖仍然有效。
+- 统一根目录 `<存档目录>/中文名导出/`（没存过档时退到游戏根目录）。所有导出件按编号分类落子目录，不再往存档目录扔裸文件：`01-世界总览`、`02-国史`、`03-本纪`、`04-传承核查`、`05-数据表`、`06-原始账本`、`07-世界全史`（末类 2026-11-11 增，见 D142）。**2026-11-11 修订**：根目录与入口已改（模组目录下按存档号与时间戳分包、入口移到世界全史窗），见 D142；本条的格式分工、命名规则、索引/清单与内容覆盖仍然有效。
 - 格式按用途定死，不做成选项：文档 txt（UTF-8 带 BOM，记事本可读）、数据表 csv、完整快照 json。一条规则替代一堆开关。
 - 命名只有一处决定：`<标题>_第N年.<ext>`；标题里的路径非法字符换全角下划线；一国多朝时标题带「（第K朝）」，同国两朝不互相覆盖；同年同名重导直接覆盖，不产生 `(2)` 这类垃圾。
 - 一次整档导出写 `00-索引.txt`（人读：时间、纪年、文件数、体例、按类清单）与 `manifest.json`（机器读：kind/file）。索引与清单只在 Run 收尾时写，单件导出不碰。
@@ -2792,7 +2792,7 @@ if (proof.UpDepth != 1) return 0;
 
 ## D142 世界全史入口与导出落点改造（2026-11-11，任务 T-20261111-010）
 
-**决定来源**：用户 m00001——世界尺度的事件应有自己的窗口或按钮；「全部导出」不在世界历史里而在国家史里不合直觉；导出没考虑多存档与长期游玩，直接落游戏根，应存进模组的分类文件夹并标存档号与时间。用户 m00147 定入口为「按钮开新窗」、导出根为模组目录下 导出\；m00156 明确灾异不收并授权开工。
+**决定来源**：用户 m00001——世界尺度的事件应有自己的窗口或按钮；「全部导出」不在世界历史里而在国家史里不合直觉；导出没考虑多存档与长期游玩，直接落游戏根，应存进模组的分类文件夹并标存档号与时间。用户 m00147 定入口为「按钮开新窗」、导出根为模组目录下 导出\；m00156 明确灾异不收并授权开工。用户 m00684 / m00685 实机验收提出六点：入口按钮位置不对（应上移到「历史」二字上方）；改朝写成主动改国号、实为无后绝嗣；战事胜负不要总写「克」；亡国要写谁灭谁；问清君侧/群雄逐鹿是否入史；导出缺全史 txt。
 
 **决定**：
 
@@ -2801,7 +2801,13 @@ if (proof.UpDepth != 1) return 0;
 - 灾异第二档（瘟疫、灾荒、火山等）本轮不做：需要新的账本钩子，现有 CountryEventKind 没有对应事件，按用户 m00156 留待后续。
 - 数据源只用账本 CountryEvent 与 WarRecord（有年份、幂等键、kingdomId），不用 WorldLogMessage 播报流：读档会把旧播报重灌，且播报没有年份结构（Code/Debug/ChronicleFeed.cs 已有同类注释）。纯逻辑 Code/Debug/WorldChronicle.cs 只读账本，不碰 Unity/游戏类型。
 - 成文：按年分节，节内 rank = 立国 0 / 分裂 1 / 改朝 2 / 开战 3 / 收场 4 / 亡国 5，同年同 rank 按文本稳定排序；一句一条、文言、无「我」的国史视角（世界尺度不分敌我）；战争起年失载（startYear<=0 或 startUnknown）整条跳过，不拿 0 或猜的年份充数。
-- 导出根：模组目录/导出/存档N_yyyyMMdd-HHmmss/（未存档时用 未存档_ 前缀；同一秒撞名追加 _2、_3），每次导出动作新建一个目录，永不覆盖旧目录。模组目录取不到或不可写时回退 Application.persistentDataPath/中文名导出/，界面提示显示真实路径，不静默失败。分类子目录 01-世界总览 … 06-原始账本、命名「标题_第N年.ext」、索引/清单体例、单件导出不写索引，全部沿用 D110。
+- 成文细则（2026-11-11 实机反馈修订，m00685）：
+  - 改朝不是君主主动改号。内核只在血亲档全空（无嗣可继）时才走城主/贤者代立，所以写「X无嗣可继，异姓承统，改国号为「Y」。」；新旧国名剥出同一个国号时尾巴写「改朝换代。」，不写同义反复的「改国号为「X」」。
+  - 战事收场直写「A胜，B败」，不再一律「克之/却敌」；平局写「两国罢兵」，胜负失载写「胜负未分」；双方伤亡可考且有人死亡时追加「两国死者N人。」（阿拉伯数字）。
+  - 亡国写「X为Y所灭，末王Z。」。Ended 事件本身不带对方（relatedKingdomId 恒 -1），Y 由该国最后一条 CityLost 的受主反查（year<=亡国年、非本国、relatedKingdomId>=0）；旧档缺城事件或城被野国收走时退回「X亡，末王Z。」，不编灭国者。
+  - 入口按钮从左下角改到窗标题「历史」二字上方：以 ScrollWindow.titleText 的顶边中点为锚（按钮底边距标题顶边 6px），取不到标题时退回窗框上沿；窗口重摆时重算。
+- 导出分类由六类增为七类：新增 07-世界全史，文件《世界全史_第N年.txt》，内容即 WorldChronicle 正文（PlainText）；空书写占位句「此世未见立国、亡国、改朝、分裂与大战。」，不留空文件。
+- 导出根：模组目录/导出/存档N_yyyyMMdd-HHmmss/（未存档时用 未存档_ 前缀；同一秒撞名追加 _2、_3），每次导出动作新建一个目录，永不覆盖旧目录。模组目录取不到或不可写时回退 Application.persistentDataPath/中文名导出/，界面提示显示真实路径，不静默失败。分类子目录 01-世界总览 … 07-世界全史、命名「标题_第N年.ext」、索引/清单体例、单件导出不写索引，全部沿用 D110（分类表见其 2026-11-11 修订）。
 - ExportRun.ExportAll 的入口从国史窗移到全史窗；单件导出仍走 ExportCenter.Write/Copy，每个单件动作也各建时间戳目录（一次动作一个文件夹，不散落）。
 
 **放弃的方案**：
@@ -2811,11 +2817,40 @@ if (proof.UpDepth != 1) return 0;
 - 用原版历史窗本身当全史容器：它内容是播报流（无年份、读档重灌），改造成本高于自建宽窗，且会破坏原版播报页。
 - 每次存档自动导出：存档频率高，整档导出是 O(国×朝) 文件写入，手动触发更可控（同 D110）。
 - 灾异与五类混做：灾异要新增账本事件种类，会扩大 DTO 与钩子面，先交付玩家点名的五类。
+- 清君侧/群雄逐鹿（DynasticSchism）直接混进本轮：它只记在 LedgerEvent（note 已史官化，如「幼主践祚，强藩举兵，声言清君侧」），不是 CountryEvent；WorldChronicle 只读 CountryEvent/WarRecord，而 LedgerEvent 受 MAX_LEDGER_EVENTS 限制（每国条数，LineageLedger.cs:551/:1461，即位、改朝、绝嗣都占位；2026-11-11 已由 400 提到 2000，见 D143），长局早期条目仍会被裁；CountryEvent 与 WarRecord 明确不裁剪（LineageLedger.cs:561/:563/:566）。要入史须新增第六类「国乱」并明确裁剪后的口径，超出 m00156 的五类授权，等用户确认。
 
 **理由**：全史是跨国的世界尺度事实，必须有独立入口与独立落点；导出目录按「存档号 + 时间」分包，长期游玩与多存档才不会互相覆盖；账本事件已带年份与幂等键，是唯一不依赖播报时序的事实源。
 
-**依据**：用户 m00001 / m00147 / m00156；Code/Debug/ExportCenter.cs（根/命名/索引）；Code/Debug/ExportRun.cs（整档驱动）；Code/Debug/LineageLedger.cs（CountryEvent / CountryEventKind / CountryEndKind / WarRecord / RecordCountrySplit / RecordCountryEnded）；Code/UI/CountryHistoryWindow.cs:94（原「全部导出」位置）；Code/UI/CountryIndexWindow.cs（宽窗范式）；Code/UI/Kit/UiWindow.cs；E:/Game/源码/Assembly-CSharp/ScrollWindow.cs:57（窗框＝第 0 个子物体）、WindowLibrary.cs:721-726（world_history 条目）、WorldLogWindow.cs、SaveManager.cs:1680-1683（currentSlot/currentSavePath）。
+**依据**：用户 m00001 / m00147 / m00156 / m00684 / m00685；Code/Debug/ExportCenter.cs（根/命名/索引）；Code/Debug/ExportRun.cs（整档驱动）；Code/Debug/WorldChronicle.cs（五类成文）；Code/Debug/LineageLedger.cs（CountryEvent / CountryEventKind / CountryEndKind / WarRecord / RecordCountrySplit / RecordCountryEnded / RecordCountryCityTransfer）；Code/Lineage/SuccessionEffects.cs 与 SuccessionKernel（改朝＝血亲档全空后的代立）；Code/Patches/KingdomEndPatch.cs（亡国唯一钩子，不带灭国者）；Code/UI/CountryHistoryWindow.cs:94（原「全部导出」位置）；Code/UI/CountryIndexWindow.cs（宽窗范式）；Code/UI/Kit/UiWindow.cs；E:/Game/源码/Assembly-CSharp/ScrollWindow.cs:57（窗框＝第 0 个子物体）、:1099（public Text titleText）、WindowLibrary.cs:721-726（world_history 条目）、WorldLogWindow.cs、SaveManager.cs:1680-1683（currentSlot/currentSavePath）。
 
-**验证边界**：`verify-build` 0 error / 0 warning（warnings: 0）；`run-checks.ps1` 退出码 0、`all checks passed`（succession 1229/0；ledger 193 用例 / 3974 断言 / 0 失败，其中含新增「世界全史」8 条与导出落点 4 条；naming-sim 7858/81/0；naming-runtime-sim 6 cases / 52290 assertions / 0 失败；assets 563/42/605；realm-suffixes 未分类 0；name-quality 0 error / 27 warnings；vanilla-contract 88 处一致；architecture 0）。未启动真实游戏；历史窗按钮位置与观感、全史宽窗排版、导出提示与真实中文路径、多存档切换后的目录名、模组目录只读回退均待实机。未 commit / push / pack。
+**验证边界**：`verify-build` 0 error / 0 warning（warnings: 0）；六点修订后重跑：`verify-build` 0/0，`scripts/verify-ledger.ps1` 195 用例 / 3983 断言 / 0 失败（新增「亡国写灭国者」「改朝国号未变」两条用例外加导出 07 分类断言）。六点修订后完整 `run-checks.ps1` 退出码 0、`all checks passed`（succession 1229/0；ledger 195 用例 / 3983 断言 / 0 失败；naming-sim 7858/81/0；naming-runtime-sim 6 cases / 52290 assertions / 0 失败；assets 563/42/605；realm-suffixes 未分类 0；name-quality 0 error / 27 warnings；vanilla-contract 89 处一致；architecture 0）。未启动真实游戏；历史窗按钮位置（标题上方）与观感、全史宽窗排版、导出提示与真实中文路径、多存档切换后的目录名、模组目录只读回退均待实机。未 commit / push / pack。
+
+
+## D143 法统事件保留上限 400 → 2000（2026-11-11，任务 T-20261111-011）
+
+**决定来源**：用户 m00921——「让国史法统流水/即位名单保留更久：把 MAX_LEDGER_EVENTS 提到 2000」。前置问答（m00875 / m00891）已核清：400 是模组自定常量，不是原版限制。
+
+**决定**：`Code/Debug/LineageLedger.cs` 的 `MAX_LEDGER_EVENTS` 由 400 提到 **2000（每国）**，常量改 `internal` 供 ledger-sim 读取；裁剪逻辑（超限删最早并重编号）不变。`MAX_RECORDS = 400`（继位记录）与 `MAX_CLAN_EVENTS = 800`（宗族事件）本轮不动；不升存档版本，不改 DTO 与读取路径。
+
+**实测依据（本机 13 个有账本的存档）**：
+- 每国法统事件最多 32 条（save13 / save19），**无一国触顶**；400 条对现有玩法是充裕上限。
+- 单条 LedgerEvent JSON 平均约 180 字符（save10：64,403 字符 / 360 条）。
+- save23 账本 6 MB 的构成：nodes 4.43 MB、contexts 1.04 MB、kingdoms（继位记录＋法统事件）223 KB、clanEvents 142 KB；**全部法统事件仅 36 KB**。
+- 推高到 2000 的最坏成本：2000 × 180B ≈ 360 KB/国（每国都攒满的极端值）；20 国全满约 7 MB。现实增量是 KB 级。
+
+**理由**：法统流水同时供国史「法统事件」小节、即位名单与 `AccessionIds` 重建使用（HANDOVER 曾注明「只存近 400 条」是旧档重建的限制）；放宽后长局早期即位/改朝/裂国记录不再过早消失，而实测体积代价可忽略。
+
+**放弃的方案**：
+- 不设上限（像 CountryEvent 一样无限增长）：法统事件每任都写，长局无界增长；CountryEvent 之所以不裁是结构事实（建国/亡国不可丢），法统流水是过程记录，保留上限仍有意义。先提到 2000，未来再按实测调。
+- 顺手一起提 `MAX_RECORDS`：它影响国史世系与朝表重建（D104 派生口径），风险面比法统事件大，分开评估。
+- 靠提上限让「清君侧/群雄逐鹿」进世界全史：全史仍只读 CountryEvent/WarRecord；要入史应按 D142 的放弃方案新增 CountryEventKind（不裁剪），与上限无关。
+
+**边界与代价**：
+- 旧档已被裁掉的条目不回溯（数据已丢）；提高上限只对之后写入生效。
+- 存档体积随长局增长：最坏约 360 KB/国，仍小于当前 nodes/contexts 的量级。
+- 裁剪后 `seq` 按剩余条数重编号的既有语义不变。
+
+**验证边界**：`Code/Debug/LineageLedger.cs` 常量与注释已改；`Tools/ledger-sim/CountryHistoryCases.cs` 的 `CountryTrimKeepsHistory` 改为按 `LineageLedger.MAX_LEDGER_EVENTS` 生成夹具并断言（不再硬编码 400），用例名补「法统事件上限 2000」。`verify-build` 0 error / 0 warning；`run-checks.ps1` 退出码 0、`all checks passed`（succession 1229/0；ledger 195 用例 / 3983 断言 / 0 失败；assets 563/42/605；realm-suffixes 未分类 0；name-quality 0 error / 27 warnings；vanilla-contract 89 处；architecture 0）。未启动真实游戏（本改动只影响存档保留量与列表长度，无需实机专项；长局实机可观察法统事件条数是否明显变多）。未 commit / push / pack。
+
 
 

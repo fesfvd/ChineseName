@@ -2,10 +2,12 @@
 
 > 由 `Tools/scripts/task.py index` 生成，不要手改。任务卡是开发记录，不是规则源。
 
-更新于 2026-11-11 23:29
+更新于 2026-11-12 00:32
 
 | ID | 日期 | 类型 | 标题 | 状态 | 小队 | 提交 |
 |---|---|---|---|---|---|---|
+| T-20261112-001 | 2026-11-12 | ledger | 账本落盘缺陷与起名/配置修复（评审B档） | verified | 工程小队：ledger-change（主判）/ code-elegance-review（守卫）/ project-verify（证明） | - |
+| T-20261111-012 | 2026-11-11 | ui | 模组介绍网页与设置入口 | verified | 设计小队：ui-design / project-verify | - |
 | T-20261111-011 | 2026-11-11 | ledger | 提高法统事件保留上限至 2000 | verified | 工程小队：ledger-change / project-verify | - |
 | T-20261111-010 | 2026-11-11 | ui | 世界全史窗口与导出落点改造 | done | 设计小队：ui-design（主判）/ project-verify（证明） | - |
 | T-20261111-009 | 2026-11-11 | rule | 史书符号隔断、女性改朝太祖禁令与群雄逐鹿可观测性 | verified | 工程小队：rule-change / code-elegance-review（守卫）/ project-verify（证明） | - |

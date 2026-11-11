@@ -607,11 +607,12 @@ internal static class LineageLedger
     /// <summary>
     /// 编年落盘的最小间隔。WorldLog 的 city_new 一类播报几秒就有一条，而账本长局能到 7MB，
     /// 每条都整本重写会卡帧；这里合并成「最多每 1.5 秒写一次」。窗口内的事件不会丢——
-    /// 仍在内存里，等到下一次 Flush/Save（交接、存档、世界保存）一并落盘。
+    /// 仍在内存里，等到下一次 Flush（写诊断快照）或 Save（写正式档）一并落盘。
     /// </summary>
     private const int CHRONICLE_FLUSH_INTERVAL_MS = 1500;
     private static int _lastChronicleFlush;
     private static bool _chroniclePending;
+    private static bool _diagnostic_error_logged;
 
     public static KinGraph Graph { get { return _graph; } }
 
@@ -808,7 +809,7 @@ internal static class LineageLedger
             Flush();
             return;
         }
-        // 窗口内：只标脏。等到下一次 Flush/Save 或窗口过期后的下一条事件再写。
+        // 窗口内：只标脏。等到下一次 Flush（诊断快照）/ Save（正式档）或窗口过期后的下一条事件再写。
         _chroniclePending = true;
     }
 
@@ -859,9 +860,13 @@ internal static class LineageLedger
             string folder = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder)) Directory.CreateDirectory(folder);
             WriteJsonFile(path, BuildFileDto());
+            _diagnostic_error_logged = false;
         }
         catch (Exception e)
         {
+            // 诊断写失败多为路径/权限问题，每 1.5 秒一条会刷屏；只报首次，写成功后重新武装。
+            if (_diagnostic_error_logged) return;
+            _diagnostic_error_logged = true;
             ModClass.LogWarning("传承账本诊断快照写入失败：" + e.Message);
         }
     }

@@ -98,6 +98,8 @@ internal static partial class Program
         // Fix1：原始账本是当前内存的序列化快照，不是存档目录文件的复制。
         Check(File.Exists(Path.Combine(owned, ExportCenter.Kind.Raw, LineageLedger.FILE_NAME)),
             "the live ledger snapshot is written into the export root");
+        Check(indexBody.Contains(ExportCenter.Kind.Raw), "index lists the raw ledger snapshot");
+        Check(manifest.Contains("原始账本"), "manifest lists the raw ledger snapshot");
         Check(!File.Exists(Path.Combine(ExportFold(folder), LineageLedger.FILE_NAME + ".bak")),
             "export leaves no stray files behind");
     }

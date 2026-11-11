@@ -62,27 +62,28 @@ public class ClanSizePatch : IPatch
     [Hotfixable]
     private static void on_get_max_members(ref int __result)
     {
+        bool justApplied = false;
         if (!_assets_fixed)
         {
             ClanTraitLibrary library = AssetManager.clan_traits;
-            if (library != null && library.get("best_five") != null) ApplyAll(library);
+            if (library != null && library.get("best_five") != null)
+            {
+                ApplyAll(library);
+                justApplied = true;
+            }
         }
 
-        // 资源初始化早于模组加载时的兜底；已改过的值不会命中这些 case
-        switch (__result)
+        // 懒补丁路径：这一次调用取上限时特质还没改档，__result 已按原版 5 / 12 / 1000 算好，
+        // 必须在本帧内重映射，否则首帧会按旧上限判满员、tooltip 显示旧值。
+        if (justApplied)
         {
-            case 0:
-                __result = PatriarchalSystem.ClanSizeDefault;
-                break;
-            case 5:
-                __result = PatriarchalSystem.ClanSizeSmall;
-                break;
-            case 12:
-                __result = PatriarchalSystem.ClanSizeMedium;
-                break;
-            case 1000:
-                __result = PatriarchalSystem.ClanSizeLarge;
-                break;
+            if (__result == 5) __result = PatriarchalSystem.ClanSizeSmall;
+            else if (__result == 12) __result = PatriarchalSystem.ClanSizeMedium;
+            else if (__result == 1000) __result = PatriarchalSystem.ClanSizeLarge;
         }
+
+        // 只兜无特质的 0（无上限）。映射只在刚刚补做改档的那一次调用里做，
+        // 平时不按原值替换，避免二次改写外部来源（如其他模组）返回的上限。
+        if (__result == 0) __result = PatriarchalSystem.ClanSizeDefault;
     }
 }

@@ -169,6 +169,9 @@ public class LineageLedgerPatch : IPatch
 
     private static void after_save_world(string pFolder, SavedMap __result)
     {
+        // 注意：__result != null 只说明 saveMapData 返回了对象；磁盘写失败时它同样返回这份
+        // SavedMap（SaveManager.saveMapData 内部捕获异常）。该残余窗口下账本仍会写进存档槽、
+        // 而槽里的地图还是旧的——无法从 __result 判定写盘成功，暂登记为已知边界（D144 边界）。
         if (__result != null) GenealogyArchive.Save(pFolder);
     }
 

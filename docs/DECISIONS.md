@@ -2852,5 +2852,29 @@ if (proof.UpDepth != 1) return 0;
 
 **验证边界**：`Code/Debug/LineageLedger.cs` 常量与注释已改；`Tools/ledger-sim/CountryHistoryCases.cs` 的 `CountryTrimKeepsHistory` 改为按 `LineageLedger.MAX_LEDGER_EVENTS` 生成夹具并断言（不再硬编码 400），用例名补「法统事件上限 2000」。`verify-build` 0 error / 0 warning；`run-checks.ps1` 退出码 0、`all checks passed`（succession 1229/0；ledger 195 用例 / 3983 断言 / 0 失败；assets 563/42/605；realm-suffixes 未分类 0；name-quality 0 error / 27 warnings；vanilla-contract 89 处；architecture 0）。未启动真实游戏（本改动只影响存档保留量与列表长度，无需实机专项；长局实机可观察法统事件条数是否明显变多）。未 commit / push / pack。
 
+## D144 账本正式档只随存档写，中途落盘改诊断快照（2026-11-12，任务 T-20261112-001）
+
+**决定来源**：用户转来的外部代码评审截图（m00001），四修中的第 1 条；用户 m00035 选 B 档并要求团队开工。核实结论：`Flush`/`FlushChronicle` 每 1.5 秒把整套账本写进 `_folder`（= 当前读档槽），读旧档回退时账本会超前于地图；`after_world_ready` 的 `ReconcileReigned` 会把被弃时间线的人物并进 `reigned_ids`；原版对象 ID 计数器随存档回退（`World.world.map_stats.getNextId("unit")`，`SavedMap` 存 `mapStats`），新对象复用旧 ID 会让账本记录与族谱节点挂到别人/别国头上。
+
+**决定**：
+1. **正式账本唯一写入口 = 存档时机**：`after_save_world` 的 `Save(folder)`；`WriteTo` 只写文件、返回 bool、不再改 `_folder`；`Save` 成功后才把 `_folder` 指向该槽。
+2. **中途落盘改诊断快照**：`Flush`/`FlushChronicle` 保留 1.5 秒合并节拍与内存 pending 语义，实际落盘写 `Application.persistentDataPath/ChineseName/diag-ledger/cn_lineage_ledger.diag.json`（覆盖写；失败仅 `LogWarning`，不挡游戏；`Load` 永不读取它）。常量 `DIAGNOSTIC_*_NAME` 集中在 `LineageLedger.cs`。
+3. **ExportRaw 语义变更**：不再复制存档目录里的账本文件，改为 `SnapshotJson()` 序列化**当前内存账本** + `ExportCenter.Write(Kind.Raw, …)`；删掉失去调用方的 `ExportCenter.Copy`。
+4. **契约不动**：DTO 与 `FILE_VERSION=14` 不变、不新增 DataS 键、`Load` 仍只读存档目录、Flush/Save 幂等；正式档与诊断快照共用 `BuildFileDto()` 结构。
+
+**理由**：存档目录是「已保存世界」的唯一事实源；任何非保存时机的写入都会制造「地图回 100 年、账本停在 150 年」这类不一致。诊断快照保留崩溃排查线索，又不进存档、不被读档消费。导出改成导内存态是诚实语义——导出的是「此刻的世界」，而非可能滞后的存档副本。
+
+**放弃的方案**：
+- 只在内存留 pending、完全不落盘：失去崩溃后的排查线索，且与「诊断快照」成本相差无几。
+- 写独立临时文件再由读档逻辑判断新鲜度：引入又一条时间线判定，复杂且无额外收益。
+- 回滚已被污染存档的 `reigned_ids`：无法区分「合法即位」与「弃线即位」，需玩家级只读诊断入口，本轮不做（用户未确认）。
+
+**边界与代价**：
+- 诊断快照常驻 persistentDataPath 一份（覆盖写、不累积），暂无体积上限；真实 Windows 中文用户名路径待实机确认。
+- 旧档已被弃线污染的 `reigned_ids` 不自动回滚。
+- 真实 `after_save_world` 时序、诊断目录可写性、读档不超前均待实机。
+
+**验证边界**：`Tools/ledger-sim/PersistenceCases.cs` 新增 4 用例（Flush 不动存档槽 bytes+mtime / 重读旧槽仍为旧账本 / 诊断快照可解析且不落存档目录 / ExportRaw 用内存态），`ChronicleEventCases` 与 `ExportCenterCases` 旧断言同步。`run-checks.ps1` 退出码 0、`all checks passed`（build 0 error / 0 warning；succession 1229/0；ledger 199 用例 / 4026 断言 / 0 失败；naming-sim 7858/81/8/0；naming-runtime 6/52290/15259/0；assets 563/42/605；realm-suffixes 未分类 0；name-quality 0 error / 27 warnings；vanilla-contract 89 处；architecture 0）。账本部分已单独提交 `c3349ff`（未 push）；同轮 `Config.isEditor`、起名异常保护、ClanSizePatch 收窄三处小修未提交。未启动真实游戏。
+
 
 

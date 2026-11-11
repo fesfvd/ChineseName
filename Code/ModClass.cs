@@ -44,8 +44,6 @@ namespace Chinese_Name
             LoadLocales();
             Chinese_Name.ui.kit.UiFont.Prime();
 
-            Config.isEditor = true;
-
             Type[] types = Assembly.GetExecutingAssembly().GetTypes();
             // 虽然可以直接patch getName和getNameFromTemplate, 但那样无法获取更多的参数
             foreach (Type type in types)

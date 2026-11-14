@@ -1,0 +1,101 @@
+{
+  "checkedAt": "2026-11-09T12:13:04.773Z",
+  "checks": 57,
+  "failures": 0,
+  "errors": [],
+  "pages": [
+    "overview",
+    "country-index"
+  ],
+  "viewports": [
+    {
+      "name": "overview",
+      "width": 1280,
+      "height": 900,
+      "pageOverflow": false,
+      "bodyOverflow": false,
+      "bodyHeight": 612,
+      "rollersInside": true,
+      "protrusion": 19,
+      "h1": "一卷观史，一图见亲"
+    },
+    {
+      "name": "country-index",
+      "width": 1280,
+      "height": 900,
+      "pageOverflow": false,
+      "bodyOverflow": false,
+      "bodyHeight": 546,
+      "rollersInside": true,
+      "protrusion": 19,
+      "h1": "往昔之国"
+    },
+    {
+      "name": "overview",
+      "width": 720,
+      "height": 1280,
+      "pageOverflow": false,
+      "bodyOverflow": false,
+      "bodyHeight": 1002,
+      "rollersInside": true,
+      "protrusion": 11,
+      "h1": "一卷观史，一图见亲"
+    },
+    {
+      "name": "country-index",
+      "width": 720,
+      "height": 1280,
+      "pageOverflow": false,
+      "bodyOverflow": false,
+      "bodyHeight": 936,
+      "rollersInside": true,
+      "protrusion": 11,
+      "h1": "往昔之国"
+    },
+    {
+      "name": "overview",
+      "width": 390,
+      "height": 844,
+      "pageOverflow": false,
+      "bodyOverflow": false,
+      "bodyHeight": 570,
+      "rollersInside": true,
+      "protrusion": 9,
+      "h1": "一卷观史，一图见亲"
+    },
+    {
+      "name": "country-index",
+      "width": 390,
+      "height": 844,
+      "pageOverflow": false,
+      "bodyOverflow": false,
+      "bodyHeight": 504,
+      "rollersInside": true,
+      "protrusion": 9,
+      "h1": "往昔之国"
+    },
+    {
+      "name": "overview",
+      "width": 320,
+      "height": 568,
+      "pageOverflow": false,
+      "bodyOverflow": false,
+      "bodyHeight": 276,
+      "rollersInside": true,
+      "protrusion": 9,
+      "h1": "一卷观史，一图见亲"
+    },
+    {
+      "name": "country-index",
+      "width": 320,
+      "height": 568,
+      "pageOverflow": false,
+      "bodyOverflow": false,
+      "bodyHeight": 210,
+      "rollersInside": true,
+      "protrusion": 9,
+      "h1": "往昔之国"
+    }
+  ],
+  "scope": "HTML fictional fixtures only; no Unity, real save, disk export or manual touch proof."
+}

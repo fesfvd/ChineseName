@@ -1,0 +1,183 @@
+﻿RUN wide-font-1280-20261110-001248-986-d9f16f0c resolution=1280x900
+PASS native active Canvas
+CANVAS Canvas - Windows size=(728.75, 512.40)
+PASS seeded long real reign list
+PASS unrelated window initial style is not native reader
+PASS production Open creates wide lineage window
+PASS current wide window alive
+PASS current window id
+PASS current scope field
+PASS current heading is recorded country name
+PASS current subtitle carries scope and reign count
+PASS current header cell 帝系
+PASS current header cell 承继
+PASS current first reign row rendered
+PASS current footer overview
+PASS current footer scope
+PASS current footer chronicle
+PASS current footer country
+PASS current footer export
+PASS current ledger-only export is read-only
+PASS current toolbar button scope
+PASS current buttonLong cn_kingdom_lineage_tool_scope
+PASS current toolbar button chronicle
+PASS current buttonLong cn_kingdom_lineage_tool_chronicle
+PASS current toolbar button country
+PASS current buttonLong cn_kingdom_lineage_tool_country
+PASS current toolbar button export
+PASS current buttonLong cn_kingdom_lineage_tool_export
+PASS current native-only frame
+PASS current one ScrollRect
+PASS current rows wider than viewport never occur
+PASS current all reign rows rendered
+PASS current wide data rows use reader detail font
+PASS current wide data row height 38
+DBG current vp.rect=(x:0.00, y:-710.00, width:908.00, height:710.00) vp.world=(183.98, 735.01, 0.00) content.rect=(x:0.00, y:-1179.00, width:908.00, height:1179.00) content.world=(183.98, 735.01, 0.00)
+DBG current row.rect=(x:0.00, y:-32.00, width:908.00, height:32.00) localPos=(2.00, -2.00, 0.00) pivot=(0.00, 1.00) anchored=(2.00, -2.00)
+DBG current rowChild=cn_label rect=(x:0.00, y:-32.00, width:660.00, height:32.00) localPos=(50.00, 0.00, 0.00)
+DBG current rowChild=cn_label rect=(x:0.00, y:-32.00, width:70.00, height:32.00) localPos=(714.00, 0.00, 0.00)
+DBG current rowChild=cn_label rect=(x:0.00, y:-32.00, width:110.00, height:32.00) localPos=(784.00, 0.00, 0.00)
+DBG current rowChild=cn_lineage_line rect=(x:0.00, y:-1.00, width:894.00, height:1.00) localPos=(0.00, 31.00, 0.00)
+DBG current row.boundsInVp=Center: (456.00, -2.50, 0.00), Extents: (454.00, 31.50, 0.00)
+DBG current head.boundsInVp=Center: (464.00, 94.00, 0.00), Extents: (464.00, 18.00, 0.00) rect=(x:0.00, y:-36.00, width:928.00, height:36.00)
+DBG current sub.text='国家传承核查  ·  本朝  ·  24 任' boundsInVp=Center: (464.00, 66.00, 0.00), Extents: (464.00, 10.00, 0.00)
+DBG current frame.rect=(x:-500.00, y:-440.00, width:1000.00, height:880.00)
+DBG current cn_kingdom_lineage_tool_scope boundsInFrame=Center: (-436.00, 322.00, 0.00), Extents: (28.00, 16.00, 0.00) childOfContent=False
+DBG current cn_kingdom_lineage_tool_chronicle boundsInFrame=Center: (-372.00, 322.00, 0.00), Extents: (28.00, 16.00, 0.00) childOfContent=False
+DBG current cn_kingdom_lineage_tool_country boundsInFrame=Center: (-308.00, 322.00, 0.00), Extents: (28.00, 16.00, 0.00) childOfContent=False
+DBG current cn_kingdom_lineage_tool_export boundsInFrame=Center: (-228.00, 322.00, 0.00), Extents: (44.00, 16.00, 0.00) childOfContent=False
+DBG current viewport.boundsInFrame=Center: (-9.00, -285.00, 0.00), Extents: (455.00, 604.00, 0.00)
+PASS current table header inside viewport
+DBG item cn_kingdom_lineage_tool_scope world=(x:183.98, y:750.74, width:55.04, height:31.45)
+DBG item cn_kingdom_lineage_tool_chronicle world=(x:246.88, y:750.74, width:55.04, height:31.45)
+DBG item cn_kingdom_lineage_tool_country world=(x:309.78, y:750.74, width:55.04, height:31.45)
+DBG item cn_kingdom_lineage_tool_export world=(x:372.68, y:750.74, width:86.49, height:31.45)
+DBG item cn_kingdom_lineage_head world=(x:183.98, y:809.71, width:912.05, height:35.38)
+DBG item cn_kingdom_lineage_sub world=(x:183.98, y:790.05, width:912.05, height:19.66)
+DBG item cn_scroll_viewport world=(x:183.98, y:37.22, width:892.39, height:697.79)
+PASS current toolbar above viewport
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\kingdom-lineage-probe-wide-font-1280-20261110-001248-986-d9f16f0c\wide-current-top.png
+PASS one ScrollRect in wide window
+PASS last ledger row reachable at bottom
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\kingdom-lineage-probe-wide-font-1280-20261110-001248-986-d9f16f0c\wide-current-bottom.png
+PASS click cn_kingdom_lineage_tool_scope
+PASS all wide window alive
+PASS all window id
+PASS all scope field
+PASS all heading is recorded country name
+PASS all subtitle carries scope and reign count
+PASS all header cell 帝系
+PASS all header cell 承继
+PASS all first reign row rendered
+PASS all footer overview
+PASS all footer scope
+PASS all footer chronicle
+PASS all footer country
+PASS all footer export
+PASS all ledger-only export is read-only
+PASS all toolbar button scope
+PASS all buttonLong cn_kingdom_lineage_tool_scope
+PASS all toolbar button chronicle
+PASS all buttonLong cn_kingdom_lineage_tool_chronicle
+PASS all toolbar button country
+PASS all buttonLong cn_kingdom_lineage_tool_country
+PASS all toolbar button export
+PASS all buttonLong cn_kingdom_lineage_tool_export
+PASS all native-only frame
+PASS all one ScrollRect
+PASS all rows wider than viewport never occur
+PASS all all reign rows rendered
+PASS all wide data rows use reader detail font
+PASS all wide data row height 38
+DBG all vp.rect=(x:0.00, y:-710.00, width:908.00, height:710.00) vp.world=(183.98, 735.01, 0.00) content.rect=(x:0.00, y:-1217.00, width:908.00, height:1217.00) content.world=(183.98, 735.01, 0.00)
+DBG all row.rect=(x:0.00, y:-32.00, width:908.00, height:32.00) localPos=(2.00, -2.00, 0.00) pivot=(0.00, 1.00) anchored=(2.00, -2.00)
+DBG all rowChild=cn_label rect=(x:0.00, y:-32.00, width:660.00, height:32.00) localPos=(50.00, 0.00, 0.00)
+DBG all rowChild=cn_label rect=(x:0.00, y:-32.00, width:70.00, height:32.00) localPos=(714.00, 0.00, 0.00)
+DBG all rowChild=cn_label rect=(x:0.00, y:-32.00, width:110.00, height:32.00) localPos=(784.00, 0.00, 0.00)
+DBG all rowChild=cn_lineage_line rect=(x:0.00, y:-1.00, width:894.00, height:1.00) localPos=(0.00, 31.00, 0.00)
+DBG all row.boundsInVp=Center: (456.00, -2.50, 0.00), Extents: (454.00, 31.50, 0.00)
+DBG all head.boundsInVp=Center: (464.00, 94.00, 0.00), Extents: (464.00, 18.00, 0.00) rect=(x:0.00, y:-36.00, width:928.00, height:36.00)
+DBG all sub.text='国家传承核查  ·  历代全史  ·  24 任' boundsInVp=Center: (464.00, 66.00, 0.00), Extents: (464.00, 10.00, 0.00)
+DBG all frame.rect=(x:-500.00, y:-440.00, width:1000.00, height:880.00)
+DBG all cn_kingdom_lineage_tool_scope boundsInFrame=Center: (-436.00, 322.00, 0.00), Extents: (28.00, 16.00, 0.00) childOfContent=False
+DBG all cn_kingdom_lineage_tool_chronicle boundsInFrame=Center: (-372.00, 322.00, 0.00), Extents: (28.00, 16.00, 0.00) childOfContent=False
+DBG all cn_kingdom_lineage_tool_country boundsInFrame=Center: (-308.00, 322.00, 0.00), Extents: (28.00, 16.00, 0.00) childOfContent=False
+DBG all cn_kingdom_lineage_tool_export boundsInFrame=Center: (-228.00, 322.00, 0.00), Extents: (44.00, 16.00, 0.00) childOfContent=False
+DBG all viewport.boundsInFrame=Center: (-9.00, -304.00, 0.00), Extents: (455.00, 623.00, 0.00)
+PASS all table header inside viewport
+DBG item cn_kingdom_lineage_tool_scope world=(x:183.98, y:750.74, width:55.04, height:31.45)
+DBG item cn_kingdom_lineage_tool_chronicle world=(x:246.88, y:750.74, width:55.04, height:31.45)
+DBG item cn_kingdom_lineage_tool_country world=(x:309.78, y:750.74, width:55.04, height:31.45)
+DBG item cn_kingdom_lineage_tool_export world=(x:372.68, y:750.74, width:86.49, height:31.45)
+DBG item cn_kingdom_lineage_head world=(x:183.98, y:809.71, width:912.05, height:35.38)
+DBG item cn_kingdom_lineage_sub world=(x:183.98, y:790.05, width:912.05, height:19.66)
+DBG item cn_scroll_viewport world=(x:183.98, y:37.22, width:892.39, height:697.79)
+PASS all toolbar above viewport
+PASS click cn_kingdom_lineage_tool_scope
+PASS current wide window alive
+PASS current window id
+PASS current scope field
+PASS current heading is recorded country name
+PASS current subtitle carries scope and reign count
+PASS current header cell 帝系
+PASS current header cell 承继
+PASS current first reign row rendered
+PASS current footer overview
+PASS current footer scope
+PASS current footer chronicle
+PASS current footer country
+PASS current footer export
+PASS current ledger-only export is read-only
+PASS current toolbar button scope
+PASS current buttonLong cn_kingdom_lineage_tool_scope
+PASS current toolbar button chronicle
+PASS current buttonLong cn_kingdom_lineage_tool_chronicle
+PASS current toolbar button country
+PASS current buttonLong cn_kingdom_lineage_tool_country
+PASS current toolbar button export
+PASS current buttonLong cn_kingdom_lineage_tool_export
+PASS current native-only frame
+PASS current one ScrollRect
+PASS current rows wider than viewport never occur
+PASS current all reign rows rendered
+PASS current wide data rows use reader detail font
+PASS current wide data row height 38
+DBG current vp.rect=(x:0.00, y:-710.00, width:908.00, height:710.00) vp.world=(183.98, 735.01, 0.00) content.rect=(x:0.00, y:-1179.00, width:908.00, height:1179.00) content.world=(183.98, 735.01, 0.00)
+DBG current row.rect=(x:0.00, y:-32.00, width:908.00, height:32.00) localPos=(2.00, -2.00, 0.00) pivot=(0.00, 1.00) anchored=(2.00, -2.00)
+DBG current rowChild=cn_label rect=(x:0.00, y:-32.00, width:660.00, height:32.00) localPos=(50.00, 0.00, 0.00)
+DBG current rowChild=cn_label rect=(x:0.00, y:-32.00, width:70.00, height:32.00) localPos=(714.00, 0.00, 0.00)
+DBG current rowChild=cn_label rect=(x:0.00, y:-32.00, width:110.00, height:32.00) localPos=(784.00, 0.00, 0.00)
+DBG current rowChild=cn_lineage_line rect=(x:0.00, y:-1.00, width:894.00, height:1.00) localPos=(0.00, 31.00, 0.00)
+DBG current row.boundsInVp=Center: (456.00, -2.50, 0.00), Extents: (454.00, 31.50, 0.00)
+DBG current head.boundsInVp=Center: (464.00, 94.00, 0.00), Extents: (464.00, 18.00, 0.00) rect=(x:0.00, y:-36.00, width:928.00, height:36.00)
+DBG current sub.text='国家传承核查  ·  本朝  ·  24 任' boundsInVp=Center: (464.00, 66.00, 0.00), Extents: (464.00, 10.00, 0.00)
+DBG current frame.rect=(x:-500.00, y:-440.00, width:1000.00, height:880.00)
+DBG current cn_kingdom_lineage_tool_scope boundsInFrame=Center: (-436.00, 322.00, 0.00), Extents: (28.00, 16.00, 0.00) childOfContent=False
+DBG current cn_kingdom_lineage_tool_chronicle boundsInFrame=Center: (-372.00, 322.00, 0.00), Extents: (28.00, 16.00, 0.00) childOfContent=False
+DBG current cn_kingdom_lineage_tool_country boundsInFrame=Center: (-308.00, 322.00, 0.00), Extents: (28.00, 16.00, 0.00) childOfContent=False
+DBG current cn_kingdom_lineage_tool_export boundsInFrame=Center: (-228.00, 322.00, 0.00), Extents: (44.00, 16.00, 0.00) childOfContent=False
+DBG current viewport.boundsInFrame=Center: (-9.00, -285.00, 0.00), Extents: (455.00, 604.00, 0.00)
+PASS current table header inside viewport
+DBG item cn_kingdom_lineage_tool_scope world=(x:183.98, y:750.74, width:55.04, height:31.45)
+DBG item cn_kingdom_lineage_tool_chronicle world=(x:246.88, y:750.74, width:55.04, height:31.45)
+DBG item cn_kingdom_lineage_tool_country world=(x:309.78, y:750.74, width:55.04, height:31.45)
+DBG item cn_kingdom_lineage_tool_export world=(x:372.68, y:750.74, width:86.49, height:31.45)
+DBG item cn_kingdom_lineage_head world=(x:183.98, y:809.71, width:912.05, height:35.38)
+DBG item cn_kingdom_lineage_sub world=(x:183.98, y:790.05, width:912.05, height:19.66)
+DBG item cn_scroll_viewport world=(x:183.98, y:37.22, width:892.39, height:697.79)
+PASS current toolbar above viewport
+PASS reopening same id leaves exactly one wide window
+PASS unrelated UiWindow retains exact frame Sprite
+PASS Close removes wide window
+PASS missing country still opens wide window
+PASS missing country empty message
+PASS missing country read-only export footer
+PASS missing country title fallback
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\kingdom-lineage-probe-wide-font-1280-20261110-001248-986-d9f16f0c\wide-missing.png
+PASS topmost return closes wide window
+PASS unrelated control window survives
+PASS ledger remains memory-only after every UI action
+EXPORT NOT RUN: export callback never invoked; no disk write claimed.
+INPUT LIMITATION: Button.onClick invoked programmatically; no physical mouse/touch claim.
+TAB LIMITATION: embedded tab needs a live KingdomWindow; its shared renderer is compile-verified only here.
+TOTAL passed=108 failed=0

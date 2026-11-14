@@ -1,0 +1,204 @@
+
+---- mod-copies ----
+  guid: һ��_������
+mod copies: OK (single copy)
+
+
+---- build ----
+== build check ==
+  project: E:\Game\WorldBox.God.Simulator\Mods\ChineseName\Tools\build\ModBuildCheck.csproj
+  game root: (project default)
+  warnings: 0
+OK
+
+
+---- succession-sim ----
+== 宗法继承规则推演 ==
+ADULT_FIRST = True
+
+模糊测试 300 例完成
+
+结果：通过 1086，失败 0
+
+
+---- ledger-sim ----
+Real linked sources: LineageLedger.cs / KinshipCore.cs
+Real linked graph: ClanLineageGraph.cs
+JSON assembly: E:\Game\WorldBox.God.Simulator\Mods\ChineseName\Tools\ledger-sim\bin\Release\net6.0\Newtonsoft.Json.dll
+Owned temporary GUID directory: E:\Game\WorldBox.God.Simulator\Mods\ChineseName\Tools\ledger-sim\bin\Release\net6.0\e744afc3c5814f3399d2235e2f2a3e0f
+PASS KinNode constructor has unknown/default sentinels
+PASS Save/Load preserves four parent IDs, identity and death metadata
+PASS Touch missing values preserves confirmed parents and name
+PASS Touch accepts newly confirmed parent IDs
+PASS Destroy snapshot preserves parents after native references clear
+PASS Pre-destroy capture survives Actor removal and reload into descendant graph
+PASS BeginWorldChange blocks old-world callbacks for a new map
+PASS Load + BeginWorldChange protects a loaded ledger from old Actors
+PASS FinishWorldChange backfills new-world Actors with correct filtering
+PASS CaptureKin refreshes only the selected person's near kin
+PASS Native legacy JSON missing added fields uses -1/unknown defaults
+PASS Version 3 ledger loads nodes and leaves contexts unknown
+PASS Version 4 context round-trips through save and load
+PASS Context store dedupes by actor and rejects unknown evidence
+PASS Revived Actor clears a stale death year after another Save/Load
+PASS Second Save replaces existing valid JSON without losing data
+PASS Snapshots do not invoke name generation
+PASS Destroy snapshot without died_time uses current year
+PASS Accession records survive reload; from-load accession adds no duplicate
+PASS War outcomes accumulate on the reigning record and close on handover
+PASS Eras are two characters and unique inside one kingdom
+PASS Temple names follow generation, restoration and collateral entry
+PASS Posthumous names follow the recorded facts and keep a reason
+PASS Temple and posthumous names never repeat inside one dynasty
+PASS Derived double posthumous names stay readable and sourced
+PASS Handover grants the outgoing king his posthumous name
+PASS War outcomes become chronicle events with losses
+PASS Realm names cut multi-character kingdom and city names to two characters
+PASS Realm name follows the dynasty: kept on succession, changed on usurpation
+PASS Reset clears graph, kingdoms and folder and restores capture
+PASS A plague is chronicled under the reigning king with the exact text
+PASS A palace is chronicled as a building event
+PASS An alliance is chronicled as a diplomacy event
+PASS A usurpation is chronicled as a revolt event
+PASS Naming an heir is chronicled as a law event
+PASS A migration is chronicled as a people event
+PASS The same chronicle entry is written only once
+PASS Chronicle writes are coalesced into one flush per window
+PASS HasEvent answers for the reigning year only
+PASS Each kind has a per-year admission cap that resets next year
+PASS A kingdom without a matching reigning record is not chronicled
+PASS Years and counts read as classical Chinese numerals
+PASS Every chronicle template is pure classical Chinese without digits
+PASS 工作包B：播报 asset 映射到编年七类
+PASS 工作包B：有主播报登记进当前本纪
+PASS 工作包B：无主播报不入账、不抛异常
+PASS 工作包B：同一条播报重复投递只记一条
+PASS 工作包B：开关关闭不接管、打开后出文言整句
+PASS 工作包B：即位文本按账本写复国与入继大统
+PASS D94：活着的王优先于陈旧 data.kingID
+PASS D94：王崩挂到死者那一任，不挂新王
+PASS D107：死亡作用域优先于消息里的凶手 unit_id
+PASS D94：空位不记个人事件，国体事件退最后一任
+PASS D94：即位瞬间的公族播报先挂起后落账
+PASS D94：换世界期间拒绝写入
+PASS Temple pool holds sixty kings without repeating
+PASS Temple pool borrows across pools when one pool is spent
+PASS Posthumous bank additions are attested and reachable
+PASS Acting chief register appends and dedupes by id
+PASS Acting chief register drops the oldest entries past capacity
+PASS Acting chief lookup is exact, never a substring match
+PASS Acting chief register tolerates empty and padded raw data
+PASS D117：皇家空位期由男性尊长摄理，补王同年转正后不再标摄理
+PASS D117：同人两任摄理，转正只撤当前任期，早年任期仍标
+PASS D117：旧档只有裸 id 仍能读出，清理一人不误伤他人
+PASS D117：普通氏族尊长摄理照旧，合法继位只撤自己的任期
+PASS Text fit keeps the full text when it fits
+PASS Text fit falls back to the short form before truncating
+PASS Text fit truncates with an ellipsis inside the width
+PASS Text fit measures CJK and ASCII differently
+PASS Text fit measures a supplementary character once
+PASS Text fit retains a complete surrogate pair at the truncation boundary
+PASS Text fit removes a complete surrogate pair when it cannot fit
+PASS Text fit keeps the first supplementary character in a narrow column
+PASS Markdown chronicle has a title, one paragraph per reign and a prose lineage
+PASS Plain-text chronicle carries no Markdown marks
+PASS Empty ledger and unknown kingdom id export readable placeholders
+PASS Export writes inside the save folder and reads back
+PASS Chronicle merges events by year and orders same-year ties by reign seq
+PASS Legacy record without stats exports 失载 instead of zeros
+PASS D104：本纪导出按朝分段，卷首点明本朝
+PASS Ledger events persist with transaction id and schism payload
+PASS Accession ids rebuild is distinct and survives reload
+PASS Q47：死亡时冻结年/享年/城/死因并定谥
+PASS Q47：重复冻结同一任不改写事实
+PASS Q47：死亡已定谥后 Grant 不覆盖
+PASS Q47：退位未死的旧君仍由 Grant 定谥
+PASS Q47：死亡播报按 actor id 挂到确定的死者
+PASS Q47：同名不同 actor 不串账
+PASS Q47：没有 actor id 时零/多命中都不模糊绑定
+PASS Q47：国号后来变化不改写冻结文本
+PASS Q47：缺城缺年龄不编事实
+PASS Q47：稳定句式跨序列化重开不变
+PASS Q47：v7 旧档缺死亡字段按哨兵读入
+PASS D103：v8 旧档缺国家集合按空表读入，保存升级 v9
+PASS D103：建国/改名/改朝/终结字段完整往返
+PASS D109：两次改朝分成三段政体，国祚各算各的
+PASS D109：改朝后灭国，前朝仍在表里，本朝记国除
+PASS D109：国史按政体切片，前朝不继承新朝君主
+PASS D109：v10 旧档按 accessionKind 补前朝，只补一遍
+PASS D113：v12 国号错位档载入时按国名自愈
+PASS D103：同键重复投递只落一条，事件 id 跨重开不重号
+PASS D103：裂国母子双侧成对，子国 Founded 与建国回调同键
+PASS D103：城池转属双侧记录，重复投递与无主城不误记
+PASS D103：国家终结快照冻结且幂等，亡国后可按 id 读取
+PASS D103：400 条继位流水裁剪不触国家档案与关系
+PASS D103：换世界期间写入被拒，Reset 清空国家档案
+PASS D103：被动观测不伪造建国与改名
+PASS D103：国家档案与事件按 kingdomId 只读过滤
+PASS D103：ledger-only 国家史报告含存续、沿革、关系与终局
+PASS D103：国家史纯文本导出含卷首、纪年与关系
+PASS D106：国史纪年把即位、战事与去位并成一条年表
+PASS D116：国史纪年把战争开结、得失城与即位排成一条年表
+PASS D105：目录行复用国史年祚/末王/可考性口径
+PASS D110：整档导出按分类落地，索引与清单同源
+PASS D110：命名规则唯一，年份与扩展名只有一处决定
+PASS D104：改朝切出新朝，朝界年与国号正确
+PASS D104：旧档按无共同祖先与世次推朝界，同族入继不切
+PASS D104：复辟与兄终弟及不切朝
+PASS D104：朝界随账本存读往返保持
+PASS D104：名号池按朝重置，两朝各有太祖
+PASS D104：本纪默认只出本朝，全史保留前朝
+PASS D103：亡国本纪走 ledger-only，没有活 Kingdom 也能读
+PASS D107：逐战事实开局/收场往返，双方都可查
+PASS D107：逐战事实按 War.data.id 幂等
+PASS D107：国史逐战写成一段，含战名/发动王/起止/胜负/伤亡
+PASS D107：后加入的盟友写与战，不冒领发动者
+PASS D114：战事按开战年归因，起兵早于建国归首任
+PASS D114：无名收场按参战国名单逐国补记且不重复
+PASS D107：v9 旧档没有 wars，战事回退旧事件平铺
+PASS D107：亡国本纪用 endedYear，末朝与在位年数正确
+PASS D107：十至十九不写一十；附卷去｜与重复改朝；六子补第
+PASS audit: clean v12 ledger passes
+PASS audit: old version fails fast
+PASS audit: missing table is reported
+PASS audit: open dynasty before the last one
+PASS audit: dynasty boundary gap
+PASS audit: realm must derive from first name
+PASS audit: last dynasty cannot be fallen
+PASS audit: war end/start contradictions
+PASS audit: event after country ended
+PASS audit: country event year order
+PASS audit: ledger record without successor
+PASS audit: duplicate country archive
+PASS audit: raw schema reads version and missing keys
+CLEANUP PASS owned GUID directory removed
+RESULT 145 cases, 2302 assertions, 0 failures
+
+
+---- assets ----
+
+== asset validation ==
+  word libraries : 451
+  generator files: 42
+  generators     : 604
+  locales        : ch, cz
+OK
+
+
+---- name-quality ----
+[name-quality] PASS profile=default style=none generators=306 names=15300 empty=0 errors=0 warnings=239 static=0/0
+[name-quality] report: E:\Game\WorldBox.God.Simulator\Mods\ChineseName\_tmp\name_quality\name_quality_default_none.md
+[name-quality] json:   E:\Game\WorldBox.God.Simulator\Mods\ChineseName\_tmp\name_quality\name_quality_default_none.json
+
+
+---- vanilla-contract ----
+AccessTools 引用 76 处（其中字面量名称 23 处，其余为 nameof）。
+全部与反编译源码一致。
+
+
+---- architecture ----
+architecture check: OK (0 violations)
+
+
+== summary ==
+all checks passed

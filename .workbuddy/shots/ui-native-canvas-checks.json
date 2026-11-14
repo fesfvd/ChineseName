@@ -1,0 +1,85 @@
+{
+  "checkedAt": "2026-11-09T14:10:14.664Z",
+  "results": [
+    {
+      "file": "lineage.html",
+      "width": 1440,
+      "nodes": 16,
+      "unique": 16,
+      "bodyWidth": 1440,
+      "windowWidth": 1440,
+      "focus": "陈知远",
+      "zoom": "100%",
+      "viewportWidth": 1398,
+      "canvasInside": true,
+      "errors": []
+    },
+    {
+      "file": "clan-tree.html",
+      "width": 1440,
+      "nodes": 6,
+      "unique": 6,
+      "bodyWidth": 1440,
+      "windowWidth": 1440,
+      "focus": "陈氏东支",
+      "zoom": "100%",
+      "viewportWidth": 1398,
+      "canvasInside": true,
+      "errors": []
+    },
+    {
+      "file": "kinship.html",
+      "width": 1440,
+      "nodes": 11,
+      "unique": 11,
+      "bodyWidth": 1440,
+      "windowWidth": 1440,
+      "focus": "陈知远",
+      "zoom": "100%",
+      "viewportWidth": 1398,
+      "canvasInside": true,
+      "errors": []
+    },
+    {
+      "file": "lineage.html",
+      "width": 420,
+      "nodes": 16,
+      "unique": 16,
+      "bodyWidth": 420,
+      "windowWidth": 420,
+      "focus": "陈知远",
+      "zoom": "100%",
+      "viewportWidth": 392,
+      "canvasInside": true,
+      "errors": []
+    },
+    {
+      "file": "clan-tree.html",
+      "width": 420,
+      "nodes": 6,
+      "unique": 6,
+      "bodyWidth": 420,
+      "windowWidth": 420,
+      "focus": "陈氏东支",
+      "zoom": "100%",
+      "viewportWidth": 392,
+      "canvasInside": true,
+      "errors": []
+    },
+    {
+      "file": "kinship.html",
+      "width": 420,
+      "nodes": 11,
+      "unique": 11,
+      "bodyWidth": 420,
+      "windowWidth": 420,
+      "focus": "陈知远",
+      "zoom": "100%",
+      "viewportWidth": 392,
+      "canvasInside": true,
+      "errors": []
+    }
+  ],
+  "failures": [],
+  "scope": "Local fictional relationship canvas interactions only; no Unity or real save proof."
+}

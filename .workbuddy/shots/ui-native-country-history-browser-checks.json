@@ -1,0 +1,57 @@
+{
+  "checkedAt": "2026-11-09T13:55:37.309Z",
+  "checks": 85,
+  "failures": 0,
+  "errors": [],
+  "viewports": [
+    {
+      "width": 1280,
+      "height": 900,
+      "pageOverflow": false,
+      "readerOverflow": false,
+      "readerHeight": 502,
+      "sections": 6,
+      "fonts": {
+        "song": true,
+        "kai": true
+      }
+    },
+    {
+      "width": 720,
+      "height": 1280,
+      "pageOverflow": false,
+      "readerOverflow": false,
+      "readerHeight": 877,
+      "sections": 6,
+      "fonts": {
+        "song": true,
+        "kai": true
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "pageOverflow": false,
+      "readerOverflow": false,
+      "readerHeight": 429,
+      "sections": 6,
+      "fonts": {
+        "song": true,
+        "kai": true
+      }
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "pageOverflow": false,
+      "readerOverflow": false,
+      "readerHeight": 153,
+      "sections": 6,
+      "fonts": {
+        "song": true,
+        "kai": true
+      }
+    }
+  ],
+  "scope": "Standalone HTML only. Fictional fixtures; no Unity, real save, export-to-disk or manual-touch proof."
+}

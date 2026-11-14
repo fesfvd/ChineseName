@@ -1,0 +1,1134 @@
+Mono path[0] = 'E:/Game/_fontprobe_game/worldbox_Data/Managed'
+Mono config path = 'E:/Game/_fontprobe_game/MonoBleedingEdge/etc'
+Fallback handler could not load library E:/Game/_fontprobe_game/worldbox_Data/MonoBleedingEdge/data-0000025699F38890.dll
+Fallback handler could not load library E:/Game/_fontprobe_game/worldbox_Data/MonoBleedingEdge/data-000002569B0E3010.dll
+Fallback handler could not load library E:/Game/_fontprobe_game/worldbox_Data/MonoBleedingEdge/data-00000256A2158040.dll
+Fallback handler could not load library E:/Game/_fontprobe_game/worldbox_Data/MonoBleedingEdge/data-00000256A25FD040.dll
+Input System module state changed to: Initialized.
+[PhysX] Initialized MultithreadedTaskDispatcher with 16 workers.
+Initialize engine version: 2022.3.60f1 (5f63fdee6d95)
+[Subsystems] Discovering subsystems at path E:/Game/_fontprobe_game/worldbox_Data/UnitySubsystems
+GfxDevice: creating device client; threaded=1; jobified=0
+Direct3D:
+    Version:  Direct3D 11.0 [level 11.1]
+    Renderer: NVIDIA GeForce RTX 4050 Laptop GPU (ID=0x28a1)
+    Vendor:   NVIDIA
+    VRAM:     5920 MB
+    Driver:   32.0.16.1088
+Begin MonoManager ReloadAssembly
+- Loaded All Assemblies, in  0.067 seconds
+- Finished resetting the current domain, in  0.001 seconds
+[Message:   BepInEx] BepInEx 5.4.22.0 - worldbox (2026/11/9 13:05:06)
+[Info   :   BepInEx] Running under Unity v2022.3.60.6251517
+[Info   :   BepInEx] CLR runtime version: 4.0.30319.42000
+[Info   :   BepInEx] Supports SRE: True
+[Info   :   BepInEx] System platform: Bits64, Windows
+[Message:   BepInEx] Preloader started
+[Info   :   BepInEx] Loaded 1 patcher method from [BepInEx.Preloader 5.4.22.0]
+[Info   :   BepInEx] Loaded 1 patcher method from [AssemblyFriendPatcher 1.0.0.0]
+[Info   :   BepInEx] 2 patcher plugins loaded
+[Info   :   BepInEx] Patching [UnityEngine.CoreModule] with [BepInEx.Chainloader]
+[Info   :   BepInEx] Patching [Assembly-CSharp] with [AssemblyFriendPatcher.Patcher]
+[Info   :   BepInEx] Patching [Assembly-CSharp-firstpass] with [AssemblyFriendPatcher.Patcher]
+[Message:   BepInEx] Preloader finished
+[Message:   BepInEx] Chainloader ready
+[Message:   BepInEx] Chainloader started
+[Info   :   BepInEx] 1 plugin to load
+[Info   :   BepInEx] Loading [ForceLoadMods 1.0.0]
+[Info   :ForceLoadMods] 正在初始化通用 ModLoader Bridge
+[Info   :ForceLoadMods] 已安装 ModLoader.Update 补丁
+[Message:   BepInEx] Chainloader startup complete
+<RI> Initializing input.
+<RI> Input initialized.
+<RI> Initialized touch support.
+[PhysX] Initialized MultithreadedTaskDispatcher with 16 workers.
+UnloadTime: 0.523600 ms
+INIT Progress
+INIT PlayerConfig
+Init PlayerConfig
+LOAD LANGUAGE cz
+LocalizedTextManager: total texts loaded: 0
+Unloading 6 Unused Serialized files (Serialized files now loaded: 0)
+[PhysX] Initialized MultithreadedTaskDispatcher with 16 workers.
+UnloadTime: 5.579300 ms
+Init PlotLibrary
+INIT ActorStats
+GENERATE ACTOR STATS 230
+Init Achievements
+InAppManager::Start
+[ap]
+InAppManager::End
+LOAD LANGUAGE cz
+LocalizedTextManager: total texts loaded: 44
+Experimental mode is enabled
+[NeoModLoader] Loading NeoModLoader.dll
+[NeoModLoader] Assembly: NeoModLoader, Version=1.2.1.1, Culture=neutral, PublicKeyToken=null
+[NeoModLoader] classes inside the mod:
+[NeoModLoader] Microsoft.CodeAnalysis.EmbeddedAttribute
+[NeoModLoader] System.Runtime.CompilerServices.NullableAttribute
+[NeoModLoader] System.Runtime.CompilerServices.NullableContextAttribute
+[NeoModLoader] System.Runtime.CompilerServices.RefSafetyRulesAttribute
+[NeoModLoader] ReflectionUtility.Reflection
+[NeoModLoader] NCMS.Core
+[NeoModLoader] NCMS.ModEntry
+[NeoModLoader] NCMS.ModLoader
+[NeoModLoader] NCMS.NCMod
+[NeoModLoader] NCMS.WorldBoxMod
+[NeoModLoader] NCMS.Utils.ButtonType
+[NeoModLoader] NCMS.Utils.GameObjects
+[NeoModLoader] NCMS.Utils.Localization
+[NeoModLoader] NCMS.Utils.PowerButtons
+[NeoModLoader] NCMS.Utils.PowerTab
+[NeoModLoader] NCMS.Utils.ResourcesPatch
+[NeoModLoader] NCMS.Utils.Sprites
+[NeoModLoader] NCMS.Utils.Windows
+[NeoModLoader] NCMS.Extensions.DictionaryRange
+[NeoModLoader] ModDeclaration.Info
+[NeoModLoader] BepInEx.BaseUnityPlugin
+[NeoModLoader] BepInEx.BepInPlugin
+[NeoModLoader] NeoModLoader.WorldBoxMod
+[NeoModLoader] NeoModLoader.utils.WrappedAssetBundle
+[NeoModLoader] NeoModLoader.utils.AssetBundleUtils
+[NeoModLoader] NeoModLoader.utils.Linker
+[NeoModLoader] NeoModLoader.utils.AssetLinker
+[NeoModLoader] NeoModLoader.utils.BenchUtils
+[NeoModLoader] NeoModLoader.utils.DelegateExtentions
+[NeoModLoader] NeoModLoader.utils.GitIgnoreUtils
+[NeoModLoader] NeoModLoader.utils.GitIgnoreRuleSet
+[NeoModLoader] NeoModLoader.utils.HarmonyUtils
+[NeoModLoader] NeoModLoader.utils.HttpUtils
+[NeoModLoader] NeoModLoader.utils.InternalResourcesGetter
+[NeoModLoader] NeoModLoader.utils.ModDependencyNode
+[NeoModLoader] NeoModLoader.utils.ModDependencyGraph
+[NeoModLoader] NeoModLoader.utils.ModDependencyUtils
+[NeoModLoader] NeoModLoader.utils.ModInfoUtils
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils
+[NeoModLoader] NeoModLoader.utils.OtherUtils
+[NeoModLoader] NeoModLoader.utils.PriorityQueue`1[T]
+[NeoModLoader] NeoModLoader.utils.ReflectionHelper
+[NeoModLoader] NeoModLoader.utils.ResourcesPatch
+[NeoModLoader] NeoModLoader.utils.ResourceTreeNode
+[NeoModLoader] NeoModLoader.utils.SerializableAsset
+[NeoModLoader] NeoModLoader.utils.SoundType
+[NeoModLoader] NeoModLoader.utils.SoundMode
+[NeoModLoader] NeoModLoader.utils.WavContainer
+[NeoModLoader] NeoModLoader.utils.ChannelContainer
+[NeoModLoader] NeoModLoader.utils.CustomAudioManager
+[NeoModLoader] NeoModLoader.utils.TextureImporter
+[NeoModLoader] NeoModLoader.utils.SpriteSheet
+[NeoModLoader] NeoModLoader.utils.SingleSpriteMetaData
+[NeoModLoader] NeoModLoader.utils.SpriteLoadUtils
+[NeoModLoader] NeoModLoader.utils.SystemUtils
+[NeoModLoader] NeoModLoader.utils.WorkshopThumbnails
+[NeoModLoader] NeoModLoader.utils.instpredictors.BaseInstPredictor
+[NeoModLoader] NeoModLoader.utils.installers.ACmdModInstaller
+[NeoModLoader] NeoModLoader.utils.installers.GBModInstaller
+[NeoModLoader] NeoModLoader.utils.Collections.HashList`1[T]
+[NeoModLoader] NeoModLoader.ui.AIConfirmWindow
+[NeoModLoader] NeoModLoader.ui.AIDisclosureWindow
+[NeoModLoader] NeoModLoader.ui.ConfirmWindow
+[NeoModLoader] NeoModLoader.ui.InformationWindow
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage
+[NeoModLoader] NeoModLoader.ui.ModConfigureWindow
+[NeoModLoader] NeoModLoader.ui.ModHubListPage`2[T,TItem]
+[NeoModLoader] NeoModLoader.ui.ModHubWindow
+[NeoModLoader] NeoModLoader.ui.ModInfoWindow
+[NeoModLoader] NeoModLoader.ui.ModManagerPage
+[NeoModLoader] NeoModLoader.ui.ModUploadingProgressWindow
+[NeoModLoader] NeoModLoader.ui.ModUploadModeWindow
+[NeoModLoader] NeoModLoader.ui.ModUploadWindow
+[NeoModLoader] NeoModLoader.ui.UIManager
+[NeoModLoader] NeoModLoader.ui.prefabs.CategoryFilterPanel
+[NeoModLoader] NeoModLoader.ui.prefabs.ModBrowserRow
+[NeoModLoader] NeoModLoader.ui.prefabs.ModHubFrame
+[NeoModLoader] NeoModLoader.ui.prefabs.ModHubRow`1[TItem]
+[NeoModLoader] NeoModLoader.ui.prefabs.ModHubToolbar
+[NeoModLoader] NeoModLoader.ui.prefabs.ModInfoPanel
+[NeoModLoader] NeoModLoader.ui.prefabs.ModManagerRow
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCInputPatches
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.KeyState
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCInput
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCInputConfig
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCButtonSettings
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.Helper
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCInputSystem
+[NeoModLoader] NeoModLoader.services.DoNotDebug
+[NeoModLoader] NeoModLoader.services.DebugService
+[NeoModLoader] NeoModLoader.services.HarmonyPatcher
+[NeoModLoader] NeoModLoader.services.ExternalModInstallService
+[NeoModLoader] NeoModLoader.services.InstalledModStatus
+[NeoModLoader] NeoModLoader.services.ModSource
+[NeoModLoader] NeoModLoader.services.InstalledMod
+[NeoModLoader] NeoModLoader.services.InstalledModFilter
+[NeoModLoader] NeoModLoader.services.InstalledModSort
+[NeoModLoader] NeoModLoader.services.ModSearchMode
+[NeoModLoader] NeoModLoader.services.InstalledModQuery
+[NeoModLoader] NeoModLoader.services.IPlatformSpecificModWorkshopService
+[NeoModLoader] NeoModLoader.services.LogService
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService
+[NeoModLoader] NeoModLoader.services.ModDepenSolveService
+[NeoModLoader] NeoModLoader.services.ModDownloadService
+[NeoModLoader] NeoModLoader.services.ModEnablePlan
+[NeoModLoader] NeoModLoader.services.ModHubSettings
+[NeoModLoader] NeoModLoader.services.ModAIContent
+[NeoModLoader] NeoModLoader.services.ModListing
+[NeoModLoader] NeoModLoader.services.ModListingPage
+[NeoModLoader] NeoModLoader.services.WorkshopItemState
+[NeoModLoader] NeoModLoader.services.ListingSort
+[NeoModLoader] NeoModLoader.services.UpdatedWithin
+[NeoModLoader] NeoModLoader.services.InstallFilter
+[NeoModLoader] NeoModLoader.services.AIContentFilter
+[NeoModLoader] NeoModLoader.services.ListingStatus
+[NeoModLoader] NeoModLoader.services.ModListingQuery
+[NeoModLoader] NeoModLoader.services.DependencyState
+[NeoModLoader] NeoModLoader.services.ModManagerService
+[NeoModLoader] NeoModLoader.services.ModReloadService
+[NeoModLoader] NeoModLoader.services.ModWorkshopService
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceUnix
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceWindows
+[NeoModLoader] NeoModLoader.services.WorkshopAuthorNames
+[NeoModLoader] NeoModLoader.services.CatalogStatus
+[NeoModLoader] NeoModLoader.services.WorkshopCatalog
+[NeoModLoader] NeoModLoader.services.IWorkshopItemActions
+[NeoModLoader] NeoModLoader.services.DownloadState
+[NeoModLoader] NeoModLoader.services.DownloadEntry
+[NeoModLoader] NeoModLoader.services.WorkshopDownloadQueue
+[NeoModLoader] NeoModLoader.services.WorkshopItemStateCache
+[NeoModLoader] NeoModLoader.services.WorkshopTags
+[NeoModLoader] NeoModLoader.ncms_compatible_layer.NCMSCompatibleLayer
+[NeoModLoader] NeoModLoader.General.LM
+[NeoModLoader] NeoModLoader.General.OT
+[NeoModLoader] NeoModLoader.General.PowerButtonCreator
+[NeoModLoader] NeoModLoader.General.PowerTabNames
+[NeoModLoader] NeoModLoader.General.ResourcesFinder
+[NeoModLoader] NeoModLoader.General.RF
+[NeoModLoader] NeoModLoader.General.WindowCreator
+[NeoModLoader] NeoModLoader.General.UI.LayoutExtensions
+[NeoModLoader] NeoModLoader.General.UI.TooltipExtensions
+[NeoModLoader] NeoModLoader.General.UI.Window.AutoLayoutElement`1[T]
+[NeoModLoader] NeoModLoader.General.UI.Window.AutoLayoutGroup`2[T,TElement]
+[NeoModLoader] NeoModLoader.General.UI.Window.AutoLayoutWindow`1[T]
+[NeoModLoader] NeoModLoader.General.UI.Window.MultiTabWindow`1[T]
+[NeoModLoader] NeoModLoader.General.UI.Window.SingleAutoLayoutWindow`1[T]
+[NeoModLoader] NeoModLoader.General.UI.Window.Utils.Extensions.AutoLayoutGroupExtension
+[NeoModLoader] NeoModLoader.General.UI.Window.Layout.AutoGridLayoutGroup
+[NeoModLoader] NeoModLoader.General.UI.Window.Layout.AutoHoriLayoutGroup
+[NeoModLoader] NeoModLoader.General.UI.Window.Layout.AutoVertLayoutGroup
+[NeoModLoader] NeoModLoader.General.UI.Tab.PowersTabExtension
+[NeoModLoader] NeoModLoader.General.UI.Tab.ReconstructedVanillaTab
+[NeoModLoader] NeoModLoader.General.UI.Tab.TabBombs
+[NeoModLoader] NeoModLoader.General.UI.Tab.TabCreatures
+[NeoModLoader] NeoModLoader.General.UI.Tab.TabDrawing
+[NeoModLoader] NeoModLoader.General.UI.Tab.TabKingdoms
+[NeoModLoader] NeoModLoader.General.UI.Tab.TabMain
+[NeoModLoader] NeoModLoader.General.UI.Tab.TabManager
+[NeoModLoader] NeoModLoader.General.UI.Tab.TabNature
+[NeoModLoader] NeoModLoader.General.UI.Tab.TabOther
+[NeoModLoader] NeoModLoader.General.UI.Tab.WrappedPowersTab
+[NeoModLoader] NeoModLoader.General.UI.Prefabs.APrefab`1[T]
+[NeoModLoader] NeoModLoader.General.UI.Prefabs.SimpleButton
+[NeoModLoader] NeoModLoader.General.UI.Prefabs.SimpleStatBar
+[NeoModLoader] NeoModLoader.General.UI.Prefabs.SliderBar
+[NeoModLoader] NeoModLoader.General.UI.Prefabs.SwitchButton
+[NeoModLoader] NeoModLoader.General.UI.Prefabs.TextInput
+[NeoModLoader] NeoModLoader.General.Game.extensions.AssetExtension
+[NeoModLoader] NeoModLoader.General.Game.extensions.AssetExtensionInternal`2[TAsset,TLibrary]
+[NeoModLoader] NeoModLoader.General.Game.extensions.DataExtension
+[NeoModLoader] NeoModLoader.General.Game.extensions.SerializedCustomData
+[NeoModLoader] NeoModLoader.General.Game.extensions.ICustomData
+[NeoModLoader] NeoModLoader.General.Game.extensions.BasicCustomData`1[TDataClass]
+[NeoModLoader] NeoModLoader.constants.CoreConstants
+[NeoModLoader] NeoModLoader.constants.Others
+[NeoModLoader] NeoModLoader.constants.Paths
+[NeoModLoader] NeoModLoader.constants.Setting
+[NeoModLoader] NeoModLoader.api.AbstractListWindowItem`1[TItem]
+[NeoModLoader] NeoModLoader.api.AbstractListWindow`2[T,TItem]
+[NeoModLoader] NeoModLoader.api.AbstractWideWindow`1[T]
+[NeoModLoader] NeoModLoader.api.AbstractWindow`1[T]
+[NeoModLoader] NeoModLoader.api.AttachedModComponent
+[NeoModLoader] NeoModLoader.api.BasicMod`1[T]
+[NeoModLoader] NeoModLoader.api.BepinexMod
+[NeoModLoader] NeoModLoader.api.FeatureLoadException
+[NeoModLoader] NeoModLoader.api.IConfigurable
+[NeoModLoader] NeoModLoader.api.ICsvSepCustomized
+[NeoModLoader] NeoModLoader.api.IDecoratePanel
+[NeoModLoader] NeoModLoader.api.IFeatureLoadManaged
+[NeoModLoader] NeoModLoader.api.ILocalizable
+[NeoModLoader] NeoModLoader.api.IMod
+[NeoModLoader] NeoModLoader.api.IModFeature
+[NeoModLoader] NeoModLoader.api.IModFeatureManager
+[NeoModLoader] NeoModLoader.api.IReloadable
+[NeoModLoader] NeoModLoader.api.IStagedLoad
+[NeoModLoader] NeoModLoader.api.IUnloadable
+[NeoModLoader] NeoModLoader.api.ModCompilationCache
+[NeoModLoader] NeoModLoader.api.ConfigItemType
+[NeoModLoader] NeoModLoader.api.ModConfigItem
+[NeoModLoader] NeoModLoader.api.ModConfig
+[NeoModLoader] NeoModLoader.api.ModConfigSelectOptionCodec
+[NeoModLoader] NeoModLoader.api.ModTypeEnum
+[NeoModLoader] NeoModLoader.api.ModState
+[NeoModLoader] NeoModLoader.api.ModDeclare
+[NeoModLoader] NeoModLoader.api.ModDeclareExtensions
+[NeoModLoader] NeoModLoader.api.ModFeature
+[NeoModLoader] NeoModLoader.api.ModFeatureManager`1[TMod]
+[NeoModLoader] NeoModLoader.api.ModFeatureRequirementList
+[NeoModLoader] NeoModLoader.api.VirtualMod
+[NeoModLoader] NeoModLoader.api.features.ModAssetFeature`1[TAsset]
+[NeoModLoader] NeoModLoader.api.features.ModButtonFeature`1[TPowersTabFeature]
+[NeoModLoader] NeoModLoader.api.features.ModGodPowerButtonFeature`2[TGodPowerFeature,TPowersTabFeature]
+[NeoModLoader] NeoModLoader.api.features.ModObjectFeature`1[TObject]
+[NeoModLoader] NeoModLoader.api.features.ModPowerTabFeature
+[NeoModLoader] NeoModLoader.api.features.ModWindowButtonFeature`2[TWindowFeature,TPowersTabFeature]
+[NeoModLoader] NeoModLoader.api.exceptions.UnrecognizableResourceFileException
+[NeoModLoader] NeoModLoader.api.exceptions.UnsupportedFileTypeException
+[NeoModLoader] NeoModLoader.api.attributes.ExperimentalAttribute
+[NeoModLoader] NeoModLoader.api.attributes.HotfixableAttribute
+[NeoModLoader] NCMS.Utils.GameObjects+<>c__DisplayClass0_0
+[NeoModLoader] NCMS.Utils.PowerButtons+<>c__DisplayClass3_0
+[NeoModLoader] NeoModLoader.WorldBoxMod+<>O
+[NeoModLoader] NeoModLoader.WorldBoxMod+<>c
+[NeoModLoader] NeoModLoader.WorldBoxMod+<>c__DisplayClass11_0
+[NeoModLoader] NeoModLoader.WorldBoxMod+<>c__DisplayClass11_1
+[NeoModLoader] NeoModLoader.WorldBoxMod+<>c__DisplayClass11_2
+[NeoModLoader] NeoModLoader.WorldBoxMod+<>c__DisplayClass11_3
+[NeoModLoader] NeoModLoader.WorldBoxMod+<>c__DisplayClass11_4
+[NeoModLoader] NeoModLoader.WorldBoxMod+<>c__DisplayClass11_5
+[NeoModLoader] NeoModLoader.WorldBoxMod+<>c__DisplayClass13_0
+[NeoModLoader] NeoModLoader.utils.WrappedAssetBundle+AssetNode
+[NeoModLoader] NeoModLoader.utils.AssetLinker+<>c
+[NeoModLoader] NeoModLoader.utils.GitIgnoreRuleSet+IgnoreRule
+[NeoModLoader] NeoModLoader.utils.HarmonyUtils+<>c
+[NeoModLoader] NeoModLoader.utils.HarmonyUtils+<>c__DisplayClass0_0
+[NeoModLoader] NeoModLoader.utils.HarmonyUtils+<>c__DisplayClass0_1
+[NeoModLoader] NeoModLoader.utils.HarmonyUtils+<>c__DisplayClass1_0
+[NeoModLoader] NeoModLoader.utils.HarmonyUtils+<>c__DisplayClass1_1
+[NeoModLoader] NeoModLoader.utils.ModDependencyUtils+<>c
+[NeoModLoader] NeoModLoader.utils.ModDependencyUtils+<>c__DisplayClass4_0
+[NeoModLoader] NeoModLoader.utils.ModInfoUtils+<>O
+[NeoModLoader] NeoModLoader.utils.ModInfoUtils+<>c
+[NeoModLoader] NeoModLoader.utils.ModInfoUtils+<>c__DisplayClass27_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+RuntimeGenericContext
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>O
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass19_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass33_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass38_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass41_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass43_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass51_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass52_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass54_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass59_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass64_0
+[NeoModLoader] NeoModLoader.utils.ModReloadUtils+<>c__DisplayClass64_1
+[NeoModLoader] NeoModLoader.utils.ReflectionHelper+<>c
+[NeoModLoader] NeoModLoader.utils.ReflectionHelper+<>c__DisplayClass0_0
+[NeoModLoader] NeoModLoader.utils.ResourcesPatch+ResourceTree
+[NeoModLoader] NeoModLoader.utils.ResourcesPatch+<>c
+[NeoModLoader] NeoModLoader.utils.ResourcesPatch+<>c__DisplayClass10_0
+[NeoModLoader] NeoModLoader.utils.SpriteLoadUtils+MetaFile
+[NeoModLoader] NeoModLoader.utils.SpriteLoadUtils+NCMSSpritesSettings
+[NeoModLoader] NeoModLoader.utils.SystemUtils+<>c__DisplayClass2_0
+[NeoModLoader] NeoModLoader.utils.WorkshopThumbnails+<>c__DisplayClass15_0
+[NeoModLoader] NeoModLoader.utils.WorkshopThumbnails+<>c__DisplayClass15_1
+[NeoModLoader] NeoModLoader.utils.WorkshopThumbnails+<DownloadAsync>d__16
+[NeoModLoader] NeoModLoader.utils.WorkshopThumbnails+<LoadAsync>d__15
+[NeoModLoader] NeoModLoader.utils.instpredictors.BaseInstPredictor+<>c__DisplayClass3_0
+[NeoModLoader] NeoModLoader.utils.instpredictors.BaseInstPredictor+<>c__DisplayClass4_0
+[NeoModLoader] NeoModLoader.utils.instpredictors.BaseInstPredictor+<>c__DisplayClass5_0
+[NeoModLoader] NeoModLoader.utils.installers.GBModInstaller+<CheckInstall>d__2
+[NeoModLoader] NeoModLoader.ui.AIDisclosureWindow+<>c__DisplayClass28_0
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<>O
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<>c
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<>c__DisplayClass17_0
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<>c__DisplayClass24_0
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<>c__DisplayClass27_0
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<>c__DisplayClass27_1
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<>c__DisplayClass27_2
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<>c__DisplayClass27_3
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<>c__DisplayClass27_4
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<>c__DisplayClass27_5
+[NeoModLoader] NeoModLoader.ui.ModBrowserPage+<LoadAsync>d__20
+[NeoModLoader] NeoModLoader.ui.ModConfigureWindow+ModConfigGrid
+[NeoModLoader] NeoModLoader.ui.ModConfigureWindow+ModConfigListItem
+[NeoModLoader] NeoModLoader.ui.ModHubListPage`2+<RestoreScroll>d__17[T,TItem]
+[NeoModLoader] NeoModLoader.ui.ModHubWindow+<>c__DisplayClass3_0
+[NeoModLoader] NeoModLoader.ui.ModInfoWindow+<>c__DisplayClass18_0
+[NeoModLoader] NeoModLoader.ui.ModInfoWindow+<ShowWorkshopDescriptionAsync>d__16
+[NeoModLoader] NeoModLoader.ui.ModInfoWindow+<UnsubscribeAsync>d__19
+[NeoModLoader] NeoModLoader.ui.ModManagerPage+<>O
+[NeoModLoader] NeoModLoader.ui.ModManagerPage+<>c
+[NeoModLoader] NeoModLoader.ui.ModManagerPage+<>c__DisplayClass13_0
+[NeoModLoader] NeoModLoader.ui.ModManagerPage+<>c__DisplayClass13_1
+[NeoModLoader] NeoModLoader.ui.ModManagerPage+<>c__DisplayClass13_2
+[NeoModLoader] NeoModLoader.ui.ModManagerPage+<>c__DisplayClass13_3
+[NeoModLoader] NeoModLoader.ui.ModManagerPage+<>c__DisplayClass16_0
+[NeoModLoader] NeoModLoader.ui.ModUploadingProgressWindow+UploadProgress
+[NeoModLoader] NeoModLoader.ui.ModUploadModeWindow+<>c
+[NeoModLoader] NeoModLoader.ui.ModUploadModeWindow+<>c__DisplayClass14_0
+[NeoModLoader] NeoModLoader.ui.ModUploadWindow+<>O
+[NeoModLoader] NeoModLoader.ui.ModUploadWindow+<>c
+[NeoModLoader] NeoModLoader.ui.ModUploadWindow+<>c__DisplayClass14_0
+[NeoModLoader] NeoModLoader.ui.ModUploadWindow+<>c__DisplayClass14_1
+[NeoModLoader] NeoModLoader.ui.ModUploadWindow+<>c__DisplayClass21_0
+[NeoModLoader] NeoModLoader.ui.prefabs.CategoryFilterPanel+<>c__DisplayClass4_0
+[NeoModLoader] NeoModLoader.ui.prefabs.CategoryFilterPanel+<>c__DisplayClass4_1
+[NeoModLoader] NeoModLoader.ui.prefabs.ModBrowserRow+<>c
+[NeoModLoader] NeoModLoader.ui.prefabs.ModBrowserRow+<>c__DisplayClass10_0
+[NeoModLoader] NeoModLoader.ui.prefabs.ModHubToolbar+<>c__DisplayClass2_0`1[T]
+[NeoModLoader] NeoModLoader.ui.prefabs.ModManagerRow+<>c
+[NeoModLoader] NeoModLoader.ui.prefabs.ModManagerRow+<>c__DisplayClass18_0
+[NeoModLoader] NeoModLoader.ui.prefabs.ModManagerRow+<DeleteAsync>d__19
+[NeoModLoader] NeoModLoader.ui.prefabs.ModManagerRow+<OpenUploadWindowIfClicksStop>d__21
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCButtonSettings+PCButton
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCInputSystem+MouseSystem
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCInputSystem+Mode
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCInputSystem+TouchState
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCInputSystem+<>O
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCInputSystem+<>c__DisplayClass5_0
+[NeoModLoader] NeoModLoader.services.DebugService+Hooks
+[NeoModLoader] NeoModLoader.services.DebugService+Debugger`1[T]
+[NeoModLoader] NeoModLoader.services.DebugService+<>c
+[NeoModLoader] NeoModLoader.services.ExternalModInstallService+<>c
+[NeoModLoader] NeoModLoader.services.ExternalModInstallService+<CheckExternalModInstall>d__0
+[NeoModLoader] NeoModLoader.services.InstalledModQuery+<>c
+[NeoModLoader] NeoModLoader.services.LogService+LogType
+[NeoModLoader] NeoModLoader.services.LogService+WrappedMessage
+[NeoModLoader] NeoModLoader.services.LogService+ConcurrentLogHandle
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+CompileSessionContext
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+CompileNodeResult
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+<>O
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+<>c
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+<>c__DisplayClass19_0
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+<>c__DisplayClass20_0
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+<>c__DisplayClass20_1
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+<>c__DisplayClass24_0
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+<>c__DisplayClass29_0
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+<>c__DisplayClass29_1
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+<>c__DisplayClass32_0
+[NeoModLoader] NeoModLoader.services.ModCompileLoadService+<GetGameVersionPreprocessorSymbols>d__26
+[NeoModLoader] NeoModLoader.services.ModDepenSolveService+<>c
+[NeoModLoader] NeoModLoader.services.ModDownloadService+<>O
+[NeoModLoader] NeoModLoader.services.ModDownloadService+<>c
+[NeoModLoader] NeoModLoader.services.ModDownloadService+<GetDescriptionAsync>d__25
+[NeoModLoader] NeoModLoader.services.ModDownloadService+<UnsubscribeAsync>d__24
+[NeoModLoader] NeoModLoader.services.ModListing+<>c__DisplayClass51_0
+[NeoModLoader] NeoModLoader.services.ModListingQuery+<>c
+[NeoModLoader] NeoModLoader.services.ModListingQuery+<>c__DisplayClass27_0
+[NeoModLoader] NeoModLoader.services.ModListingQuery+<>c__DisplayClass34_0
+[NeoModLoader] NeoModLoader.services.ModManagerService+<>c
+[NeoModLoader] NeoModLoader.services.ModManagerService+<DeleteAsync>d__13
+[NeoModLoader] NeoModLoader.services.ModWorkshopService+<>c
+[NeoModLoader] NeoModLoader.services.ModWorkshopService+<>c__DisplayClass15_0
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceUnix+<>c
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceUnix+<ExecuteEditMod>d__8
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceUnix+<ExecuteUpload>d__4
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceUnix+<FetchUpdatedDescriptionAsync>d__6
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceUnix+<FindSubscribedMods>d__9
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceUnix+<GetDescriptionAsync>d__19
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceUnix+<GetPersonaNameAsync>d__18
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceUnix+<GetSubscribedItems>d__11
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceUnix+<QueryModsAsync>d__13
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceWindows+<>c
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceWindows+<ExecuteEditMod>d__8
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceWindows+<ExecuteUpload>d__4
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceWindows+<FetchUpdatedDescriptionAsync>d__6
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceWindows+<FindSubscribedMods>d__10
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceWindows+<GetDescriptionAsync>d__19
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceWindows+<GetPersonaNameAsync>d__18
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceWindows+<GetSubscribedItems>d__11
+[NeoModLoader] NeoModLoader.services.ModWorkshopServiceWindows+<QueryModsAsync>d__13
+[NeoModLoader] NeoModLoader.services.WorkshopAuthorNames+<RequestAsync>d__9
+[NeoModLoader] NeoModLoader.services.WorkshopAuthorNames+<RequestOneAsync>d__10
+[NeoModLoader] NeoModLoader.services.WorkshopCatalog+<>c
+[NeoModLoader] NeoModLoader.services.WorkshopCatalog+<FetchAllAsync>d__36
+[NeoModLoader] NeoModLoader.services.WorkshopCatalog+<LoadAsync>d__33
+[NeoModLoader] NeoModLoader.services.WorkshopCatalog+<LoadTrendingAsync>d__34
+[NeoModLoader] NeoModLoader.services.WorkshopDownloadQueue+<>c
+[NeoModLoader] NeoModLoader.services.WorkshopDownloadQueue+<FailAsync>d__35
+[NeoModLoader] NeoModLoader.services.WorkshopDownloadQueue+<ProcessAsync>d__33
+[NeoModLoader] NeoModLoader.services.WorkshopDownloadQueue+<RollbackSubscriptionAsync>d__36
+[NeoModLoader] NeoModLoader.services.WorkshopDownloadQueue+<RunAsync>d__32
+[NeoModLoader] NeoModLoader.services.WorkshopDownloadQueue+<WaitUntilInstalledAsync>d__34
+[NeoModLoader] NeoModLoader.ncms_compatible_layer.NCMSCompatibleLayer+<>c
+[NeoModLoader] NeoModLoader.General.LM+<>c
+[NeoModLoader] NeoModLoader.General.UI.TooltipExtensions+<>c__DisplayClass2_0
+[NeoModLoader] NeoModLoader.General.UI.Window.MultiTabWindow`1+<>c__DisplayClass8_0[T]
+[NeoModLoader] NeoModLoader.General.UI.Tab.ReconstructedVanillaTab+TabElement
+[NeoModLoader] NeoModLoader.General.UI.Tab.ReconstructedVanillaTab+<>c
+[NeoModLoader] NeoModLoader.General.UI.Tab.TabManager+<>c
+[NeoModLoader] NeoModLoader.General.UI.Tab.TabManager+<>c__DisplayClass31_0
+[NeoModLoader] NeoModLoader.General.UI.Tab.WrappedPowersTab+WrappedRectTransform
+[NeoModLoader] NeoModLoader.General.UI.Tab.WrappedPowersTab+PlaceholdRegions
+[NeoModLoader] NeoModLoader.General.UI.Prefabs.SimpleButton+<>c__DisplayClass16_0
+[NeoModLoader] NeoModLoader.General.UI.Prefabs.SwitchButton+<>c__DisplayClass13_0
+[NeoModLoader] NeoModLoader.General.Game.extensions.AssetExtensionInternal`2+LibraryState[TAsset,TLibrary]
+[NeoModLoader] NeoModLoader.General.Game.extensions.AssetExtensionInternal`2+<>c[TAsset,TLibrary]
+[NeoModLoader] NeoModLoader.General.Game.extensions.AssetExtensionInternal`2+<>c__DisplayClass2_0[TAsset,TLibrary]
+[NeoModLoader] NeoModLoader.constants.Paths+<>O
+[NeoModLoader] NeoModLoader.api.ModConfig+ConfigSchemaEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+SwitchSchemaEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+TextSchemaEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+FloatSliderSchemaEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+IntSliderSchemaEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+SelectSchemaEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+ConfigStateEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+BoolStateEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+FloatStateEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+IntStateEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+TextStateEntry
+[NeoModLoader] NeoModLoader.api.ModConfig+SelectStateEntry
+[NeoModLoader] NeoModLoader.api.ModConfigSelectOptionCodec+<>c
+[NeoModLoader] NeoModLoader.api.ModDeclare+<>c__DisplayClass117_0
+[NeoModLoader] NeoModLoader.api.ModDeclare+<>c__DisplayClass118_0
+[NeoModLoader] NeoModLoader.api.ModDeclareExtensions+<>c
+[NeoModLoader] NeoModLoader.api.ModDeclareExtensions+<>c__DisplayClass1_0
+[NeoModLoader] NeoModLoader.api.ModDeclareExtensions+<>c__DisplayClass1_1
+[NeoModLoader] NeoModLoader.api.ModFeatureManager`1+FeatureTreeNode[TMod]
+[NeoModLoader] NeoModLoader.api.ModFeatureManager`1+FeatureLoadPathNode[TMod]
+[NeoModLoader] NeoModLoader.api.ModFeatureManager`1+<>c[TMod]
+[NeoModLoader] NeoModLoader.api.ModFeatureManager`1+<>c__DisplayClass10_0[TMod]
+[NeoModLoader] NeoModLoader.api.ModFeatureManager`1+<>c__DisplayClass20_0[TMod]
+[NeoModLoader] NeoModLoader.api.ModFeatureManager`1+<>c__DisplayClass8_0[TMod]
+[NeoModLoader] NeoModLoader.utils.SpriteLoadUtils+NCMSSpritesSettings+SpecificSetting
+[NeoModLoader] NeoModLoader.ui.ModConfigureWindow+ModConfigListItem+<>c__DisplayClass14_0
+[NeoModLoader] NeoModLoader.ui.ModConfigureWindow+ModConfigListItem+<>c__DisplayClass5_0
+[NeoModLoader] NeoModLoader.ui.ModConfigureWindow+ModConfigListItem+<>c__DisplayClass6_0
+[NeoModLoader] NeoModLoader.ui.ModConfigureWindow+ModConfigListItem+<>c__DisplayClass7_0
+[NeoModLoader] NeoModLoader.ui.ModConfigureWindow+ModConfigListItem+<>c__DisplayClass8_0
+[NeoModLoader] NeoModLoader.ui.ModConfigureWindow+ModConfigListItem+<>c__DisplayClass8_1
+[NeoModLoader] NeoModLoader.AndroidCompatibilityModule.PCInputSystem.PCInputSystem+MouseSystem+MouseButton
+[NeoModLoader] NeoModLoader.services.DebugService+Debugger`1+<>c__DisplayClass8_0[T]
+[NeoModLoader] NeoModLoader.General.UI.Tab.WrappedPowersTab+PlaceholdRegions+SimpleRegion
+[NeoModLoader] NeoModLoader.api.ModFeatureManager`1+FeatureLoadPathNode+PlaceholderRootModFeature[TMod]
+[NeoModLoader] Attempting to load NeoModLoader.WorldBoxMod
+[NeoModLoader] Was added
+[Info   :ForceLoadMods] 已通过 patched Update 触发原版 ModLoader: Initialize() 调用成功
+S:76561197960287777
+s:Detect - Steam detecting language
+s:Detect - language cz
+[NML]: NeoModLoader Version: f6017bdcb6a3cfd4855d634e41b274f013463092
+Unloading 631 unused Assets to reduce memory usage. Loaded Objects now: 33186.
+Total: 17.324500 ms (FindLiveObjects: 2.419600 ms CreateObjectMapping: 0.922200 ms MarkObjects: 13.495200 ms  DeleteObjects: 0.487200 ms)
+
+001: Preloading windows (1/5)            = 0.0287
+LocalizedTextManager: total texts loaded: 44
+002: Initialize NeoModLoader             = 0.0542
+[NML]: Checking ForceLoadMods, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null
+[NML]: Workshop folder not found, skip loading workshop mods
+003: Load Mods Info And Prepare Mods     = 0.0272
+<color=red>004: Compile Mods And Load resources     = 2.7721</color>
+005: Load Resources From Mod 中文名宗法制      = 0.0007
+Fallback handler could not load library E:/Game/_fontprobe_game/worldbox_Data/MonoBleedingEdge/data-00000255CD4FB280.dll
+[NML]: [中文名宗法制]: OnLoad
+LocalizedTextManager: total texts loaded: 44
+[CN_Chronicle] 事件源头钩子已挂接：灾异/宣战/同盟/城陷/营建
+Fallback handler could not load library E:/Game/_fontprobe_game/worldbox_Data/MonoBleedingEdge/data-00000257D3BA54C0.dll
+[CN_Lineage] 已挂接 ScrollWindow.clickShow，用于注入往昔之国页签
+[CN_Chronicle] 死亡取证已挂接：Actor.die / Kingdom.logKingDead
+[CN_Lineage] 国家终结钩子已挂接：KingdomManager.removeObject
+[CN_Lineage] 战事采集已挂接：removeFromWar / endWar / joinAttackers / joinDefenders
+[CN_Lineage] 已挂接 StatsWindow.OnEnable，用于注入王国传承页签
+[CN_Lineage] 人物家谱已接管：UnitGenealogyElement.showContent
+[CN_Lineage] 传承采集已挂接：setKing / removeKing / 国除 / 销毁前快照 / 存档生命周期 / 世界就绪
+[CN_Chronicle] 播报接管已挂接：add / getFormatedText
+[NML]: [中文名宗法制]: Loaded
+[NML]: NCMS Compatible Layer has been initialized.
+<color=red>006: Load Mods                           = 2.0563</color>
+007: Init Mod 中文名宗法制                     = 0.0013
+008: Post-Init Mod 中文名宗法制                = 0.0007
+LocalizedTextManager: total texts loaded: 61
+009: NeoModLoader Post Initialize        = 0.1297
+[NML]: -screen-fullscreen
+[NML]: 0
+[NML]: -screen-width
+[NML]: 1280
+[NML]: -screen-height
+[NML]: 900
+[NML]: -logFile
+[NML]: E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag8-1280x900-20261110-121534-760-d49f04a4\unity.log
+[NML]: -countryIndexProbeRun
+[NML]: diag8-1280x900-20261110-121534-760-d49f04a4
+010: Check External Mods to Install      = 0.0047
+Total Preloaded Hand Renderer Sprites : 750 with colors 106
+011: Preload hand item textures...       = 0.0583
+Loaded unit related sprites: 13878
+<color=yellow>012: Preload main unit textures...       = 0.5110</color>
+Loaded unit related sprites: 15246
+013: Preload unit trait textures...      = 0.0587
+014: Preload building sprite lists...    = 0.3836
+015: Preload building sprites...         = 0.3398
+016: Preload boat animations...          = 0.0910
+017: Preload unit animations...          = 0.1740
+018: Preload pixel bags units...         = 0.0628
+019: Preload pixel bags buildings...     = 0.0940
+021: Close windows                       = 0.0065
+023: Quantum Clean                       = 0.0005
+024: Generate New Map (1/3)              = 0.0005
+026: Clearing World                      = 0.0267
+027: Clean old Tiles                     = 0.0005
+028: Generate New Map (2/3)              = 0.0000
+029: Generate New Map (3/3)              = 0.0004
+030: Recreate Sizes (1/4)                = 0.0138
+031: Recreate Sizes (2/4)                = 0.0006
+032: Prepare Tiles                       = 0.0047
+034: Create Tiles (65536)                = 0.0958
+036: Create Neighbours [65536] (1/3)     = 0.0003
+038: Create Neighbours [65536] (2/3)     = 0.0014
+040: Create Neighbours [65536] (3/3)     = 0.0325
+042: Create Zones                        = 0.0148
+044: Create Chunks                       = 0.0229
+046: Tile Manager                        = 0.0030
+047: Recreate Sizes (3/4) (1/13)         = 0.0023
+048: Recreate Sizes (3/4) (2/13)         = 0.0010
+049: Recreate Sizes (3/4) (3/13)         = 0.0010
+050: Recreate Sizes (3/4) (4/13)         = 0.0010
+051: Recreate Sizes (3/4) (5/13)         = 0.0010
+052: Recreate Sizes (3/4) (6/13)         = 0.0010
+053: Recreate Sizes (3/4) (7/13)         = 0.0010
+054: Recreate Sizes (3/4) (8/13)         = 0.0010
+055: Recreate Sizes (3/4) (9/13)         = 0.0010
+056: Recreate Sizes (3/4) (10/13)        = 0.0010
+057: Recreate Sizes (3/4) (11/13)        = 0.0010
+058: Recreate Sizes (3/4) (12/13)        = 0.0010
+059: Recreate Sizes (3/4) (13/13)        = 0.0010
+060: Recreate Sizes (4/4)                = 0.0034
+061: gen: World Laws                     = 0.0009
+062: gen: Generating Name                = 0.0052
+[SQLITE] new db C:/Users/lz/AppData/LocalLow/mkarpenko/WorldBox/stats.s3db
+[SQLITE] opening db 3044002
+063: Creating Stats DB                   = 0.0085
+064: Creating Stats                      = 0.0174
+065: Creating Stats (WorldTable)         = 0.0530
+066: Creating Stats (AllianceTable)      = 0.0081
+067: Creating Stats (ClanTable)          = 0.0085
+068: Creating Stats (CityTable)          = 0.0114
+069: Creating Stats (CultureTable)       = 0.0062
+070: Creating Stats (FamilyTable)        = 0.0054
+071: Creating Stats (ArmyTable)          = 0.0053
+072: Creating Stats (KingdomTable)       = 0.0112
+073: Creating Stats (LanguageTable)      = 0.0067
+074: Creating Stats (ReligionTable)      = 0.0075
+075: Creating Stats (SubspeciesTable)    = 0.0093
+076: Creating Stats (WarTable)           = 0.0069
+077: Creating Triggers                   = 0.1731
+079: Preloading windows (2/5)            = 0.0011
+081: Preloading windows (3/5)            = 0.0822
+082: Preloading windows (4/5) (1/39)     = 0.0027
+083: Preloading windows (4/5) (2/39)     = 0.0276
+Firebase Starting Check
+084: Preloading windows (4/5) (3/39)     = 0.0008
+085: Preloading windows (4/5) (4/39)     = 0.0471
+086: Preloading windows (4/5) (5/39)     = 0.0287
+087: Preloading windows (4/5) (6/39)     = 0.0420
+Firebase check continuing on thread
+Firebase check status
+Firebase is available
+Available
+088: Preloading windows (4/5) (7/39)     = 0.0319
+089: Preloading windows (4/5) (8/39)     = 0.0086
+090: Preloading windows (4/5) (9/39)     = 0.0282
+091: Preloading windows (4/5) (10/39)    = 0.0101
+092: Preloading windows (4/5) (11/39)    = 0.0387
+093: Preloading windows (4/5) (12/39)    = 0.0279
+094: Preloading windows (4/5) (13/39)    = 0.0105
+095: Preloading windows (4/5) (14/39)    = 0.0021
+096: Preloading windows (4/5) (15/39)    = 0.0030
+097: Preloading windows (4/5) (16/39)    = 0.0029
+098: Preloading windows (4/5) (17/39)    = 0.0017
+099: Preloading windows (4/5) (18/39)    = 0.0016
+100: Preloading windows (4/5) (19/39)    = 0.0029
+101: Preloading windows (4/5) (20/39)    = 0.0018
+102: Preloading windows (4/5) (21/39)    = 0.0022
+103: Preloading windows (4/5) (22/39)    = 0.0025
+104: Preloading windows (4/5) (23/39)    = 0.0027
+105: Preloading windows (4/5) (24/39)    = 0.0033
+106: Preloading windows (4/5) (25/39)    = 0.0029
+107: Preloading windows (4/5) (26/39)    = 0.0027
+108: Preloading windows (4/5) (27/39)    = 0.0019
+109: Preloading windows (4/5) (28/39)    = 0.0022
+110: Preloading windows (4/5) (29/39)    = 0.0014
+111: Preloading windows (4/5) (30/39)    = 0.0284
+112: Preloading windows (4/5) (31/39)    = 0.0114
+113: Preloading windows (4/5) (32/39)    = 0.0390
+114: Preloading windows (4/5) (33/39)    = 0.0156
+115: Preloading windows (4/5) (34/39)    = 0.0327
+116: Preloading windows (4/5) (35/39)    = 0.0121
+117: Preloading windows (4/5) (36/39)    = 0.0027
+118: Preloading windows (4/5) (37/39)    = 0.0019
+119: Preloading windows (4/5) (38/39)    = 0.0260
+120: Preloading windows (4/5) (39/39)    = 0.0110
+121: gen: World Ages                     = 0.0016
+123: Preparing Map                       = 0.0024
+124: Perlin Random Shapes (Init)         = 0.0012
+125: Perlin Random Shapes (1/5)          = 0.0032
+126: Perlin Random Shapes (2/5)          = 0.0045
+127: Perlin Random Shapes (3/5)          = 0.0023
+128: Perlin Random Shapes (4/5)          = 0.0018
+129: Perlin Random Shapes (5/5)          = 0.0047
+131: Perlin Noise                        = 0.0150
+132: Center Gradient                     = 0.0033
+133: Perlin Noise (1)                    = 0.0151
+134: Perlin Noise (2)                    = 0.0152
+135: Perlin Random Shapes (Init)         = 0.0000
+136: Perlin Random Shapes (1/5)          = 0.0011
+137: Perlin Random Shapes (2/5)          = 0.0022
+138: Perlin Random Shapes (3/5)          = 0.0026
+139: Perlin Random Shapes (4/5)          = 0.0035
+140: Perlin Random Shapes (5/5)          = 0.0011
+142: Perlin Ring                         = 0.0197
+144: Gradient Circle Edges               = 0.0030
+146: Generate Tiles (16384/65536)        = 0.0116
+148: Generate Tiles (32768/65536)        = 0.0094
+150: Generate Tiles (49152/65536)        = 0.0102
+152: Generate Tiles (65536/65536)        = 0.0101
+153: Perlin Random Shapes (Init)         = 0.0000
+154: Perlin Random Shapes (1/5)          = 0.0015
+155: Perlin Random Shapes (2/5)          = 0.0014
+156: Perlin Random Shapes (3/5)          = 0.0023
+157: Perlin Random Shapes (4/5)          = 0.0008
+158: Perlin Random Shapes (5/5)          = 0.0042
+159: Perlin Replace                      = 0.0052
+160: Map Chunk Manager (1/2)             = 0.0006
+161: Map Chunk Manager (2/2)             = 0.0399
+162: Add Random Biome                    = 0.0526
+163: Freeze Mountain Tops                = 0.0030
+164: Add Vegetation (1/12)               = 0.0263
+165: Add Vegetation (2/12)               = 0.0071
+166: Add Vegetation (3/12)               = 0.0069
+167: Add Vegetation (4/12)               = 0.0048
+168: Add Vegetation (5/12)               = 0.0047
+169: Add Vegetation (6/12)               = 0.0052
+170: Add Vegetation (7/12)               = 0.0044
+171: Add Vegetation (8/12)               = 0.0046
+172: Add Vegetation (9/12)               = 0.0041
+173: Add Vegetation (10/12)              = 0.0039
+174: Add Vegetation (11/12)              = 0.0037
+175: Add Vegetation (12/12)              = 0.0031
+176: Add Resources                       = 0.0004
+178: Cleaning Up The World               = 0.0599
+180: Drawing Up The World                = 0.1058
+181: Preload rendered sprites...         = 0.0135
+183: Tidying Up The World                = 0.0180
+185: Rewriting The World                 = 0.1268
+187: World Loaded                        = 0.0026
+188: Finishing up...                     = 0.0042
+189: add_volcano                         = 0.0009
+190: spawn_angles                        = 0.0545
+191: Prepare Game Launch                 = 0.0001
+193: Preloading windows (5/5)            = 0.0868
+LOAD TIME INIT: 8.111041
+LOAD TIME CREATE: 0.01386356
+LOAD TIME GENERATE: 10.65012
+194: Start the Game                      = 0.0435
+196: Loading finished                    = 10.6715
+[COUNTRY-INDEX] RUN diag8-1280x900-20261110-121534-760-d49f04a4 resolution=1280x900
+[COUNTRY-INDEX] PASS native active Canvas
+[COUNTRY-INDEX] CANVAS Canvas - Windows size=(728.75, 512.40)
+[COUNTRY-INDEX] PASS gathered three dead polities plus one partial country
+[COUNTRY-INDEX] PASS partial country sorted after every ended polity
+[CN_Lineage] 未取到原版国家行盾徽 prefab，往昔之国改用通用死国盾徽
+[COUNTRY-INDEX] PASS production Open creates the country index wide window
+[COUNTRY-INDEX] PASS wide window uses native-only windowBig frame
+[COUNTRY-INDEX] PASS wide window head shows the localized page name
+[COUNTRY-INDEX] PASS wide head font role Title
+[COUNTRY-INDEX] PASS wide window subtitle carries the archive count
+[COUNTRY-INDEX] PASS wide window keeps the directory note above the list
+[COUNTRY-INDEX] PASS directory note is the shared localized line
+[COUNTRY-INDEX] PASS one wide ScrollRect
+[COUNTRY-INDEX] PASS wide list column present
+[COUNTRY-INDEX] PASS wide list renders header, one row per polity and footer
+[COUNTRY-INDEX] PASS wide header column present: 国祚
+[COUNTRY-INDEX] PASS wide header column present: 末君
+[COUNTRY-INDEX] PASS wide header column present: 终局
+[COUNTRY-INDEX] PASS wide header column present: 起讫
+[COUNTRY-INDEX] PASS wide four column labels share one header row
+[COUNTRY-INDEX] PASS wide metric values stay inside their own row
+[COUNTRY-INDEX] VIEW bounds min=(183.98, 37.22, 0.00) max=(1078.33, 746.81, 0.00) rect=(x:0.00, y:-722.00, width:908.00, height:722.00)
+[COUNTRY-INDEX] ROW bounds min=(185.94, 644.60, 0.00) max=(1078.33, 713.39, 0.00) rect=(x:0.00, y:-70.00, width:908.00, height:70.00)
+[COUNTRY-INDEX] VALUE bounds min=(244.91, 645.58, 0.00) max=(412.79, 665.24, 0.00)
+[COUNTRY-INDEX] MOVED to canvas centre
+[COUNTRY-INDEX] RENDER alpha=1 cull=False canvas=Canvas - Windows overrideSorting=False sortingOrder=5 maskable=True sibling=10/11
+[COUNTRY-INDEX] METRIC text='61' size=(600.00, 60.00) pos=(0.00, 0.00) world=(640.00, 450.00, 0.00) parent=Canvas - Windows parentSize=(728.75, 512.40) parentPos=(640.00, 450.00, 0.00) fs=30 color=RGBA(1.000, 0.000, 0.000, 1.000) bounds=(1053.86, 105.39, 0.00) enabled=True
+[COUNTRY-INDEX] METRIC text='末代皇帝长名终局测试' size=(290.38, 20.00) pos=(238.81, -49.00) world=(420.65, 665.24, 0.00) parent=cn_country_index_row parentSize=(908.00, 70.00) parentPos=(185.94, 713.39, 0.00) fs=16 color=RGBA(0.914, 0.882, 0.796, 1.000) bounds=(285.39, 19.66, 0.00) enabled=True
+[COUNTRY-INDEX] METRIC text='国除' size=(170.81, 20.00) pos=(537.19, -49.00) world=(713.90, 665.24, 0.00) parent=cn_country_index_row parentSize=(908.00, 70.00) parentPos=(185.94, 713.39, 0.00) fs=16 color=RGBA(0.914, 0.882, 0.796, 1.000) bounds=(167.87, 19.66, 0.00) enabled=True
+[COUNTRY-INDEX] PASS wide row shows the recorded end kind
+[COUNTRY-INDEX] PASS wide row shows an age or an explicit unknown
+[COUNTRY-INDEX] PASS wide row shows a span column value
+[COUNTRY-INDEX] PASS wide window has readable reader-tier text
+[COUNTRY-INDEX] PASS wide every page text binds an explicit font role (43)
+[COUNTRY-INDEX] PASS wide page head and country names use the title role
+[COUNTRY-INDEX] PASS wide footer carries the lower-bound note
+[COUNTRY-INDEX] SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag8-1280x900-20261110-121534-760-d49f04a4\wide-top.png
+[COUNTRY-INDEX] PASS wide last row fully reachable at bottom
+[COUNTRY-INDEX] SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag8-1280x900-20261110-121534-760-d49f04a4\wide-bottom.png
+[COUNTRY-INDEX] PASS wide first row is clickable
+[COUNTRY-INDEX] PASS wide row opens the country history window
+[COUNTRY-INDEX] SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag8-1280x900-20261110-121534-760-d49f04a4\wide-row-to-country.png
+[COUNTRY-INDEX] PASS topmost return closes only the country history
+[COUNTRY-INDEX] PASS wide window survives returning from country history
+[COUNTRY-INDEX] PASS wide window closes cleanly
+[CN_Lineage] 往昔之国页签已注入 list_kingdoms（顶部留白 0）
+[COUNTRY-INDEX] PASS native list_kingdoms keeps the country index tab
+[COUNTRY-INDEX] SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag8-1280x900-20261110-121534-760-d49f04a4\tab-top.png
+[COUNTRY-INDEX] PASS tab keeps the native list header
+[COUNTRY-INDEX] PASS tab shows the directory note under the header
+[COUNTRY-INDEX] PASS tab footer band present
+[COUNTRY-INDEX] PASS tab footer carries the lower-bound note
+[COUNTRY-INDEX] PASS tab footer exposes the wide-window entry
+[COUNTRY-INDEX] PASS tab list column present
+[COUNTRY-INDEX] PASS tab renders one row per polity
+[COUNTRY-INDEX] PASS tab keeps the narrow-tab point sizes
+[COUNTRY-INDEX] PASS tab last row reachable at bottom
+[COUNTRY-INDEX] SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag8-1280x900-20261110-121534-760-d49f04a4\tab-bottom.png
+[COUNTRY-INDEX] PASS tab wide entry opens the independent window
+[COUNTRY-INDEX] SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag8-1280x900-20261110-121534-760-d49f04a4\tab-to-wide.png
+[COUNTRY-INDEX] PASS tab row opens the country history window
+[COUNTRY-INDEX] SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag8-1280x900-20261110-121534-760-d49f04a4\tab-row-to-country.png
+[COUNTRY-INDEX] PASS reset ledger empties the directory
+[COUNTRY-INDEX] PASS empty ledger still opens the wide window
+[COUNTRY-INDEX] PASS empty wide window shows the empty title
+[COUNTRY-INDEX] PASS empty wide window shows the ledger hint
+[COUNTRY-INDEX] SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag8-1280x900-20261110-121534-760-d49f04a4\wide-empty.png
+[COUNTRY-INDEX] PASS ledger remains memory-only after every UI action
+[COUNTRY-INDEX] EXPORT NOT RUN: no export/export_all callback invoked.
+[COUNTRY-INDEX] INPUT LIMITATION: ScrollRect wheel/drag and Button.onClick invoked programmatically; no physical mouse/touch claim.
+[COUNTRY-INDEX] SAVE LIMITATION: real archive load/save untouched; not exercised.
+[COUNTRY-INDEX] TOTAL passed=49 failed=0 skipped=0
+[SQLITE] closing db
+[SQLITE] db closed
+Input System module state changed to: ShutdownInProgress.
+Input System polling thread exited.
+Input System module state changed to: Shutdown.
+Memory Statistics:
+[ALLOC_TEMP_TLS] TLS Allocator
+  StackAllocators : 
+    [ALLOC_TEMP_MAIN]
+      Peak usage frame count: [0-1.0 KB]: 2845 frames, [1.0 KB-2.0 KB]: 994 frames, [4.0 KB-8.0 KB]: 1 frames, [8.0 KB-16.0 KB]: 1 frames, [32.0 KB-64.0 KB]: 4 frames, [64.0 KB-128.0 KB]: 44 frames, [128.0 KB-256.0 KB]: 1 frames, [256.0 KB-0.5 MB]: 507 frames, [0.5 MB-1.0 MB]: 5 frames, [1.0 MB-2.0 MB]: 2 frames, [2.0 MB-4.0 MB]: 4 frames, [4.0 MB-8.0 MB]: 15 frames
+      Initial Block Size 4.0 MB
+      Current Block Size 6.3 MB
+      Peak Allocated Bytes 6.2 MB
+      Overflow Count 20
+    [ALLOC_TEMP_Loading.AsyncRead]
+      Initial Block Size 64.0 KB
+      Current Block Size 64.0 KB
+      Peak Allocated Bytes 248 B
+      Overflow Count 0
+    [ALLOC_TEMP_Loading.PreloadManager]
+      Initial Block Size 256.0 KB
+      Current Block Size 508.0 KB
+      Peak Allocated Bytes 504.8 KB
+      Overflow Count 856
+    [ALLOC_TEMP_Background Job.Worker 8]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 6]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 35.5 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 0]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 24.9 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 10]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 9]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 14]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 5]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 34.8 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 6]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 4]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 36.8 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 14]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 48.8 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 3]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 50.8 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 13]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 40.3 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 12]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_EnlightenWorker] x 8
+      Initial Block Size 64.0 KB
+      Current Block Size 64.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_] x 8
+      Initial Block Size 64.0 KB
+      Current Block Size 92.0 KB
+      Peak Allocated Bytes 91.7 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 1]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 2]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 1.0 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 7]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 15]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_UnityGfxDeviceWorker]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 2.5 KB
+      Overflow Count 0
+    [ALLOC_TEMP_AssetGarbageCollectorHelper] x 15
+      Initial Block Size 64.0 KB
+      Current Block Size 64.0 KB
+      Peak Allocated Bytes 138 B
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 5]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 9]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 40.3 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 13]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 8]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 32.3 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 7]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 40.3 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 1]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 50.8 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 11]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 3]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 2]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 37.5 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 0]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_CloudJob.Worker 0]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 8.6 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 10]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 40.3 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 11]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 50.8 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Job.Worker 12]
+      Initial Block Size 256.0 KB
+      Current Block Size 256.0 KB
+      Peak Allocated Bytes 32.3 KB
+      Overflow Count 0
+    [ALLOC_TEMP_Background Job.Worker 4]
+      Initial Block Size 32.0 KB
+      Current Block Size 32.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+    [ALLOC_TEMP_BatchDeleteObjects]
+      Initial Block Size 64.0 KB
+      Current Block Size 64.0 KB
+      Peak Allocated Bytes 54 B
+      Overflow Count 0
+[ALLOC_DEFAULT] Dual Thread Allocator
+  Peak main deferred allocation count 57605
+    [ALLOC_BUCKET]
+      Large Block size 4.0 MB
+      Used Block count 1
+      Peak Allocated bytes 4.0 MB
+      Failed Allocations. Bucket layout:
+        16B: 1 Subsections = 1024 buckets. Failed count: 617413
+        32B: 7 Subsections = 3584 buckets. Failed count: 133788
+        48B: 61 Subsections = 20821 buckets. Failed count: 207470
+        64B: 40 Subsections = 10240 buckets. Failed count: 136829
+        80B: 140 Subsections = 28672 buckets. Failed count: 41411
+        96B: 3 Subsections = 512 buckets. Failed count: 4879
+        112B: 2 Subsections = 292 buckets. Failed count: 8672
+        128B: 2 Subsections = 256 buckets. Failed count: 80560
+    [ALLOC_DEFAULT_MAIN]
+      Peak usage frame count: [16.0 MB-32.0 MB]: 3848 frames, [32.0 MB-64.0 MB]: 15 frames, [64.0 MB-128.0 MB]: 560 frames
+      Requested Block Size 16.0 MB
+      Peak Block count 8
+      Peak Allocated memory 119.0 MB
+      Peak Large allocation bytes 44.0 MB
+    [ALLOC_DEFAULT_THREAD]
+      Peak usage frame count: [8.0 MB-16.0 MB]: 3787 frames, [16.0 MB-32.0 MB]: 113 frames, [32.0 MB-64.0 MB]: 523 frames
+      Requested Block Size 16.0 MB
+      Peak Block count 5
+      Peak Allocated memory 59.2 MB
+      Peak Large allocation bytes 16.0 MB
+[ALLOC_TEMP_JOB_1_FRAME]
+  Initial Block Size 2.0 MB
+  Used Block Count 0
+  Overflow Count (too large) 0
+  Overflow Count (full) 0
+[ALLOC_TEMP_JOB_2_FRAMES]
+  Initial Block Size 2.0 MB
+  Used Block Count 0
+  Overflow Count (too large) 0
+  Overflow Count (full) 0
+[ALLOC_TEMP_JOB_4_FRAMES (JobTemp)]
+  Initial Block Size 2.0 MB
+  Used Block Count 1
+  Overflow Count (too large) 0
+  Overflow Count (full) 0
+[ALLOC_TEMP_JOB_ASYNC (Background)]
+  Initial Block Size 1.0 MB
+  Used Block Count 1
+  Overflow Count (too large) 0
+  Overflow Count (full) 0
+[ALLOC_GFX] Dual Thread Allocator
+  Peak main deferred allocation count 48
+    [ALLOC_BUCKET]
+      Large Block size 4.0 MB
+      Used Block count 1
+      Peak Allocated bytes 4.0 MB
+      Failed Allocations. Bucket layout:
+        16B: 1 Subsections = 1024 buckets. Failed count: 617413
+        32B: 7 Subsections = 3584 buckets. Failed count: 133788
+        48B: 61 Subsections = 20821 buckets. Failed count: 207470
+        64B: 40 Subsections = 10240 buckets. Failed count: 136829
+        80B: 140 Subsections = 28672 buckets. Failed count: 41411
+        96B: 3 Subsections = 512 buckets. Failed count: 4879
+        112B: 2 Subsections = 292 buckets. Failed count: 8672
+        128B: 2 Subsections = 256 buckets. Failed count: 80560
+    [ALLOC_GFX_MAIN]
+      Peak usage frame count: [128.0 KB-256.0 KB]: 3848 frames, [8.0 MB-16.0 MB]: 11 frames, [16.0 MB-32.0 MB]: 4 frames, [32.0 MB-64.0 MB]: 26 frames, [64.0 MB-128.0 MB]: 534 frames
+      Requested Block Size 16.0 MB
+      Peak Block count 5
+      Peak Allocated memory 74.3 MB
+      Peak Large allocation bytes 0 B
+    [ALLOC_GFX_THREAD]
+      Peak usage frame count: [1.0 KB-2.0 KB]: 2720 frames, [256.0 KB-0.5 MB]: 3 frames, [0.5 MB-1.0 MB]: 31 frames, [1.0 MB-2.0 MB]: 1097 frames, [2.0 MB-4.0 MB]: 78 frames, [8.0 MB-16.0 MB]: 494 frames
+      Requested Block Size 16.0 MB
+      Peak Block count 1
+      Peak Allocated memory 8.1 MB
+      Peak Large allocation bytes 0 B
+[ALLOC_CACHEOBJECTS] Dual Thread Allocator
+  Peak main deferred allocation count 723
+    [ALLOC_BUCKET]
+      Large Block size 4.0 MB
+      Used Block count 1
+      Peak Allocated bytes 4.0 MB
+      Failed Allocations. Bucket layout:
+        16B: 1 Subsections = 1024 buckets. Failed count: 617413
+        32B: 7 Subsections = 3584 buckets. Failed count: 133788
+        48B: 61 Subsections = 20821 buckets. Failed count: 207470
+        64B: 40 Subsections = 10240 buckets. Failed count: 136829
+        80B: 140 Subsections = 28672 buckets. Failed count: 41411
+        96B: 3 Subsections = 512 buckets. Failed count: 4879
+        112B: 2 Subsections = 292 buckets. Failed count: 8672
+        128B: 2 Subsections = 256 buckets. Failed count: 80560
+    [ALLOC_CACHEOBJECTS_MAIN]
+      Peak usage frame count: [64.0 MB-128.0 MB]: 3897 frames, [128.0 MB-256.0 MB]: 518 frames, [256.0 MB-0.50 GB]: 8 frames
+      Requested Block Size 4.0 MB
+      Peak Block count 47
+      Peak Allocated memory 268.4 MB
+      Peak Large allocation bytes 96.4 MB
+    [ALLOC_CACHEOBJECTS_THREAD]
+      Peak usage frame count: [128.0 KB-256.0 KB]: 2699 frames, [256.0 KB-0.5 MB]: 13 frames, [0.5 MB-1.0 MB]: 16 frames, [1.0 MB-2.0 MB]: 8 frames, [2.0 MB-4.0 MB]: 133 frames, [4.0 MB-8.0 MB]: 62 frames, [8.0 MB-16.0 MB]: 196 frames, [16.0 MB-32.0 MB]: 726 frames, [32.0 MB-64.0 MB]: 553 frames, [64.0 MB-128.0 MB]: 17 frames
+      Requested Block Size 4.0 MB
+      Peak Block count 20
+      Peak Allocated memory 68.7 MB
+      Peak Large allocation bytes 0 B
+[ALLOC_TYPETREE] Dual Thread Allocator
+  Peak main deferred allocation count 0
+    [ALLOC_BUCKET]
+      Large Block size 4.0 MB
+      Used Block count 1
+      Peak Allocated bytes 4.0 MB
+      Failed Allocations. Bucket layout:
+        16B: 1 Subsections = 1024 buckets. Failed count: 617413
+        32B: 7 Subsections = 3584 buckets. Failed count: 133788
+        48B: 61 Subsections = 20821 buckets. Failed count: 207470
+        64B: 40 Subsections = 10240 buckets. Failed count: 136829
+        80B: 140 Subsections = 28672 buckets. Failed count: 41411
+        96B: 3 Subsections = 512 buckets. Failed count: 4879
+        112B: 2 Subsections = 292 buckets. Failed count: 8672
+        128B: 2 Subsections = 256 buckets. Failed count: 80560
+    [ALLOC_TYPETREE_MAIN]
+      Peak usage frame count: [8.0 KB-16.0 KB]: 3848 frames, [16.0 KB-32.0 KB]: 7 frames, [32.0 KB-64.0 KB]: 568 frames
+      Requested Block Size 2.0 MB
+      Peak Block count 1
+      Peak Allocated memory 53.8 KB
+      Peak Large allocation bytes 0 B
+    [ALLOC_TYPETREE_THREAD]
+      Peak usage frame count: [1.0 KB-2.0 KB]: 2803 frames, [2.0 KB-4.0 KB]: 40 frames, [4.0 KB-8.0 KB]: 168 frames, [8.0 KB-16.0 KB]: 1411 frames, [16.0 KB-32.0 KB]: 1 frames
+      Requested Block Size 2.0 MB
+      Peak Block count 1
+      Peak Allocated memory 16.1 KB
+      Peak Large allocation bytes 0 B

@@ -1,0 +1,12 @@
+{
+  "checkedAt": "2026-11-09T14:09:03.912Z",
+  "checks": 99,
+  "failures": 0,
+  "errors": [],
+  "widths": [
+    1280,
+    390,
+    320
+  ],
+  "scope": "Local reader and table prototype interactions only"
+}

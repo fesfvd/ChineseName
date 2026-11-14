@@ -1,0 +1,216 @@
+﻿RUN red-live-20261109-225644-455-42a89552 resolution=1280x900
+PASS native active Canvas
+CANVAS Canvas - Windows size=(728.75, 512.40)
+PASS three real dynasty records
+PASS real war API seeded facts
+PASS unrelated window initial style is not native reader
+PASS production default Open creates country window
+PASS latest country window remains alive
+FAIL latest current id/index
+FAIL latest heading equals exported first line
+FAIL latest every exported nonempty line rendered in exact source order
+FAIL latest six real ChronicleSections headings
+FAIL latest section navigation 0
+FAIL latest real section text 0
+FAIL latest section navigation 1
+FAIL latest real section text 1
+FAIL latest section navigation 2
+FAIL latest real section text 2
+FAIL latest section navigation 3
+FAIL latest real section text 3
+FAIL latest section navigation 4
+FAIL latest real section text 4
+FAIL latest dynasty name and position explanation
+PASS latest font cn_country_head=Title
+PASS latest full TextGenerator glyphs cn_country_head
+PASS latest TextGenerator measured height fits cn_country_head
+PASS latest closing punctuation never starts line cn_country_head
+PASS latest generated lines do not overlap cn_country_head
+PASS latest one country ScrollRect
+PASS latest text rows never overlap
+PASS latest toolbar never overlaps
+FAIL latest native-only reader frame
+PASS latest retained button back
+FAIL latest buttonLong cn_country_back
+PASS latest retained button chronicle
+FAIL latest buttonLong cn_country_chronicle
+PASS latest retained button export
+FAIL latest buttonLong cn_country_export
+PASS latest retained button export_all
+FAIL latest buttonLong cn_country_export_all
+FAIL latest retained button prev
+FAIL latest retained button next
+FAIL latest retained button top
+PASS unrelated UiWindow retains exact frame Sprite
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-history-probe-red-live-20261109-225644-455-42a89552\latest-top.png
+FAIL ScrollRect wheel handler moves content
+FAIL ScrollRect drag handler moves content
+FAIL last source paragraph fully reachable at bottom
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-history-probe-red-live-20261109-225644-455-42a89552\latest-bottom.png
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-history-probe-red-live-20261109-225644-455-42a89552\last-section.png
+FAIL click cn_country_top
+FAIL return-to-top reaches ScrollRect top
+FAIL click cn_country_prev
+PASS previous country window remains alive
+FAIL previous current id/index
+FAIL previous heading equals exported first line
+FAIL previous every exported nonempty line rendered in exact source order
+FAIL previous six real ChronicleSections headings
+FAIL previous section navigation 0
+FAIL previous real section text 0
+FAIL previous section navigation 1
+FAIL previous real section text 1
+FAIL previous section navigation 2
+FAIL previous real section text 2
+FAIL previous section navigation 3
+FAIL previous real section text 3
+FAIL previous section navigation 4
+FAIL previous real section text 4
+FAIL previous dynasty name and position explanation
+PASS previous font cn_country_head=Title
+PASS previous full TextGenerator glyphs cn_country_head
+PASS previous TextGenerator measured height fits cn_country_head
+PASS previous closing punctuation never starts line cn_country_head
+PASS previous generated lines do not overlap cn_country_head
+PASS previous one country ScrollRect
+PASS previous text rows never overlap
+PASS previous toolbar never overlaps
+FAIL previous native-only reader frame
+PASS previous retained button back
+FAIL previous buttonLong cn_country_back
+PASS previous retained button chronicle
+FAIL previous buttonLong cn_country_chronicle
+PASS previous retained button export
+FAIL previous buttonLong cn_country_export
+PASS previous retained button export_all
+FAIL previous buttonLong cn_country_export_all
+FAIL previous retained button prev
+FAIL previous retained button next
+FAIL previous retained button top
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-history-probe-red-live-20261109-225644-455-42a89552\previous-top.png
+FAIL click cn_country_prev
+PASS first country window remains alive
+FAIL first current id/index
+FAIL first heading equals exported first line
+FAIL first every exported nonempty line rendered in exact source order
+FAIL first six real ChronicleSections headings
+FAIL first section navigation 0
+FAIL first real section text 0
+FAIL first section navigation 1
+FAIL first real section text 1
+FAIL first section navigation 2
+FAIL first real section text 2
+FAIL first section navigation 3
+FAIL first real section text 3
+FAIL first section navigation 4
+FAIL first real section text 4
+FAIL first dynasty name and position explanation
+PASS first font cn_country_head=Title
+PASS first full TextGenerator glyphs cn_country_head
+PASS first TextGenerator measured height fits cn_country_head
+PASS first closing punctuation never starts line cn_country_head
+PASS first generated lines do not overlap cn_country_head
+PASS first one country ScrollRect
+PASS first text rows never overlap
+PASS first toolbar never overlaps
+FAIL first native-only reader frame
+PASS first retained button back
+FAIL first buttonLong cn_country_back
+PASS first retained button chronicle
+FAIL first buttonLong cn_country_chronicle
+PASS first retained button export
+FAIL first buttonLong cn_country_export
+PASS first retained button export_all
+FAIL first buttonLong cn_country_export_all
+FAIL first retained button prev
+FAIL first retained button next
+FAIL first retained button top
+FAIL first dynasty previous disabled
+FAIL click cn_country_next
+PASS next country window remains alive
+FAIL next current id/index
+FAIL next heading equals exported first line
+FAIL next every exported nonempty line rendered in exact source order
+FAIL next six real ChronicleSections headings
+FAIL next section navigation 0
+FAIL next real section text 0
+FAIL next section navigation 1
+FAIL next real section text 1
+FAIL next section navigation 2
+FAIL next real section text 2
+FAIL next section navigation 3
+FAIL next real section text 3
+FAIL next section navigation 4
+FAIL next real section text 4
+FAIL next dynasty name and position explanation
+PASS next font cn_country_head=Title
+PASS next full TextGenerator glyphs cn_country_head
+PASS next TextGenerator measured height fits cn_country_head
+PASS next closing punctuation never starts line cn_country_head
+PASS next generated lines do not overlap cn_country_head
+PASS next one country ScrollRect
+PASS next text rows never overlap
+PASS next toolbar never overlaps
+FAIL next native-only reader frame
+PASS next retained button back
+FAIL next buttonLong cn_country_back
+PASS next retained button chronicle
+FAIL next buttonLong cn_country_chronicle
+PASS next retained button export
+FAIL next buttonLong cn_country_export
+PASS next retained button export_all
+FAIL next buttonLong cn_country_export_all
+FAIL next retained button prev
+FAIL next retained button next
+FAIL next retained button top
+PASS explicit-old country window remains alive
+PASS explicit-old current id/index
+FAIL explicit-old heading equals exported first line
+FAIL explicit-old every exported nonempty line rendered in exact source order
+FAIL explicit-old six real ChronicleSections headings
+FAIL explicit-old section navigation 0
+FAIL explicit-old real section text 0
+FAIL explicit-old section navigation 1
+FAIL explicit-old real section text 1
+FAIL explicit-old section navigation 2
+FAIL explicit-old real section text 2
+FAIL explicit-old section navigation 3
+FAIL explicit-old real section text 3
+FAIL explicit-old section navigation 4
+FAIL explicit-old real section text 4
+FAIL explicit-old dynasty name and position explanation
+PASS explicit-old font cn_country_head=Title
+PASS explicit-old full TextGenerator glyphs cn_country_head
+PASS explicit-old TextGenerator measured height fits cn_country_head
+PASS explicit-old closing punctuation never starts line cn_country_head
+PASS explicit-old generated lines do not overlap cn_country_head
+PASS explicit-old one country ScrollRect
+PASS explicit-old text rows never overlap
+PASS explicit-old toolbar never overlaps
+FAIL explicit-old native-only reader frame
+PASS explicit-old retained button back
+FAIL explicit-old buttonLong cn_country_back
+PASS explicit-old retained button chronicle
+FAIL explicit-old buttonLong cn_country_chronicle
+PASS explicit-old retained button export
+FAIL explicit-old buttonLong cn_country_export
+PASS explicit-old retained button export_all
+FAIL explicit-old buttonLong cn_country_export_all
+FAIL explicit-old retained button prev
+FAIL explicit-old retained button next
+FAIL explicit-old retained button top
+PASS click cn_country_chronicle
+PASS country opens production chronicle on top
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-history-probe-red-live-20261109-225644-455-42a89552\chronicle-on-country.png
+PASS topmost return handled
+PASS topmost return closes chronicle only
+PASS second return handled
+PASS second return closes country only
+PASS production missing-country window
+FAIL empty state disables country export
+FAIL empty state has readable message
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-history-probe-red-live-20261109-225644-455-42a89552\empty-country.png
+PASS ledger remains memory-only after every UI action
+EXPORT NOT RUN: only BuildCountryHistory string generation; export/export_all callbacks never invoked.
+INPUT LIMITATION: Unity ScrollRect wheel/drag and Button.onClick handlers invoked programmatically; no physical input claim.
+TOTAL passed=80 failed=125

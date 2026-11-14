@@ -1,0 +1,28 @@
+Chronicle first real-game UI benchmark (2026-11-09)
+
+Production final checks after reader layout, pointer ownership and punctuation protection:
+Tools/scripts/run-checks.ps1 exit 0 (bash-fb8190804233412e)
+build: 0 compiler errors, 0 compiler warnings
+succession: 1086 passed, 0 failed
+ledger: 145 cases, 2302 assertions, 0 failures
+assets: 451 word libraries, 42 generator files, 604 generators; OK
+name-quality: 15300 samples, 0 errors, 239 existing warnings
+vanilla-contract: 76 AccessTools references consistent
+architecture: 0 violations
+
+Real Unity title input regression:
+chronicle-click-red.txt: 50 passed, 3 failed
+chronicle-click-green.txt: 53 passed, 0 failed
+Routed UGUI pointerDown/press/click target agreement, delayed single, double suppression, inherited ScrollRect drag.
+
+Actual production ChronicleWindow.OpenHistory on native Canvas - Windows:
+Memory-only real ledger fixture: 3 dynasties, 18 reigns, 144 seeded long events.
+chronicle-landscape-results.txt: 1280x900 physical window, 1819 passed, 0 failed.
+chronicle-portrait-results.txt: 720x1280 physical window, 1819 passed, 0 failed.
+Six screenshots each: collapsed, expanded, annotated, all scope, bottom, empty.
+Full glyph generation compared at identical widths with Truncate vs Overflow; measured height; text interiors do not overlap; bounds; semantic fonts; callbacks; wheel and drag displacement; last paragraph inside viewport.
+Chinese closing punctuation regression: chronicle-punctuation-red-results.txt 1812 passed /1 failed; final page results include all-state boundary checks. Native U+2060 and NBSP did not prevent the observed break, so the reader inserts display-only newlines using real TextGenerator raw-rich-text indices.
+
+Read-only independent reviews found no blocking layout or final typography/input defects.
+Limitations: callback and UGUI event tests are programmatic, no physical mouse/touch claim; history fixture does not validate live-king entry or genealogy navigation; no player save loaded/saved; disk export not invoked (Folder null); no whole-page language switch or long-play performance claim.
+No commit/package/release. Detailed evidence and reproduction: .workbuddy/tasks/T-20261109-006.md and Tools/ui-probe/README.md.

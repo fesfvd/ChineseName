@@ -1,0 +1,210 @@
+Snapshot 2026-11-09 19:28 +08:00
+Branch main; HEAD d58bbfb
+Pre-handoff source/staged WIP, not attributable to this documentation task.
+
+ M .gitignore
+ M .workbuddy/memory/2026-11-08.md
+ M .workbuddy/memory/MEMORY.md
+ M AGENTS.md
+A  Code/Constants/AccessionKinds.cs
+ M Code/Debug/ChronicleDeath.cs
+ M Code/Debug/ChronicleEvents.cs
+ M Code/Debug/ChronicleExport.cs
+ M Code/Debug/ChronicleFeed.cs
+AM Code/Debug/ChronicleSections.cs
+ M Code/Debug/ChronicleYearly.cs
+A  Code/Debug/CountryHistoryReport.cs
+AM Code/Debug/DynastyEpochs.cs
+A  Code/Debug/ExportCenter.cs
+A  Code/Debug/ExportRun.cs
+A  Code/Debug/ExportTables.cs
+ M Code/Debug/LineageLedger.cs
+ M Code/Debug/LineageReport.cs
+ M Code/Debug/RealmName.cs
+ M Code/Debug/ReignScore.cs
+ M Code/Debug/ReignTitling.cs
+ M Code/Lineage/PatriarchalSystem.cs
+ M Code/Lineage/PatriarchalTypes.cs
+ M Code/Lineage/SuccessionBoundary.cs
+ M Code/Lineage/SuccessionEffects.cs
+ M Code/Lineage/SuccessionKernel.cs
+ M Code/Lineage/SuccessionKernelTypes.cs
+ M Code/ModClass.cs
+ M Code/Patches/ChronicleSourcePatch.cs
+ M Code/Patches/ClanFoundingPatch.cs
+ M Code/Patches/ClanNamePatch.cs
+ M Code/Patches/ClanSuccessionPatch.cs
+ M Code/Patches/ClanWindowTabPatch.cs
+A  Code/Patches/CountryIndexTabPatch.cs
+ M Code/Patches/CultureNamePatch.cs
+ M Code/Patches/KingDeathPatch.cs
+A  Code/Patches/KingdomEndPatch.cs
+ M Code/Patches/KingdomFoundingPatch.cs
+ M Code/Patches/KingdomNamePatch.cs
+ M Code/Patches/KingdomSuccessionPatch.cs
+ M Code/Patches/KingdomWarPatch.cs
+ M Code/Patches/KingdomWindowLedgerPatch.cs
+ M Code/UI/ChronicleWindow.cs
+ M Code/UI/ClanHistoryTab.cs
+ M Code/UI/ClanLineageCanvas.cs
+ M Code/UI/ClanScrollList.cs
+ M Code/UI/ClanTreeWindow.cs
+AM Code/UI/CountryHistoryWindow.cs
+AM Code/UI/CountryIndexTab.cs
+ M Code/UI/KinPanInput.cs
+ M Code/UI/KinWindow.cs
+ M Code/UI/KingdomLineageTab.cs
+AM Code/UI/Kit/LineageTabKit.cs
+ M Code/UI/Kit/UiDoubleClick.cs
+ M Code/UI/Kit/UiDrag.cs
+ M Code/UI/Kit/UiKit.cs
+AM Code/UI/Kit/UiNativeListHeader.cs
+ M Code/UI/Kit/UiPalette.cs
+ M Code/UI/Kit/UiTabs.cs
+ M Code/UI/Kit/UiTextFit.cs
+ M Code/UI/Kit/UiWindow.cs
+ M Code/Utils/ChronicleText.cs
+A  Code/Utils/DeathFact.cs
+AM Code/Utils/DeathFacts.cs
+ M Code/Utils/KinUtils.cs
+ M Code/Utils/RealmNamer.cs
+ M Code/WordLibraryManager.cs
+ M Locales/ch.json
+ M Locales/cz.json
+ M Tools/build/ModBuildCheck.csproj
+ M Tools/ledger-sim/ActingChiefCases.cs
+A  Tools/ledger-sim/AuditSave.cs
+A  Tools/ledger-sim/AuditSaveCases.cs
+ M Tools/ledger-sim/ChronicleExportCases.cs
+ M Tools/ledger-sim/ChronicleFeedCases.cs
+AM Tools/ledger-sim/CountryHistoryCases.cs
+ M Tools/ledger-sim/DeathCases.cs
+AM Tools/ledger-sim/DynastyEpochCases.cs
+A  Tools/ledger-sim/ExportCenterCases.cs
+ M Tools/ledger-sim/GameStubs.cs
+ M Tools/ledger-sim/LedgerEventCases.cs
+ M Tools/ledger-sim/LedgerSim.csproj
+ M Tools/ledger-sim/NameDump.cs
+ M Tools/ledger-sim/Program.cs
+ M Tools/ledger-sim/RealmNameCases.cs
+A  Tools/ledger-sim/TextDump.cs
+ M Tools/ledger-sim/TextFitCases.cs
+ M Tools/ledger-sim/TitlingCases.cs
+AM Tools/ledger-sim/WarRecordCases.cs
+ M Tools/scripts/audit-anomalies.py
+ M Tools/scripts/audit-world.py
+ M Tools/scripts/check-lineage-architecture.ps1
+ M Tools/scripts/pack-release.ps1
+ M Tools/scripts/run-checks.ps1
+ M Tools/scripts/verify-build.ps1
+ M Tools/sim/ChronicleTextSim.cs
+ M Tools/sim/Program.cs
+ M Tools/sim/SuccessionKernelSim.cs
+ M Tools/sim/SuccessionSim.csproj
+ M docs/CHECKLIST_INGAME.md
+ M docs/DECISIONS.md
+ M docs/HANDOVER.md
+ M docs/PATRIARCHAL_CONSTITUTION.md
+AM docs/TOOLS.md
+ M docs/audit/save16_audit.json
+ M docs/reference/CHRONICLE_DATA.md
+ M docs/reference/UI_DESIGN_SYSTEM.md
+ M mod.json
+?? .claude/
+?? .dsh/
+?? .idc/
+?? .workbuddy/shots/chronicle-1280x900-chronicle-all-scope-boundaries.png
+?? .workbuddy/shots/chronicle-1280x900-chronicle-bottom-long-history.png
+?? .workbuddy/shots/chronicle-1280x900-chronicle-current-annotated.png
+?? .workbuddy/shots/chronicle-1280x900-chronicle-current-collapsed.png
+?? .workbuddy/shots/chronicle-1280x900-chronicle-current-expanded.png
+?? .workbuddy/shots/chronicle-1280x900-chronicle-empty-history.png
+?? .workbuddy/shots/chronicle-1280x900-results.txt
+?? .workbuddy/shots/chronicle-720x1280-chronicle-all-scope-boundaries.png
+?? .workbuddy/shots/chronicle-720x1280-chronicle-bottom-long-history.png
+?? .workbuddy/shots/chronicle-720x1280-chronicle-current-annotated.png
+?? .workbuddy/shots/chronicle-720x1280-chronicle-current-collapsed.png
+?? .workbuddy/shots/chronicle-720x1280-chronicle-current-expanded.png
+?? .workbuddy/shots/chronicle-720x1280-chronicle-empty-history.png
+?? .workbuddy/shots/chronicle-720x1280-results.txt
+?? .workbuddy/shots/chronicle-break-probe-chronicle-all-scope-boundaries.png
+?? .workbuddy/shots/chronicle-break-probe-chronicle-bottom-long-history.png
+?? .workbuddy/shots/chronicle-break-probe-chronicle-current-annotated.png
+?? .workbuddy/shots/chronicle-break-probe-chronicle-current-collapsed.png
+?? .workbuddy/shots/chronicle-break-probe-chronicle-current-expanded.png
+?? .workbuddy/shots/chronicle-break-probe-chronicle-empty-history.png
+?? .workbuddy/shots/chronicle-break-probe-results.txt
+?? .workbuddy/shots/chronicle-click-green.txt
+?? .workbuddy/shots/chronicle-click-red.txt
+?? .workbuddy/shots/chronicle-landscape-chronicle-all-scope-boundaries.png
+?? .workbuddy/shots/chronicle-landscape-chronicle-bottom-long-history.png
+?? .workbuddy/shots/chronicle-landscape-chronicle-current-annotated.png
+?? .workbuddy/shots/chronicle-landscape-chronicle-current-collapsed.png
+?? .workbuddy/shots/chronicle-landscape-chronicle-current-expanded.png
+?? .workbuddy/shots/chronicle-landscape-chronicle-empty-history.png
+?? .workbuddy/shots/chronicle-landscape-results.txt
+?? .workbuddy/shots/chronicle-portrait-chronicle-all-scope-boundaries.png
+?? .workbuddy/shots/chronicle-portrait-chronicle-bottom-long-history.png
+?? .workbuddy/shots/chronicle-portrait-chronicle-current-annotated.png
+?? .workbuddy/shots/chronicle-portrait-chronicle-current-collapsed.png
+?? .workbuddy/shots/chronicle-portrait-chronicle-current-expanded.png
+?? .workbuddy/shots/chronicle-portrait-chronicle-empty-history.png
+?? .workbuddy/shots/chronicle-portrait-final-chronicle-all-scope-boundaries.png
+?? .workbuddy/shots/chronicle-portrait-final-chronicle-bottom-long-history.png
+?? .workbuddy/shots/chronicle-portrait-final-chronicle-current-annotated.png
+?? .workbuddy/shots/chronicle-portrait-final-chronicle-current-collapsed.png
+?? .workbuddy/shots/chronicle-portrait-final-chronicle-current-expanded.png
+?? .workbuddy/shots/chronicle-portrait-final-chronicle-empty-history.png
+?? .workbuddy/shots/chronicle-portrait-final-results.txt
+?? .workbuddy/shots/chronicle-portrait-results.txt
+?? .workbuddy/shots/chronicle-punctuation-red-chronicle-all-scope-boundaries.png
+?? .workbuddy/shots/chronicle-punctuation-red-chronicle-bottom-long-history.png
+?? .workbuddy/shots/chronicle-punctuation-red-chronicle-current-annotated.png
+?? .workbuddy/shots/chronicle-punctuation-red-chronicle-current-collapsed.png
+?? .workbuddy/shots/chronicle-punctuation-red-chronicle-current-expanded.png
+?? .workbuddy/shots/chronicle-punctuation-red-chronicle-empty-history.png
+?? .workbuddy/shots/chronicle-punctuation-red-results.txt
+?? .workbuddy/shots/chronicle-verification.txt
+?? .workbuddy/shots/font-bundle-proof.png
+?? .workbuddy/shots/font-fallback-proof.png
+?? .workbuddy/shots/font-probe-metrics.txt
+?? .workbuddy/shots/ui-handoff-20261109-checks.txt
+?? .workbuddy/shots/ui-infrastructure-baseline.txt
+?? .workbuddy/shots/ui-infrastructure-clone-red.txt
+?? .workbuddy/shots/ui-infrastructure-final.txt
+?? .workbuddy/shots/ui-infrastructure-fixed-basic.txt
+?? .workbuddy/shots/ui-infrastructure-verification.txt
+?? .workbuddy/tasks/
+?? AI_ENGINEERING_PLAYBOOK.md
+?? AssetBundles/
+?? CLAUDE.md
+?? Code/Patches/UiInfrastructurePatch.cs
+?? Code/UI/Kit/UiFont.cs
+?? Code/UI/Kit/UiFontBinding.cs
+?? IDC.md
+?? SQUADS.md
+?? Tools/font-bundle/
+?? Tools/scripts/build-font-bundle.ps1
+?? Tools/scripts/dump-chronicle-text.ps1
+?? Tools/scripts/task.py
+?? Tools/scripts/vanilla.py
+?? Tools/ui-probe/
+?? docs/CHRONICLE_STYLE.md
+?? docs/CODE_MAP.md
+?? docs/TASK_SCENARIOS.md
+?? docs/audit/save19_anomalies.md
+?? docs/audit/save19_audit.json
+?? docs/audit/save19_audit.md
+?? docs/audit/save19_review.md
+?? docs/audit/save19_world.md
+?? docs/reference/2026-11-08-chronicle-style-plan.md
+?? docs/reference/2026-11-08-country-history-plan.md
+?? docs/reference/2026-11-08-death-variants-and-polity-plan.md
+?? docs/reference/2026-11-08-dynasty-epoch-handoff.md
+?? docs/reference/2026-11-08-dynasty-epoch-plan.md
+?? docs/reference/2026-11-08-handoff-d106.md
+?? docs/reference/2026-11-08-polity-dynasty-narrative-plan.md
+?? docs/reference/CHRONICLE_STYLE.md
+?? docs/reference/VANILLA_SOURCE.md
+?? templates/
+?? 屎山指数审查报告.md

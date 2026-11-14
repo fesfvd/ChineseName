@@ -1,0 +1,66 @@
+﻿RUN diag2-1280x900-20261110-120819-678-2bed9d19 resolution=1280x900
+PASS native active Canvas
+CANVAS Canvas - Windows size=(728.75, 512.40)
+PASS gathered three dead polities plus one partial country
+PASS partial country sorted after every ended polity
+PASS production Open creates the country index wide window
+PASS wide window uses native-only windowBig frame
+PASS wide window head shows the localized page name
+PASS wide head font role Title
+PASS wide window subtitle carries the archive count
+PASS wide window keeps the directory note above the list
+PASS directory note is the shared localized line
+PASS one wide ScrollRect
+PASS wide list column present
+PASS wide list renders header, one row per polity and footer
+PASS wide header column present: 国祚
+PASS wide header column present: 末君
+PASS wide header column present: 终局
+PASS wide header column present: 起讫
+PASS wide four column labels share one header row
+PASS wide metric values stay inside their own row
+METRIC text='61' size=(170.81, 20.00) pos=(60.00, -49.00) world=(244.91, 665.24, 0.00) localScale=(0.98, 0.98, 1.76) parent=cn_country_index_row parentSize=(908.00, 70.00) parentPos=(185.94, 713.39, 0.00) fs=16 color=RGBA(0.914, 0.882, 0.796, 1.000) bounds=(167.87, 19.66, 0.00) enabled=True
+METRIC text='末代皇帝长名终局测试' size=(290.38, 20.00) pos=(238.81, -49.00) world=(420.65, 665.24, 0.00) localScale=(0.98, 0.98, 1.76) parent=cn_country_index_row parentSize=(908.00, 70.00) parentPos=(185.94, 713.39, 0.00) fs=16 color=RGBA(0.914, 0.882, 0.796, 1.000) bounds=(285.39, 19.66, 0.00) enabled=True
+METRIC text='国除' size=(170.81, 20.00) pos=(537.19, -49.00) world=(713.90, 665.24, 0.00) localScale=(0.98, 0.98, 1.76) parent=cn_country_index_row parentSize=(908.00, 70.00) parentPos=(185.94, 713.39, 0.00) fs=16 color=RGBA(0.914, 0.882, 0.796, 1.000) bounds=(167.87, 19.66, 0.00) enabled=True
+PASS wide row shows the recorded end kind
+PASS wide row shows an age or an explicit unknown
+PASS wide row shows a span column value
+PASS wide window has readable reader-tier text
+PASS wide every page text binds an explicit font role (44)
+PASS wide page head and country names use the title role
+PASS wide footer carries the lower-bound note
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag2-1280x900-20261110-120819-678-2bed9d19\wide-top.png
+PASS wide last row fully reachable at bottom
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag2-1280x900-20261110-120819-678-2bed9d19\wide-bottom.png
+PASS wide first row is clickable
+PASS wide row opens the country history window
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag2-1280x900-20261110-120819-678-2bed9d19\wide-row-to-country.png
+PASS topmost return closes only the country history
+PASS wide window survives returning from country history
+PASS wide window closes cleanly
+PASS native list_kingdoms keeps the country index tab
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag2-1280x900-20261110-120819-678-2bed9d19\tab-top.png
+PASS tab keeps the native list header
+PASS tab shows the directory note under the header
+PASS tab footer band present
+PASS tab footer carries the lower-bound note
+PASS tab footer exposes the wide-window entry
+PASS tab list column present
+PASS tab renders one row per polity
+PASS tab keeps the narrow-tab point sizes
+PASS tab last row reachable at bottom
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag2-1280x900-20261110-120819-678-2bed9d19\tab-bottom.png
+PASS tab wide entry opens the independent window
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag2-1280x900-20261110-120819-678-2bed9d19\tab-to-wide.png
+PASS tab row opens the country history window
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag2-1280x900-20261110-120819-678-2bed9d19\tab-row-to-country.png
+PASS reset ledger empties the directory
+PASS empty ledger still opens the wide window
+PASS empty wide window shows the empty title
+PASS empty wide window shows the ledger hint
+SCREENSHOT E:\Game\_fontprobe_game\Mods\ChineseName\country-index-probe-diag2-1280x900-20261110-120819-678-2bed9d19\wide-empty.png
+PASS ledger remains memory-only after every UI action
+EXPORT NOT RUN: no export/export_all callback invoked.
+INPUT LIMITATION: ScrollRect wheel/drag and Button.onClick invoked programmatically; no physical mouse/touch claim.
+SAVE LIMITATION: real archive load/save untouched; not exercised.
+TOTAL passed=49 failed=0 skipped=0

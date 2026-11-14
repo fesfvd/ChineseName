@@ -1,0 +1,77 @@
+{
+  "checkedAt": "2026-11-09T12:01:35.167Z",
+  "checks": 97,
+  "failures": 0,
+  "errors": [],
+  "viewports": [
+    {
+      "width": 1280,
+      "height": 900,
+      "pageOverflow": false,
+      "readerOverflow": false,
+      "readerHeight": 486,
+      "sections": 6,
+      "fonts": {
+        "song": true,
+        "kai": true
+      },
+      "scrollShape": {
+        "allInside": true,
+        "protrusion": 19,
+        "unobstructed": true
+      }
+    },
+    {
+      "width": 720,
+      "height": 1280,
+      "pageOverflow": false,
+      "readerOverflow": false,
+      "readerHeight": 863,
+      "sections": 6,
+      "fonts": {
+        "song": true,
+        "kai": true
+      },
+      "scrollShape": {
+        "allInside": true,
+        "protrusion": 11,
+        "unobstructed": true
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "pageOverflow": false,
+      "readerOverflow": false,
+      "readerHeight": 406,
+      "sections": 6,
+      "fonts": {
+        "song": true,
+        "kai": true
+      },
+      "scrollShape": {
+        "allInside": true,
+        "protrusion": 9,
+        "unobstructed": true
+      }
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "pageOverflow": false,
+      "readerOverflow": false,
+      "readerHeight": 134,
+      "sections": 6,
+      "fonts": {
+        "song": true,
+        "kai": true
+      },
+      "scrollShape": {
+        "allInside": true,
+        "protrusion": 9,
+        "unobstructed": true
+      }
+    }
+  ],
+  "scope": "Standalone HTML only. Fictional fixtures; no Unity, real save, export-to-disk or manual-touch proof."
+}

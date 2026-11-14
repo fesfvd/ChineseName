@@ -41,7 +41,7 @@ public sealed class KinTree
 /// <summary>
 /// 人物家谱的数据：从谱系快照里摘出上三代、同胞、子女、配偶。
 ///
-/// 排行不存字段、每次按父系子女表现算：谱系是流式补进来的，存下来的排行动不动就过期。
+/// 排行不存字段、每次按谱系图现算（KinAddress 同一口径）：谱系是流式补进来的，存下来的排行动不动就过期。
 /// 配偶优先用传入的 lover_id（游戏里的实际伴侣），取不到才回落到「最小的孩子的另一位家长」。
 /// </summary>
 public static class KinRelations
@@ -65,38 +65,16 @@ public static class KinRelations
         tree.children = Children(pGraph, self);
         tree.spouse = Spouse(pGraph, self, pLoverId);
 
-        // 序次按同性别分开数，且本人也占一个号：本人是男的，他的弟弟就排「二」而不是「长」（Q15/Q18）。
-        // 与汉语习惯一致——一家兄弟里老大是长兄，老二既可称二兄也可称二弟，取决于是不是比本人早生。
-        List<SiblingEntry> siblings = SiblingSet.Of(pGraph, pId);
-        List<SiblingEntry> ranking = new List<SiblingEntry>(siblings);
-        ranking.Add(new SiblingEntry { id = self.id, birth = self.birth, female = self.female });
-        ranking.Sort(CompareOrder);
-
-        foreach (SiblingEntry entry in siblings)
+        // 同胞称谓与序次统一由 KinAddress 算：同性别各数一套，本人也占号，
+        // 所以本人是男的时弟弟排「二」而不是「长」（Q15/Q18），且与世系图卡片同源。
+        KinAddressIndex addresses = KinAddress.Index(pGraph, pId);
+        foreach (SiblingEntry entry in SiblingSet.Of(pGraph, pId))
         {
-            int order = 0;
-            foreach (SiblingEntry other in ranking)
-            {
-                if (other.female != entry.female) continue;
-                order++;
-                if (other.id == entry.id) break;
-            }
-
-            KinPerson person = Person(pGraph, entry.id, SiblingSet.Term(entry, order));
+            KinPerson person = Person(pGraph, entry.id, addresses.Sibling(entry.id));
             if (person.known) tree.siblings.Add(person);
         }
 
         return tree;
-    }
-
-    /// <summary>同胞序次用的排序：先出生年（未知的按 id 垫底），同龄再比 id。</summary>
-    private static int CompareOrder(SiblingEntry pA, SiblingEntry pB)
-    {
-        bool knownA = pA.birth != KinNode.UNKNOWN_BIRTH;
-        bool knownB = pB.birth != KinNode.UNKNOWN_BIRTH;
-        if (knownA && knownB && pA.birth != pB.birth) return pA.birth.CompareTo(pB.birth);
-        if (knownA != knownB) return knownA ? -1 : 1;
-        return pA.id.CompareTo(pB.id);
     }
 
     /// <summary>上三代夫妻，按由远及近排；缺哪代就少几段（不补空位，UI 自己按数量让位）。</summary>
@@ -124,7 +102,10 @@ public static class KinRelations
         return chain.ToArray();
     }
 
-    /// <summary>子女按出生年排，未知年份排在后面；排行按「同父」口径算（宗法看父系）。</summary>
+    /// <summary>
+    /// 子女按出生年排（未知年份垫底）；排行按同性别各自从 1 数（长子=最年长的儿子），
+    /// 与世系图卡片（KinAddress）的序次同口径。
+    /// </summary>
     public static List<KinPerson> Children(KinGraph pGraph, KinNode pSelf)
     {
         List<KinPerson> result = new List<KinPerson>();
@@ -140,17 +121,14 @@ public static class KinRelations
             kids.Add(node);
         }
 
-        kids.Sort(delegate (KinNode a, KinNode b)
-        {
-            if (a.birth != b.birth && a.birth != KinNode.UNKNOWN_BIRTH && b.birth != KinNode.UNKNOWN_BIRTH)
-                return a.birth.CompareTo(b.birth);
-            return a.id.CompareTo(b.id);
-        });
+        kids.Sort(delegate (KinNode a, KinNode b) { return KinAddress.CompareBirth(pGraph, a.id, b.id); });
 
-        for (int i = 0; i < kids.Count; i++)
+        int sons = 0;
+        int daughters = 0;
+        foreach (KinNode kid in kids)
         {
-            KinNode kid = kids[i];
-            result.Add(Person(kid, KinTermText.ForBirthOrder(i + 1, kid.female)));
+            int order = kid.female ? ++daughters : ++sons;
+            result.Add(Person(kid, KinTermText.ForBirthOrder(order, kid.female)));
         }
 
         return result;
@@ -230,16 +208,14 @@ public static class KinRelations
             siblings.Add(node);
         }
 
-        siblings.Sort(delegate (KinNode a, KinNode b)
-        {
-            if (a.birth != b.birth && a.birth != KinNode.UNKNOWN_BIRTH && b.birth != KinNode.UNKNOWN_BIRTH)
-                return a.birth.CompareTo(b.birth);
-            return a.id.CompareTo(b.id);
-        });
+        siblings.Sort(delegate (KinNode a, KinNode b) { return KinAddress.CompareBirth(pGraph, a.id, b.id); });
 
-        for (int i = 0; i < siblings.Count; i++)
+        int order = 0;
+        foreach (KinNode node in siblings)
         {
-            if (siblings[i].id == pId) return KinTermText.ForBirthOrder(i + 1, self.female);
+            if (node.female != self.female) continue;
+            order++;
+            if (node.id == pId) return KinTermText.ForBirthOrder(order, self.female);
         }
 
         return suffix;

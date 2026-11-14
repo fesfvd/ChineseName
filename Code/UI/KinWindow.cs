@@ -254,6 +254,10 @@ namespace Chinese_Name.ui
 
             BuildHeader(tree);
 
+            // 称谓唯一来源：相对焦点算一遍，卡片只查表（已故者亦有称谓；嫡庶与同性别序次
+            // 与整屏世系图同口径，见 KinAddress）。
+            KinAddressIndex addresses = KinAddress.Index(LineageLedger.Graph, tree.self.id);
+
             float W = _width;
             // 世次竖栏不再占窗左那一整条：它跟着谱面走（并排在树的左边），所以卡片
             // 可以用满窗口宽度。见下方 railX。
@@ -336,6 +340,8 @@ namespace Chinese_Name.ui
             float railX = treeLeft - 10f - RailWidth;
             for (int i = 0; i < n; i++) RowLabel(LineageTerms.Relative(-(n - i)), ancY[i], railX);
             RowLabel(LineageTerms.Self, selfY, railX);
+            // 子女行标签保持「子女」不动：一排里有子有女，称谓属于某一张卡（嫡长子/庶次女），
+            // 整排用「子女」才对；改写成某个人的称谓会以偏概全（D44 同一条理由）。
             if (kidCount > 0) RowLabel(L("cn_kin_children", "子女"), kidsY, railX);
 
             for (int i = 0; i < n; i++)
@@ -394,21 +400,19 @@ namespace Chinese_Name.ui
             // ---- 卡片（族谱同款 ClanLineageNode）
             for (int i = 0; i < n; i++)
             {
-                int delta = -(n - i);
-                Card(line[i].main, ancX[i], ancY[i], false, LineageTerms.Relative(delta), false);
+                Card(line[i].main, ancX[i], ancY[i], false, CardTerm(addresses, line[i].main), false);
                 if (line[i].spouse.known)
                     Card(line[i].spouse, ancX[i] + CardWidth + CoupleGap, ancY[i], false,
-                        AncestorSpouse(delta), false, true);
+                        AncestorSpouseTerm(n - i, line[i].spouse), false, true);
             }
 
             for (int i = 0; i < sibX.Count; i++)
             {
                 Card(tree.siblings[i], sibX[i], selfY, false,
-                    string.IsNullOrEmpty(tree.siblings[i].rank) ? L("cn_kin_siblings", "同胞") : tree.siblings[i].rank,
-                    true);
+                    CardTerm(addresses, tree.siblings[i]), true);
             }
 
-            Card(tree.self, selfX, selfY, true, LineageTerms.Self, false);
+            Card(tree.self, selfX, selfY, true, CardTerm(addresses, tree.self), false);
             // 配偶卡用暖红描边（与族谱画布的配偶卫星卡同一套）：不标的话，外姓配偶会
             // 按他自己的官职落成灰或蓝，读者分不出「这是配偶」。
             if (spouse) Card(tree.spouse, spouseX, selfY, false, L("cn_kin_spouse", "配偶"), false, true);
@@ -420,8 +424,7 @@ namespace Chinese_Name.ui
                 for (int i = 0; i < kidCount; i++)
                 {
                     Card(tree.children[i], start + i * (CardWidth + CardGap), kidsY, false,
-                        string.IsNullOrEmpty(tree.children[i].rank) ? L("cn_kin_children", "子女") : tree.children[i].rank,
-                        false);
+                        CardTerm(addresses, tree.children[i]), false);
                 }
             }
 
@@ -454,9 +457,19 @@ namespace Chinese_Name.ui
                     2f, 27f, _width - 122f, 16f);
             }
 
-            string generation = known && pTree.self.generation > 0
-                ? string.Format(L("cn_kin_generation", "第 {0} 世"), pTree.self.generation)
-                : string.Empty;
+            // 世数只认 ClanChiefTable 的法理世次（族法父母边自始祖往下数），
+            // 不读原版 Actor.generation（生物深度，含外嫁/入赘世系）；查不到时
+            // 分开写「外系」与「世代未记录」，不拿生物深度猜。
+            int rank = 0;
+            GenerationLookup state = known && _clanContext != null
+                ? ClanChiefTable.LookupGeneration(_clanContext, pTree.self.id, out rank)
+                : GenerationLookup.NoEvidence;
+            // 没有族上下文时与卡片同口径：不写世次（不把「不在本族图内」误写成没记）。
+            string generation = !known || _clanContext == null
+                ? string.Empty
+                : state == GenerationLookup.Known
+                    ? string.Format(L("cn_kin_generation", "第 {0} 世"), rank)
+                    : ClanChiefTable.GenerationFallbackText(state);
             if (generation.Length > 0)
             {
                 UiKit.TextAt(_fixed, generation, UiPalette.DetailSize, TextAnchor.MiddleRight, UiPalette.Muted,
@@ -491,14 +504,24 @@ namespace Chinese_Name.ui
         }
 
         /// <summary>
-        /// 祖先配偶的称谓：父的配偶是「母」，祖父的是「祖母」，再往上「曾祖母」……
-        /// 以前这一格是空的，卡片只有姓名生卒，看不出是谁（Q18）。
+        /// 卡片身份行：相对焦点的称谓（KinAddress 单一来源）。查不到时才退回调用方给的旧文案，
+        /// 不再各卡各拼「父/母/长子」——那正是同一个人在不同窗口说法不一致的来源。
         /// </summary>
-        private static string AncestorSpouse(int pDelta)
+        private static string CardTerm(KinAddressIndex pAddresses, KinPerson pPerson)
         {
-            if (pDelta == -1) return L("cn_kin_mother", "母");
-            string term = LineageTerms.Relative(pDelta);
-            return term.Length == 0 ? L("cn_kin_spouse", "配偶") : term + "母";
+            string term = pAddresses != null ? pAddresses.Term(pPerson.id) : string.Empty;
+            if (!string.IsNullOrEmpty(term)) return term;
+            return string.IsNullOrEmpty(pPerson.rank) ? string.Empty : pPerson.rank;
+        }
+
+        /// <summary>
+        /// 祖先卡旁边那张配偶卡：称谓仍用 KinshipRules 的上代称谓（父的配偶＝母、祖父的配偶＝祖母），
+        /// 不能走 KinAddress——配偶不是血亲，血亲索引会把它归到「旁支」。
+        /// </summary>
+        private static string AncestorSpouseTerm(int pDistance, KinPerson pSpouse)
+        {
+            // pDistance 恒 >= 1（祖先排数就是 line.Length）；0 走不到这里，留空不硬编称谓。
+            return pDistance > 0 ? KinshipRules.AncestorName(pDistance, pSpouse.female) : string.Empty;
         }
 
         /// <summary>
@@ -573,12 +596,20 @@ namespace Chinese_Name.ui
             if (!pPerson.known) return;
 
             ClanLineageNode node = ClanLineageNode.Create(_root, AvatarPrefab());
+            // 第三行 = 相对称谓 · 法理世次；查不到时族谱内分开写「外系」与「世代未记录」，
+            // 没有族上下文（_clanContext 为空）就只留称谓，绝不回退 pPerson.generation 猜。
             string identity = pTerm;
-            if (pPerson.generation > 0)
+            string generation = string.Empty;
+            if (_clanContext != null)
             {
-                string generation = string.Format(L("cn_kin_generation", "第 {0} 世"), pPerson.generation);
-                identity = string.IsNullOrEmpty(identity) ? generation : identity + " · " + generation;
+                int rank;
+                GenerationLookup state = ClanChiefTable.LookupGeneration(_clanContext, pPerson.id, out rank);
+                generation = state == GenerationLookup.Known
+                    ? string.Format(L("cn_kin_generation", "第 {0} 世"), rank)
+                    : ClanChiefTable.GenerationFallbackText(state);
             }
+            if (generation.Length > 0)
+                identity = string.IsNullOrEmpty(identity) ? generation : identity + " · " + generation;
 
             // 点卡片＝把焦点换成这个人（重画家谱），不再直接跳整屏世系图（Q14：
             // 想看兄弟的父母子女，一点就被甩进大谱里，回不来）。整屏入口留在页脚。

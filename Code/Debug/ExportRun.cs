@@ -42,6 +42,9 @@ internal static class ExportRun
                 ExportCenter.FileName("战事表", year, "csv"), ExportTables.WarsCsv());
             files += Write(ExportCenter.Kind.Tables,
                 ExportCenter.FileName("国家事件表", year, "csv"), ExportTables.CountryEventsCsv());
+            // 宗子表只读任期档案，没有活 Clan 也不影响（族灭的族照样出）。
+            files += Write(ExportCenter.Kind.Clans,
+                ExportCenter.FileName("氏族宗子表", year, "txt"), ClanChiefExport.Build());
             files += ExportRaw();
         }
         catch (Exception e)
@@ -77,8 +80,10 @@ internal static class ExportRun
                     // 一国多朝时文件名带朝次：同国两朝的国史不能互相覆盖。
                     string title = polities.Count > 1 ? name + "（第" + polity.index + "朝）" : name;
 
+                    // 同名异国（不同 kingdomId 重名、或跨国改名撞名）不能互相覆盖：撞名时带太祖名，再退国 id（D146）。
                     files += Write(ExportCenter.Kind.History,
-                        ExportCenter.FileName("国史_" + title, pYear, "txt"),
+                        ExportCenter.UniqueFileName(ExportCenter.Kind.History, "国史_" + title, pYear, "txt",
+                            polity.founderName, id),
                         ChronicleExport.BuildCountryHistory(id, false, polity.index));
                 }
 
@@ -87,7 +92,8 @@ internal static class ExportRun
                 if (LineageLedger.TryGet(id, out ledger) && ledger != null)
                 {
                     files += Write(ExportCenter.Kind.Chronicle,
-                        ExportCenter.FileName("本纪_" + country, pYear, "txt"),
+                        ExportCenter.UniqueFileName(ExportCenter.Kind.Chronicle, "本纪_" + country, pYear, "txt",
+                            polities.Count > 0 ? polities[0].founderName : string.Empty, id),
                         ChronicleExport.BuildPlainText(id));
                 }
 
@@ -114,10 +120,12 @@ internal static class ExportRun
     private static int ExportRaw()
     {
         string path;
-        return ExportCenter.Write(ExportCenter.Kind.Raw, LineageLedger.FILE_NAME,
-            LineageLedger.SnapshotJson(), out path) == null
-            ? 0
-            : 1;
+        int files = ExportCenter.Write(ExportCenter.Kind.Raw, LineageLedger.FILE_NAME,
+            LineageLedger.SnapshotJson(), out path) == null ? 0 : 1;
+        // 宗子表独立成档（D162）：与主账本同目录、同格式，方便外部脚本核对任期。
+        files += ExportCenter.Write(ExportCenter.Kind.Raw, ClanChiefArchive.FILE_NAME,
+            ClanChiefArchive.SnapshotJson(), out path) == null ? 0 : 1;
+        return files;
     }
 
     /// <summary>世界全史正文：只读账本，与 <see cref="WorldChronicle.Build"/> 同一本书。</summary>
@@ -157,20 +165,29 @@ internal static class ExportRun
         }
     }
 
-    /// <summary>索引标题用存档目录名；取不到就写「中文名」。</summary>
+    /// <summary>
+    /// 索引书名（D146）：存档号 + 世界名，如「存档1·云海大陆」。
+    /// 旧实现取存档目录名，等于把 1794488542 这种内部 id 当书名给玩家看。
+    /// </summary>
     private static string WorldLabel()
     {
-        string folder = LineageLedger.Folder;
-        if (string.IsNullOrEmpty(folder)) return "中文名";
+        string slot = SaveManager.currentSlot > 0 ? "存档" + SaveManager.currentSlot : "未存档";
+        string world = WorldName();
+        return world.Length == 0 ? slot : slot + "·" + world;
+    }
 
+    /// <summary>世界名（<see cref="MapStats.name"/>）；未命名世界留空，由调用方只用存档号。</summary>
+    private static string WorldName()
+    {
         try
         {
-            string leaf = new DirectoryInfo(folder).Name;
-            return string.IsNullOrEmpty(leaf) ? "中文名" : leaf;
+            if (World.world == null || World.world.map_stats == null) return string.Empty;
+            string name = (World.world.map_stats.name ?? string.Empty).Trim();
+            return name == "WorldBox" ? string.Empty : name;
         }
         catch
         {
-            return "中文名";
+            return string.Empty;
         }
     }
 }

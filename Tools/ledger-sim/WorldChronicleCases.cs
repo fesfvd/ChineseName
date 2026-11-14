@@ -59,7 +59,7 @@ internal static partial class Program
         Check(LineageLedger.RecordCountrySplit(201L, "母国", 202L, "子国", 30, ""), "split recorded");
 
         WorldChronicleBook book = WorldChronicle.Build();
-        Equal(2, book.itemCount, "parent founding plus one split line, child founding folded in");
+        Equal(3, book.itemCount, "opening year, parent founding plus one split line, child founding folded in");
 
         WorldChronicleSection splitYear = FindWorldChronicleSection(book, 30);
         Check(splitYear != null, "split year section exists");
@@ -86,7 +86,7 @@ internal static partial class Program
         fallen.Current().endKind = CountryEndKind.DynastyFall;
 
         WorldChronicleBook book = WorldChronicle.Build();
-        Equal(3, book.itemCount, "two foundings plus one removed country");
+        Equal(4, book.itemCount, "opening year, two foundings plus one removed country");
 
         string text = book.PlainText();
         Check(text.Contains("宋国亡，末王宋炎。"), "removed country names its last king");
@@ -129,7 +129,7 @@ internal static partial class Program
         LineageLedger.RecordWarClosed(third);
 
         WorldChronicleBook book = WorldChronicle.Build();
-        Equal(6, book.itemCount, "three wars produce one start and one end line each");
+        Equal(7, book.itemCount, "opening year plus three start and one end line each");
 
         string text = book.PlainText();
         Check(text.Contains("商伐周，役曰「牧野之战」。"), "war start carries the war title");
@@ -202,7 +202,7 @@ internal static partial class Program
         LineageLedger.RecordWarClosed(ghost);
 
         WorldChronicleBook book = WorldChronicle.Build();
-        Equal(1, book.itemCount, "unknown start year yields no start line");
+        Equal(2, book.itemCount, "opening year plus the only recorded ending line");
         WorldChronicleSection section = FindWorldChronicleSection(book, 120);
         Check(section != null, "real end year section exists");
         Equal(WorldChronicle.RankWarEnd, section.entries[0].rank, "only the ending line is written");
@@ -254,10 +254,13 @@ internal static partial class Program
         LineageLedger.RecordCountryFounded(601L, "甲国", 27, "");
 
         WorldChronicleBook book = WorldChronicle.Build();
-        Equal(1, book.sections.Count, "one section");
-        Equal(27, book.sections[0].year, "section year");
-        Equal("二十七年", book.sections[0].title, "year title uses Chinese numerals");
-        Equal("二十七年\n　　甲国立国。", book.PlainText(), "plain text layout");
+        Equal(2, book.sections.Count, "opening year plus the founding year");
+        Equal(1, book.sections[0].year, "opening section year");
+        Equal("元年", book.sections[0].title, "the opening year is written 元年");
+        Equal(27, book.sections[1].year, "section year");
+        Equal("二十七年", book.sections[1].title, "year title uses Chinese numerals");
+        Equal("元年\n　　世界初开，尚无纪事。\n\n二十七年\n　　甲国立国。", book.PlainText(), "plain text layout");
+        Equal(2, book.itemCount, "opening line plus one founding line");
     }
 
     private static WorldChronicleSection FindWorldChronicleSection(WorldChronicleBook pBook, int pYear)

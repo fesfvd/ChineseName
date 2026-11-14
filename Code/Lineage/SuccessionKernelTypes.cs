@@ -137,6 +137,10 @@ namespace Chinese_Name.lineage
         public int Tier;
         public string TierName = string.Empty;
         public string Reason = string.Empty;
+
+        /// <summary>Pending 的池子证据（各项候选人数与淘汰原因），只用于诊断日志；空表示没有。</summary>
+        public string Detail = string.Empty;
+
         public PolityState NextPolity = PolityState.None;
 
         public bool HasKing { get { return KingId > 0L; } }

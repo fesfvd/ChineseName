@@ -81,7 +81,10 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private bool _branchOnly;
     private long _branchRoot = -1L;
     private bool _siblingsOn;
-    private readonly Dictionary<long, string> _siblingTerms = new Dictionary<long, string>();
+    // 焦点同胞的 ID 集合：只用于卡片描边与状态行人数，称谓统一由 KinAddress 给。
+    private readonly HashSet<long> _siblingIds = new HashSet<long>();
+    // 称谓索引：焦点一变重建一次，卡片逐张查表。已故的人同样有称谓。
+    private KinAddressIndex _addresses;
     private Button _branchButton;
     private Button _siblingButton;
     private Button _overviewButton;
@@ -96,9 +99,6 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     // 主图节点的完整子女表（含折叠/视野外的后代）。称谓与排行必须按真实关系算，
     // 不能按当前可见的那一小块算，否则同一人在不同焦点下会一会儿「长子」一会儿「旁支」。
     private readonly Dictionary<long, List<long>> _allChildrenOf = new Dictionary<long, List<long>>();
-    // 完整图上的单亲索引（父系优先），用于相对称谓；和绘制连线用的 _parentOf 分开。
-    private readonly Dictionary<long, long> _allParentOf = new Dictionary<long, long>();
-    private readonly Dictionary<int, List<long>> _descendantRows = new Dictionary<int, List<long>>();
     private readonly Dictionary<long, List<long>> _spouseIds = new Dictionary<long, List<long>>();
     private readonly Dictionary<long, ClanLineagePosition> _spousePositions = new Dictionary<long, ClanLineagePosition>();
     private readonly List<SpouseLink> _spouseLinks = new List<SpouseLink>();
@@ -359,6 +359,9 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         _countLabel = Label(pHost, string.Empty, 8, Mathf.Max(0f, pWidth - 148f), statusY, 142f, StatusHeight - 2f);
         _countLabel.alignment = TextAnchor.MiddleRight;
         _countLabel.color = ClanPanelUi.MutedColor;
+        // Label() 统一关掉 raycastTarget；这一格要挂 UiRowTip 解释「外系/世代未记录」，
+        // 命中关着就永远收不到 IPointerEnter，四态说明等于不存在。只开这一格。
+        _countLabel.raycastTarget = true;
 
         BuildLegend(pHost, pWidth, pHeight);
 
@@ -436,7 +439,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             _branchRoot = -1L;
             _siblingsOn = false;
             _spousesOn = false;
-            _siblingTerms.Clear();
+            _siblingIds.Clear();
         }
         _searchIds.Clear();
         _names.Clear();
@@ -555,8 +558,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                 _dirty = true;
                 return true;
             }
-            _details.text = Name(pId) + " #" + pId + " · " +
-                L("cn_lineage_relation_missing", "血缘资料不完整：未记录与始祖关系");
+            _details.text = Name(pId) + " #" + pId + " · " + LocateMissText(pId);
             _dirty = true;
             return false;
         }
@@ -566,7 +568,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         if (_layout == null || !_layout.positions.TryGetValue(pId, out position))
         {
             _details.text = Name(pId) + " #" + pId + " · " +
-                L("cn_lineage_relation_missing", "血缘资料不完整：未记录与始祖关系");
+                L("cn_lineage_locate_retry", "视野重建中 · 请再定位一次");
             _dirty = true;
             return false;
         }
@@ -577,6 +579,20 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         Describe(pId);
         _dirty = true;
         return true;
+    }
+
+    /// <summary>
+    /// 搜得到、画不出的原因必须分开写：别族的人不是「本族资料不全」，本族成员缺世系也不是。
+    /// 搜索名单收的是全世界账本人物，旧版三处共用一句「未记录与始祖关系」，搜外族时是错的。
+    /// </summary>
+    private string LocateMissText(long pId)
+    {
+        Actor live = Live(pId);
+        if (live != null && live.clan != null && _clan != null && live.clan != _clan)
+            return string.Format(L("cn_lineage_other_clan", "属「{0}」· 不在本谱"), live.clan.name);
+        if (live != null && _clan != null && live.clan == _clan)
+            return L("cn_lineage_same_clan_no_line", "本族成员 · 账本无其世系");
+        return L("cn_lineage_relation_missing", "本谱未收此人世系（别族或史料缺失）");
     }
 
     private void Describe(long pId)
@@ -595,152 +611,69 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     {
         if (_missingFounder && pId == _graph.founderId)
             return L("cn_lineage_missing_founder", "始祖·资料缺失");
+
+        // 称谓在前、身份在后：本人 / 父 / 母 / 嫡长子 / 庶次女 / 二兄 / 旁支。
+        // 已故的人一样有称谓——旧版在这里对 Live()==null 提前返回，死者卡片永远只剩「卒年」。
+        string term = AddressTerm(pId);
         Actor actor = Live(pId);
-        if (actor == null)
+        string suffix;
+        // 跨族信息另起一行：80 宽的卡片放不下「嫡十二孙 · 跨族 · 寿春苗菱理氏」，
+        // 挤成一行会横向溢出、压到左右邻卡（用户 m00337）。上行只留相对称谓。
+        bool stacked = false;
+        // 死者第三行照样写世数，生卒在第二行（Years）已经有一份，不再重复「卒年」。
+        if (actor == null && pNode.alive && pNode.deathYear == KinNode.UNKNOWN_BIRTH)
         {
-            if (!pNode.alive || pNode.deathYear != KinNode.UNKNOWN_BIRTH)
-                return pNode.deathYear != KinNode.UNKNOWN_BIRTH
-                    ? L("cn_lineage_death_year", "卒年") + " " + pNode.deathYear
-                    : L("cn_lineage_death_unknown", "已故 · 卒年未记录");
-            return L("cn_lineage_actor_unavailable", "人物暂不可用");
+            suffix = L("cn_lineage_actor_unavailable", "人物暂不可用");
         }
         // 快照入口没有 live Clan：此时一律按「本谱」处理，不把全族都标成跨族。
-        if (_clan != null && actor.clan != null && actor.clan != _clan)
-            return L("cn_lineage_cross_clan", "跨族") + " · " + actor.clan.name;
-        // 第三行原本写「谱系层 2」——那是布局层号，不是族人认得的说法。
-        // 现在写「称谓 · 第 N 世」：称谓按相对焦点算（父/母、子/女、旁支），
-        // 世代仍按族内第几世（generation 减始祖那一代）；世代缺失时只留称谓。
-        int generation = GenerationOf(pId, pNode);
-        string term = RelationTerm(pId, pNode);
-        if (generation <= 0)
+        else if (actor != null && _clan != null && actor.clan != null && actor.clan != _clan)
         {
-            ClanLineagePosition pos;
-            if (!_layout.positions.TryGetValue(pId, out pos)) return term;
-            generation = pos.layer + 1;
+            suffix = L("cn_lineage_cross_clan", "跨族") + " · " + actor.clan.name;
+            stacked = true;
         }
-        return term + " · " + string.Format(L("cn_clan_history_generation", "第 {0} 世"), generation);
+        else
+        {
+            suffix = GenerationText(pId);
+        }
+
+        if (string.IsNullOrEmpty(term)) return suffix;
+        if (string.IsNullOrEmpty(suffix)) return term;
+        return stacked ? term + "\n" + suffix : term + " · " + suffix;
+    }
+
+    /// <summary>相对焦点的称谓，唯一来源是 KinAddress（与家谱窗、索引同源）。</summary>
+    private string AddressTerm(long pId)
+    {
+        return _addresses != null ? _addresses.Term(pId) : string.Empty;
     }
 
     /// <summary>
-    /// 这个人相对焦点是谁：本世、父/母/祖父/祖母……或子/女/孙/孙女……，都不是就写旁支。
-    /// 往上顺 _allParentOf 走到焦点（父系优先的那条边），往下用 _allChildrenOf 逐层下探。
-    /// 只认这条单亲树：同一个人既有父边又有母边，两条都算会把「叔父」说成「父」。
+    /// 第三行的世数「第 N 世」。唯一来源是 ClanChiefTable 的法理世次（ClanLineageGraph
+    /// 按族法父母边从始祖往下数），不读原版 Actor.generation（那是 max(父,母)+1 的生物
+    /// 深度，混入外嫁/入赘世系，会把同一代人排到不同世）。
+    ///
+    /// 查不到时：族谱入口（有 Clan）逐卡写「外系」或「世代未记录」——图内无法理世次是
+    /// 宗法事实（女系/外姓接入），本谱缺族法证据才是「没记」，两者不混写；快照入口
+    /// （_clan 为空，本纪/家谱打开的谱）根本没有族法证据，一律不写世数，由状态行统一标，
+    /// 免得整屏每张卡重复同一句。两条路都不拿布局层号或 node.generation 猜一个数字。
     /// </summary>
-    private string RelationTerm(long pId, KinNode pNode)
+    private string GenerationText(long pId)
     {
-        if (_focusId < 0L || _graph == null) return string.Empty;
-        if (pId == _focusId) return LineageTerms.Self;
+        if (_clan == null) return string.Empty;
 
-        // 往上：从焦点本人沿父系边走，走到的才是长辈（Q31）。
-        // 早先从 pId 往上走、看会不会撞到焦点——那找的是「焦点是 pId 的祖先」，
-        // 即 pId 是子代，方向整个反了：儿子被写成「父」、真父亲被写成「旁支」。
-        long cursor = _focusId;
-        for (int distance = 1; distance <= 32; distance++)
-        {
-            long parent;
-            if (!_allParentOf.TryGetValue(cursor, out parent)) break;
-            if (parent == pId) return KinshipRules.AncestorName(distance, pNode.female);
-            cursor = parent;
-        }
-
-        List<long> frontier = new List<long> { _focusId };
-        HashSet<long> seen = new HashSet<long> { _focusId };
-        for (int distance = 1; distance <= 32 && frontier.Count > 0; distance++)
-        {
-            List<long> next = new List<long>();
-            foreach (long id in frontier)
-            {
-                List<long> children;
-                if (!_allChildrenOf.TryGetValue(id, out children)) continue;
-                foreach (long child in children)
-                {
-                    if (child == pId) return DescendantTerm(distance, pId, pNode.female);
-                    if (seen.Add(child)) next.Add(child);
-                }
-            }
-            frontier = next;
-        }
-        return LineageTerms.Collateral;
+        int rank;
+        GenerationLookup state = ClanChiefTable.LookupGeneration(_clan, pId, out rank);
+        return state == GenerationLookup.Known
+            ? string.Format(L("cn_clan_history_generation", "第 {0} 世"), rank)
+            : ClanChiefTable.GenerationFallbackText(state);
     }
 
-    /// <summary>
-    /// 「长子 / 次孙女 / 三曾孙」：先按真实关系定位第几代，再在同一代、
-    /// 同一性别的全部后代里按出生年排行。排行按全图算，不随当前视野/折叠变化。
-    /// 六代以上不再加排行——「长来孙」已经不像汉语，退回「子/孙/曾孙…」。
-    /// </summary>
-    private string DescendantTerm(int pDistance, long pId, bool pFemale)
-    {
-        string baseTerm = KinshipRules.DescendantName(pDistance, pFemale);
-        if (pDistance > 5) return baseTerm;
-
-        int order = DescendantOrder(pDistance, pId, pFemale);
-        if (order <= 0) return baseTerm;
-        string ordinal = KinTermText.Ordinal(order);
-        return string.IsNullOrEmpty(ordinal) ? baseTerm : ordinal + baseTerm;
-    }
-
-    /// <summary>某人在焦点的第 N 代同性别后代里排第几（1 起）；找不到或超出 99 返回 0。</summary>
-    private int DescendantOrder(int pDistance, long pId, bool pFemale)
-    {
-        List<long> row;
-        if (!_descendantRows.TryGetValue(pDistance, out row))
-        {
-            row = CollectDescendantRow(pDistance);
-            _descendantRows[pDistance] = row;
-        }
-        int order = 0;
-        foreach (long id in row)
-        {
-            KinNode node;
-            bool sameSex = _graph != null && _graph.nodes.TryGetValue(id, out node)
-                ? node.female == pFemale
-                : (Live(id) != null && Live(id).data.sex == (pFemale ? ActorSex.Female : ActorSex.Male));
-            if (!sameSex) continue;
-            order++;
-            if (id == pId) return order;
-        }
-        return 0;
-    }
-
-    /// <summary>从焦点往下第 N 代的全部后代，按出生年（未知则 ID）排序。</summary>
-    private List<long> CollectDescendantRow(int pDistance)
-    {
-        List<long> result = new List<long>();
-        if (_graph == null || _focusId < 0L || pDistance < 1) return result;
-        List<long> frontier = new List<long> { _focusId };
-        HashSet<long> seen = new HashSet<long> { _focusId };
-        for (int distance = 1; distance <= pDistance && frontier.Count > 0; distance++)
-        {
-            List<long> next = new List<long>();
-            foreach (long id in frontier)
-            {
-                List<long> children;
-                if (!_allChildrenOf.TryGetValue(id, out children)) continue;
-                foreach (long child in children)
-                    if (seen.Add(child)) next.Add(child);
-            }
-            if (distance == pDistance) result = next;
-            frontier = next;
-        }
-        result.Sort(ComparePeople);
-        return result;
-    }
 
     /// <summary>活着的人以 Actor 为准（可能已被改名/换姓），只剩快照的人用账本里记的性别。</summary>
     private bool Female(long pId, KinNode pNode)
     {
         Actor actor = Live(pId);
         return actor != null ? actor.data.sex == ActorSex.Female : pNode.female;
-    }
-
-    /// <summary>人物在自家族谱里的第几世（始祖为 1）；世代资料缺失时返回 0。</summary>
-    private int GenerationOf(long pId, KinNode pNode)
-    {
-        KinNode founder;
-        if (!_graph.nodes.TryGetValue(_graph.founderId, out founder)) return 0;
-        if (founder.generation <= 0 || pNode.generation <= 0) return 0;
-        int generation = pNode.generation - founder.generation + 1;
-        return generation > 0 ? generation : 0;
     }
 
     /// <summary>
@@ -765,14 +698,19 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
     private void Click(long pId, bool pFromCanvas = false)
     {
+        // 拖拽/双指缩放/刚放开的那一下一律不算点击，先过这道门再分流：
+        // 双指缩放结束时手指常正落在「…+N」上，放行会让刚摆好的视角当场重排。
+        if (_dragging || _pinching || Time.unscaledTime < _suppressClickUntil) return;
+
         // 「…」不是人：点它把这一层再放出一批，而不是换焦点。
+        // 必须先撤掉上一次单击留下的延时焦点，否则 0.28 秒后那一下会把视角拽回焦点，
+        // 玩家刚展开、正在看的那片区域当场丢掉。
         if (_collapse != null && _collapse.IsMarker(pId))
         {
-            ExpandLayer(_collapse.MarkerLayer(pId));
+            _pendingClickId = -1L;
+            ExpandLayer(pId, _collapse.MarkerLayer(pId));
             return;
         }
-    
-        if (_dragging || _pinching || Time.unscaledTime < _suppressClickUntil) return;
         bool doubleClick = _lastClickId == pId && Time.unscaledTime - _lastClickTime <= DoubleClickWindow;
         _lastClickId = pId;
         _lastClickTime = Time.unscaledTime;
@@ -887,6 +825,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private void ApplyFocus(bool pFit)
     {
         if (_graph == null) return;
+        // 称谓只随焦点变：一次建好索引，卡片逐张查表（死者也有称谓）。
+        _addresses = KinAddress.Index(_archive, _focusId);
         RebuildAllChildren();
 
         bool overview = _overview || _focusId < 0L || !_graph.nodes.ContainsKey(_focusId);
@@ -930,7 +870,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         }
         if (_layout.positions.Count > 0) _layout.height += extraHeight;
         BuildSpousePositions();
-        RebuildSiblingTerms();
+        RebuildSiblingIds();
         BuildIndexes();
         ReleaseAll();
         UpdateFocusLabel();
@@ -952,16 +892,64 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private void UpdateCountLabel()
     {
         if (_countLabel == null) return;
-        if (_layout == null || _layout.positions.Count == 0) { _countLabel.text = string.Empty; return; }
+        if (_layout == null || _layout.positions.Count == 0)
+        {
+            _countLabel.text = string.Empty;
+            UiRowTip.Attach(_countLabel.gameObject, null, null);
+            return;
+        }
 
-        int generation = 0;
-        KinNode node;
-        if (_focusId >= 0L && _graph != null && _graph.nodes.TryGetValue(_focusId, out node))
-            generation = GenerationOf(_focusId, node);
-        if (generation <= 0) generation = 1;
+        // 世数只认 ClanChiefTable 的法理世次；查不到时写明是「外系」还是「世代未记录」，
+        // 不拿 1 或布局层号顶替——错一个数字比写未知更糟（D87 / chief-gen 世次口径）。
+        int rank = 0;
+        GenerationLookup state = _focusId >= 0L
+            ? ClanChiefTable.LookupGeneration(_clan, _focusId, out rank)
+            : GenerationLookup.NoEvidence;
+        string people = _layout.positions.Count + L("cn_lineage_people", " 人");
+        _countLabel.text = state == GenerationLookup.Known
+            ? string.Format(L("cn_lineage_count", "第 {0} 世 · 共 {1} 人"), rank, _layout.positions.Count)
+            : ClanChiefTable.GenerationFallbackText(state) + " · " + people;
+        AttachCountTip(state);
+    }
 
-        _countLabel.text = string.Format(L("cn_lineage_count", "第 {0} 世 · 共 {1} 人"), generation,
-            _layout.positions.Count);
+    /// <summary>
+    /// 状态行右端的解释：光看「外系 · N 人」分不清是宗法上本来如此，还是本谱缺证据。
+    /// 「外系」是族法事实（女系/外姓接入），「世代未记录」是旧档缺口，两者不能混。
+    /// </summary>
+    private void AttachCountTip(GenerationLookup pState)
+    {
+        if (_countLabel == null) return;
+
+        string title;
+        string description;
+        if (_clan == null)
+        {
+            title = ClanChiefTable.GenerationFallbackText(pState);
+            description = L("cn_lineage_count_snapshot_tip",
+                "本谱从本纪/家谱入口打开，只读账本快照，没有族法证据，因此不标世次。");
+        }
+        else if (pState == GenerationLookup.OutsideLine)
+        {
+            title = ClanChiefTable.GenerationFallbackText(pState);
+            description = L("cn_lineage_count_outer_tip",
+                "此人不在本族的法理世系内（经女系、入赘或外姓接入），所以不记世次；" +
+                "这是宗法事实，不会随旧档补齐而改变。图中仍按真实血缘排布。");
+        }
+        else if (pState == GenerationLookup.Known)
+        {
+            title = _countLabel.text;
+            description = L("cn_lineage_count_tip",
+                "世次按族法从始祖往下数；人数是本图当前视野的节点数，折叠的「…+N」不计。");
+        }
+        else
+        {
+            title = ClanChiefTable.GenerationFallbackText(pState);
+            description = L("cn_lineage_count_unknown_tip",
+                "本谱还缺这位始祖的族法证据，世次暂不可算；补上证据后会自动出现。" +
+                "它与「外系」不是一回事：外系不会变，没记只是还没记。");
+        }
+
+        UiRowTip.Attach(_countLabel.gameObject, title, description);
     }
 
     // ------------------------------------------------------------ 配偶卫星卡
@@ -970,19 +958,16 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private const int MaxSpouseSlots = 8;
 
     /// <summary>
-    /// 主图节点的完整子女表。称谓、排行、配偶都要按全图算：
+    /// 主图节点的完整子女表。排行、称谓、配偶都要按全图算：
     /// 焦点视野只显示上下两代，但「这个人是长孙还是旁支」不该随视野变化。
     /// </summary>
     private void RebuildAllChildren()
     {
         _allChildrenOf.Clear();
-        _allParentOf.Clear();
-        _descendantRows.Clear();
         if (_graph == null) return;
 
-        // 这里保留父母两条边：称谓要回答「相对焦点」，父亲或母亲都可能是焦点。
+        // 父母两条边都收：称谓要回答「相对焦点」，父亲或母亲都可能是焦点。
         // 布局分组另有一套「每个孩子只认一个父级」的规则，不混用。
-        Dictionary<long, int> best = new Dictionary<long, int>();
         foreach (ClanLineageEdge edge in _graph.edges)
         {
             List<long> children;
@@ -992,36 +977,14 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                 _allChildrenOf.Add(edge.parentId, children);
             }
             if (!children.Contains(edge.childId)) children.Add(edge.childId);
-
-            int rank = KindRank(edge.kind);
-            int existing;
-            if (!best.TryGetValue(edge.childId, out existing) || rank < existing)
-            {
-                best[edge.childId] = rank;
-                _allParentOf[edge.childId] = edge.parentId;
-            }
         }
         foreach (List<long> children in _allChildrenOf.Values) children.Sort(ComparePeople);
     }
 
-    /// <summary>按出生年排人；出生年缺失的排在同组最后，再用 ID 破平局。</summary>
+    /// <summary>按出生年排人（未知年的垫底、同分用 ID 破平）；与称谓索引共用一条规则。</summary>
     private int ComparePeople(long pLeft, long pRight)
     {
-        if (pLeft == pRight) return 0;
-        KinNode left = new KinNode();
-        KinNode right = new KinNode();
-        bool hasLeft = _graph != null && _graph.nodes.TryGetValue(pLeft, out left) &&
-                       left.birth != KinNode.UNKNOWN_BIRTH;
-        bool hasRight = _graph != null && _graph.nodes.TryGetValue(pRight, out right) &&
-                        right.birth != KinNode.UNKNOWN_BIRTH;
-        if (hasLeft && hasRight)
-        {
-            int order = left.birth.CompareTo(right.birth);
-            if (order != 0) return order;
-        }
-        else if (hasLeft) return -1;
-        else if (hasRight) return 1;
-        return pLeft.CompareTo(pRight);
+        return KinAddress.CompareBirth(_archive, pLeft, pRight);
     }
 
     /// <summary>
@@ -1195,32 +1158,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                 pScope.edges.Add(edge);
     }
 
-    /// <summary>记下每个同胞该写「兄/弟/姊/妹」（庶出加庶），卡片身份行要用。</summary>
-    private void RebuildSiblingTerms()
+    /// <summary>
+    /// 焦点同胞的 ID 集合：卡片描边与状态行人数用它。
+    /// 称谓本身（兄/弟/姊/妹、庶出加庶、带同性别序次）由 KinAddress 统一算，这里不再拼词。
+    /// </summary>
+    private void RebuildSiblingIds()
     {
-        _siblingTerms.Clear();
+        _siblingIds.Clear();
         if (!_siblingsOn || _graph == null || _focusId < 0L) return;
-        List<SiblingEntry> siblings = SiblingSet.Of(_graph, _focusId);
-        if (siblings.Count == 0) return;
-
-        // 序次把焦点本人也算进去：本人是长子，弟弟就该写「二弟」而不是「长弟」。
-        KinNode self;
-        List<SiblingEntry> ranking = new List<SiblingEntry>(siblings);
-        if (_graph.nodes.TryGetValue(_focusId, out self))
-            ranking.Add(new SiblingEntry { id = _focusId, birth = self.birth, female = self.female });
-        ranking.Sort(delegate (SiblingEntry a, SiblingEntry b) { return ComparePeople(a.id, b.id); });
-
-        foreach (SiblingEntry sibling in siblings)
-        {
-            int order = 0;
-            foreach (SiblingEntry other in ranking)
-            {
-                if (other.female != sibling.female) continue;
-                order++;
-                if (other.id == sibling.id) break;
-            }
-            _siblingTerms[sibling.id] = SiblingSet.Term(sibling, order);
-        }
+        foreach (SiblingEntry sibling in SiblingSet.Of(_graph, _focusId)) _siblingIds.Add(sibling.id);
     }
 
     /// <summary>只看此人这一支：他的全部后代 + 他到始祖的父系路径。再点一次回到常规视野。</summary>
@@ -1283,14 +1229,36 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         label.color = pOn ? ClanPanelUi.GoldColor : ClanPanelUi.TextColor;
     }
 
-    /// <summary>把某一层再放出一批人（一批 = DefaultCap）。放到超过人数上限为止。</summary>
-    private void ExpandLayer(int pLayer)
+    /// <summary>
+    /// 把某一层再放出一批人（一批 = DefaultCap）。放到超过人数上限为止。
+    ///
+    /// 展开会重排整张子图，但**不搬动视角**：以被点的「…」卡片为锚，重排后让它留在屏幕原处。
+    /// 旧行为是 ApplyFocus 之后 CenterOn(焦点)，并且把 zoom 重置成 0.8——点一下「…」，
+    /// 玩家正在看的那片区域就被甩回焦点，原来想找的人当场丢失。
+    /// </summary>
+    private void ExpandLayer(long pMarkerId, int pLayer)
     {
         int extra;
         if (!_layerExtra.TryGetValue(pLayer, out extra)) extra = 0;
         _layerExtra[pLayer] = extra + 1;
+
+        // 记下标记在屏幕上的位置（世界坐标 → 视口坐标），展开后用同一个屏幕点反算 pan。
+        ClanLineagePosition anchor = default(ClanLineagePosition);
+        bool pinned = _layout != null && _layout.positions.TryGetValue(pMarkerId, out anchor);
+        Vector2 anchorWorld = pinned ? new Vector2(anchor.x, anchor.y) : Vector2.zero;
+        Vector2 anchorScreen = _pan + anchorWorld * _zoom;
+
         ApplyFocus(false);
-        CenterOn(_focusId);
+
+        if (!pinned)
+        {
+            CenterOn(_focusId);
+            return;
+        }
+
+        _fitPending = false;
+        _pan = anchorScreen - anchorWorld * _zoom;
+        _dirty = true;
     }
 
     private void CenterOn(long pId)
@@ -1325,8 +1293,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             text += " · " + string.Format(L("cn_lineage_collapsed", "已折叠 {0} 人"), _collapse.hiddenCount);
         if (_branchOnly && _branchRoot >= 0L)
             text += " · " + string.Format(L("cn_lineage_branch_line", "单支 {0} 人"), _layout.positions.Count);
-        if (_siblingsOn && _siblingTerms.Count > 0)
-            text += " · " + string.Format(L("cn_lineage_sibling_line", "同胞 {0} 人"), _siblingTerms.Count);
+        if (_siblingsOn && _siblingIds.Count > 0)
+            text += " · " + string.Format(L("cn_lineage_sibling_line", "同胞 {0} 人"), _siblingIds.Count);
         if (_spousesOn && _spousePositions.Count > 0)
             text += " · " + L("cn_kin_spouse", "配偶") + " " + _spousePositions.Count + L("cn_lineage_people", " 人");
         if (_missingFounder) text += " · " + L("cn_lineage_missing_founder", "始祖·资料缺失");
@@ -1775,15 +1743,14 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                     KinNode snapshot;
                     if (_graph.nodes.TryGetValue(id, out snapshot))
                     {
-                        string sibling;
+                        // 称谓已含同胞说法（兄/弟/姊/妹、庶二兄），不再另拼前缀。
                         string state = NodeState(id, snapshot);
-                        if (_siblingTerms.TryGetValue(id, out sibling)) state = sibling + " · " + state;
                         node.Bind(id, actor, Name(id), Years(id, snapshot), state,
-                            Female(id, snapshot), NodeClick, _siblingTerms.ContainsKey(id));
+                            Female(id, snapshot), NodeClick, _siblingIds.Contains(id));
                     }
                     else
                         node.Bind(id, actor, Name(id), string.Empty, string.Empty, Female(id, new KinNode()), NodeClick,
-                            _siblingTerms.ContainsKey(id));
+                            _siblingIds.Contains(id));
                     if (_identities != null) node.SetIdentity(_identities.Resolve(id, actor));
                 }
                 _active.Add(id, node);
@@ -2314,11 +2281,17 @@ internal sealed class ClanLineageNode : MonoBehaviour
         node._years.alignment = TextAnchor.MiddleCenter;
         node._years.color = ClanPanelUi.MutedColor;
 
-        node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 73f, 76f, 16f);
+        // 跨族时这里要放两行（称谓 / 跨族 · 氏族名），高度给到 28（73 + 28 = 101，卡高 104）。
+        // 非跨族仍是一行，MiddleCenter 不吃高度差。
+        // 氏族名动辄七八字，76 宽放不下就缩字，不再靠 Overflow 顶出卡片去压邻卡。
+        node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 73f, 76f, 28f);
         node._state.alignment = TextAnchor.MiddleCenter;
         node._state.color = ClanPanelUi.MutedColor;
         node._state.horizontalOverflow = HorizontalWrapMode.Overflow;
         node._state.verticalOverflow = VerticalWrapMode.Truncate;
+        node._state.resizeTextForBestFit = true;
+        node._state.resizeTextMinSize = 5;
+        node._state.resizeTextMaxSize = 8;
 
         // 命中区盖住整张卡片：头像自己是要露出来的，所以按钮放在最上层、近乎透明的图上。
         GameObject hit = ClanLineageCanvas.Box("cn_lineage_hit", go.transform, ClanLineageCanvas.NodeWidth,

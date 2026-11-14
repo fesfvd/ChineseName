@@ -303,6 +303,16 @@ internal static class ReignTitling
     /// </summary>
     internal static string Posthumous(ReignRecord pRecord, int pEndYear, HashSet<string> pUsed, out string pReason)
     {
+        return Posthumous(pRecord, pEndYear, pUsed, null, out pReason);
+    }
+
+    /// <summary>
+    /// pUsage 传全图已定谥的字频（末字计数），用于 R7 跨朝去重：贴合度并列时取全世界用得最少的那个字。
+    /// 账本逐段定谥时传现扫计数；读档重算（审计）传 null，保持结果与次序无关。
+    /// </summary>
+    internal static string Posthumous(ReignRecord pRecord, int pEndYear, HashSet<string> pUsed,
+        Dictionary<string, int> pUsage, out string pReason)
+    {
         pReason = string.Empty;
         if (pRecord == null) return "平";
 
@@ -328,7 +338,7 @@ internal static class ReignTitling
         ReignVerdict verdict = ReignScore.Evaluate(pRecord, pEndYear);
         string phrase;
         string source;
-        string word = ReignScore.Pick(verdict, pUsed, out phrase, out source);
+        string word = ReignScore.Pick(verdict, pUsed, pUsage, out phrase, out source);
         pReason = ReignScore.Explain(verdict, phrase, source);
         return word;
     }

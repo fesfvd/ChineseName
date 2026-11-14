@@ -25,6 +25,7 @@ internal static partial class Program
         all.AddRange(ChronicleFeedCases());
         all.AddRange(TitlingPoolCases());
         all.AddRange(TitlingEvidenceCases());
+        all.AddRange(TitlingAxisCases());
         all.AddRange(ActingChiefCases());
         all.AddRange(TextFitCases());
         all.AddRange(ChronicleLayoutCases());
@@ -33,6 +34,9 @@ internal static partial class Program
         all.AddRange(DeathCases());
         all.AddRange(CountryHistoryCases());
         all.AddRange(ExportCenterCases());
+        all.AddRange(RelationLabelCases());
+        all.AddRange(LineageReportTextCases());
+        all.AddRange(ChronicleWordingCases());
         all.AddRange(DynastyEpochCases());
         all.AddRange(WarRecordCases());
         all.AddRange(WorldChronicleCases());
@@ -40,6 +44,9 @@ internal static partial class Program
         all.AddRange(BackendRepairCases());
         all.AddRange(AuditSaveCases());
         all.AddRange(PersistenceCases());
+        all.AddRange(ClanArchiveCases());
+        all.AddRange(ChiefTermCases());
+        all.AddRange(RetentionCases());
         return all.ToArray();
     }
 

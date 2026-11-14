@@ -10,12 +10,12 @@ namespace SuccessionSim
         /// </summary>
         private static void RunReignStatsScenarios()
         {
-            Check("城池增长带正号", ReignStatsText.Cities(12, 17) == "城 12 → 17（+5）");
-            Check("城池缩水带负号", ReignStatsText.Cities(9, 4) == "城 9 → 4（-5）");
-            Check("城池不变写 ±0", ReignStatsText.Cities(7, 7) == "城 7 → 7（±0）");
-            Check("人口增减同口径", ReignStatsText.Population(340, 520) == "人口 340 → 520（+180）");
+            Check("城池增长带正号", ReignStatsText.Cities(12, 17) == "城 12 座 → 17 座（+5）");
+            Check("城池缩水带负号", ReignStatsText.Cities(9, 4) == "城 9 座 → 4 座（-5）");
+            Check("城池不变写 ±0", ReignStatsText.Cities(7, 7) == "城 7 座 → 7 座（±0）");
+            Check("人口增减同口径", ReignStatsText.Population(340, 520) == "民 340 口 → 520 口（+180）");
             Check("疆域一行拼两段", ReignStatsText.Territory(12, 17, 340, 520) ==
-                  "疆域　城 12 → 17（+5） · 人口 340 → 520（+180）");
+                  "疆域　城 12 座 → 17 座（+5） · 民 340 口 → 520 口（+180）");
 
             Check("四项全零时明说无战事", ReignStatsText.Wars(0, 0, 0, 0) ==
                   "战事　胜 0 · 败 0 · 和 0　（在位期间无战事）");

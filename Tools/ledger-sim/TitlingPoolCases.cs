@@ -117,7 +117,8 @@ internal static partial class Program
     private static void TitlingPosthumousBankIsAttested(string folder)
     {
         // ── 单谥补典：字、出处、档位三样对得上 ──────────────────────────
-        Equal(5, ReignScore.AttestedAdditions.Length, "this round added five attested single words: " + ReignScore.AttestedAdditions.Length);
+        // 第一批五字，P0 再补三十六字（武功三、文治一、守成六、中谥十三、下谥十三）。
+        Equal(41, ReignScore.AttestedAdditions.Length, "attested single words total forty-one: " + ReignScore.AttestedAdditions.Length);
         for (int i = 0; i < ReignScore.AttestedAdditions.Length; i++)
         {
             string word = ReignScore.AttestedAdditions[i];
@@ -202,11 +203,13 @@ internal static partial class Program
         Check(phrase.Contains("民无能名"), "神 quotes 民无能名: " + phrase);
         Check(string.IsNullOrEmpty(source), "single words do not claim a historical source");
 
-        // 守成中谥：一律单字，周平王、周桓王就是这个路子
-        ReignRecord idle = Known(cities: 10, endCities: 10, pop: 100, endPop: 100,
+        // 守成中谥：一律单字，周平王、周桓王就是这个路子。（户口不增的四十年自 P3 起判弱主「隐」，
+        // 那是另一条用例；这里给两成户口增长，让它留在守成档）
+        ReignRecord idle = Known(cities: 10, endCities: 10, pop: 100, endPop: 120,
             won: 0, lost: 0, peace: 0, startYear: 100);
         string reason;
-        Equal("和", ReignTitling.Posthumous(idle, 140, out reason), "a middling reign takes one word, like 周平王");
+        Equal(1, ReignTitling.Posthumous(idle, 140, out reason).Length, "a middling reign takes one word, like 周平王");
+        Equal(ReignScore.Middle, ReignScore.Evaluate(idle, 140).grade, "the middling reign stays in the middle grade");
 
         // 旧库合计一千一百六十五个组合；补了五个单字、十三条双谥后到一千一百八十三
         Check(ReignScore.CombinationCount >= 1180,

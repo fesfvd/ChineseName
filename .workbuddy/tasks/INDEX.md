@@ -2,10 +2,48 @@
 
 > 由 `Tools/scripts/task.py index` 生成，不要手改。任务卡是开发记录，不是规则源。
 
-更新于 2026-11-12 00:32
+更新于 2026-11-14 19:30
 
 | ID | 日期 | 类型 | 标题 | 状态 | 小队 | 提交 |
 |---|---|---|---|---|---|---|
+| T-20261114-012 | 2026-11-14 | rule | 谥法两轴 P3：选字层 R6–R9、弱主/短祚成族、合谥例外 | done | arch+verify | - |
+| T-20261114-011 | 2026-11-14 | rule | 谥法两轴 P2：ReignScore 接 TitlingAxes、删除 DarkCandidate | done | arch+verify | - |
+| T-20261114-010 | 2026-11-14 | tool | 权威文档精简与防复胀门禁 | verified | 架构小队 | - |
+| T-20261114-009 | 2026-11-14 | rule | 法度二档与太守性别门：文化退出判定、否决文化继承、接管城主任选 | implemented | 工程小队 | - |
+| T-20261114-008 | 2026-11-14 | rule | 谥法两轴 P1：TitlingAxes 纯逻辑与 R1–R5 判定 | done | arch+verify | - |
+| T-20261114-007 | 2026-11-14 | rule | 谥法两轴 P0：谥字库补典（97→133，第二源苏洵《谥法》） | done | arch+verify | - |
+| T-20261114-006 | 2026-11-14 | rule | 王位空悬收口：无地之国注销、年度巡检、无前任计时、空位记池子证据 | implemented | 工程小队 | - |
+| T-20261114-005 | 2026-11-14 | small | 外亲不标嫡庶 + 纪略双击进宗谱 + 城主称「太守」 | implemented | 设计小队 | - |
+| T-20261114-004 | 2026-11-14 | rule | 文化接管：平权文化、只剥母系特质、拦下原版换文化 | implemented | 工程小队 | - |
+| T-20261114-003 | 2026-11-14 | small | 称谓与注释订正：首位伴侣设定明示、房秩注释与实现对齐 | verified | 质量小队 | - |
+| T-20261114-002 | 2026-11-14 | review | P0 性能整改：空悬重试节流等七项 | implemented | 质量小队 | - |
+| T-20261114-001 | 2026-11-14 | rule | 王位空悬满十年强制群雄逐鹿 | implemented | 工程小队 | - |
+| T-20261113-021 | 2026-11-13 | style | 模组简介回到总览、介绍/index.html 更新到当前功能 | verified | 文风小队 | - |
+| T-20261113-020 | 2026-11-13 | ledger | 宗子任期独立成表并单独落盘 | implemented | 工程小队 | - |
+| T-20261113-019 | 2026-11-13 | ledger | 记录保留上限提高与诊断快照自适应节流 | implemented | 工程小队 | - |
+| T-20261113-018 | 2026-11-13 | rule | 宗祧空位死锁修复：兜底摄理、锚点回填、空位诊断 | implemented | 工程小队 | - |
+| T-20261113-017 | 2026-11-13 | mixed | 晚间审查 23 项收口（S1–S9 / N1–N14） | implemented | 单执行者（Lead）+ 已有三路只读审查证据 | - |
+| T-20261113-016 | 2026-11-13 | rule | 审查 blocker 修复：状态行 tooltip 命中与禁婚缺失父代证据 | implemented | 单执行者（Lead） | - |
+| T-20261113-015 | 2026-11-13 | ui | 往昔氏族独立宽窗 + 世系图基础统计行 | implemented | 设计小队 | - |
+| T-20261113-014 | 2026-11-13 | rule | 下代称谓改按房序与整链嫡庶：修庶房长女被称嫡长孙女 | implemented | 工程小队 | - |
+| T-20261113-013 | 2026-11-13 | ledger | 氏族档案期一：v15 双表、消亡补档、往昔氏族目录 | implemented | 工程小队 | - |
+| T-20261113-012 | 2026-11-13 | ui | 谱牒 UI 三项：状态行 tooltip、在位列动态宽、搜索定位文案 | verifying | 设计小队 | - |
+| T-20261113-011 | 2026-11-13 | rule | 防乱伦：三代以内旁系禁婚（max<=2） | verifying | 工程小队 | - |
+| T-20261113-010 | 2026-11-13 | ui | 世系图展开折叠不再把视角搬回焦点 | verifying | 工程小队：ui-change / project-verify | - |
+| T-20261113-009 | 2026-11-13 | review | 11-13 审计 P0/P1/P2 修复 | implemented | 质量小队：code-elegance-review / project-verify | - |
+| T-20261113-008 | 2026-11-13 | review | 11-12~11-13 更新质量与性能审计 | verified | 质量小队：code-elegance-review（主判，三线）/ project-verify（证明） | - |
+| T-20261113-007 | 2026-11-13 | rule | 礼制分宗被建族闸门二次裁决（原族被改名写成小宗）+ 规模文案订正 | verifying | 工程小队：concurrent-edit / project-verify | - |
+| T-20261113-006 | 2026-11-13 | ui | 世次分「外系」与「世代未记录」 | done | design | - |
+| T-20261113-005 | 2026-11-13 | small | 诊断快照间隔 45 秒与配置开关 | contracted | 工程小队：ledger-change / project-verify | - |
+| T-20261113-004 | 2026-11-13 | ledger | 账本体积上限与体积可观测 | contracted | 工程小队：ledger-change / project-verify | - |
+| T-20261113-003 | 2026-11-13 | ledger | 存档成功判定：map.wbox mtime 比对 | implemented | 工程小队：ledger-change / project-verify | - |
+| T-20261113-002 | 2026-11-13 | ledger | 账本写盘原子性、版本闸与坏档隔离 | verified | 工程小队：ledger-change / project-verify | - |
+| T-20261113-001 | 2026-11-13 | ledger | 账本持久化数据安全优化（章程主卡） | in_progress | 工程小队：ledger-change（主判）/ code-elegance-review（守卫）/ project-verify（证明） | - |
+| T-20261112-006 | 2026-11-12 | rule | 宗族软硬水位与自然分宗（巡检节拍+建族单入口+君统直系保护） | verifying | 工程小队（rule-change 主判 + code-elegance-review 守卫 + project-verify 证明） | - |
+| T-20261112-005 | 2026-11-12 | ui | 世系卡状态行跨族信息分两行显示 | verifying | ui-design | - |
+| T-20261112-004 | 2026-11-12 | tool | 导出源码缺陷修复：文件名唯一化、索引计数、史书文案（D146） | verified |  | - |
+| T-20261112-003 | 2026-11-12 | review | 谥号庙号模组对比调研：我方强项与缺口 | verified | 质量小队 | - |
+| T-20261112-002 | 2026-11-12 | docs | 简短版模组介绍（纯文字说明） | verified | 设计小队 / 文风 | - |
 | T-20261112-001 | 2026-11-12 | ledger | 账本落盘缺陷与起名/配置修复（评审B档） | verified | 工程小队：ledger-change（主判）/ code-elegance-review（守卫）/ project-verify（证明） | - |
 | T-20261111-012 | 2026-11-11 | ui | 模组介绍网页与设置入口 | verified | 设计小队：ui-design / project-verify | - |
 | T-20261111-011 | 2026-11-11 | ledger | 提高法统事件保留上限至 2000 | verified | 工程小队：ledger-change / project-verify | - |

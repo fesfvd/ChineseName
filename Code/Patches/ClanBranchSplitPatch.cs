@@ -13,9 +13,9 @@ namespace Chinese_Name;
 /// 满员别支是「没位置了」的被动分家；这里是礼制分家：
 /// 旁支距始祖满五世，就不再与大宗同宗，另立小宗。
 ///
-/// 触发点放在宗子更替，而不是每年扫描全族：
-/// 五服是随代际推进的，宗子换代时检查一次最自然，也天然限流。
-/// 每次更替最多分出一支（PatriarchalConfig.MaxBranchSplitPerChief）。
+/// 触发点只是「标脏」：宪法 8.5.2 把分宗改成了宗族巡检——宗子更替、出生、成年、
+/// 死亡等事件只把这个族放进脏集，由每 10 游戏年的巡检统一处理，
+/// 每族每周期最多分出 1 支，到硬保险丝当年破例一次。
 /// </summary>
 public class ClanBranchSplitPatch : IPatch
 {
@@ -27,8 +27,8 @@ public class ClanBranchSplitPatch : IPatch
     }
 
     /// <summary>
-    /// 只转发：宗子一就任就问门面「该不该分出小宗」。
-    /// 世数、直系证明、满员停止、建族失败不动人，全在 PatriarchalSystem 里。
+    /// 只标脏：宗子一就任，把该族交给巡检队列，不在 setChief 的调用栈里跑分宗。
+    /// 世数、直系证明、满员停止、建族失败不动人，全在 PatriarchalSystem 的巡检里。
     /// </summary>
     [Hotfixable]
     [HarmonyAfter(nameof(ClanSuccessionPatch))]
@@ -67,6 +67,7 @@ public class ClanBranchSplitPatch : IPatch
         }
         if (PatriarchalSystem.IsActingChief(__instance, pActor)) return;
 
-        PatriarchalSystem.TrySplitBranches(__instance);
+        // 事件只标脏，真正的分宗在年度巡检里做（宪法 8.5.2 / 11.9.1(6)）。
+        PatriarchalSystem.MarkClanDirty(__instance);
     }
 }

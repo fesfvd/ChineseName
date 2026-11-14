@@ -52,15 +52,17 @@ namespace SuccessionSim
             Check("家谱·同胞四个方向", tree.siblings.Count == 2 &&
                   tree.siblings[0].rank == "庶长姊" && tree.siblings[1].rank == "二弟");   // 女 9 是第一女，男 8 排在本人之后 → 二
             Check("家谱·同胞序次按性别分开数", tree.siblings[0].rank != tree.siblings[1].rank);
+            // 同性别各自从 1 数（长子=最年长的儿子）：10 是长子，11 是长女，12 是次女。
             Check("家谱·子女排行按出生年", tree.children.Count == 3 &&
-                  tree.children[0].rank == "长子" && tree.children[1].rank == "次女" &&
-                  tree.children[2].rank == "三女");
+                  tree.children[0].rank == "长子" && tree.children[1].rank == "长女" &&
+                  tree.children[2].rank == "次女");
             Check("家谱·配偶取最小孩子的另一位家长", tree.spouse.id == 21L && tree.spouse.known);
             Check("家谱·显式 lover 优先", KinRelations.Of(graph, 7, 20L).spouse.id == 20L);
             Check("家谱·上三代不足三格不补空", KinRelations.Of(graph, 1).line.Length == 0);
-            // 父 5 的子女只有 7/8/9，按出生年 9(98)、7(100)、8(103) 排。
+            // 父 5 的子女只有 7/8/9，按出生年 9(98)、7(100)、8(103) 排；排行按同性别各数一套：
+            // 女只有 9 → 长女；男 7 先于 8 → 长子（旧口径混合编号时会错写成次子）。
             Check("家谱·排行按父系子女表", KinRelations.Rank(graph, 9) == "长女" &&
-                  KinRelations.Rank(graph, 7) == "次子");
+                  KinRelations.Rank(graph, 7) == "长子");
 
             KinPerson dead = tree.line[2].main;
             Check("家谱·生卒写全", KinRelations.Years(dead) == "80–110");
@@ -100,7 +102,7 @@ namespace SuccessionSim
             Check("家谱·死者上溯父母", middle.line.Length == 1 && middle.line[0].main.id == 100L);
             Check("家谱·死者配偶仍可推", middle.spouse.known && middle.spouse.id == 200L && middle.spouse.alive);
             Check("家谱·死者子女排行", middle.children.Count == 2 && middle.children[0].rank == "长子" &&
-                  middle.children[1].rank == "次女");
+                  middle.children[1].rank == "长女");
 
             // 已故的女儿 103 仍有排行与卒年。
             KinNode daughter;

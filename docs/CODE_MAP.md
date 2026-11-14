@@ -42,9 +42,9 @@ L5 界面 → L4 挂接 → L3 领域服务 → L2 适配 → L1 纯逻辑 → L
 
 判定线：一个文件如果被 `Tools/sim/SuccessionSim.csproj` 链接，它就是 L1；没被链接却自称纯逻辑，多半已经在偷偷用游戏类型。
 
-**纯逻辑清单（sim 直链，34 个）**
+**纯逻辑清单（sim 直链，35 个）**
 `Lineage/{PatriarchalTypes, PatriarchalConfig, PatriarchalConstitution, SuccessionKernelTypes, SuccessionKernel, SuccessionBoundary, GenealogyRepository, LineageCulturePolicy, PolityStateMachine, DynasticAnchor, LineageExtinctionSearch, BranchNaming, ClanBranchPlanner, KinIndex}`
-`Utils/{LineageRuleCore, KinshipCore, ClanLineageGraph, ClanLineageLayout, ClanLineageScope, ClanLineageCollapse, BranchFilter, LaneAllocator, SiblingSet, KinRelations, KinFocus, LineageTerms, ChronicleText, KinTermText, KingTitles, ReignStatsText}`
+`Utils/{LineageRuleCore, KinshipCore, ClanLineageGraph, ClanLineageLayout, ClanLineageScope, ClanLineageCollapse, BranchFilter, LaneAllocator, SiblingSet, KinRelations, KinFocus, LineageTerms, ChronicleText, KinTermText, KingTitles, ReignStatsText, ClanSweepCore}`
 `UI/{ClanTreeModel, ClanTreeRadialLayout}`、`UI/Kit/ScrollThumbMath`、`Constants/LineageRules`
 
 **账本回归清单（ledger-sim 直链，28 个 Code 文件 + 本工程 `*.cs`；以 `Tools/ledger-sim/LedgerSim.csproj` 为准）**
@@ -76,7 +76,7 @@ ActionLibrary.turnIntoZombie / turnIntoSkeleton（transpiler 改亡灵名）
 ```
 BabyMaker.makeBaby → PatriarchyPatch：记 father_id / mother_id（游戏只有两个不分性别的槽）
   → PatriarchalContextResolver.ResolveForBirth：固化 line_mode / line_descent_law / line_clan_law / line_parent_id
-  → 入族：父系随父、母系随母；平权种族（精灵）按法理层级选边
+  → 入族：父系随父；平权种族（精灵）按法理层级选边；旧档的母系上下文只读（v1.28 母系废止，不再产生）
 
 Actor.updateAge（一岁）→ ActorAgeNamePatch.SettleFirstYear：无族 → 入父族；族姓对齐；补 clan.isFull() 上限
 Actor.updateAge（成年）/ setClan → ClanFoundingPatch：仍无族 → 归宗 → 入别支 → 别子立族
@@ -117,7 +117,7 @@ MapBox.updateObjectAge（每年一次）→ LineageYearlyPatch → PatriarchalSy
 City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 ```
 
-绝嗣分支的决策次序（宪法 11.9 / 11.18）只在内核里写一次，补丁不得各判一套。
+绝嗣分支的决策次序（宪法 11.9 / §5.7）只在内核里写一次，补丁不得各判一套。
 
 **双轨**：王位与宗祧各有一个开关——`LineageRules.SUCCESSION_KERNEL_TAKEOVER`、`CHIEF_KERNEL_TAKEOVER`（均为 `true`）。开走 `SuccessionKernel`（新内核，P3/P4）；关走 `PatriarchalSystem` 的 Legacy 分支与 `LineageRuleCore`（D62–D72 的旧实现）。旧路是回退开关，不是死代码，删之前先确认开关的意义已经消失。
 
@@ -169,7 +169,7 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `Actor.becomeLoversWith` | `MarriagePatch` | 真实结伴固定首位伴侣及证据版本；setLover读档恢复不认证 |
 | `Clan.getNextChief` | `ClanSuccessionPatch` | 宗祧内核 |
 | `Clan.setChief` | `ClanSuccessionPatch` / `ClanBranchSplitPatch` | 记录历代代际；五服别族 |
-| `Clan.getMaxMembers` / `ClanTraitLibrary.init` | `ClanSizePatch` | 规模 24/48/96，无特质兜底 48 |
+| `Clan.getMaxMembers` / `ClanTraitLibrary.init` | `ClanSizePatch` | 软水位 48/96/192（硬保险丝 ×1.5），无特质 96；只决定「何时该分家」，不再是入族闸门（D147） |
 | `Kingdom.setKing` | `KingdomSuccessionPatch` / `LineageLedgerPatch` | 闸门、快照、账本交接 |
 | `Kingdom.trySetRoyalClan` | `KingdomSuccessionPatch` | 事务期抑制原版改皇家氏族 |
 | `SuccessionTool.getKingFromRoyalClan/getKingFromLeaders` | `KingdomSuccessionPatch` | 退化为只读适配器 |
@@ -184,8 +184,9 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `WildKingdomsManager.newWildKingdom` | `WildKingdomNamePatch` | 蛮族国名 |
 | `WorldLogMessageExtensions.add/getFormatedText` | `WorldLogPatch` | 播报入库 + 文言渲染 |
 | `WorldLog.logDisaster`、`DiplomacyManager.startWar`、`AllianceManager.newAlliance`、`Alliance.leave`、`AllianceManager.dissolveAlliance`、`City.joinAnotherKingdom`、`BuildingManager.addBuilding` | `ChronicleSourcePatch` | 灾异、宣战、同盟、城陷、营建 |
-| `MapBox.updateObjectAge` | `LineageYearlyPatch` | 年度调度：分宗脏集、20 年维护、Pending 兜底、`ChronicleYearly.ObserveYear`（人口与饥疫） |
+| `MapBox.updateObjectAge` | `LineageYearlyPatch` | 年度调度：脏族巡检（每 10 游戏年）、60 年/读档全量复算、Pending 兜底、`ChronicleYearly.ObserveYear`（人口与饥疫） |
 | `City.setLeader/removeLeader` | `LineageYearlyPatch` | 解除 Pending 节流 |
+| `CityBehCheckLeader.execute` | `CityLeaderPatch` | 太守由宗法任命（前置换掉原版任选；在位合资格时放行原版以保留 `checkLeaderClan` 立族，D170） |
 | `ActorManager.destroyObject` | `LineageLedgerPatch` | 死亡快照 |
 | `SaveManager.loadData` / `saveWorldToDirectory` | `LineageLedgerPatch` | 读档迁移、落盘 |
 | `MapBox.generateNewMap` / `finishMakingWorld` | `LineageLedgerPatch` | 换图、世界就绪、世界隔离 |
@@ -231,7 +232,7 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `PatriarchalConfig.cs` | 纯 | 规则不可变快照，启动取一次，测试可注入 |
 | `PatriarchalConstitution.cs` | 纯 | 新内核的继承档位排序：嫡子→庶子→承重孙→兄弟→侄→堂亲（旧路仍走 `LineageRuleCore`） |
 | `SuccessionKernelTypes.cs` | 纯 | 请求/决定结构（`KingdomSuccessionRequest` 等） |
-| `SuccessionKernel.cs` | 纯 | 王位候选与决策：血亲 → 按 11.18 确定性规划群雄逐鹿（`RebellionPlanner`，无骰）→ 男性领主改朝 → 择贤（仅无城主时，男性）→ Pending（有城主但均不合格 = `LORDS_NOT_ELIGIBLE`） |
+| `SuccessionKernel.cs` | 纯 | 王位候选与决策：血亲 → 按 §5.7 确定性规划群雄逐鹿（`RebellionPlanner`，无骰）→ 男性领主改朝 → 择贤（仅无城主时，男性）→ Pending（有城主但均不合格 = `LORDS_NOT_ELIGIBLE`） |
 | `SuccessionBoundary.cs` | 纯 | `reigned_ids` 流水（一生一次即位）；群雄逐鹿一次门已移至 `RebellionPlanner` 的版本化键 |
 | `GenealogyRepository.cs` | 纯 | 谱系证明：路径、亲等、合法单线（只认 father/mother 槽） |
 | `GenealogyPathFacts.cs` | 纯 | 从证明路径和版本化出生事实提取父母侧房秩，处理上行/下行边方向 |
@@ -255,6 +256,7 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `LineageRuleCore.cs` | 纯 | 旧内核规则（开关关闭时生效）：继承排序、性别方向、族属、立族、绝嗣排序、五服 |
 | `KinshipCore.cs` | 纯 | 亲等判定：谱系图、共同祖先、称谓表 |
 | `ClanLineageGraph.cs` / `ClanLineageLayout.cs` | 纯 | 始祖完整后代 DAG 与稳定分层布局 |
+| `ClanSweepCore.cs` | 纯 | 族规模与分宗节拍：硬线换算、入族三态（Join/JoinAndQueue/Refuse）、巡检周期与每期配额、全量复算判据、立族路由（D147） |
 | `ClanLineageScope.cs` / `ClanLineageCollapse.cs` / `BranchFilter.cs` | 纯 | 焦点诱导子图、过载折叠、单支视野 |
 | `LaneAllocator.cs` | 纯 | 连线泳道分配 |
 | `SiblingSet.cs` / `KinRelations.cs` | 纯 | 同胞集合、家谱人物结构 |

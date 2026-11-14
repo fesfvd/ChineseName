@@ -53,7 +53,7 @@ DECL_RE = re.compile(
     r"(?m)^\s*(?:\[[^\]]*\]\s*)*(?:" + MODS + r"\s+)+[^;{}\n]*?\b([A-Za-z_]\w*)\s*(?:[\(<;={])"
 )
 AT_RE = re.compile(
-    r"AccessTools\.(Method|Property|Field)\s*\(\s*typeof\s*\(\s*([\w\.]+)\s*\)\s*,\s*"
+    r"(?:AccessTools\.(Method|Property|Field)|RequireMethod)\s*\(\s*typeof\s*\(\s*([\w\.]+)\s*\)\s*,\s*"
     r"(?:\"([^\"]*)\"|nameof\s*\(\s*([\w\.]+)\s*\))"
     r"\s*(?:,\s*new\s+(?:Type\s*)?\[\s*\]\s*\{([^}]*)\})?"
 )
@@ -425,7 +425,7 @@ def cmd_check(args):
         text = read_text(path)
         for m in AT_RE.finditer(text):
             total += 1
-            kind = m.group(1)
+            kind = m.group(1) or "Method"
             type_name = m.group(2).split(".")[-1]
             name = m.group(3) if m.group(3) is not None else m.group(4).split(".")[-1]
             if m.group(3) is not None:

@@ -205,7 +205,7 @@ namespace Chinese_Name.ui
         {
             RectTransform row = NewRow(pWidth, SectionHeight, new Color(0f, 0f, 0f, 0f));
 
-            Text title = Place(row, ChronicleText.Year(pSection.year), UiPalette.ReaderBodySize,
+            Text title = Place(row, pSection.title, UiPalette.ReaderBodySize,
                 TextAnchor.MiddleLeft, UiPalette.ReaderGold, 0f, 0f, pWidth, SectionHeight,
                 UiFontRole.Title);
             title.name = "cn_world_chronicle_section";
@@ -318,10 +318,10 @@ namespace Chinese_Name.ui
 
             int first = sections[0].year;
             int last = sections[sections.Count - 1].year;
-            if (first == last) return ChronicleText.Year(first);
+            if (first == last) return ChronicleText.YearLabel(first, 1);
 
             return string.Format(L("cn_world_chronicle_range", "自{0}至{1}"),
-                ChronicleText.Year(first), ChronicleText.Year(last));
+                ChronicleText.YearLabel(first, 1), ChronicleText.YearLabel(last, 1));
         }
 
         private static string CountText(WorldChronicleBook pBook)

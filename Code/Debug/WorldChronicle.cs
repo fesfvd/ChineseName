@@ -26,6 +26,7 @@ internal sealed class WorldChronicleSection
 
 /// <summary>
 /// 世界全史成书（D…「世界全史」）。只收立国、亡国、改朝、分裂、大战五类；
+/// 有书而首年无大事时补一节卷首「元年」定场句（<see cref="WorldChronicle.OpeningNotice"/>，不是事件）；
 /// 空书不塞占位句——<see cref="WorldChronicle.EmptyNotice"/> 由 UI 决定怎么显示，
 /// <see cref="PlainText"/> 对空书返回空串。
 /// </summary>
@@ -79,6 +80,12 @@ internal static class WorldChronicle
 {
     /// <summary>空书时 UI 用的占位句；不拼进正文。</summary>
     internal const string EmptyNotice = "此世未见立国、亡国、改朝、分裂与大战。";
+
+    /// <summary>第一年无大事时的卷首定场句：记世界开头，不编事件；正文不写纪年，年份只在节标题。</summary>
+    internal const string OpeningNotice = "世界初开，尚无纪事。";
+
+    // 卷首节占位条目的排序档：该节只有这一条，也不与真实同年条目混排（元年有真实事件时不插占位）。
+    internal const int RankOpening = -1;
 
     // 同年内的叙述次序：先立国分裂，再改朝，再战事，最后亡国。
     internal const int RankFounded = 0;
@@ -134,10 +141,24 @@ internal static class WorldChronicle
             WorldChronicleEntry entry = entries[i];
             if (section == null || section.year != entry.year)
             {
-                section = new WorldChronicleSection { year = entry.year, title = ChronicleText.Year(entry.year) };
+                // 首年写「元年」：Year() 只给「一年」，卷内纪年口径归 YearLabel（旧档脏年也夹回元年，不出「零年」）。
+                section = new WorldChronicleSection { year = entry.year, title = ChronicleText.YearLabel(entry.year, 1) };
                 book.sections.Add(section);
             }
             section.entries.Add(entry);
+        }
+
+        if (book.sections[0].year > 1)
+        {
+            // 世界全史从元年起编年：第一年无大事也要有卷首，但只写定场句，不补事件。
+            WorldChronicleSection opening = new WorldChronicleSection
+            {
+                year = 1,
+                title = ChronicleText.YearLabel(1, 1)
+            };
+            opening.entries.Add(new WorldChronicleEntry { year = 1, rank = RankOpening, text = OpeningNotice });
+            book.sections.Insert(0, opening);
+            book.itemCount++;
         }
 
         return book;

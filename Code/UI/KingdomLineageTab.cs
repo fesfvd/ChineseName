@@ -16,9 +16,9 @@ namespace Chinese_Name.ui;
 /// 注入方式与氏族世系页一致：复用原版未启用的占位页签，没有才克隆；
 /// 克隆体加 ignoreLayout 自己算位置，不挤走原版按钮。
 ///
-/// 内容刻意不做自绘表格，而是逐行实例化原版 <c>ui/KeyValueFieldStats</c>——
-/// 与统计页同一套 prefab、同一套奇偶底色、同一套右侧数值配色，
-/// 这样看起来就是原版自带的一页，而不是外挂的一个界面。
+/// 内容自绘（<see cref="ClanPanelUi"/> 定宽标签 + 文本、奇偶底色、右对齐数值）：
+/// A4 裁决后不再逐行实例化原版 <c>ui/KeyValueFieldStats</c>——那个 prefab 的右值列
+/// 太窄，长姓名与年份区间会压到左列；自绘才能按列宽截断并保持行高一致。
 /// </summary>
 internal static class KingdomLineageTab
 {
@@ -547,7 +547,7 @@ internal static class KingdomLineageTab
 
         // 表头 → 数据行 → 页脚全部走共享画法（KingdomLineageTable）：
         // 页签与独立宽窗同源，列宽、条纹、行图标、右列配色才不会两边各画一套。
-        KingdomLineageTable.Writer writer = new KingdomLineageTable.Writer(_column, width);
+        KingdomLineageTable.Writer writer = new KingdomLineageTable.Writer(_column, width, false, rows);
         writer.Header(ClanLineageCanvas.L("cn_ledger_header_name", "帝系"),
             ClanLineageCanvas.L("cn_ledger_header_relation", "承继"));
 
@@ -564,12 +564,17 @@ internal static class KingdomLineageTab
                 last_dynasty = row.dynastyIndex;
             }
 
-            writer.Row(row);
+            writer.Row(row, OpenLineage);
         }
 
         writer.Divider();
 
         writer.Footer(ClanLineageCanvas.L("cn_ledger_overview", "传承概况"), summary.ShortText(),
+            ClanPanelUi.MutedColor, null);
+
+        // 双击进宗谱必须有可见提示：只挂 tooltip 的话，不悬停就发现不了（D167）。
+        writer.Footer(ClanLineageCanvas.L("cn_ledger_entry", "宗谱"),
+            ClanLineageCanvas.L("cn_ledger_entry_hint", "双击任一行 · 展开世系"),
             ClanPanelUi.MutedColor, null);
 
         writer.Footer(ClanLineageCanvas.L("cn_ledger_scope", "范围"),
@@ -632,5 +637,12 @@ internal static class KingdomLineageTab
     {
         _scope = _scope == DynastyScope.All ? DynastyScope.Current : DynastyScope.All;
         Refresh();
+    }
+
+    /// <summary>双击一任进宗谱：与宽窗、本纪共用 <see cref="LineageEntry"/>，只换挂靠的父节点。</summary>
+    private static void OpenLineage(LedgerRow pRow)
+    {
+        Transform parent = _window_viewport != null ? (Transform)_window_viewport : _content_parent;
+        LineageEntry.Open(pRow, parent, "纪略");
     }
 }

@@ -23,12 +23,12 @@ public static class ReignStatsText
 
     public static string Cities(int pStart, int pEnd)
     {
-        return "城 " + pStart + " → " + pEnd + "（" + Delta(pStart, pEnd) + "）";
+        return "城 " + pStart + " 座 → " + pEnd + " 座（" + Delta(pStart, pEnd) + "）";
     }
 
     public static string Population(int pStart, int pEnd)
     {
-        return "人口 " + pStart + " → " + pEnd + "（" + Delta(pStart, pEnd) + "）";
+        return "民 " + pStart + " 口 → " + pEnd + " 口（" + Delta(pStart, pEnd) + "）";
     }
 
     public static string Territory(int pStartCities, int pEndCities, int pStartPopulation, int pEndPopulation)

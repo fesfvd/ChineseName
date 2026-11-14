@@ -73,12 +73,18 @@ namespace SuccessionSim
 
             RunPatriarchalTypes();
             RunPatriarchalConstitution();
+            RunClanSweep();
             RunGenealogyRepository();
             RunKinIndex();
+            RunMarriageRule();
+            RunChiefVacancy();
+            RunCultureLaw();
+            RunKingdomVacancy();
             RunSuccessionKernel();
             RunApprovedLineageRegressions();
             RunSuccessionBoundary();
             RunLineageCulturePolicy();
+            RunMagistrateCore();
             RunGenderModePreset();
             RunPolityStateMachine();
             RunDynasticAnchor();
@@ -87,10 +93,12 @@ namespace SuccessionSim
             RunClanTreeModel();
             RunClanTreeRadial();
             RunScrollThumbScenarios();
+            RunUiTextFitScenarios();
             RunPanZoomScenarios();
 
             RunKinshipScenarios();
             RunClanLineageGraphScenarios();
+            RunClanChiefGenerationScenarios();
             RunClanLineageScopeScenarios();
             RunClanLineageCollapseScenarios();
             RunLineageTextScenarios();
@@ -101,7 +109,9 @@ namespace SuccessionSim
             RunSiblingSetScenarios();
             RunChronicleTextScenarios();
             RunKinRelationsScenarios();
+            RunKinAddressScenarios();
             RunReignStatsScenarios();
+            RunTitlingAxesScenarios();
             RunClanLineageScenarios();
 
             RunFuzz(300, 40);
@@ -233,12 +243,13 @@ namespace SuccessionSim
 
         private static void Scenario_种族决定性别方向()
         {
-            Check("精灵平权", LineageRules.ResolveGenderMode(false, "elf") == HeirGenderMode.Equal);
-            Check("人类父系", LineageRules.ResolveGenderMode(false, "human") == HeirGenderMode.Male);
-            Check("矮人父系", LineageRules.ResolveGenderMode(false, "dwarf") == HeirGenderMode.Male);
-            Check("兽人父系", LineageRules.ResolveGenderMode(false, "orc") == HeirGenderMode.Male);
-            Check("母系种族女系", LineageRules.ResolveGenderMode(true, "civ_fox") == HeirGenderMode.Female);
-            Check("平权优先于文化母系", LineageRules.ResolveGenderMode(true, "elf") == HeirGenderMode.Equal);
+            Check("精灵平权", LineageRules.ResolveGenderMode("elf") == HeirGenderMode.Equal);
+            Check("人类父系", LineageRules.ResolveGenderMode("human") == HeirGenderMode.Male);
+            Check("矮人父系", LineageRules.ResolveGenderMode("dwarf") == HeirGenderMode.Male);
+            Check("兽人父系", LineageRules.ResolveGenderMode("orc") == HeirGenderMode.Male);
+            // v1.28：母系法度废止，狐狸等种族一律父系，不再有「文化母系」这一档。
+            Check("狐狸父系（母系已废止）", LineageRules.ResolveGenderMode("civ_fox") == HeirGenderMode.Male);
+            Check("种族缺失不退化平权", LineageRules.ResolveGenderMode(null) == HeirGenderMode.Male);
         }
 
         private static void Scenario_族属归属()

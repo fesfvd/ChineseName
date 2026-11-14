@@ -44,10 +44,12 @@ internal static class ExportCenter
         internal const string Tables = "05-数据表";
         internal const string Raw = "06-原始账本";
         internal const string World = "07-世界全史";
+        /// <summary>氏族不属于国，按族分节的表不能塞进按国分文件的那几类（D162）。</summary>
+        internal const string Clans = "08-氏族";
 
         internal static readonly string[] All =
         {
-            Overview, History, Chronicle, Lineage, Tables, Raw, World
+            Overview, History, Chronicle, Lineage, Tables, Raw, World, Clans
         };
     }
 
@@ -62,6 +64,9 @@ internal static class ExportCenter
 
     // 本次动作的根目录：BeginRun 清空，动作内重复取用返回同一个目录，EndRun 后保留。
     private static string _sessionRoot;
+
+    // 本次动作内已发出的「分类/文件名」：同名意味着互相覆盖，UniqueFileName 靠它避重（D146）。
+    private static HashSet<string> _used;
 
     /// <summary>最近一次动作真实写入的根目录；根目录都解析不到时为 null。界面用它显示导出位置。</summary>
     internal static string LastRoot { get; private set; }
@@ -210,7 +215,11 @@ internal static class ExportCenter
         }
         finally
         {
-            if (implicitRun) _run = null;
+            if (implicitRun)
+            {
+                _run = null;
+                _used = null;
+            }
         }
     }
 
@@ -234,6 +243,49 @@ internal static class ExportCenter
         return title + year + "." + (pExt ?? "txt");
     }
 
+    /// <summary>
+    /// 同一动作内的唯一文件名（D146）：同一分类下同名会互相覆盖，撞名时按
+    /// 「·区分词」→「·国&lt;id&gt;」→「·序号」逐级退让，绝不静默覆盖前一件。
+    /// 单件导出（不在 Run 内）保持原名——一次动作只写一件，同名就是重导覆盖。
+    /// </summary>
+    internal static string UniqueFileName(string pKind, string pTitle, int pYear, string pExt,
+                                          string pDisambiguator, long pKingdomId)
+    {
+        string plain = FileName(pTitle, pYear, pExt);
+        if (_run == null) return plain;
+
+        string file = Reserve(pKind, plain);
+        if (file != null) return file;
+
+        // 区分词优先用「本国始祖」，玩家在文件名里一眼能认出是哪一个同名国。
+        string note = (pDisambiguator ?? string.Empty).Trim();
+        if (note.Length > 0)
+        {
+            file = Reserve(pKind, FileName(pTitle + "·" + note, pYear, pExt));
+            if (file != null) return file;
+        }
+
+        if (pKingdomId >= 0L)
+        {
+            file = Reserve(pKind, FileName(pTitle + "·国" + pKingdomId, pYear, pExt));
+            if (file != null) return file;
+        }
+
+        // 前两级都被占（始祖同名、id 缺失）：序号只做最后兜底，不进常规路径。
+        for (int suffix = 2; ; suffix++)
+        {
+            file = Reserve(pKind, FileName(pTitle + "·" + suffix, pYear, pExt));
+            if (file != null) return file;
+        }
+    }
+
+    /// <summary>占住一个文件名；本动作内已用过返回 null，调用方换下一个候选。</summary>
+    private static string Reserve(string pKind, string pFile)
+    {
+        if (_used == null) _used = new HashSet<string>(StringComparer.Ordinal);
+        return _used.Add(pKind + "/" + pFile) ? pFile : null;
+    }
+
     internal static string SafeName(string pName)
     {
         string name = (pName ?? string.Empty).Trim();
@@ -252,6 +304,7 @@ internal static class ExportCenter
     internal static void BeginRun()
     {
         _run = new List<Entry>();
+        _used = new HashSet<string>(StringComparer.Ordinal);
         _sessionRoot = null;
         LastRoot = null;
         UsedFallback = false;
@@ -284,7 +337,11 @@ internal static class ExportCenter
         text.Append("导出时间：").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm")).Append('\n');
         text.Append("导出目录：").Append(pRoot).Append('\n');
         text.Append("游戏纪年：第 ").Append(Date.getCurrentYear()).Append(" 年\n");
-        text.Append("文件数：").Append(pEntries.Count).Append('\n');
+        // 「文件数」= 磁盘上的件数：同一件在一次动作里写两遍只算一份（D146 之前记的是登记条目数）。
+        HashSet<string> distinct = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < pEntries.Count; i++)
+            distinct.Add(pEntries[i].kind + "/" + pEntries[i].file);
+        text.Append("文件数：").Append(distinct.Count).Append('\n');
         text.Append("体例：文档 txt / 数据表 csv / 快照 json；同名同年重导覆盖旧件。\n");
 
         for (int k = 0; k < Kind.All.Length; k++)

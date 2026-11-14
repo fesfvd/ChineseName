@@ -49,8 +49,10 @@ public static class DataS
     public const string last_chief_partner = "chinese_last_chief_partner";
     public const string last_chief_generation = "chinese_last_chief_generation";
 
-    // 宗法：历任宗子的代际，格式 "id:generation;id:generation"。
-    // 原版 past_chiefs 只存 id/name/时间，人一死就查不到代际，这里另存一份。
+    // [deprecated] v2.2 起不读也不写。旧版存的是原版 Actor.generation，它不是
+    // 「距始祖第 N 世」（原版值是 max(父,母)+1 的生物深度，会把外嫁/入赘配偶的世系算进来，
+    // 正是宗子表代际错乱的根因）；宗子表已改为按谱系图证明重算，旧值一律不信任。
+    // 键保留只为旧档不丢数据，删除会造成无谓的存档差异。
     public const string chief_generations = "chinese_chief_generations";
 
     // 宗法：历任宗子与前任的关系，格式 "id:term;id:term"（term 如「长子」「弟」「首任」）。
@@ -120,4 +122,12 @@ public static class DataS
     public const string regent_id = "chinese_regent_id";
     public const string regent_kind = "chinese_regent_kind";
     public const string regent_reason = "chinese_regent_reason";
+
+    // 王位空悬年限（宪法 5.5，v1.24）：记「开始空悬的那一游戏年」，有人即位即清成 -1。
+    // 旧档没有此键时按 -1 读，计时从下一次空悬判定重新起算，不猜历史。
+    public const string king_vacant_since = "chinese_king_vacant_since";
+
+    // 无地之国（宪法 5.6，v1.27）：记「首次发现本国已无城的那一游戏年」。
+    // 下一游戏年仍无城才按原版 removeObject 注销；城市回来即写 -1。
+    public const string kingdom_landless_since = "chinese_kingdom_landless_since";
 }

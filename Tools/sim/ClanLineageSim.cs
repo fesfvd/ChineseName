@@ -30,9 +30,14 @@ namespace SuccessionSim
                 Request(true, true, true, true, false, true),
                 ClanFoundingDecisionKind.JoinBranch);
 
-            ExpectClanFounding("立族·男性合格才立新族",
-                Request(false, false, false, false, false, true),
+            // 宪法 8.3.7：根族只允许合法太祖立，普通合格男性只能立小宗。
+            ExpectClanFounding("立族·合法太祖可立根族",
+                Request(false, false, false, false, false, true, true),
                 ClanFoundingDecisionKind.FoundNew);
+
+            ExpectClanFounding("立族·非太祖不得立根族",
+                Request(false, false, false, false, false, true),
+                ClanFoundingDecisionKind.Reject);
 
             ExpectClanFounding("立族·无资格不得立族",
                 Request(false, false, false, false, false, false),
@@ -105,6 +110,11 @@ namespace SuccessionSim
                 SplitRequest(6, 5, 1, 1, false, RelationKind.Direct, false),
                 ClanSplitDecisionKind.Keep);
 
+            // 宪法 8.5.13：君统直系永不分出（苗修贤一案的根）。
+            ExpectSplit("分宗·君统直系不分",
+                SplitRequest(6, 5, 0, 1, false, RelationKind.Direct, false, true),
+                ClanSplitDecisionKind.Keep);
+
             // 六代以内全部迁走，不设 depth < 4 硬截断。
             List<long> far = new List<long> { 10L, 11L, 12L, 13L, 14L, 15L };
             ClanBranchPlanner.Plan plan = ClanBranchPlanner.Build(far, 0, 0);
@@ -121,7 +131,7 @@ namespace SuccessionSim
         }
 
         private static ClanFoundingRequest Request(bool pFemale, bool pHasOrigin, bool pOriginFull,
-            bool pHasBranch, bool pBranchFull, bool pEligible)
+            bool pHasBranch, bool pBranchFull, bool pEligible, bool pLegitFounder = false)
         {
             ClanFoundingRequest request = new ClanFoundingRequest();
             request.ActorId = 1L;
@@ -131,11 +141,12 @@ namespace SuccessionSim
             request.HasBranchClan = pHasBranch;
             request.BranchFull = pBranchFull;
             request.EligibleAsFounder = pEligible;
+            request.IsLegitFounder = pLegitFounder;
             return request;
         }
 
         private static ClanSplitRequest SplitRequest(int pGeneration, int pThreshold, int pUsed,
-            int pMax, bool pOnChiefLine, RelationKind pRelation, bool pFemale)
+            int pMax, bool pOnChiefLine, RelationKind pRelation, bool pFemale, bool pOnKingship = false)
         {
             ClanSplitRequest request = new ClanSplitRequest();
             request.ChiefId = 2L;
@@ -148,6 +159,7 @@ namespace SuccessionSim
             request.CandidateOnChiefLine = pOnChiefLine;
             request.CandidateRelation = pRelation;
             request.CandidateFemale = pFemale;
+            request.CandidateOnKingshipLine = pOnKingship;
             return request;
         }
 

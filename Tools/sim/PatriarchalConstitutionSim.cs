@@ -270,9 +270,15 @@ namespace SuccessionSim
 
             ClanFoundingDecision foundNew = PatriarchalConstitution.DecideClanFounding(new ClanFoundingRequest
             {
+                ActorId = 2, Female = false, EligibleAsFounder = true, IsLegitFounder = true
+            });
+            Check("合法太祖可别子立族", foundNew.Kind == ClanFoundingDecisionKind.FoundNew);
+
+            ClanFoundingDecision notFounder = PatriarchalConstitution.DecideClanFounding(new ClanFoundingRequest
+            {
                 ActorId = 2, Female = false, EligibleAsFounder = true
             });
-            Check("合格男性可别子立族", foundNew.Kind == ClanFoundingDecisionKind.FoundNew);
+            Check("非太祖不得立根族", notFounder.Kind == ClanFoundingDecisionKind.Reject);
 
             ClanFoundingDecision subline = PatriarchalConstitution.DecideClanFounding(new ClanFoundingRequest
             {

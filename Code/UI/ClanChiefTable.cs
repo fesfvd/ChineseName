@@ -35,6 +35,10 @@ internal static class ClanChiefTable
     private static ClanLineageGraph _graph_cache;
     private static long _graph_cache_founder = -1L;
     private static int _graph_cache_revision = -1;
+    // 世次表与图同生命周期，但还取决于族法（父系/母系/双系）；-1 表示无族法证据。
+    private static ClanLineageGraph _rank_cache_graph;
+    private static int _rank_cache_law = -1;
+    private static Dictionary<long, int> _rank_cache;
 
     /// <summary>一行宗子：第一行姓名/关系/代际，第二行在位；文本已格式化，渲染层不再读数据。</summary>
     internal sealed class RowData
@@ -70,46 +74,42 @@ internal static class ClanChiefTable
     internal static TableData Build(Clan pClan, float pWidth, int pCurrentYear)
     {
         TableData table = new TableData();
-        List<LeaderEntry> chiefs = pClan == null || pClan.data == null ? null : pClan.data.past_chiefs;
-        if (chiefs == null || chiefs.Count == 0) return table;
+        if (pClan == null || pClan.data == null) return table;
+
+        List<ChiefSource> source = ChiefSources(pClan, pCurrentYear);
+        if (source.Count == 0) return table;
 
         table.has_chiefs = true;
 
         int current_year = pCurrentYear;
-        int founder_generation = GetFounderGeneration(pClan);
         int previous_rank = -1;
-
-        // 摄理与宗子分开记（D58）：合法线断绝时由内核按族法性别选尊长摄理，原版 past_chiefs 照旧记他一笔。
-        // 历代表把摄理者也列出来（否则整段摄理会被误读成丢记录），但不占宗子序号。
-        pClan.data.get(DataS.acting_chiefs, out string acting_raw, string.Empty);
         int shown = 0;
         int acting_shown = 0;
 
-        for (int i = 0; i < chiefs.Count; i++)
+        for (int i = 0; i < source.Count; i++)
         {
-            LeaderEntry entry = chiefs[i];
-            if (entry == null) continue;
+            ChiefSource entry = source[i];
+            long chief_id = entry.id;
 
             string name = entry.name;
-            Actor actor = ClanLineageCanvas.Live(entry.id);
+            Actor actor = ClanLineageCanvas.Live(chief_id);
             if (actor != null) name = actor.getName();
             if (string.IsNullOrEmpty(name)) name = "?";
 
             bool dead = actor == null;
-            int start_year = Date.getYear(entry.timestamp_ago);
-            bool acting = ActingChiefs.Contains(acting_raw, entry.id, start_year);
+            int start_year = entry.start_year;
+            bool acting = entry.acting;
 
-            int end_year = entry.timestamp_end > entry.timestamp_ago ? Date.getYear(entry.timestamp_end) : current_year;
+            int end_year = entry.open ? current_year : Mathf.Max(start_year, entry.end_year);
 
-            int generation = LookupGeneration(pClan, entry.id, actor);
-            int generation_rank = generation > 0 && founder_generation > 0
-                ? generation - founder_generation + 1
-                : 0;
+            int generation_rank;
+            GenerationLookup generation_state = LookupGeneration(pClan, chief_id, out generation_rank);
 
-            string generation_text = generation_rank > 0 ? GenerationTitle(generation_rank)
-                : ClanLineageCanvas.L("cn_clan_history_generation_unknown", "世代未记录");
+            string generation_text = generation_state == GenerationLookup.Known
+                ? GenerationTitle(generation_rank)
+                : GenerationFallbackText(generation_state);
 
-            bool same_generation = generation_rank > 0 && generation_rank == previous_rank;
+            bool same_generation = generation_state == GenerationLookup.Known && generation_rank == previous_rank;
             previous_rank = generation_rank;
 
             int reign_years = end_year - start_year;
@@ -131,16 +131,18 @@ internal static class ClanChiefTable
 
             // 关系词在交接那一刻存进 DataS；旧档没有这条流水，第一行的语义仍然是「首任」。
             // 但 past_chiefs 满 30 条会丢掉最早一条，那时第一行已不是首任，不能硬标。
-            string relation_text = LookupRelation(pClan, entry.id);
+            // 任期表存的就是交接那一刻算出的关系词（D162）：有它就不用再查 30 条上限的旧映射。
+            string relation_text = entry.relation;
+            if (string.IsNullOrEmpty(relation_text)) relation_text = LookupRelation(pClan, chief_id);
             if (string.IsNullOrEmpty(relation_text))
             {
-                relation_text = i == 0 && chiefs.Count < 30
+                relation_text = i == 0 && entry.may_be_first
                     ? ClanLineageCanvas.L("cn_clan_history_relation_first", "首任")
                     : UnknownRelation();
             }
 
             RowData row = new RowData();
-            row.actor_id = entry.id;
+            row.actor_id = chief_id;
             row.left = left;
             row.relation = relation_text;
             row.generation = generation_text;
@@ -159,26 +161,98 @@ internal static class ClanChiefTable
         return table;
     }
 
+    /// <summary>一行原始任期：任期表或原版 past_chiefs 先归一成这个形态，再统一格式化。</summary>
+    private struct ChiefSource
+    {
+        internal long id;
+        internal string name;
+        internal int start_year;
+        internal int end_year;
+        internal bool open;
+        internal bool acting;
+        internal string relation;
+        /// <summary>这一条可以按「首任」解释（只有第一行用得上）。</summary>
+        internal bool may_be_first;
+    }
+
+    /// <summary>
+    /// 取一族的全部宗子任期。**优先读任期表**（D162）：它不裁剪、族灭后仍在，
+    /// 原版 past_chiefs 只滚存 30 条；任期表还没补上的旧档继续退回原版表。
+    /// </summary>
+    private static List<ChiefSource> ChiefSources(Clan pClan, int pCurrentYear)
+    {
+        List<ChiefSource> source = new List<ChiefSource>();
+
+        IReadOnlyList<ClanChiefTerm> terms = ClanChiefArchive.Terms(pClan.getID());
+        if (terms.Count > 0)
+        {
+            for (int i = 0; i < terms.Count; i++)
+            {
+                ClanChiefTerm term = terms[i];
+                if (term == null || term.chiefId < 0L) continue;
+                source.Add(new ChiefSource
+                {
+                    id = term.chiefId,
+                    name = term.chiefName,
+                    start_year = term.startYear,
+                    end_year = term.endYear,
+                    open = term.Open,
+                    acting = string.Equals(term.accession, "摄理", StringComparison.Ordinal),
+                    relation = term.relation,
+                    // 从 past_chiefs 回填的「旧档」任期前面可能已被裁掉，不能把第一行当首任。
+                    may_be_first = !string.Equals(term.accession, "旧档", StringComparison.Ordinal)
+                });
+            }
+            return source;
+        }
+
+        List<LeaderEntry> chiefs = pClan.data.past_chiefs;
+        if (chiefs == null) return source;
+
+        // 摄理与宗子分开记（D58）：合法线断绝时由内核按族法性别选尊长摄理，原版 past_chiefs 照旧记他一笔。
+        pClan.data.get(DataS.acting_chiefs, out string acting_raw, string.Empty);
+        for (int i = 0; i < chiefs.Count; i++)
+        {
+            LeaderEntry entry = chiefs[i];
+            if (entry == null) continue;
+
+            int start_year = Date.getYear(entry.timestamp_ago);
+            bool open = entry.timestamp_end <= entry.timestamp_ago;
+            source.Add(new ChiefSource
+            {
+                id = entry.id,
+                name = entry.name,
+                start_year = start_year,
+                end_year = open ? pCurrentYear : Date.getYear(entry.timestamp_end),
+                open = open,
+                acting = ActingChiefs.Contains(acting_raw, entry.id, start_year),
+                relation = string.Empty,
+                // 满 30 条会丢掉最早一条，那时第一行已不是首任，不能硬标。
+                may_be_first = chiefs.Count < 30
+            });
+        }
+
+        return source;
+    }
+
     /// <summary>宗谱统计：与「世系图」页同源（始祖闭包），不读 clan.units 脏缓存。</summary>
     internal static void Summary(Clan pClan, out int pCount, out int pDeepest)
     {
         pCount = 0;
         pDeepest = 0;
-        int founder_generation = GetFounderGeneration(pClan);
+        Dictionary<long, int> ranks = CachedGenerationRanks(pClan);
         ClanLineageGraph graph = CachedClanGraph(pClan);
         if (graph != null && graph.nodes.Count > 0)
         {
             pCount = graph.nodes.Count;
-            foreach (KinNode node in graph.nodes.Values)
-            {
-                int generation = node.generation - founder_generation + 1;
-                if (generation > pDeepest) pDeepest = generation;
-            }
+            // 「传 N 世」说法理世次（始祖 = 1）：图里挂着的外嫁/入赘后代不算另立世次。
+            if (ranks != null) foreach (int rank in ranks.Values) if (rank > pDeepest) pDeepest = rank;
             return;
         }
 
         // 旧档没记始祖节点，取不到闭包：退回现役族人（与 PatriarchalSystem.CountMembers
         // 同口径），既不用脏缓存，也不把一支有人的族写成「已记录 0 人」。
+        // 没有谱系证据时世数显式留 0（调用方显示「传 1 世」下限），不拿原版 generation 猜。
         if (World.world == null || World.world.units == null) return;
 
         List<Actor> alive = World.world.units.units_only_alive;
@@ -189,8 +263,6 @@ internal static class ClanChiefTable
             if (unit.clan != pClan) continue;
 
             pCount++;
-            int generation = unit.data.generation - founder_generation + 1;
-            if (generation > pDeepest) pDeepest = generation;
         }
     }
 
@@ -210,37 +282,102 @@ internal static class ClanChiefTable
         return _graph_cache;
     }
 
-    internal static int GetFounderGeneration(Clan pClan)
+    /// <summary>
+    /// 某人相对本族始祖的世数（1 基，始祖 = 1）；0 = 谱系证据不足，调用方按「未记录」处理。
+    /// 世次只从谱系图证明来：不读原版 Actor.generation（生物深度，含外嫁/入赘配偶的世系），
+    /// 也不读旧档 chief_generations（v2.2 前存的就是原版值，旧值不可信，读时重算）。
+    /// </summary>
+    internal static int LookupGenerationRank(Clan pClan, long pId)
     {
-        if (pClan == null || pClan.data == null) return 0;
-
-        pClan.data.get(DataS.founder_generation, out int generation, 0);
-        if (generation > 0) return generation;
-
-        KinNode founder;
-        return LineageLedger.Graph.TryGet(pClan.data.founder_actor_id, out founder)
-            ? founder.generation : 0;
+        int rank;
+        LookupGeneration(pClan, pId, out rank);
+        return rank;
     }
 
-    internal static int LookupGeneration(Clan pClan, long pId, Actor pActor)
+    /// <summary>
+    /// 世次三态的唯一入口：有世次 / 图内但不在法理世系（外系）/ 无谱系证据。
+    /// 世系图画布、家谱窗、宗子表都走这里；显示「外系」还是「世代未记录」由
+    /// <see cref="GenerationFallbackText"/> 统一决定，不在各窗口各写一套分支。
+    /// </summary>
+    internal static GenerationLookup LookupGeneration(Clan pClan, long pId, out int pRank)
     {
-        pClan.data.get(DataS.chief_generations, out string raw, string.Empty);
-        if (!string.IsNullOrEmpty(raw))
-        {
-            string prefix = pId + ":";
-            string[] parts = raw.Split(';');
-            foreach (string part in parts)
-            {
-                if (!part.StartsWith(prefix, StringComparison.Ordinal)) continue;
+        pRank = 0;
+        if (pClan == null || pClan.data == null || pId < 0L) return GenerationLookup.NoEvidence;
 
-                int value;
-                if (int.TryParse(part.Substring(prefix.Length), out value)) return value;
+        return ClanLineageGraph.Classify(CachedClanGraph(pClan), CachedGenerationRanks(pClan), pId, out pRank);
+    }
+
+    /// <summary>
+    /// 查不到世次时的显式文案：外系与「没记」必须分开——前者是宗法事实（女系/外姓
+    /// 接入），等不到；后者是本谱缺族法证据，旧档补齐后会变成数字。
+    /// </summary>
+    internal static string GenerationFallbackText(GenerationLookup pState)
+    {
+        return pState == GenerationLookup.OutsideLine
+            ? ClanLineageCanvas.L("cn_clan_history_generation_outer", "外系")
+            : ClanLineageCanvas.L("cn_clan_history_generation_unknown", "世代未记录");
+    }
+
+    /// <summary>
+    /// 本族「距始祖第 N 世」查表；无族法证据或图为空时返回 null（调用方显示显式未知）。
+    /// 图、族法任一变化都重建，避免旧档补证据后仍用上一次的世次。
+    /// </summary>
+    private static Dictionary<long, int> CachedGenerationRanks(Clan pClan)
+    {
+        ClanLineageGraph graph = CachedClanGraph(pClan);
+        DescentLaw law;
+        int law_key = TryResolveDescent(pClan, out law) ? (int)law : -1;
+        if (_rank_cache_graph == graph && _rank_cache_law == law_key) return _rank_cache;
+
+        _rank_cache_graph = graph;
+        _rank_cache_law = law_key;
+        // 空图＝始祖不在账本里（ClanLineageGraph.Build 只要有根就会收根），
+        // 这时整族都没有世次可算，按「无证据」返回 null，不能把全族误判成外系。
+        _rank_cache = graph == null || law_key < 0 || graph.nodes.Count == 0
+            ? null
+            : graph.BuildGenerationRanks((DescentLaw)law_key);
+        return _rank_cache;
+    }
+
+    /// <summary>
+    /// 本族法理世系（父系/母系/双系）。只认已固化的族法证据：始祖 → 历任宗子的出生上下文
+    /// （账本快照，人死仍在）→ 在世始祖/现任宗子按族文化 + 种族重算。末一步与继承判定
+    /// 共用 PatriarchalSystem 的族法入口，不在这里另写一套「文化→法理」映射。
+    /// 全无证据返回 false：宁可显示「世代未记录」，不按默认父系猜。
+    /// </summary>
+    private static bool TryResolveDescent(Clan pClan, out DescentLaw pDescent)
+    {
+        pDescent = DescentLaw.Patrilineal;
+        if (pClan == null || pClan.data == null) return false;
+
+        LineageContext context;
+        if (GenealogyArchive.TryGetContext(pClan.data.founder_actor_id, out context) && context.Valid)
+        {
+            pDescent = context.Descent;
+            return true;
+        }
+
+        List<LeaderEntry> chiefs = pClan.data.past_chiefs;
+        if (chiefs != null)
+        {
+            // 从最近一任往前找：越晚的上下文离当前族法越近。
+            for (int i = chiefs.Count - 1; i >= 0; i--)
+            {
+                LeaderEntry entry = chiefs[i];
+                if (entry == null) continue;
+                if (!GenealogyArchive.TryGetContext(entry.id, out context) || !context.Valid) continue;
+
+                pDescent = context.Descent;
+                return true;
             }
         }
 
-        if (pActor != null && !pActor.isRekt() && pActor.data != null) return pActor.data.generation;
-        KinNode node;
-        return LineageLedger.Graph.TryGet(pId, out node) ? node.generation : 0;
+        Actor previous = ClanLineageCanvas.Live(pClan.data.founder_actor_id);
+        if (previous == null) previous = pClan.getChief();
+        if (previous == null) return false;
+
+        pDescent = PatriarchalSystem.ResolveClanDescent(pClan, previous);
+        return true;
     }
 
     /// <summary>

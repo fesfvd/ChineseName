@@ -139,7 +139,8 @@ internal static partial class Program
         Kingdom kingdom = MakeKingdom(830); kingdom.name = "陈国";
         Actor previous = null;
         long firstRetainedId = -1;
-        for (int i = 0; i < 421; i++)
+        // 401 行时代的设计：比上限多 21 行，好让第一朝被整段裁掉。上限 400→800 后同步放大。
+        for (int i = 0; i < 821; i++)
         {
             Date.CurrentYear = 100 + i;
             Actor king = Make(83000 + i, "王" + i, father: previous == null ? -1 : previous.data.id);
@@ -157,21 +158,22 @@ internal static partial class Program
         }
         LineageLedger.CurrentAccessionKind = "";
         LineageLedger.TryGet(830, out KingdomLedger ledger);
-        Equal(400, ledger.records.Count, "actual production Trim keeps 400 rows");
+        // D161：每国继位记录上限 400→800，裁剪仍只丢最旧的。
+        Equal(800, ledger.records.Count, "actual production Trim keeps 800 rows");
         Equal(firstRetainedId, ledger.records[0].reignId, "stable id is not seq after trim");
         Equal(2, ledger.records[0].dynastyIndex, "all retained rows belong to second dynasty");
         Equal(0, CountryHistoryReport.Build(830, 520, 1).reigns.Count, "fully trimmed dynasty stays empty");
         Equal("", LineageLedger.PolitiesOf(830)[0].lastKingName, "trimmed dynasty does not borrow last king");
         LineageLedger.Save(folder); Reload(folder);
         LineageLedger.TryGet(830, out ledger);
-        Equal(400, ledger.records.Count, "all 400 persist");
+        Equal(800, ledger.records.Count, "all 800 persist");
         Equal(firstRetainedId, ledger.records[0].reignId, "stable id persists");
         foreach (ReignRecord row in ledger.records) { Equal(2, row.dynastyIndex, "no cross-dynasty migration"); Equal("齐", row.realm, "realm stays aligned"); }
-        long highest = ledger.records[399].reignId;
+        long highest = ledger.records[799].reignId;
         Date.CurrentYear = 521;
         Actor next = Make(83999, "后继", father: 83420);
         LineageLedger.RecordAccession(kingdom, 83420, "王420", next, false);
-        Check(ledger.records[399].reignId > highest, "counter restores above saved maximum");
+        Check(ledger.records[799].reignId > highest, "counter restores above saved maximum");
     }
     private static void SameYearDynastyIdentity(string folder)
     {

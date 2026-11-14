@@ -217,7 +217,13 @@ internal static class ChronicleExport
 
         if (pReport.endedKnown && pReport.endedYear > 0)
         {
-            string end = ChronicleEvents.YearText(pReport.endedYear) + "，" + EndKindText(pReport.endKind);
+            string end = ChronicleEvents.YearText(pReport.endedYear) + "，";
+            // 终结词按 EndKindText 分派（亡 / 改朝）；终结方式与城民统计都无从落笔，才写「终局失载」。
+            // 前朝不存城民快照（CountryHistoryReport 只给本朝），但不能因此把改朝说成终局失载。
+            if (string.IsNullOrEmpty(pReport.endKind) && !pReport.endStatsKnown)
+                end += "终局失载";
+            else
+                end += EndKindText(pReport.endKind);
             string note = EndNote(pReport);
             if (!string.IsNullOrEmpty(note)) end += "，" + note;
             // 末王并入终结句：原来单起一行「末王 X。」既不成句，也在存续国里没有意义（§四 C3）。
@@ -226,8 +232,6 @@ internal static class ChronicleExport
             if (pReport.endStatsKnown)
                 // 量词不可省：只写「城 0，民 0」不成句，也不合《文风》§五的「城 N 座，民 N 口」。
                 end += "，城 " + pReport.endCities + " 座，民 " + pReport.endPopulation + " 口";
-            else
-                end += "，终局失载";
             AppendProse(pText, end + "。");
         }
         else

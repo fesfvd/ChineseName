@@ -20,9 +20,18 @@
     <Compile Include="..\..\Code\Debug\ReignTag.cs" Link="Linked\ReignTag.cs" />
     <Compile Include="..\..\Code\Debug\TraitMask.cs" Link="Linked\TraitMask.cs" />
     <Compile Include="..\..\Code\Debug\DynastyEpochs.cs" Link="Linked\DynastyEpochs.cs" />
+    <!-- 宗子任期表（D162）：纯数据层，独立文件；补丁层接线不走本工程。 -->
+    <Compile Include="..\..\Code\Debug\DurableJsonFile.cs" Link="Linked\DurableJsonFile.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\DurableJsonFile.cs')" />
+    <Compile Include="..\..\Code\Debug\ClanChiefArchive.cs" Link="Linked\ClanChiefArchive.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ClanChiefArchive.cs')" />
+    <Compile Include="..\..\Code\Debug\ClanChiefExport.cs" Link="Linked\ClanChiefExport.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ClanChiefExport.cs')" />
     <Compile Include="..\..\Code\Debug\CountryHistoryReport.cs" Link="Linked\CountryHistoryReport.cs" />
     <Compile Include="..\..\Code\Debug\ReignTitling.cs" Link="Linked\ReignTitling.cs" />
     <Compile Include="..\..\Code\Debug\ReignScore.cs" Link="Linked\ReignScore.cs" />
+    <!-- 谥法两轴（P2）：ReignScore 的判定全部委托给 TitlingAxes，必须一并链接。 -->
+    <Compile Include="..\..\Code\Debug\TitlingAxes.cs" Link="Linked\TitlingAxes.cs" />
     <Compile Include="..\..\Code\Utils\ReignStatsText.cs" Link="Linked\ReignStatsText.cs" />
     <Compile Include="..\..\Code\Debug\LineageReport.cs" Link="Linked\LineageReport.cs" />
     <Compile Include="..\..\Code\Debug\RealmName.cs" Link="Linked\RealmName.cs" />
@@ -48,12 +57,18 @@
     <Compile Include="..\..\Code\Debug\ExportRun.cs" Link="Linked\ExportRun.cs"
              Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ExportRun.cs')" />
     <Compile Include="..\..\Code\Constants\DataS.cs" Link="Linked\DataS.cs" />
+    <!-- 氏族事件 kind 常量（只增不改的旧档契约，LineageReport 的分家文案要用）。 -->
+    <Compile Include="..\..\Code\Constants\ClanEventKinds.cs" Link="Linked\ClanEventKinds.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Constants\ClanEventKinds.cs')" />
     <!-- 章节名/继位来路常量（P2）：ChronicleExport 与 DynastyEpochs 引用它们，推演必须一并链接。 -->
     <Compile Include="..\..\Code\Constants\AccessionKinds.cs" Link="Linked\AccessionKinds.cs" />
+    <Compile Include="..\..\Code\Constants\RegentKinds.cs" Link="Linked\RegentKinds.cs" />
     <Compile Include="..\..\Code\Debug\ChronicleSections.cs" Link="Linked\ChronicleSections.cs" />
     <Compile Include="..\..\Code\Lineage\PatriarchalTypes.cs" Link="Linked\PatriarchalTypes.cs" />
     <Compile Include="..\..\Code\Lineage\LineageCulturePolicy.cs" Link="Linked\LineageCulturePolicy.cs" />
     <Compile Include="..\..\Code\Utils\KinshipCore.cs" Link="Linked\KinshipCore.cs" />
+    <!-- 存档成功判据（T-20261113-003）：纯逻辑，不引用游戏类型，进推演直链。 -->
+    <Compile Include="..\..\Code\Utils\SaveFileStampCore.cs" Link="Linked\SaveFileStampCore.cs" />
     <Compile Include="..\..\Code\Utils\KinTermText.cs" Link="Linked\KinTermText.cs" />
     <Compile Include="..\..\Code\Utils\ChronicleText.cs" Link="Linked\ChronicleText.cs" />
     <Compile Include="..\..\Code\Utils\DeathFact.cs" Link="Linked\DeathFact.cs" />
@@ -63,6 +78,12 @@
     <Compile Include="..\..\Code\Utils\KingTitles.cs" Link="Linked\KingTitles.cs" />
     <Compile Include="..\..\Code\Utils\ClanLineageGraph.cs" Link="Linked\ClanLineageGraph.cs"
              Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Utils\ClanLineageGraph.cs')" />
+    <!-- 性能探针（账本 Save/诊断段埋点）：纯 System.Diagnostics + 两个替身，链接真实源码，
+         否则 LineageLedger 的 using Chinese_Name.diagnostics 无法在本工程编译。 -->
+    <Compile Include="..\..\Code\Diagnostics\PerfProbe.cs" Link="Linked\PerfProbe.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Diagnostics\PerfProbe.cs')" />
+    <Compile Include="..\..\Code\Diagnostics\SlowWatch.cs" Link="Linked\SlowWatch.cs"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Diagnostics\SlowWatch.cs')" />
     <Reference Include="Newtonsoft.Json">
       <HintPath>$(GameManagedDir)\Newtonsoft.Json.dll</HintPath>
       <Private>true</Private>

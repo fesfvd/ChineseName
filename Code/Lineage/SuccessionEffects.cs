@@ -148,7 +148,7 @@ namespace Chinese_Name.lineage
                 // 新国号由账本从改名后的国名剥出；这里只交旧朝的国号与国名，供封朝使用。
                 LineageLedger.RecordCountryDynastyChanged(pKingdom.getID(), outgoing_realm,
                     outgoing_name, pKingdom.name, Date.getCurrentYear(),
-                    "改朝：" + pDecision.Reason);
+                    "改朝：" + OutcomeWord(pDecision.Outcome));
             }
 
             ApplyRoyalClanPolicy(pKingdom, actor, reform);
@@ -159,6 +159,10 @@ namespace Chinese_Name.lineage
             // 本轮继承结束：清掉旧版一次门标记（新规则不再掷骰，一次门由 RebellionPlanner 版本化键负责）。
             pKingdom.data.set(DataS.schism_rolled_for, -1L);
             PendingLogged.Remove(pKingdom.data.id);
+            // 有人即位即清空悬计时（宪法 5.5），下一次空悬重新起算。
+            pKingdom.data.set(DataS.king_vacant_since, -1);
+            // 换王后王储缓存必须作废（P0-2）：旧王储可能仍在世，但已不是继承人。
+            PatriarchalSystem.InvalidateHeirPreview(pKingdom);
             PatriarchalSystem.MarkKingdomForRetry(pKingdom);
 
             long term = actor_id; // 一生一次即位使actor id在本国唯一标识此任。
@@ -491,8 +495,11 @@ namespace Chinese_Name.lineage
                     ChronicleEvents.Seed(pKingdom, year, "interregnum")));
             GenealogyArchive.Flush();
 
+            string detail = pDecision.Detail == null || pDecision.Detail.Length == 0
+                ? string.Empty
+                : "｜" + pDecision.Detail;
             UnityEngine.Debug.Log("[CN_Lineage] 王位空悬待续（" + pKingdom.name + "）：" +
-                pDecision.Reason + "。保王国、不裂国、不选路人、不越法度，等事件重试。");
+                pDecision.Reason + detail + "。保王国、不裂国、不选路人、不越法度，等事件重试。");
         }
 
         // ── 一生一次即位 ────────────────────────────────────────────
@@ -559,16 +566,21 @@ namespace Chinese_Name.lineage
 
         // ── 日志 ────────────────────────────────────────────────────
 
+        /// <summary>内核结局的中文说法：日志与国史 note 共用一处，不各写一套。</summary>
+        private static string OutcomeWord(KingdomOutcome pOutcome)
+        {
+            switch (pOutcome)
+            {
+                case KingdomOutcome.Heir: return "血亲继位";
+                case KingdomOutcome.LordReform: return "领主改朝";
+                case KingdomOutcome.SageReform: return "举国择贤改朝";
+                default: return pOutcome.ToString();
+            }
+        }
+
         private static string Describe(Kingdom pKingdom, KingdomDecision pDecision, Actor pActor)
         {
-            string kind;
-            switch (pDecision.Outcome)
-            {
-                case KingdomOutcome.Heir: kind = "血亲继位"; break;
-                case KingdomOutcome.LordReform: kind = "领主改朝"; break;
-                case KingdomOutcome.SageReform: kind = "举国择贤改朝"; break;
-                default: kind = pDecision.Outcome.ToString(); break;
-            }
+            string kind = OutcomeWord(pDecision.Outcome);
 
             return kind + "：" + pActor.getName() + " 即位（" + pKingdom.name +
                 "），档位=" + (string.IsNullOrEmpty(pDecision.TierName) ? pDecision.Tier.ToString() : pDecision.TierName) +

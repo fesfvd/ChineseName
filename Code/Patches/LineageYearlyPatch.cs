@@ -1,4 +1,5 @@
 using Chinese_Name.debug;
+using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
@@ -20,6 +21,10 @@ public class LineageYearlyPatch : IPatch
         harmony.Patch(AccessTools.Method(typeof(MapBox), "updateObjectAge"),
             postfix: new HarmonyMethod(GetType(), nameof(after_update_object_age)));
 
+        // 慢帧看门狗的心跳：Update 每帧都跑（暂停也跑），帧间隔过大就是主线程被同步计算占住。
+        harmony.Patch(AccessTools.Method(typeof(MapBox), "Update"),
+            prefix: new HarmonyMethod(GetType(), nameof(before_mapbox_update)));
+
         harmony.Patch(AccessTools.Method(typeof(City), nameof(City.setLeader)),
             postfix: new HarmonyMethod(GetType(), nameof(after_set_leader)));
 
@@ -32,7 +37,7 @@ public class LineageYearlyPatch : IPatch
     {
         try
         {
-            PatriarchalSystem.OnGameYear();
+            using (PerfProbe.Measure("Yearly.Kernel")) PatriarchalSystem.OnGameYear();
         }
         catch (System.Exception e)
         {
@@ -42,12 +47,58 @@ public class LineageYearlyPatch : IPatch
 
         try
         {
-            ChronicleYearly.ObserveYear();
+            // 宪法 5.5.8／5.6：不依赖原版 AI 心跳，每游戏年主动巡检空悬与无地之国。
+            using (PerfProbe.Measure("Yearly.VacancySweep")) PatriarchalSystem.SweepVacancies();
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 空悬年度巡检异常：" + e);
+        }
+
+        try
+        {
+            if (LineageLedger.WorldReady)
+            {
+                using (PerfProbe.Measure("Yearly.ObserveClans")) LineageLedger.ObserveClans();
+            }
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 氏族档案年度巡检异常：" + e);
+        }
+
+        try
+        {
+            using (PerfProbe.Measure("Yearly.Culture")) CultureTakeover.SweepAll();
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 文化接管年度巡检异常：" + e);
+        }
+
+        try
+        {
+            using (PerfProbe.Measure("Yearly.ChiefTerms")) ClanChiefRecords.Annual();
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 宗子任期年度巡检异常：" + e);
+        }
+
+        try
+        {
+            using (PerfProbe.Measure("Yearly.ObserveYear")) ChronicleYearly.ObserveYear();
         }
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Chronicle] 年度人口观察异常：" + e);
         }
+    }
+
+    [Hotfixable]
+    private static void before_mapbox_update()
+    {
+        SlowWatch.Frame();
     }
 
     [Hotfixable]

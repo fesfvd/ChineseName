@@ -36,8 +36,9 @@ public class CountryIndexTabPatch : IPatch
     {
         try
         {
-            if (__instance == null || __instance.screen_id != "list_kingdoms") return;
-            CountryIndexTab.Ensure(__instance);
+            if (__instance == null) return;
+            if (__instance.screen_id == "list_kingdoms") CountryIndexTab.Ensure(__instance);
+            else if (__instance.screen_id == "list_clans") ClanIndexTab.Ensure(__instance);
         }
         catch (Exception e)
         {

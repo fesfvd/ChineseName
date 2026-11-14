@@ -26,15 +26,6 @@ namespace Chinese_Name.lineage
             }
         }
 
-        public static LineageLawSet Matriarchy
-        {
-            get
-            {
-                return new LineageLawSet(GenderLaw.FemaleOnly, DescentLaw.Matrilineal,
-                    ClanLineLaw.Matriarchal);
-            }
-        }
-
         public static LineageLawSet Egalitarian
         {
             get
@@ -48,13 +39,12 @@ namespace Chinese_Name.lineage
     /// <summary>
     /// 出生时决定法理线的纯策略。不引用游戏类型，Tools/sim 可直接链接。
     ///
-    /// 固定优先级：
+    /// 固定优先级（宪法 2.4.1 / v1.28）：
     ///   1. 父母任一方是平权种族（精灵）→ Equal / Bilateral / Ranked；
-    ///   2. 否则父文化有母系证据 → FemaleOnly / Matrilineal / Matriarchal；
-    ///      父文化缺失时看母文化，再缺失看子文化；
-    ///   3. 其余 → MaleOnly / Patrilineal / Patrilineal。
+    ///   2. 其余 → MaleOnly / Patrilineal / Patrilineal。
     ///
-    /// 注意：这条规则只决定「合法线走父还是走母」，不决定女性能不能继承。
+    /// 文化不再参与判定：母系法度已废止（宪法 2.3.2、11.32），文化只保留外观，
+    /// 不再影响继承与族属。这条规则只决定「合法线走父还是走母」，不决定女性能不能继承；
     /// 「女性不得开国」由宪法 C4 单独处理，不能混进这里。
     /// </summary>
     public static class LineageCulturePolicy
@@ -62,36 +52,13 @@ namespace Chinese_Name.lineage
         public const int EVIDENCE_VERSION = 1;
 
         /// <summary>
-        /// 带「文化是否存在」标志的完整入口。父文化存在但不是母系时，不能被母文化的母系证据翻盘。
+        /// 唯一入口：只看父母是否为平权种族（精灵）。任何一方是精灵，子女都按平权法度；
+        /// 其余一律父系。文化已退出判定（宪法 2.4.1 / v1.28）。
         /// </summary>
-        public static LineageLawSet Resolve(
-            bool pFatherCultureKnown,
-            bool pMotherCultureKnown,
-            bool pChildCultureKnown,
-            bool pFatherEgalitarian,
-            bool pMotherEgalitarian,
-            bool pFatherMatriarchal,
-            bool pMotherMatriarchal,
-            bool pChildMatriarchal)
+        public static LineageLawSet Resolve(bool pFatherEgalitarian, bool pMotherEgalitarian)
         {
-            // 种族平权优先于文化；任何一方是精灵，子女都按平权法度。
             if (pFatherEgalitarian || pMotherEgalitarian) return LineageLawSet.Egalitarian;
-
-            bool matriarchal;
-            if (pFatherCultureKnown)
-            {
-                matriarchal = pFatherMatriarchal;
-            }
-            else if (pMotherCultureKnown)
-            {
-                matriarchal = pMotherMatriarchal;
-            }
-            else
-            {
-                matriarchal = pChildCultureKnown && pChildMatriarchal;
-            }
-
-            return matriarchal ? LineageLawSet.Matriarchy : LineageLawSet.Patriarchy;
+            return LineageLawSet.Patriarchy;
         }
     }
 }

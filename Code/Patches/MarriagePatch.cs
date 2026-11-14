@@ -1,4 +1,6 @@
 using Chinese_Name.constants;
+using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
 
@@ -17,6 +19,31 @@ public class MarriagePatch : IPatch
         new Harmony(nameof(MarriagePatch)).Patch(
             AccessTools.Method(typeof(Actor), nameof(Actor.becomeLoversWith)),
             postfix: new HarmonyMethod(GetType(), nameof(on_become_lovers)));
+
+        new Harmony(nameof(MarriagePatch)).Patch(
+            AccessTools.Method(typeof(Actor), nameof(Actor.canFallInLoveWith)),
+            postfix: new HarmonyMethod(GetType(), nameof(on_can_fall_in_love_with)));
+    }
+
+    /// <summary>
+    /// 血亲禁婚（宪法 8.7、D150）。等原版门全部通过（年龄、生育、物种、无伴侣、非同 family）
+    /// 之后再问一次纯逻辑：只有这最后一步是我们加的，命中即把结果改回 false。
+    /// 判定用派生缓存（按 KinGraph.Revision 失效），不写任何数据键，旧档无需迁移。
+    /// </summary>
+    private static void on_can_fall_in_love_with(Actor __instance, Actor pTarget, ref bool __result)
+    {
+        if (!__result) return;
+        if (!PatriarchalSystem.KinshipMarriageBan) return;
+        if (!LineageLedger.WorldReady) return;
+        if (__instance == null || __instance.data == null) return;
+        if (pTarget == null || pTarget.data == null) return;
+
+        MarriageBanIndex index = MarriageBanIndex.For(
+            LineageLedger.Graph, PatriarchalSystem.MarriageBanMaxDistance);
+        if (index.Decide(__instance.data.id, pTarget.data.id) == MarriageVerdict.Forbidden)
+        {
+            __result = false;
+        }
     }
 
     private static void on_become_lovers(Actor __instance, Actor __0)
@@ -40,6 +67,18 @@ public class MarriagePatch : IPatch
         {
             long clan_id = pActor.hasClan() ? pActor.clan.getID() : -1L;
             __instance.data.set(DataS.spouse_clan_id, clan_id);
+        }
+
+        // 氏族档案的族际关系（D151）：两族之间记一条带年份的婚姻边，供往昔氏族目录查询。
+        // 同族内部通婚不记（没有「族际」关系可言）；无族者不记。重复调用由账本去重。
+        if (LineageLedger.WorldReady && __instance.hasClan() && pActor.hasClan())
+        {
+            long clan_a = __instance.clan.getID();
+            long clan_b = pActor.clan.getID();
+            if (clan_a >= 0L && clan_b >= 0L && clan_a != clan_b)
+            {
+                LineageLedger.RecordClanMarriage(clan_a, clan_b, __instance.data.id, pActor.data.id);
+            }
         }
     }
 }

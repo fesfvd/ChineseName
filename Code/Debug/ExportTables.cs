@@ -118,14 +118,24 @@ internal static class ExportTables
         {
             PolityView row = rows[i];
             int years = CountryHistoryReport.PolityYears(row, pYear);
-            string span = (row.foundedYear > 0 ? ChronicleEvents.YearText(row.foundedYear) : "失载")
-                + " — " + (row.endedYear > 0 ? ChronicleEvents.YearText(row.endedYear) : "失载");
+            string span = SpanText(row.foundedYear, row.endedYear);
             pText.Append("　　").Append(Name(row.name)).Append("　　")
                 .Append(span).Append("　　")
                 .Append(years > 0 ? ChronicleEvents.CountText(years) + "年" : "失载").Append("　　")
                 .Append(Name(row.lastKingName)).Append("　　")
                 .Append(EndKindText(row.endKind)).Append('\n');
         }
+    }
+
+    /// <summary>
+    /// 起讫列：同年只写一次年，不拼「X — X」；任一端失载仍写「失载 — X」/「X — 失载」。
+    /// 国祚另有专列，这里不重复算年数。
+    /// </summary>
+    private static string SpanText(int pStartYear, int pEndYear)
+    {
+        string start = pStartYear > 0 ? ChronicleEvents.YearText(pStartYear) : "失载";
+        if (pStartYear > 0 && pStartYear == pEndYear) return start;
+        return start + " — " + (pEndYear > 0 ? ChronicleEvents.YearText(pEndYear) : "失载");
     }
 
     // ---------------------------------------------------------------- 数据表
@@ -287,9 +297,10 @@ internal static class ExportTables
         return pPolity.endedYear;
     }
 
+    /// <summary>死因列只放死因：没有死亡记录就留空，不拿「去位/在位」冒充。</summary>
     private static string DeathText(ReignRecord pReign)
     {
-        if (pReign.deathYear <= 0) return pReign.reignEndYear > 0 ? "去位" : "在位";
+        if (pReign.deathYear <= 0) return string.Empty;
         string word = ChronicleText.DeathCauseWord(pReign.deathCause);
         return string.IsNullOrEmpty(word) ? "卒" : word;
     }

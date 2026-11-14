@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Chinese_Name.debug;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
@@ -18,8 +20,12 @@ internal static class KingdomLineageTable
     internal const float FooterHeight = 26f;
     // 右列不再顶到裁切边：所有右对齐文本统一停在这里，给覆盖式滚动条留 10px 呼吸。
     internal const float RightTextPad = 10f;
-    internal const float RelationWidth = 50f;
-    internal const float ReignWidth = 36f;
+    // 右列按内容上限收紧，把宽度让给帝系：承继最长「无共同祖先」5 字 = 40px；
+    // 帝系要容下「庙号+谥号+（年号）+姓名」的完整前缀。
+    // 在位列不写死：按表里最长的一条「N 年」现量（Metrics），年份涨到五位数时列自己变宽。
+    internal const float RelationWidth = 42f;
+    internal const float ReignPad = 4f;
+    internal const float MinStyleWidth = 40f;
     internal const float IndexWidth = 12f;
     internal const float IconSize = 16f;
     internal const float IconSlot = 18f;
@@ -69,11 +75,6 @@ internal static class KingdomLineageTable
         return null;
     }
 
-    private static string StyleText(LedgerRow pRow)
-    {
-        return pRow == null ? string.Empty : pRow.Style;
-    }
-
     /// <summary>在位列：现任写「至今」；其余只写年数，避免窄列里折行。</summary>
     private static string ReignShort(LedgerRow pRow)
     {
@@ -83,6 +84,19 @@ internal static class KingdomLineageTable
         int years = ChronicleText.ReignYears(pRow.year, pRow.reignUntil);
         if (years <= 0) return "失载";
         return years + " 年";
+    }
+
+    /// <summary>在位列的内容宽度：按这一段里最长的一条「N 年」现量，不按窗口比例猜。</summary>
+    internal static float WidestReign(List<LedgerRow> pRows, float pFontSize)
+    {
+        float widest = 0f;
+        if (pRows == null) return widest;
+        for (int i = 0; i < pRows.Count; i++)
+        {
+            float width = UiTextFit.Estimate(ReignShort(pRows[i]), pFontSize);
+            if (width > widest) widest = width;
+        }
+        return widest;
     }
 
     /// <summary>帝系按来源分色：有谥号（成王号）金，只有年号淡金，都没有留灰。</summary>
@@ -109,7 +123,7 @@ internal static class KingdomLineageTable
         private readonly float _indexWidth;
         private readonly float _rightPad;
         private readonly float _relationWidth;
-        private readonly float _reignWidth;
+        private readonly float _reignNeed;
         private int _rowIndex;
 
         /// <summary>
@@ -117,6 +131,14 @@ internal static class KingdomLineageTable
         /// 宽窗按阅读语义放大到 ReaderDetailSize，页签仍用 8 号紧凑表。
         /// </summary>
         internal Writer(Transform pColumn, float pWidth, bool pWide = false)
+            : this(pColumn, pWidth, pWide, null)
+        {
+        }
+
+        /// <summary>
+        /// pRows 用来现量在位列；不传也安全，只是列宽只按表头「在位」量。
+        /// </summary>
+        internal Writer(Transform pColumn, float pWidth, bool pWide, List<LedgerRow> pRows)
         {
             _column = pColumn;
             _width = pWidth;
@@ -129,7 +151,9 @@ internal static class KingdomLineageTable
             _indexWidth = pWide ? 20f : IndexWidth;
             _rightPad = pWide ? 14f : RightTextPad;
             _relationWidth = pWide ? 110f : RelationWidth;
-            _reignWidth = pWide ? 70f : ReignWidth;
+            _reignNeed = Mathf.Max(
+                UiTextFit.Estimate(ClanLineageCanvas.L("cn_ledger_header_reign", "在位"), _fontSize),
+                WidestReign(pRows, _fontSize));
         }
 
         /// <summary>列宽的唯一计算入口；宽窗同步放大序号/图标/右列，避免文字挤在旧槽位。</summary>
@@ -137,11 +161,17 @@ internal static class KingdomLineageTable
         {
             Columns columns = new Columns();
             columns.RelationWidth = Mathf.Min(_relationWidth, _width * 0.24f);
-            columns.ReignWidth = Mathf.Min(_reignWidth, _width * 0.16f);
+            columns.StyleX = _iconSlot + _indexWidth;
+
+            // 在位列按内容给：四位数年份写成「9999 年」约 30px，五位数就要 34px 以上，
+            // 按窗口比例给死宽会在长局里把「10000 年」顶进承继列。两道闸防它反噬帝系：
+            // 不超过窗口 28%，且给帝系留足 MinStyleWidth。
+            float ceiling = Mathf.Min(_width * 0.28f,
+                _width - _rightPad - columns.RelationWidth - columns.StyleX - MinStyleWidth - 4f);
+            columns.ReignWidth = Mathf.Clamp(_reignNeed + ReignPad, 0f, Mathf.Max(0f, ceiling));
             columns.RelationX = _width - _rightPad - columns.RelationWidth;
             columns.ReignX = columns.RelationX - columns.ReignWidth;
-            columns.StyleX = _iconSlot + _indexWidth;
-            columns.StyleWidth = Mathf.Max(40f, columns.ReignX - columns.StyleX - 4f);
+            columns.StyleWidth = Mathf.Max(MinStyleWidth, columns.ReignX - columns.StyleX - 4f);
             return columns;
         }
 
@@ -190,8 +220,11 @@ internal static class KingdomLineageTable
                 ClanPanelUi.GoldColor, _iconSlot, 0f, _width - _iconSlot - _rightPad, _rowHeight);
         }
 
-        /// <summary>一行一任：图标 │ 序号 │ 帝系（庙号+谥号+年号+姓名）│ 在位 │ 承继。</summary>
-        internal void Row(LedgerRow pRow)
+        /// <summary>
+        /// 一行一任：图标 │ 序号 │ 帝系（庙号+谥号+年号+姓名）│ 在位 │ 承继。
+        /// pOpenLineage 非空时该行可双击进宗谱（本纪、纪略页签与宽窗共用同一入口，D167）。
+        /// </summary>
+        internal void Row(LedgerRow pRow, Action<LedgerRow> pOpenLineage = null)
         {
             Color band = _rowIndex % 2 == 0 ? RowBandColor : RowBandAltColor;
             _rowIndex++;
@@ -204,7 +237,13 @@ internal static class KingdomLineageTable
             {
                 row_background.raycastTarget = true;
                 UiHover.Attach(row_background, band, UiPalette.TableHover);
-                AttachStyleTip(row_background, pRow);
+                AttachStyleTip(row_background, pRow, pOpenLineage != null);
+                if (pOpenLineage != null)
+                {
+                    Action<LedgerRow> open = pOpenLineage;
+                    LedgerRow row_ref = pRow;
+                    UiDoubleClick.Attach(row_background.gameObject, null, delegate { open(row_ref); });
+                }
             }
 
             string icon = RowIcon(pRow);
@@ -231,7 +270,9 @@ internal static class KingdomLineageTable
                 _fontSize, TextAnchor.MiddleCenter, ClanPanelUi.MutedColor,
                 _iconSlot, 0f, _indexWidth, _rowHeight);
 
-            string style_value = UiTextFit.Fit(StyleText(pRow), pRow.StyleShort,
+            // 帝系前缀（庙号 + 谥号 + 年号括注）必须可见：宽度不够时只截姓名，
+            // 不再退回 StyleShort 那种去掉年号的短串（Q20）。
+            string style_value = UiTextFit.FitPrefix(pRow.StyleTitle, "　", pRow.KingText,
                 columns.StyleWidth, _fontSize);
             Text style_text = ClanPanelUi.AnchoredText(rect, style_value, _fontSize,
                 TextAnchor.MiddleLeft,
@@ -283,7 +324,7 @@ internal static class KingdomLineageTable
             value_text.raycastTarget = false;
         }
 
-        private static void AttachStyleTip(Graphic pTarget, LedgerRow pRow)
+        private static void AttachStyleTip(Graphic pTarget, LedgerRow pRow, bool pLineageHint)
         {
             if (pTarget == null || pRow == null) return;
 
@@ -291,6 +332,9 @@ internal static class KingdomLineageTable
             string description = !string.IsNullOrEmpty(pRow.narrative)
                 ? pRow.narrative
                 : (!string.IsNullOrEmpty(pRow.relation) ? pRow.relation + " · " + pRow.tier : pRow.brief);
+
+            if (pLineageHint)
+                description += "\n" + ClanLineageCanvas.L("cn_lineage_double_click", "双击展开宗谱");
 
             UiRowTip.Attach(pTarget.gameObject, title, description);
         }

@@ -303,6 +303,18 @@ namespace SuccessionSim
             KingdomDecision decision = SuccessionKernel.SelectKing(request);
             Expect("内核·有城主不择贤", (long)decision.Outcome, (long)KingdomOutcome.Pending);
             Check("内核·有城主不择贤不立君", !decision.HasKing);
+            // 诊断证据：Pending 必须写清各池人数与「已即位」人数，否则日志无法核对「确实没人」。
+            Check("内核·空位结论带池子证据", decision.Detail.Contains("城主 1") &&
+                decision.Detail.Contains("已即位 1") && decision.Detail.Contains("贤者未及评估"));
+            // 不合格原因必须分项：只看「已即位」会把「女城主不得改朝」这条真正的死路藏起来。
+            LordCandidate lady = Lord(132L, 1);
+            lady.Female = true;
+            LordCandidate child = Lord(133L, 1);
+            child.Adult = false;
+            request.Lords = new List<LordCandidate> { reigned, lady, child };
+            string pools = SuccessionKernel.SelectKing(request).Detail;
+            Check("内核·空位证据分列女与幼", pools.Contains("城主 3") && pools.Contains("女 1") &&
+                pools.Contains("幼 1") && pools.Contains("已即位 1"));
         }
 
         private static void Kernel_法统迁移()

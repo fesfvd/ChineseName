@@ -269,6 +269,15 @@ internal static class KinUtils
         if (pOrigin == null || pOrigin.data == null) return;
         if (pBranch == null || pBranch.data == null) return;
 
+        // 自环是分宗被闸门驳回的症状：新族其实还是原族。写下去就是本宗认自己作父宗、
+        // tier 变 2、名字随后被改成支名（存档 7 天水镇范氏案）。拒绝，不写任何键。
+        if (pBranch == pOrigin || pBranch.getID() == pOrigin.getID())
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 拒绝写入自指宗支：" +
+                (pOrigin.data.name == null ? "?" : pOrigin.data.name));
+            return;
+        }
+
         pBranch.data.set(DataS.parent_clan_id, pOrigin.getID());
         pBranch.data.set(DataS.parent_clan_name,
             pOrigin.data.name == null ? string.Empty : pOrigin.data.name);
@@ -300,6 +309,14 @@ internal static class KinUtils
         }
 
         Clan root = FindRootClan(origin);
+        // 自环/自我分宗时没有「本宗」可言，改名只会把原族名冲掉（存档 7 案）。
+        if (origin == pClan || root == pClan)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 拒绝把氏族的本宗改名为支名：" +
+                (pClan.data.name == null ? "?" : pClan.data.name));
+            return;
+        }
+
         string root_name = root != null && root.data != null ? root.data.name : null;
         string parent_name = origin != null && origin.data != null ? origin.data.name : root_name;
 

@@ -11,8 +11,21 @@ namespace Chinese_Name
     {
         internal Dictionary<string, string> GlobalParameters = new();
 
+        private int _paramsYear = int.MinValue;
+        private int _paramsMonth = int.MinValue;
+
         private void Update()
         {
+            // P0-7：全局参数只随游戏年月变化，原来每帧重拼（月份名、年号、干支各一次
+            // 本地化查表）。改成年月变了才刷新，空世界直接跳过。
+            if (World.world == null) return;
+
+            int year = Date.getCurrentYear();
+            int month = Date.getCurrentMonth();
+            if (year == _paramsYear && month == _paramsMonth) return;
+
+            _paramsYear = year;
+            _paramsMonth = month;
             foreach (var getter in ParameterGetters.global_parameter_getters)
             {
                 getter(GlobalParameters);

@@ -126,14 +126,23 @@ internal static partial class Program
             won: 0, lost: 0, peace: 0, startYear: 100);
         Equal("文", ReignTitling.Posthumous(growth, 150, out reason), "growth without war is the single word 文");
 
-        // 无功无过、在位长久：守成中谥；短祚但年龄未知：仍是守成平谥，不自动殇
+        // 无功无过、户口不增、在位长久：P3 起判弱主「隐」，不再是守成平谥（设计单 R4）
         ReignRecord idle = Known(cities: 10, endCities: 10, pop: 100, endPop: 100,
             won: 0, lost: 0, peace: 0, startYear: 100);
         string idleWord = ReignTitling.Posthumous(idle, 140, out reason);
-        Check("和安靖定静".IndexOf(idleWord, StringComparison.Ordinal) >= 0,
-            "long idle reign stays a steady middle word: " + idleWord);
+        Equal("隐", idleWord, "long idle reign without growth reads 隐: " + reason);
+        // 户口略增即为守成：同一份无为记录加上 20% 户口，就该拿守成平谥
+        ReignRecord mild = Known(cities: 10, endCities: 10, pop: 100, endPop: 120,
+            won: 0, lost: 0, peace: 0, startYear: 100);
+        string mildWord = ReignTitling.Posthumous(mild, 140, out reason);
+        Check("和安靖定静".IndexOf(mildWord, StringComparison.Ordinal) >= 0,
+            "long mild reign stays a steady middle word: " + mildWord);
+        // 短祚但年龄未知：P3 起按 R8 分流到悼/愍，仍然不落殇、也不判恶
         ReignVerdict shortIdle = ReignScore.Evaluate(idle, 101);
-        Check(shortIdle.family != ReignScore.FamilyMourning, "short reign without age does not auto-殇");
+        Check(shortIdle.family != ReignScore.FamilyDark, "short reign without age does not fall to a dark word");
+        Equal(TitlingAxes.RouteShort, shortIdle.route, "short reign routes to 短祚");
+        Check("殇伤冲".IndexOf(ReignTitling.Posthumous(idle, 101, out reason), StringComparison.Ordinal) < 0,
+            "unknown age is never 殇: " + reason);
         Equal(ReignScore.Middle, shortIdle.grade, "short idle reign stays middle");
 
         ReignRecord unknown = new ReignRecord { year = 100, statsKnown = false };

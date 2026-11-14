@@ -53,10 +53,12 @@ internal struct ReignMetrics
     public int mercifulRites;
     public int brokenAlliances;
     public int ascensions;
+    public int madnessRite;    // 狂悖仪轨次数（v14 起落快照；此前只是局部计数）
     public int revolts;
     public int disasters;
     public int famines;
     public int plagues;
+    public bool violentDeath;  // 战殁 / 横死 / 被弑 / 兵害：短祚分流（R8）用
 }
 
 /// <summary>一次定谥的中间结果，留着给本纪与测试核对。</summary>
@@ -69,8 +71,12 @@ internal sealed class ReignVerdict
     public string trait;       // 最突出的一项事功，用于判据文案
     public string phrase;      // 命中的谥法解
     public string source;      // 双谥的出处（「秦昭襄王」这种），单谥为空
-    public string forcedWord;  // 个人证据门直接命中的恶谥；空则走正常选字
+    public string forcedWord;  // 恶字路线首选的字；空则走正常选字
+    public string[] darkWords; // 恶字路线的全部候选（按罪状轻重），本朝用过时按序退（R9）
     public string evidence;    // forcedWord 的证据链，随判据一起落盘
+    public float conduct;      // B 失德总分（判据文案用，P4 接）
+    public int viceTier;       // B 的档：0..3
+    public int route;          // TitlingAxes.Route*，调试与推演用
 }
 
 /// <summary>
@@ -98,6 +104,7 @@ internal static class ReignScore
     internal const int FamilyMourning = 5;   // 殇/伤/哀/悼/怀/愍/冲：年龄与遭难
     internal const int FamilyDisorder = 6;  // 灵/荒：内乱
     internal const int FamilyCalamity = 7;  // 糠：饥荒
+    internal const int FamilyWeak = 8;      // 隐/声：无为而君权旁落（R4）
 
     /// <summary>
     /// 单谥字。Source 只在本轮补典的字上非空（《逸周书·谥法解》之外的可考注疏）；
@@ -137,6 +144,10 @@ internal static class ReignScore
         W("翼", Upper, "刚克为伐曰翼；思虑深远曰翼", 0.3f, 0.1f, 0.6f, 0.3f, 0f, 0.3f, 0.1f, 0f),
         W("勇", Upper, "胜敌壮志曰勇", 0.3f, 0.1f, 0.8f, 0.3f, 0f, 0.2f, 0.1f, 0f),
         W("圉", Upper, "威德刚武曰圉", 0.4f, 0.1f, 0.6f, 0.2f, 0f, 0.2f, 0.1f, 0f),
+        // 本轮补字（P0）：五字取自苏洵《谥法》，皆「以武立功」一类，故随武功。
+        A("毅", Upper, FamilyMartial, "致果杀敌曰毅；强而能断曰毅", "苏洵《谥法》「致果杀敌曰毅」", 0.2f, 0.1f, 0.8f, 0.3f, 0f, 0.4f, 0.1f, 0f),
+        A("壮", Upper, FamilyMartial, "胜敌克乱曰壮；武而不遂曰壮", "苏洵《谥法》「胜敌克乱曰壮」", 0.2f, 0.1f, 0.7f, 0.3f, 0.1f, 0.2f, 0.1f, 0f),
+        A("果", Upper, FamilyMartial, "好力致勇曰果", "苏洵《谥法》「好力致勇曰果」", 0.1f, 0f, 0.7f, 0.3f, 0f, 0.1f, 0f, 0f),
 
         // ── 上谥 · 文治 ───────────────────────────────────────────────
         W("文", Upper, "经纬天地曰文；慈惠爱民曰文", 0.1f, 0.6f, 0f, 0f, 0.5f, 0.7f, 0.3f, 0f),
@@ -184,6 +195,8 @@ internal static class ReignScore
         W("使", Upper, "治民克尽曰使", 0f, 0.3f, 0f, 0f, 0.3f, 0.4f, 0.1f, 0f),
         W("釐", Upper, "质渊受谏曰釐", 0.1f, 0.5f, 0f, 0f, 0.5f, 0.6f, 0.2f, 0f),
         W("慎", Upper, "敏以敬慎曰慎", 0.1f, 0.2f, 0f, 0f, 0.4f, 0.5f, 0.2f, 0f),
+        // 思取《逸周书》美义（道德纯一 / 大省兆民），与「追悔前过」同出而义相反；美义属文治，故列上谥。
+        A("思", Upper, FamilyCivil, "道德纯一曰思；大省兆民曰思", "《逸周书·谥法解》「道德纯一曰思」", 0.1f, 0.2f, 0f, 0f, 0.3f, 0.4f, 0.2f, 0f),
 
         // ── 上谥 · 守成 ───────────────────────────────────────────────
         W("静", Upper, "柔德安众曰静", 0f, 0.3f, 0f, 0f, 0.5f, 0.4f, 0.2f, 0f),
@@ -197,6 +210,14 @@ internal static class ReignScore
         // 今补为单字；「保民耆艾曰胡」取养老安民之义，故与考同列守成。
         A("考", Upper, FamilySteady, "考，成也", "《逸周书·谥法解》「考，成也」", 0.1f, 0.2f, 0f, 0f, 0.3f, 0.4f, 0.2f, 0f),
         A("胡", Upper, FamilySteady, "保民耆艾曰胡；弥年寿考曰胡", "《逸周书·谥法解》「保民耆艾曰胡」", 0.1f, 0.3f, 0f, 0f, 0.4f, 0.4f, 0.5f, 0f),
+        // 本轮补字（P0）：守节、敦朴之属，不动兵而国不倾，故列守成。贞字旧只作「贞定」的注脚，今补为单字。
+        A("贞", Upper, FamilySteady, "清白守节曰贞；固节干事曰贞", "苏洵《谥法》「清白守节曰贞」", 0.1f, 0.3f, 0.1f, 0f, 0.5f, 0.6f, 0.3f, 0f),
+        A("白", Upper, FamilySteady, "内外贞复曰白；涅而不缁曰白", "苏洵《谥法》「内外贞复曰白」", 0f, 0.2f, 0f, 0f, 0.4f, 0.6f, 0.2f, 0f),
+        A("厚", Upper, FamilySteady, "强毅敦朴曰厚；思虑不爽曰厚", "苏洵《谥法》「强毅敦朴曰厚」", 0.1f, 0.3f, 0f, 0f, 0.4f, 0.5f, 0.2f, 0f),
+        A("纯", Upper, FamilySteady, "中正精粹曰纯", "苏洵《谥法》「中正精粹曰纯」", 0f, 0.2f, 0f, 0f, 0.4f, 0.6f, 0.2f, 0f),
+        A("谦", Upper, FamilySteady, "卑而不可逾曰谦", "苏洵《谥法》「卑而不可逾曰谦」", 0f, 0.2f, 0f, 0f, 0.4f, 0.5f, 0.2f, 0f),
+        // 强取苏洵三义（和而不流 / 中立不倚 / 守道不变），是《中庸》的德，不是武力，故列守成。
+        A("强", Upper, FamilySteady, "和而不流曰强；中立不倚曰强；守道不变曰强", "苏洵《谥法》「和而不流曰强」", 0.1f, 0.2f, 0f, 0f, 0.5f, 0.5f, 0.2f, 0f),
 
         // ── 中谥 ─────────────────────────────────────────────────────
         W("平", Middle, "治而无眚曰平；执事有制曰平", 0f, 0.2f, 0f, 0f, 0.3f, 0.2f, 0.2f, 0f),
@@ -218,6 +239,22 @@ internal static class ReignScore
         // 「民无能名曰神」：无善可称，亦无可指之恶，依《谥法解》列中谥。
         // 神只作单字——它进不了 SteadySuffixes，PrefixesFor 不配「孝」，免得造出「孝神」。
         A("神", Middle, FamilyCivil, "民无能名曰神", "《逸周书·谥法解》「民无能名曰神」", 0.1f, 0.2f, 0f, 0f, 0.2f, 0.2f, 0.2f, 0f),
+        // 本轮补字（P0）：十四字皆「无大功亦无大过」——守官、慎行、悔过、庸常之属。
+        // 权重一律压低且平铺，排在同档旧字之后：点积相同时先来者胜，旧朝的定谥次序不变。
+        A("介", Middle, FamilyCivil, "执一不迁曰介", "苏洵《谥法》「执一不迁曰介」", 0f, 0.1f, 0f, 0f, 0.1f, 0.2f, 0.1f, 0f),
+        A("勤", Middle, FamilyCivil, "能修其官曰勤", "苏洵《谥法》「能修其官曰勤」", 0f, 0.1f, 0f, 0f, 0.1f, 0.2f, 0.1f, 0f),
+        A("友", Middle, FamilyCivil, "睦于兄弟曰友", "苏洵《谥法》「睦于兄弟曰友」", 0f, 0.1f, 0f, 0f, 0.2f, 0.2f, 0.1f, 0f),
+        A("震", Middle, FamilyCivil, "治典不杀曰震", "苏洵《谥法》「治典不杀曰震」", 0f, 0.1f, 0f, 0f, 0.1f, 0.2f, 0f, 0f),
+        A("祁", Middle, FamilyCivil, "治定不陂曰祁", "苏洵《谥法》「治定不陂曰祁」", 0f, 0.1f, 0f, 0f, 0.2f, 0.1f, 0.1f, 0f),
+        A("儆", Middle, FamilyCivil, "众方益平曰儆", "苏洵《谥法》「众方益平曰儆」", 0f, 0.1f, 0f, 0f, 0.2f, 0.1f, 0f, 0f),
+        A("摄", Middle, FamilyCivil, "追补前过曰摄", "苏洵《谥法》「追补前过曰摄」", 0f, 0.1f, 0f, 0f, 0.1f, 0.2f, 0.1f, 0.1f),
+        A("广", Middle, FamilyCivil, "美化及远曰广；所闻能行曰广", "苏洵《谥法》「美化及远曰广」", 0.1f, 0.2f, 0f, 0f, 0.2f, 0.1f, 0.1f, 0f),
+        A("惧", Middle, FamilyCivil, "思愆深远曰惧", "苏洵《谥法》「思愆深远曰惧」", 0f, 0f, 0f, 0f, 0.1f, 0.2f, 0.1f, 0.1f),
+        A("息", Middle, FamilyCivil, "谋虑不成曰息", "苏洵《谥法》「谋虑不成曰息」", 0f, 0f, 0f, 0f, 0.1f, 0.1f, 0.1f, 0.1f),
+        A("舒", Middle, FamilyCivil, "举事而迟曰舒", "苏洵《谥法》「举事而迟曰舒」", 0f, 0.1f, 0f, 0f, 0.1f, 0.1f, 0.2f, 0.1f),
+        A("淑", Middle, FamilyCivil, "言行不回曰淑", "苏洵《谥法》「言行不回曰淑」", 0f, 0.1f, 0f, 0f, 0.2f, 0.2f, 0.1f, 0f),
+        // 刚取《逸周书》「追补前过曰刚」，是悔过补阙，不是武功；「强毅果敢」一义归入上谥武字，刚只留中谥。
+        A("刚", Middle, FamilyCivil, "追补前过曰刚；勤善以补过曰刚", "《逸周书·谥法解》「追补前过曰刚」", 0f, 0.1f, 0f, 0f, 0.1f, 0.2f, 0.1f, 0f),
 
         // ── 下谥（一律单字：史书里的恶谥绝大多数是单字）────────────────
         W("殇", Lower, "短折不成曰殇", 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.5f),
@@ -240,6 +277,22 @@ internal static class ReignScore
         // 旧表反缺；伤取「未家短折」，与殇、哀同列下谥，下谥不派生，只作单字。
         A("灵", Lower, FamilyDisorder, "乱而不损曰灵；好祭鬼怪曰灵", "《逸周书·谥法解》「乱而不损曰灵」", 0f, -0.1f, -0.1f, -0.2f, 0f, -0.3f, 0f, 0.5f),
         A("伤", Lower, FamilyMourning, "未家短折曰伤", "《逸周书·谥法解》「未家短折曰伤」", 0f, 0f, 0f, 0f, 0f, -0.2f, 0f, 0.6f),
+        // 本轮补字（P0）：《逸周书》可考的恶谥只到「惑」为止，其余十字取自苏洵《谥法》卷四，
+        // 都是「败德」一类，故仍归失德族。下谥只作单字，不进任何派生构词表。
+        A("惑", Lower, FamilyDark, "满志多穷曰惑", "《逸周书·谥法解》「满志多穷曰惑」", 0f, 0f, -0.2f, -0.2f, 0f, -0.4f, 0f, 0.5f),
+        A("荡", Lower, FamilyDark, "好内远礼曰荡；狂而无据曰荡", "苏洵《谥法》「好内远礼曰荡」", 0f, -0.1f, -0.1f, -0.3f, 0f, -0.5f, 0f, 0.6f),
+        A("僭", Lower, FamilyDark, "言行相违曰僭；自下陵上曰僭", "苏洵《谥法》「自下陵上曰僭」", -0.2f, -0.1f, -0.2f, -0.3f, 0f, -0.5f, 0f, 0.6f),
+        A("墨", Lower, FamilyDark, "贪以败官曰墨", "苏洵《谥法》「贪以败官曰墨」", 0f, -0.2f, 0f, -0.3f, 0f, -0.5f, 0f, 0.5f),
+        A("苛", Lower, FamilyDark, "烦酷伤民曰苛", "苏洵《谥法》「烦酷伤民曰苛」", 0f, -0.3f, 0f, -0.4f, 0f, -0.4f, 0f, 0.6f),
+        A("专", Lower, FamilyDark, "违命自用曰专", "苏洵《谥法》「违命自用曰专」", -0.1f, -0.1f, -0.2f, -0.2f, 0f, -0.4f, 0f, 0.5f),
+        A("轻", Lower, FamilyDark, "薄德弱志曰轻", "苏洵《谥法》「薄德弱志曰轻」", -0.1f, -0.1f, -0.2f, -0.2f, 0f, -0.4f, 0f, 0.4f),
+        A("褊", Lower, FamilyDark, "心隘不容曰褊", "苏洵《谥法》「心隘不容曰褊」", 0f, -0.1f, 0f, -0.2f, -0.1f, -0.4f, 0f, 0.4f),
+        A("亢", Lower, FamilyDark, "高而无民曰亢；知存而不知亡曰亢", "苏洵《谥法》「高而无民曰亢」", -0.1f, -0.3f, 0f, -0.2f, 0f, -0.4f, 0f, 0.6f),
+        A("干", Lower, FamilyDark, "犯国之纪曰干", "苏洵《谥法》「犯国之纪曰干」", -0.2f, -0.1f, -0.2f, -0.2f, 0f, -0.4f, 0f, 0.5f),
+        A("虚", Lower, FamilyDark, "凉德薄礼曰虚", "苏洵《谥法》「凉德薄礼曰虚」", 0f, -0.1f, 0f, -0.1f, -0.2f, -0.4f, 0f, 0.4f),
+        // 野取苏洵「敬不中礼」（质胜其文只是朴，敬不中礼才是失），与俭/夸/携/躁同列下谥。
+        A("野", Lower, FamilyDark, "质胜其文曰野；敬不中礼曰野", "苏洵《谥法》「敬不中礼曰野」", 0f, -0.1f, 0f, -0.2f, 0f, -0.4f, 0f, 0.5f),
+        A("闻", Lower, FamilyDark, "色取仁而行违曰闻", "苏洵《谥法》「色取仁而行违曰闻」", 0f, -0.1f, 0f, -0.1f, -0.1f, -0.4f, 0f, 0.4f),
     };
 
     // 双谥全部有典：战国诸侯王与两汉帝王。Text 是连读，Source 是出处，判据里一并写出。
@@ -363,7 +416,16 @@ internal static class ReignScore
     internal static int PairCount { get { return Pairs.Length; } }
 
     /// <summary>本轮补典的单字（皆有出处）。用例与文档据此逐字核对，旧字不动。</summary>
-    internal static readonly string[] AttestedAdditions = { "灵", "伤", "神", "考", "胡" };
+    internal static readonly string[] AttestedAdditions =
+    {
+        // 第一批：五字。
+        "灵", "伤", "神", "考", "胡",
+        // P0 补字：武功三、文治一、守成六、中谥十三、下谥十三，共三十六字（刚/强/野/思 分档经复核调整）。
+        "毅", "壮", "刚", "果", "强",
+        "贞", "白", "厚", "纯", "谦",
+        "思", "介", "勤", "友", "震", "祁", "儆", "摄", "广", "惧", "息", "舒", "淑", "野",
+        "惑", "荡", "僭", "墨", "苛", "专", "轻", "褊", "亢", "干", "虚", "闻",
+    };
 
     /// <summary>单谥字的出处；旧字未单列出处，返回空串。</summary>
     internal static string WordSource(string pWord)
@@ -534,11 +596,13 @@ internal static class ReignScore
         {
             case "武": case "襄": case "桓": case "庄": case "威": case "烈": case "翼":
             case "勇": case "圉":
+            case "毅": case "壮": case "果":
                 return FamilyMartial;
             case "静": case "安": case "定": case "靖": case "简": case "夷":
-            case "靓": case "声":
+            case "靓":
             case "平": case "质": case "和":
-            case "隐": case "湣": case "顷": case "僖": case "愿": case "绍":
+            case "湣": case "顷": case "僖": case "愿": case "绍":
+            case "贞": case "白": case "厚": case "纯": case "谦": case "强":
                 return FamilySteady;
             case "殇": case "伤": case "冲": case "怀": case "悼": case "哀": case "愍":
                 return FamilyMourning;
@@ -546,9 +610,13 @@ internal static class ReignScore
                 return FamilyDisorder;
             case "糠":
                 return FamilyCalamity;
+            case "隐": case "声":
+                return FamilyWeak;
             case "厉": case "幽": case "炀": case "缪":
             case "刺": case "躁": case "戾": case "丑": case "夸": case "易":
             case "抗": case "丁": case "携":
+            case "惑": case "荡": case "僭": case "墨": case "苛": case "专":
+            case "轻": case "褊": case "亢": case "干": case "虚": case "闻": case "野":
                 return FamilyDark;
             default:
                 return FamilyCivil;
@@ -634,67 +702,181 @@ internal static class ReignScore
         m.child = m.ageKnown && m.ageAtAccession > 0 && m.ageAtAccession <= 12
             && pRecord.deathAge > 0 && pRecord.deathAge < 20;
         m.countryEnded = pRecord.endKind == "CountryEnded" || pRecord.endKind == "DynastyFall";
+        // 死因只有文本，没有枚举：R8 的短祚分流要分「战死」与「善终」两类。
+        m.violentDeath = pRecord.deathCause == ChronicleText.DeathCauseBattle
+            || pRecord.deathCause == ChronicleText.DeathCauseViolent
+            || pRecord.deathCause == ChronicleText.DeathCauseSlain
+            || pRecord.deathCause == ChronicleText.DeathCauseRaid
+            || pRecord.deathCause == ChronicleText.DeathCauseBeast;
 
         m.known = true;
 
-        float merit = 50f
-            + 18f * m.realm
-            + 16f * m.people
-            + 14f * m.war
-            + 5f * m.casualty
-            + 4f * m.peace
-            + 4f * m.tenure
-            + 3f * m.building
-            + 3f * m.diplomacy
-            + 6f * m.legitimacy
-            + 4f * m.letters
-            + 3f * m.benevolence
-            - 14f * m.unrest
-            - 10f * m.calamity
-            - 6f * m.atrocity
-            - 4f * m.excess
-            - 3f * m.deceit
-            - 3f * m.chaos;
-        merit = Clamp(merit, 0f, 100f);
-        verdict.merit = merit;
-        m.merit = merit;
+        // 定谥的判断全部交给 TitlingAxes（设计单 §3）：A 定谥等、B 定能不能落恶字、C 判弱主。
+        // 这里只做一次映射与一次分派，不再自己算功德、也不再自己判恶字。
+        TitlingAxes.Facts facts = ToFacts(pRecord, m);
+        TitlingAxes.Verdict decision = TitlingAxes.Judge(facts);
+
+        verdict.merit = decision.merit;
+        m.merit = decision.merit;
         verdict.metrics = m;
         verdict.trait = Strongest(m);
+        verdict.conduct = decision.vice;
+        verdict.viceTier = decision.viceTier;
+        verdict.route = decision.route;
 
-        verdict.forcedWord = DarkCandidate(pRecord, m, out verdict.evidence);
-        if (!string.IsNullOrEmpty(verdict.forcedWord))
+        switch (decision.route)
         {
-            verdict.grade = Lower;
-            verdict.family = FamilyDark;
+            case TitlingAxes.RouteMinor:
+            case TitlingAxes.RouteMourning:
+                verdict.grade = Middle;
+                verdict.family = FamilyMourning;
+                break;
+
+            case TitlingAxes.RouteDark:
+                {
+                    List<TitlingAxes.Candidate> candidates = TitlingAxes.DarkCandidates(facts, decision);
+                    if (candidates.Count > 0)
+                    {
+                        string word = candidates[0].word;
+                        verdict.evidence = candidates[0].evidence;
+                        verdict.forcedWord = word;
+                        // R9：整串候选一起带下去，本朝用过首选就退次选，不退美字。
+                        string[] pool = new string[candidates.Count];
+                        for (int i = 0; i < candidates.Count; i++) pool[i] = candidates[i].word;
+                        verdict.darkWords = pool;
+                        verdict.grade = Lower;
+                        verdict.family = FamilyDark;
+                    }
+                    else
+                    {
+                        // 路线判成恶字却给不出字：退回美字，不猜、不兜底造字。
+                        verdict.grade = decision.merit >= TitlingAxes.UpFloor ? Upper : Middle;
+                        verdict.family = PositiveFamily(m);
+                    }
+                    break;
+                }
+
+            case TitlingAxes.RouteWeak:
+                // 弱主（隐 / 声）：无战事、无营建、无外交、无著述，人口与疆域也没实质增长。
+                verdict.grade = Middle;
+                verdict.family = FamilyWeak;
+                verdict.evidence = "无为：无战事、营建、外交、著述，在位 " + m.years + " 年";
+                break;
+
+            case TitlingAxes.RouteShort:
+                // 短祚（在位数年而终）：两年之内判不了优劣，按身死之状分流（R8）。
+                verdict.grade = Middle;
+                verdict.family = FamilyMourning;
+                verdict.evidence = (m.violentDeath ? "在位 " + m.years + " 年，殁于非命" : "在位 " + m.years + " 年，善终")
+                    + "：祚短不足以论治";
+                break;
+
+            case TitlingAxes.RouteLow:
+                {
+                    // 内乱与饥荒的证据比「事功不立」更具体，先让后果门说话。
+                    ApplyUnderlying(verdict, m, decision);
+                    if (verdict.family == FamilyDisorder || verdict.family == FamilyCalamity) break;
+                    verdict.grade = Lower;
+                    verdict.family = 0;
+                    verdict.evidence = "治绩 " + decision.merit.ToString("0", CultureInfo.InvariantCulture)
+                        + "（B 0）：无失德可指，事功不立";
+                    break;
+                }
+
+            case TitlingAxes.RoutePraise:
+                // R2：A 到线就给美字。内乱与灾异已经按 -14/-10 扣在 A 里，
+                // 不能再让后果门把它改判成荒、灵——否则「有功不判恶」在这条路上失效
+                // （设计单 §6 ①：九十七分的开国之君最后称幽王）。
+                verdict.grade = Upper;
+                verdict.family = PositiveFamily(m);
+                break;
+
+            default:
+                ApplyUnderlying(verdict, m, decision);
+                break;
         }
-        else if (m.minor || m.child || m.countryEnded)
+        return verdict;
+    }
+
+    /// <summary>
+    /// 治下后果的三个分支：内乱 / 饥荒 / 正常升降。它们只看后果、不看私德，
+    /// 所以留在判字层——A 已经把同一批后果算进分数，进 TitlingAxes 会重复计分。
+    /// </summary>
+    private static void ApplyUnderlying(ReignVerdict pVerdict, ReignMetrics pMetrics, TitlingAxes.Verdict pDecision)
+    {
+        if (pMetrics.unrest >= 0.5f)
         {
-            verdict.grade = Middle;
-            verdict.family = FamilyMourning;
+            pVerdict.grade = Middle;
+            pVerdict.family = FamilyDisorder;
         }
-        else if (m.people <= -0.3f && (m.war <= -0.5f || m.realm <= -0.3f))
+        else if (pMetrics.famines > 0 && pMetrics.people < -0.2f)
         {
-            // 战败/户口大跌：可称哀/愍/悼，但不自动落成厉/炀/丑。
-            verdict.grade = Middle;
-            verdict.family = FamilyMourning;
-        }
-        else if (m.unrest >= 0.5f)
-        {
-            verdict.grade = Middle;
-            verdict.family = FamilyDisorder;
-        }
-        else if (m.famines > 0 && m.people < -0.2f)
-        {
-            verdict.grade = Middle;
-            verdict.family = FamilyCalamity;
+            pVerdict.grade = Middle;
+            pVerdict.family = FamilyCalamity;
         }
         else
         {
-            // 无功不判恶：普通低功德只降美谥等级，仍走平/简/安。
-            verdict.grade = merit >= 66f ? Upper : Middle;
-            verdict.family = PositiveFamily(m);
+            pVerdict.grade = pDecision.merit >= TitlingAxes.UpFloor ? Upper : Middle;
+            pVerdict.family = PositiveFamily(pMetrics);
         }
-        return verdict;
+    }
+
+    /// <summary>
+    /// ReignMetrics → TitlingAxes.Facts 的唯一映射点。以后多一项证据只改这里，
+    /// 判断规则里不出现 ReignMetrics，这样规则能进 Tools/sim 直链推演。
+    /// </summary>
+    private static TitlingAxes.Facts ToFacts(ReignRecord pRecord, ReignMetrics m)
+    {
+        int traits = m.traitMask;
+        TitlingAxes.Facts facts = new TitlingAxes.Facts();
+        facts.known = m.known;
+        facts.years = m.years;
+        facts.realm = m.realm;
+        facts.people = m.people;
+        facts.war = m.war;
+        facts.casualty = m.casualty;
+        facts.peace = m.peace;
+        facts.legitimacy = m.legitimacy;
+        facts.tenure = m.tenure;
+        facts.building = m.building;
+        facts.diplomacy = m.diplomacy;
+        facts.letters = m.letters;
+        facts.benevolence = m.benevolence;
+        facts.unrest = m.unrest;
+        facts.calamity = m.calamity;
+
+        facts.destructiveRites = m.destructiveRites;
+        facts.brokenAlliances = m.brokenAlliances;
+        facts.ascensions = m.ascensions;
+        facts.personalKills = m.personalKills;
+        facts.personalLoot = m.personalLoot;
+        facts.madnessRite = m.madnessRite;
+
+        facts.greedy = TraitMask.Has(traits, TraitMask.Greedy);
+        facts.thief = TraitMask.Has(traits, TraitMask.Thief);
+        facts.lustful = TraitMask.Has(traits, TraitMask.Lustful);
+        facts.madness = TraitMask.Has(traits, TraitMask.Madness);
+        facts.paranoid = TraitMask.Has(traits, TraitMask.Paranoid);
+        facts.deceitful = TraitMask.Has(traits, TraitMask.Deceitful);
+        facts.evil = TraitMask.Has(traits, TraitMask.Evil);
+        facts.psychopath = TraitMask.Has(traits, TraitMask.Psychopath);
+        facts.hotheaded = TraitMask.Has(traits, TraitMask.Hotheaded);
+        facts.stupid = TraitMask.Has(traits, TraitMask.Stupid);
+        facts.ambitious = TraitMask.Has(traits, TraitMask.Ambitious);
+
+        // m.building / m.diplomacy 存的是密度不是次数；C 只问「有没有做过」，密度 >0 等价于至少一次。
+        facts.buildCount = m.building > 0f ? 1 : 0;
+        facts.diplomacyCount = m.diplomacy > 0f ? 1 : 0;
+        facts.warCount = pRecord.warWon + pRecord.warLost + pRecord.warPeace;
+        facts.warLost = pRecord.warLost;
+        facts.books = m.books;
+        facts.cultureChanges = m.cultureChanges;
+
+        facts.minor = m.minor;
+        facts.child = m.child;
+        facts.countryEnded = m.countryEnded;
+        facts.violentDeath = m.violentDeath;
+        return facts;
     }
 
     /// <summary>
@@ -798,6 +980,7 @@ internal static class ReignScore
         m.mercifulRites = merciful;
         m.brokenAlliances = broken;
         m.ascensions = ascension;
+        m.madnessRite = madnessRite;
         m.revolts = cityRevolt + civil + schism;
         m.disasters = famine + plague + otherDisaster;
         m.famines = famine;
@@ -826,60 +1009,6 @@ internal static class ReignScore
         m.books = books;
     }
 
-    /// <summary>
-    /// 个人证据门：只有原版可观测的特质、kills/loot、书/仪轨/绝盟等命中，才给恶谥。
-    /// 没有命中返回空串——短祚、天灾、战败、得位不正本身不产生恶谥。
-    /// </summary>
-    private static string DarkCandidate(ReignRecord pRecord, ReignMetrics m, out string pEvidence)
-    {
-        pEvidence = string.Empty;
-        if (pRecord == null || m.minor || m.child || m.countryEnded) return string.Empty;
-        int traits = pRecord.traitMask;
-        bool evil = TraitMask.Has(traits, TraitMask.Evil) || TraitMask.Has(traits, TraitMask.Psychopath);
-        bool greedy = TraitMask.Has(traits, TraitMask.Greedy) || TraitMask.Has(traits, TraitMask.Thief);
-        bool lustful = TraitMask.Has(traits, TraitMask.Lustful);
-        bool paranoid = TraitMask.Has(traits, TraitMask.Paranoid);
-        bool deceitful = TraitMask.Has(traits, TraitMask.Deceitful);
-        bool hotheaded = TraitMask.Has(traits, TraitMask.Hotheaded);
-        bool stupid = TraitMask.Has(traits, TraitMask.Stupid);
-        bool ambitious = TraitMask.Has(traits, TraitMask.Ambitious);
-        bool madness = TraitMask.Has(traits, TraitMask.Madness);
-
-        if (TraitMask.Has(traits, TraitMask.Psychopath) && pRecord.personalKills >= 20)
-        { pEvidence = "psychopath + kills " + pRecord.personalKills; return "戾"; }
-        if (evil && pRecord.personalKills >= 10)
-        { pEvidence = "evil/psychopath + kills " + pRecord.personalKills; return "厉"; }
-        if (greedy && pRecord.personalLoot >= 500)
-        { pEvidence = "greedy/thief + loot " + pRecord.personalLoot; return "丑"; }
-        if (m.ascensions > 0 && evil)
-        { pEvidence = "evil + clan_ascension"; return "丑"; }
-        if (lustful && (m.people < -0.2f || m.merit < 45f))
-        { pEvidence = "lustful + " + (m.people < -0.2f ? "population loss" : "low merit"); return "炀"; }
-        if (greedy && m.people < -0.2f)
-        { pEvidence = "greedy + population loss"; return "炀"; }
-        if (paranoid && m.unrest >= 0.3f)
-        { pEvidence = "paranoid + revolt " + F(m.unrest); return "幽"; }
-        if (deceitful && m.brokenAlliances >= 2)
-        { pEvidence = "deceitful + broken alliances " + m.brokenAlliances; return "携"; }
-        if (deceitful && m.brokenAlliances >= 1)
-        { pEvidence = "deceitful + broken alliance"; return "缪"; }
-        if (hotheaded && pRecord.warLost >= 2)
-        { pEvidence = "hotheaded + defeats " + pRecord.warLost; return "躁"; }
-        if (stupid && pRecord.warLost >= 2)
-        { pEvidence = "stupid + defeats " + pRecord.warLost; return "丁"; }
-        if ((evil || madness) && m.destructiveRites >= 2)
-        { pEvidence = "evil/madness + destructive rites " + m.destructiveRites; return "抗"; }
-        if (evil && m.unrest >= 0.3f && (m.realm < -0.2f || m.people < -0.3f))
-        { pEvidence = "evil + revolt + loss"; return "荒"; }
-        if (madness && m.unrest >= 0.3f && m.realm >= -0.2f && m.people >= -0.3f)
-        { pEvidence = "madness + revolt without loss"; return "灵"; }
-        if (ambitious && pRecord.warLost >= 2 && m.realm < -0.3f)
-        { pEvidence = "ambitious + defeats + loss"; return "夸"; }
-        if (hotheaded && m.cultureChanges >= 3)
-        { pEvidence = "hotheaded + culture changes " + m.cultureChanges; return "易"; }
-        return string.Empty;
-    }
-
     private static int PositiveFamily(ReignMetrics m)
     {
         if (m.realm >= 0.5f || m.war >= 0.25f) return FamilyMartial;
@@ -895,6 +1024,16 @@ internal static class ReignScore
     /// </summary>
     internal static string Pick(ReignVerdict pVerdict, HashSet<string> pUsed, out string pPhrase, out string pSource)
     {
+        return Pick(pVerdict, pUsed, null, out pPhrase, out pSource);
+    }
+
+    /// <summary>
+    /// 同上，另带全图已用谥字计数（字 → 用过几次）。R7 在点积近并列时取用得最少的字，
+    /// 治的正是「一个槽位九个人都叫隐、全世界两百多个荒」。计数由账本现扫，不进存档。
+    /// </summary>
+    internal static string Pick(ReignVerdict pVerdict, HashSet<string> pUsed, Dictionary<string, int> pGlobal,
+                                out string pPhrase, out string pSource)
+    {
         pPhrase = string.Empty;
         pSource = string.Empty;
         if (pVerdict == null) return "平";
@@ -904,16 +1043,22 @@ internal static class ReignScore
         if (pVerdict.metrics.minor)
             return PickSpecial(pVerdict, pUsed, out pPhrase);
 
-        // 个人证据门直接命中恶谥：先给这个字；同朝已用过则退回平谥，不强行重号。
+        // 个人证据门直接命中恶谥：按罪状轻重逐条试，本朝用过就退次选恶字（R9）。
+        // 旧码在这一步直接退正面字，于是判「炀」的人拿到了「武」——判据整个反过来。
         if (!string.IsNullOrEmpty(pVerdict.forcedWord))
         {
-            if (pUsed == null || !pUsed.Contains(pVerdict.forcedWord))
+            string[] pool = pVerdict.darkWords;
+            if (pool == null || pool.Length == 0) pool = new[] { pVerdict.forcedWord };
+            for (int i = 0; i < pool.Length; i++)
             {
-                pPhrase = PhraseOf(pVerdict.forcedWord);
-                return pVerdict.forcedWord;
+                if (string.IsNullOrEmpty(pool[i])) continue;
+                if (pUsed != null && pUsed.Contains(pool[i])) continue;
+                pPhrase = PhraseOf(pool[i]);
+                return pool[i];
             }
-            string fallback = FirstUnusedPositive(pUsed, out pPhrase);
-            if (fallback.Length > 0) return fallback;
+            // 这批罪状字全用过：退「不指罪状」的下谥（虚、野、闻…），也不退美字。
+            string quiet = PickQuietLower(pUsed, pGlobal, out pPhrase);
+            if (quiet.Length > 0) return quiet;
             pPhrase = "治而无眚曰平";
             return "平";
         }
@@ -930,6 +1075,14 @@ internal static class ReignScore
         //   下谥、中谥一律单字（周厉王、隋炀帝、周平王、周桓王）；
         //   上谥平常也单字（楚武王），只有功德极盛（84 分以上）才加一字（秦昭襄王、赵武灵王）。
         // 双谥是殊荣，不是默认；一朝的君主该有长有短，正如史书里的国别差异。
+        // R2 的例外：功业到美字线、失德却也够两条——给有典的美恶合谥（赵武灵王：武+灵）。
+        // 记功也记乱，才是「有功不判恶」的正确读法；没有典就退纯美字，不造「武炀」这种没出处的字。
+        if (pVerdict.route == TitlingAxes.RoutePraise && pVerdict.viceTier >= 2)
+        {
+            string mixed = PickMixedPair(pVerdict, x, pUsed, out pPhrase, out pSource);
+            if (mixed != null) return mixed;
+        }
+
         bool premium = IsPremium(pVerdict);
 
         if (premium)
@@ -938,12 +1091,11 @@ internal static class ReignScore
             if (doubled != null) return doubled;
         }
 
-        for (int r = 0; r < ranked.Length; r++)
+        int singlePick = PickSingle(ranked, pUsed, pGlobal, x);
+        if (singlePick >= 0)
         {
-            string single = Words[ranked[r]].Word;
-            if (pUsed != null && pUsed.Contains(single)) continue;
-            pPhrase = Words[ranked[r]].Phrase;
-            return single;
+            pPhrase = Words[singlePick].Phrase;
+            return Words[singlePick].Word;
         }
 
         // 单字用尽（一朝几十位君主）才升格双谥：宁可加长，也不重号。
@@ -1019,6 +1171,13 @@ internal static class ReignScore
             mourning.Add("平");
             order = mourning.ToArray();
         }
+        else if (pVerdict.route == TitlingAxes.RouteShort)
+        {
+            // R8：短祚按身死之状分流——殁于非命称愍，善终称悼。两年之内判不了「无为」。
+            order = m.violentDeath
+                ? new[] { "愍", "悼", "哀", "怀", "平" }
+                : new[] { "悼", "愍", "哀", "怀", "平" };
+        }
         else if (pVerdict.family == FamilyDisorder)
         {
             order = m.realm >= -0.2f && m.people >= -0.3f
@@ -1080,6 +1239,38 @@ internal static class ReignScore
         if (pVerdict == null || pVerdict.grade != Upper || pVerdict.merit < DoubleThreshold) return false;
         ReignMetrics m = pVerdict.metrics;
         return m.years >= DoubleMinYears && m.unrest < 0.3f && m.calamity < 0.3f;
+    }
+
+    /// <summary>
+    /// R2 例外：美恶合谥。只在 Pairs 里找本来就有的组合（武灵、昭襄这类），按贴合度取最好的，
+    /// 并且要求「乱而不损」——内乱过了 0.5 就不算「不损」，那是荒、灵的地界，不给合谥。
+    /// </summary>
+    private static string PickMixedPair(ReignVerdict pVerdict, float[] pVector, HashSet<string> pUsed,
+                                        out string pPhrase, out string pSource)
+    {
+        pPhrase = string.Empty;
+        pSource = string.Empty;
+        if (pVerdict.metrics.unrest >= 0.5f || pVerdict.metrics.calamity >= 0.5f) return null;
+
+        int best = -1;
+        float bestFit = float.NegativeInfinity;
+        for (int i = 0; i < Pairs.Length; i++)
+        {
+            PosthumousPair pair = Pairs[i];
+            if (!IsBadForTemple(pair.Text)) continue;           // 只要「美 + 贬」的合谥
+            if (pUsed != null && pUsed.Contains(pair.Text)) continue;
+            if (!Gate(pair.Text, pVerdict.metrics)) continue;
+            float fit = Dot(pair.Weights, pVector);
+            if (fit > bestFit + 0.0005f)
+            {
+                bestFit = fit;
+                best = i;
+            }
+        }
+        if (best < 0) return null;
+        pPhrase = Pairs[best].Phrase;
+        pSource = Pairs[best].Source;
+        return Pairs[best].Text;
     }
 
     /// <summary>
@@ -1145,11 +1336,28 @@ internal static class ReignScore
         return null;
     }
 
-    /// <summary>灾异字（湣愍哀悼隐冲声绍殇怀）：只有真遭了灾、短折或得位不正才配得上。</summary>
+    /// <summary>
+    /// 灾异字（湣愍哀悼冲绍殇怀）：只有真遭了灾、短折或得位不正才配得上。
+    /// 隐、声不在此列：它们是弱主族（FamilyWeak），由 R4 的「无为且无成」统一放行，
+    /// 若还压着灾异门，四十年不营不战的老实君主就永远拿不到「隐」（P3 用例抓到的错选）。
+    /// </summary>
     private static readonly string[] CalamityWords =
     {
-        "湣", "愍", "哀", "悼", "隐", "冲", "声", "绍", "殇", "怀",
+        "湣", "愍", "哀", "悼", "冲", "绍", "殇", "怀",
     };
+
+    /// <summary>
+    /// 下谥里「不指具体罪状」的十三个字（R6 / R9 用）：虚、野、闻、干、亢说的是有名无实、事功不立，
+    /// 不是贪、虐、乱祭。有证据才能用的字（灵荒糠 + 恶字表的戾厉幽炀携缪…）一律不进这个池，
+    /// 否则等于无凭据给人安罪名。
+    /// </summary>
+    private static readonly string[] LowNoEvidence =
+    {
+        "惑", "荡", "僭", "墨", "苛", "专", "轻", "褊", "亢", "干", "虚", "野", "闻",
+    };
+
+    /// <summary>R7 的并列带宽：点积差在这以内算「一样合适」，改按全图用得最少取字。</summary>
+    internal const float NearTie = 0.5f;
 
     private static bool Eligible(PosthumousWord pWord, ReignMetrics pMetrics)
     {
@@ -1167,6 +1375,8 @@ internal static class ReignScore
         for (int i = 0; i < Words.Length; i++)
         {
             if (Words[i].Grade != pVerdict.grade) continue;
+            // 低治绩的下谥只从「不指罪状」的那几个里取：说事功不立，不说他贪、他虐（R6）。
+            if (pVerdict.grade == Lower && !Contains(LowNoEvidence, Words[i].Word)) continue;
             // 常规美谥/平谥不混入殇伤、灵荒、糠、恶谥；这些只走各自的证据门。
             if (pVerdict.family >= FamilyMartial && pVerdict.family <= FamilySteady
                 && Words[i].Family >= FamilyMourning) continue;
@@ -1205,6 +1415,55 @@ internal static class ReignScore
         SortByFit(deferred, pVector);
         for (int i = 0; i < deferred.Count; i++) indexes.Add(deferred[i]);
         return indexes.ToArray();
+    }
+
+    /// <summary>
+    /// R7：先按贴合度找最好的未用字；点积差不超过 <see cref="NearTie"/> 的算「一样合适」，
+    /// 取全图用得最少的那个——否则长朝九个「隐」、全世界两百多个「荒」，字号集中到没有辨识度。
+    /// 没有全图计数时退回字库次序（平手按表序，读档重算结果一致）。
+    /// </summary>
+    private static int PickSingle(int[] pRanked, HashSet<string> pUsed, Dictionary<string, int> pGlobal, float[] pVector)
+    {
+        int best = -1;
+        float bestFit = 0f;
+        for (int r = 0; r < pRanked.Length; r++)
+        {
+            if (pUsed != null && pUsed.Contains(Words[pRanked[r]].Word)) continue;
+            float fit = Dot(Words[pRanked[r]].Weights, pVector);
+            if (best < 0)
+            {
+                best = pRanked[r];
+                bestFit = fit;
+                continue;
+            }
+            // 已按贴合度降序，出了并列带就不必再看
+            if (fit < bestFit - NearTie) break;
+            if (Count(pGlobal, Words[pRanked[r]].Word) < Count(pGlobal, Words[best].Word)) best = pRanked[r];
+        }
+        return best;
+    }
+
+    /// <summary>恶字整批用过之后退的字：下谥里不指罪状的那几个，宁可「名实不符」，也不给反过来的美字。</summary>
+    private static string PickQuietLower(HashSet<string> pUsed, Dictionary<string, int> pGlobal, out string pPhrase)
+    {
+        pPhrase = string.Empty;
+        int best = -1;
+        for (int i = 0; i < Words.Length; i++)
+        {
+            if (!Contains(LowNoEvidence, Words[i].Word)) continue;
+            if (pUsed != null && pUsed.Contains(Words[i].Word)) continue;
+            if (best < 0 || Count(pGlobal, Words[i].Word) < Count(pGlobal, Words[best].Word)) best = i;
+        }
+        if (best < 0) return string.Empty;
+        pPhrase = Words[best].Phrase;
+        return Words[best].Word;
+    }
+
+    private static int Count(Dictionary<string, int> pUsage, string pWord)
+    {
+        if (pUsage == null || string.IsNullOrEmpty(pWord)) return 0;
+        int n;
+        return pUsage.TryGetValue(pWord, out n) ? n : 0;
     }
 
     /// <summary>插入排序：字库几十条，稳定、够快，也不用引入 System.Linq。</summary>

@@ -27,6 +27,11 @@ namespace Chinese_Name.lineage
     /// <summary>宪法11.18：事件快照的确定性规划；复杂度 O(K(V+E))，K至多4。</summary>
     public static class RebellionPlanner
     {
+        /// <summary>
+        /// 宪法 11.18：首都与忠诚非负的城留旧国，负忠诚的非首都城才参与规划。
+        /// 王位空悬到期（5.5.3）也走这一条判据——空悬只免除「血亲为空才可裂」这个前置，
+        /// 不是免除忠诚。
+        /// </summary>
         public static RebellionPlan Build(IReadOnlyList<RebellionCity> cities)
         {
             var plan = new RebellionPlan();
@@ -35,7 +40,8 @@ namespace Chinese_Name.lineage
             if (cities == null) return plan;
             foreach (var city in cities)
             {
-                if (city.Capital || city.Loyalty >= 0) continue;
+                if (city.Capital) continue;
+                if (city.Loyalty >= 0) continue;
                 eligible.Add(city.Id, city);
                 if (city.CanFound && city.LeaderId > 0) seeds.Add(city);
             }

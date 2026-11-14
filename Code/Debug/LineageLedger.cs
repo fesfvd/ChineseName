@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using Chinese_Name.constants;
+using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using Newtonsoft.Json;
@@ -310,6 +312,88 @@ internal sealed class CountryRecord
 }
 
 /// <summary>
+/// 氏族档案（v15 / D151）：一个存档内一个 clanId 一条，氏族消亡后仍保留。
+/// 只记源头钩子确认过的事实；旧档首次观测只写 firstSeenYear，不伪称立族年。
+/// 「人」本身的谱系仍在 KinNode；这里只记氏族这一层的生卒与规模。
+/// </summary>
+internal sealed class ClanRecord
+{
+    public long clanId = -1L;
+
+    /// <summary>有序族名沿革：立族名 + 改名（含分宗后的支名）累积，只增不猜。</summary>
+    public List<string> nameHistory = new List<string>();
+
+    public string surname = string.Empty;     // 族姓（立族时定，终身不变）
+    public long founderId = -1L;              // 始祖 actor id；不可考 -1
+    public string founderName = string.Empty;
+
+    public int firstSeenYear = -1;            // 始见年（旧档=首次观测年，非立族年）
+    public int foundedYear = -1;              // 立族年；-1 = 不可考
+    public bool foundedKnown;
+
+    public int endedYear = -1;                // 终年；存续中 -1
+    public bool ended;
+    public string endKind = string.Empty;     // Enforced / Extinct / Disbanded（见 ClanEndKind）
+
+    public int peakSize;                      // 观测到的最大在册人数
+    public int lastSize = -1;                 // 最近一次观测人数；-1 = 未观测
+
+    public long parentClanId = -1L;           // 分家来源（仅别子/分宗立的族）
+
+    /// <summary>当前族名（沿革末项）。</summary>
+    public string Name()
+    {
+        if (nameHistory == null || nameHistory.Count == 0) return string.Empty;
+        return nameHistory[nameHistory.Count - 1];
+    }
+
+    /// <summary>首个族名（立族名）；无沿革时为空。</summary>
+    public string FirstName()
+    {
+        if (nameHistory == null || nameHistory.Count == 0) return string.Empty;
+        return nameHistory[0];
+    }
+
+    /// <summary>记一次族名；与末项相同则忽略，避免每次巡检都往沿革里塞重复项。</summary>
+    public void NoteName(string pName)
+    {
+        if (string.IsNullOrEmpty(pName)) return;
+        if (nameHistory == null) nameHistory = new List<string>();
+        if (nameHistory.Count > 0 && nameHistory[nameHistory.Count - 1] == pName) return;
+        nameHistory.Add(pName);
+    }
+}
+
+/// <summary>氏族终结类别（落盘字符串，勿改语义：旧档是契约）。</summary>
+internal static class ClanEndKind
+{
+    public const string Enforced = "Enforced";   // 被并族/被裁撤（非自然灭绝）
+    public const string Extinct = "Extinct";     // 无在世成员
+    public const string Disbanded = "Disbanded"; // 原版移除，原因不可考
+}
+
+/// <summary>氏族关系的类别（落盘字符串，勿改语义：旧档是契约）。</summary>
+internal static class ClanTieKind
+{
+    public const string Marriage = "Marriage"; // 联姻（落表）
+    public const string Branch = "Branch";     // 分家（由 ClanRecord.parentClanId 派生，不落表）
+}
+
+/// <summary>
+/// 一族与另一族之间的一条关系（v15 / D151）。只按「事」记一条，不在两族各写一份；
+/// 读方按 from/to 双向查询。婚姻由结伴事件写入，分家由氏族档案的 parentClanId 派生，不重复落盘。
+/// </summary>
+internal sealed class ClanTie
+{
+    public string kind = string.Empty;  // Marriage（分家不落此表）
+    public long fromClanId = -1L;
+    public long toClanId = -1L;
+    public long personAId = -1L;        // 当事人（婚姻：女方/男方各一）
+    public long personBId = -1L;
+    public int year = -1;
+}
+
+/// <summary>
 /// 一朝（v12 / D111）。这是「朝」的唯一落盘事实：
 ///
 ///   国号 <see cref="realm"/>     —— 1–2 字，取族姓或都城名，一朝一号，同朝换人不换号。
@@ -516,6 +600,10 @@ internal sealed class LedgerFileDto
     public List<CountryRecord> countries = new List<CountryRecord>();
     public List<CountryEvent> countryEvents = new List<CountryEvent>();
     public List<WarRecord> wars = new List<WarRecord>();
+    // v15：氏族档案与族际关系（D151）。旧档缺这两个集合时按空表读入，
+    // 首次观测只写始见年，不反推立族年/始祖。
+    public List<ClanRecord> clans = new List<ClanRecord>();
+    public List<ClanTie> clanTies = new List<ClanTie>();
 }
 
 /// <summary>
@@ -537,6 +625,12 @@ internal static class LineageLedger
 {
     public const string FILE_NAME = "cn_lineage_ledger.json";
 
+    /// <summary>
+    /// 上一代正式档的备份后缀。每次成功写盘前把旧正档复制成这份副本，
+    /// 写盘中途失败时据它还原；同槽同时只保留一代。
+    /// </summary>
+    public const string BACKUP_SUFFIX = ".bak";
+
     /// <summary>诊断快照的落点：persistentDataPath 下独立目录，与任何存档目录彻底分开。</summary>
     private const string DIAGNOSTIC_ROOT_NAME = "ChineseName";
     private const string DIAGNOSTIC_FOLDER_NAME = "diag-ledger";
@@ -544,27 +638,46 @@ internal static class LineageLedger
     /// <summary>诊断快照文件名。Load 不读它，只读存档目录的 <see cref="FILE_NAME"/>。</summary>
     internal const string DIAGNOSTIC_FILE_NAME = "cn_lineage_ledger.diag.json";
 
+    /// <summary>心跳文件名：几十字节的计数快照，与完整诊断快照同目录。</summary>
+    internal const string DIAGNOSTIC_STATUS_NAME = "cn_lineage_ledger.status.json";
+
     /// <summary>
     /// 落盘格式版本。v12 是结构替换（countries[].dynasties 取代 pastPolities 与七个顶层字段），
     /// 不向下兼容：旧版模组读 v12 会丢朝表。旧档由 v12 的 legacy 承接字段读入后迁移。
     /// v14：ReignEvent.tag + ReignRecord 个人层（kills/loot/level/traitMask）。旧档不迁移，载入重算。
     /// v14 同版内：LedgerEvent 新增 wars（旧档按 0 读）；roll 退役为旧档只读字段，新事件固定 -1f。
     /// 两者都向后兼容，不升版本号。
+    /// v15：新增氏族档案 clans 与族际关系 clanTies（D151）。旧档缺这两个集合时按空表读入，
+    ///      不对旧族补猜立族年/始祖，首次观测只写始见年。
     /// </summary>
-    public const int FILE_VERSION = 14;
+    public const int FILE_VERSION = 15;
 
-    /// <summary>每个王国最多保留多少条继位记录，防止长局把存档目录撑爆。</summary>
-    private const int MAX_RECORDS = 400;
+    /// <summary>
+    /// 每个王国最多保留多少条继位记录。2026-11-13 由 400 提到 800（D161）：玩家明确要求
+    /// 「上限拉高，性能靠机制兜住」；800 任按每任 5 年算可覆盖 4000 年同国不换朝。
+    /// </summary>
+    private const int MAX_RECORDS = 800;
 
     /// <summary>
     /// 每个王国的法统事件（即位、改朝、绝嗣、裂国等）保留上限。
-    /// 2026-11-11 由 400 提到 2000（D143）：实测本机最长档每国也只有 32 条、单条约 180 字符，
-    /// 放宽后最坏约 360 KB/国，换国史法统流水与即位名单在长局中不被过早裁剪。
+    /// 2026-11-11 由 400 提到 2000（D143）；2026-11-13 由 2000 提到 4000（D161，理由同上）。
+    /// 单条约 180 字符，4000 条最坏约 720 KB/国。
     /// </summary>
-    internal const int MAX_LEDGER_EVENTS = 2000;
+    internal const int MAX_LEDGER_EVENTS = 4000;
 
-    /// <summary>宗族事件（不挂王国、世界共用）的保留上限。</summary>
-    private const int MAX_CLAN_EVENTS = 800;
+    /// <summary>
+    /// 宗族事件（不挂王国、世界共用）的保留上限。2026-11-13 由 800 提到 4000（D161）：
+    /// 空位诊断（ChiefVacant）与 ChiefAccession 共用这条流水，800 条在千年级长局里会被
+    /// 分家/即位挤满，早期宗子记录被裁掉。单条约 120 字符，4000 条约 480 KB。
+    /// 流水本身没有 UI 读取，写盘代价由自适应节流控制（见 NextDiagnosticInterval）。
+    /// </summary>
+    private const int MAX_CLAN_EVENTS = 4000;
+
+    /// <summary>
+    /// 族际关系（婚姻/联姻）的保留上限。一对情侣一年一条，长局里无上限会长到几千行。
+    /// 2026-11-13 由 2000 提到 6000（D161）：关系是「亲家」档案的唯一来源，不能太早丢。
+    /// 单条约 90 字符，6000 条约 540 KB。
+    /// </summary>
 
     /// <summary>加冕时向上拍几代祖先。5 代够判到「五服」（同高祖的族兄弟）。</summary>
     public const int CAPTURE_DEPTH = KinshipRules.DEFAULT_DEPTH;
@@ -572,6 +685,8 @@ internal static class LineageLedger
     private static KinGraph _graph = new KinGraph();
     private static Dictionary<long, LineageContext> _contexts = new Dictionary<long, LineageContext>();
     private static Dictionary<long, KingdomLedger> _kingdoms = new Dictionary<long, KingdomLedger>();
+    // 全图已定谥的末字计数：R7 跨朝去重按此取最稀用的字。定谥即失效，下次按需现扫（D172）。
+    private static Dictionary<string, int> _titleUsage;
     private static List<LedgerEvent> _clanEvents = new List<LedgerEvent>();
     // 国家档案独立于继位流水：不随 MAX_RECORDS / MAX_LEDGER_EVENTS 裁剪（D103/h）。
     private static Dictionary<long, CountryRecord> _countries = new Dictionary<long, CountryRecord>();
@@ -579,6 +694,12 @@ internal static class LineageLedger
     private static HashSet<CountryEventKey> _countryEventKeys = new HashSet<CountryEventKey>();
     // 逐战事实独立于继位流水：不随 MAX_RECORDS 裁剪（D107）。
     private static List<WarRecord> _wars = new List<WarRecord>();
+    // 氏族档案独立于宗族事件流水：不随 MAX_CLAN_EVENTS 裁剪（D151）。
+    private static Dictionary<long, ClanRecord> _clans = new Dictionary<long, ClanRecord>();
+    private const int MAX_CLAN_TIES = 2000;
+    private static List<ClanTie> _clanTies = new List<ClanTie>();
+    // 同一条婚姻/分家只落一条：按（种类, 两族, 两人, 年）去重。
+    private static HashSet<string> _clanTieKeys = new HashSet<string>();
     private static int _nextCountryEventId = 1;
     private static long _nextReignId = 1L;
     private static readonly Dictionary<long, List<HistoricalReign>> _actorReigns = new Dictionary<long, List<HistoricalReign>>();
@@ -593,6 +714,25 @@ internal static class LineageLedger
     private static bool _world_ready = true;
 
     /// <summary>
+    /// 读到比本版更高的 <see cref="FILE_VERSION"/> 时记下那个版本，进入只读态：
+    /// 不装载任何内容、不允许 Save 覆盖，保全原文件等新版模组读回。
+    /// 0 表示读到的是本版或更低版本（可正常读写）。
+    /// </summary>
+    private static int _foreign_version;
+
+    /// <summary>
+    /// 上一次 Load 是否把原文件当作坏档隔离。隔离后同样进入只读态，
+    /// 避免下一次存档把可人工抢救的文件覆盖掉。
+    /// </summary>
+    private static bool _load_quarantined;
+
+    /// <summary>读到更高版本时载入的版本号；供日志/导出只读展示。</summary>
+    public static int ForeignVersion { get { return _foreign_version; } }
+
+    /// <summary>当前是否处于只读态（读到更高版本，或上次读档隔离了坏档）。</summary>
+    public static bool ReadOnly { get { return _foreign_version > 0 || _load_quarantined; } }
+
+    /// <summary>
     /// 本 tick 正在提交的继承事务 id（P5）。SuccessionEffects 在 Commit 前后写入/清空；
     /// 其它路径（原版直接 setKing）保持 -1，表示没有事务来源。
     /// </summary>
@@ -605,14 +745,30 @@ internal static class LineageLedger
     public static string CurrentAccessionKind = string.Empty;
 
     /// <summary>
-    /// 编年落盘的最小间隔。WorldLog 的 city_new 一类播报几秒就有一条，而账本长局能到 7MB，
-    /// 每条都整本重写会卡帧；这里合并成「最多每 1.5 秒写一次」。窗口内的事件不会丢——
+    /// 编年落盘的最小间隔。WorldLog 的 city_new 一类播报几秒就有一条，而账本长局能到十几 MB，
+    /// 每条都整本重写会卡帧；这里合并成「最多每 1.5 秒写一次」起步。窗口内的事件不会丢——
     /// 仍在内存里，等到下一次 Flush（写诊断快照）或 Save（写正式档）一并落盘。
+    /// 实际间隔按上次写盘耗时自适应放大（<see cref="NextDiagnosticInterval"/>），
+    /// 账本越大写得越稀，写盘占比封顶在 5%（D161）。
     /// </summary>
     private const int CHRONICLE_FLUSH_INTERVAL_MS = 1500;
+
+    /// <summary>自适应窗口的上限：再大的账本也只保证 30 秒内落一次诊断快照。</summary>
+    private const int MAX_DIAGNOSTIC_INTERVAL_MS = 30000;
+
+    /// <summary>写盘耗时到间隔的倍数：20 倍即写盘最多占 5% 的墙钟时间。</summary>
+    private const int DIAGNOSTIC_COST_FACTOR = 20;
+
+    /// <summary>心跳文件的最小间隔：拖动/加速时每帧都可能触发播报，没必要每次都写。</summary>
+    private const int STATUS_HEARTBEAT_INTERVAL_MS = 500;
+
     private static int _lastChronicleFlush;
     private static bool _chroniclePending;
     private static bool _diagnostic_error_logged;
+    private static bool _status_error_logged;
+    private static int _diagnostic_cost_ms;
+    private static int _diagnostic_interval_ms = CHRONICLE_FLUSH_INTERVAL_MS;
+    private static int _lastStatusTick;
 
     public static KinGraph Graph { get { return _graph; } }
 
@@ -627,11 +783,15 @@ internal static class LineageLedger
         _graph = new KinGraph();
         _contexts = new Dictionary<long, LineageContext>();
         _kingdoms = new Dictionary<long, KingdomLedger>();
+        _titleUsage = null;
         _clanEvents = new List<LedgerEvent>();
         _countries = new Dictionary<long, CountryRecord>();
         _countryEvents = new List<CountryEvent>();
         _countryEventKeys = new HashSet<CountryEventKey>();
         _wars = new List<WarRecord>();
+        _clans = new Dictionary<long, ClanRecord>();
+        _clanTies = new List<ClanTie>();
+        _clanTieKeys = new HashSet<string>();
         _nextCountryEventId = 1;
         _nextReignId = 1L;
         _actorReigns.Clear();
@@ -642,6 +802,12 @@ internal static class LineageLedger
         _world_ready = true;
         _lastChronicleFlush = 0;
         _chroniclePending = false;
+        _diagnostic_cost_ms = 0;
+        _diagnostic_interval_ms = CHRONICLE_FLUSH_INTERVAL_MS;
+        _lastStatusTick = 0;
+        _foreign_version = 0;
+        _load_quarantined = false;
+        ClanChiefArchive.Reset();
     }
 
     public static void BeginWorldChange()
@@ -663,14 +829,76 @@ internal static class LineageLedger
         if (string.IsNullOrEmpty(folder)) return;
 
         _folder = folder;
+        // 宗子表是独立文件（D162）：主账本缺失/坏档时它仍然可读，反之亦然。
+        ClanChiefArchive.Load(folder);
         string path = Path.Combine(folder, FILE_NAME);
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path))
+        {
+            // 崩溃窗口的收口（章程不变量 1）：正档缺失但上一代备份还在，说明上次写盘
+            // 死在「删了正档、还没改名」之间。用备份还原正档再读，别把一代历史白留。
+            RestoreFromBackup(path);
+            if (!File.Exists(path))
+            {
+                // 备份在但还原失败（被占用/权限）：保持只读，别让空账本落进这个槽。
+                if (File.Exists(path + BACKUP_SUFFIX))
+                {
+                    _load_quarantined = true;
+                    ModClass.LogWarning("传承账本正档缺失且备份还原失败，已进入只读态。");
+                }
+                return;
+            }
+        }
 
+        // 1) 读文件失败不是坏档：可能是杀软/网络盘短时占用。保持只读，
+        //    不让下一次存档用空内存覆盖原文件；不隔离，原文件一个字节都不动。
+        string text;
         try
         {
-            LedgerFileDto data = JsonConvert.DeserializeObject<LedgerFileDto>(File.ReadAllText(path));
-            if (data == null) return;
+            text = File.ReadAllText(path);
+        }
+        catch (Exception e)
+        {
+            _load_quarantined = true;
+            ModClass.LogWarning("传承账本读取失败，已进入只读态（原文件未改动）：" + e.Message);
+            return;
+        }
 
+        // 2) 版本闸前移：未来版本的结构可能与本版 DTO 不兼容，必须在反序列化前拒绝，
+        //    否则一个类型变化就会先抛解析异常、把新版档当坏档隔离。
+        int version;
+        if (!TryReadVersion(text, out version))
+        {
+            QuarantineAndReadOnly(path, "传承账本缺少可识别的 version，按坏档处理");
+            return;
+        }
+        if (version > FILE_VERSION)
+        {
+            _foreign_version = version;
+            ModClass.LogWarning("传承账本版本高于当前模组（档 v" + version + " > 本版 v" +
+                FILE_VERSION + "），已拒绝装载并保持只读；请用更新版本的模组读回此档。");
+            return;
+        }
+
+        // 3) 反序列化：只有 JSON 结构错误才隔离，IO/迁移失败走只读分支。
+        LedgerFileDto data;
+        try
+        {
+            data = JsonConvert.DeserializeObject<LedgerFileDto>(text);
+        }
+        catch (Exception e)
+        {
+            QuarantineAndReadOnly(path, "传承账本解析失败：" + e.Message);
+            return;
+        }
+        if (data == null)
+        {
+            QuarantineAndReadOnly(path, "传承账本为空壳，按坏档处理");
+            return;
+        }
+
+        // 4) 装载与迁移失败保留原文件（它可能只是旧档/代码问题），但本轮必须只读。
+        try
+        {
             if (data.nodes != null)
             {
                 foreach (KeyValuePair<long, KinNodeDto> pair in data.nodes)
@@ -762,13 +990,127 @@ internal static class LineageLedger
                 }
             }
 
+            // v15 旧档没有氏族档案：保持空表，首次观测只记始见年（D151）。
+            if (data.clans != null)
+            {
+                foreach (ClanRecord record in data.clans)
+                {
+                    if (record == null || record.clanId < 0L) continue;
+                    if (record.nameHistory == null) record.nameHistory = new List<string>();
+                    _clans[record.clanId] = record;
+                }
+            }
+
+            if (data.clanTies != null)
+            {
+                foreach (ClanTie tie in data.clanTies)
+                {
+                    if (!ValidTie(tie)) continue;
+                    _clanTies.Add(tie);
+                    _clanTieKeys.Add(TieKey(tie));
+                }
+            }
+
             // v11 → v12：旧档把 pastPolities 与顶层字段折成朝表；顺手修 v11 的前朝错名。
             MigrateDynasties();
             MigrateReigns(data.version, data.nextReignId);
         }
         catch (Exception e)
         {
-            ModClass.LogWarning("传承账本读取失败：" + e.Message);
+            // 装载/迁移失败：原文件可能完好（旧档缺字段、迁移代码异常），不隔离；
+            // 但内存里的账本已经不完整，本轮必须只读，写回去就是静默丢数据。
+            _load_quarantined = true;
+            ModClass.LogWarning("传承账本装载/迁移失败，已进入只读态（原文件保留）：" + e.Message);
+        }
+    }
+
+    /// <summary>预读 version，避免把未来版本先反序列化一遍。只读 token，不建 DOM。</summary>
+    private static bool TryReadVersion(string pText, out int pVersion)
+    {
+        pVersion = 0;
+        if (string.IsNullOrEmpty(pText)) return false;
+
+        try
+        {
+            using (StringReader text = new StringReader(pText))
+            using (JsonTextReader reader = new JsonTextReader(text))
+            {
+                while (reader.Read())
+                {
+                    if (reader.TokenType != JsonToken.PropertyName) continue;
+                    if (!string.Equals((string)reader.Value, "version", StringComparison.Ordinal))
+                        continue;
+                    if (!reader.Read() || reader.TokenType != JsonToken.Integer) return false;
+
+                    pVersion = Convert.ToInt32(reader.Value);
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // 交给反序列化阶段报具体错误：这里只回答「有没有可识别的 version」。
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 解析失败才隔离原文件；隔离成功与否都必须只读。
+    /// 隔离失败（文件被占用/权限）时如果只记日志，下一次存档会用空账本覆盖原文件。
+    /// </summary>
+    private static void QuarantineAndReadOnly(string pPath, string pMessage)
+    {
+        bool quarantined = Quarantine(pPath);
+        _load_quarantined = true;
+
+        ModClass.LogWarning(pMessage + (quarantined
+            ? "；原文件已隔离为 .bad 副本，本次保持只读。"
+            : "；隔离失败，本次仍保持只读，原文件未改动。"));
+    }
+
+    /// <summary>
+    /// 正档缺失时用上一代备份还原。只在 Load 发现「正档不存在、备份存在」时调用，
+    /// 对应上次写盘死在删档与改名之间的崩溃窗口。失败只记日志，不阻止后续流程。
+    /// </summary>
+    private static void RestoreFromBackup(string pPath)
+    {
+        string backup = pPath + BACKUP_SUFFIX;
+        if (!File.Exists(backup)) return;
+
+        try
+        {
+            File.Copy(backup, pPath, true);
+            ModClass.LogWarning("传承账本正档缺失，已从上一代备份还原：" + FILE_NAME);
+        }
+        catch (Exception e)
+        {
+            ModClass.LogWarning("传承账本备份还原失败：" + e.Message);
+        }
+    }
+
+    /// <summary>
+    /// 把坏档改名成 <c>cn_lineage_ledger.json.bad.&lt;yyyyMMdd-HHmmss&gt;</c>。
+    /// 同名档已存在时加序号，绝不覆盖既有的 .bad 副本。成功返回 true。
+    /// </summary>
+    private static bool Quarantine(string pPath)
+    {
+        try
+        {
+            if (!File.Exists(pPath)) return false;
+
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            string target = pPath + ".bad." + stamp;
+            for (int suffix = 2; File.Exists(target); suffix++)
+                target = pPath + ".bad." + stamp + "_" + suffix;
+
+            File.Move(pPath, target);
+            return true;
+        }
+        catch (Exception e)
+        {
+            ModClass.LogWarning("传承账本坏档隔离失败：" + e.Message);
+            return false;
         }
     }
 
@@ -776,14 +1118,29 @@ internal static class LineageLedger
     /// 写正式账本。这是 cn_lineage_ledger.json 的**唯一**写入口（由 after_save_world 经
     /// GenealogyArchive.Save 调）。只有写成功才把 <c>_folder</c> 更新成这个存档槽：
     /// _folder 表示「当前存档槽在哪」，写盘本身不负责改它。
+    /// 只读态（读到更高版本或上次读档隔离了坏档）下直接跳过，保全原文件。
+    /// 返回 true 只表示「这一代账本确实写进了这个槽」；只读、无目标目录、写盘异常都是 false，
+    /// 调用方据此报错——地图已经存下去了而账本没跟上，是玩家可见的数据缺失（审查 S3）。
     /// </summary>
-    public static void Save(string pFolder)
+    public static bool Save(string pFolder)
     {
+        if (ReadOnly)
+        {
+            ModClass.LogWarning(_foreign_version > 0
+                ? "传承账本处于只读态（档 v" + _foreign_version + " 高于本版），本次不写盘。"
+                : "传承账本处于只读态（上次读档已隔离坏档），本次不写盘。");
+            return false;
+        }
+
         string folder = NormalizeFolder(pFolder);
         if (string.IsNullOrEmpty(folder)) folder = _folder;
-        if (string.IsNullOrEmpty(folder)) return;
+        if (string.IsNullOrEmpty(folder)) return false;
 
-        if (WriteTo(folder)) _folder = folder;
+        if (!WriteTo(folder)) return false;
+        _folder = folder;
+        // 宗子表失败只记日志：账本已经写进槽位，不能因为副档把整次存档判失败。
+        ClanChiefArchive.Save(folder);
+        return true;
     }
 
     /// <summary>
@@ -795,6 +1152,7 @@ internal static class LineageLedger
         _chroniclePending = false;
         _lastChronicleFlush = Environment.TickCount;
         WriteDiagnostic();
+        WriteStatus();
     }
 
     /// <summary>
@@ -804,13 +1162,15 @@ internal static class LineageLedger
     internal static void FlushChronicle()
     {
         int now = Environment.TickCount;
-        if (unchecked(now - _lastChronicleFlush) >= CHRONICLE_FLUSH_INTERVAL_MS)
+        if (unchecked(now - _lastChronicleFlush) >= _diagnostic_interval_ms)
         {
             Flush();
             return;
         }
         // 窗口内：只标脏。等到下一次 Flush（诊断快照）/ Save（正式档）或窗口过期后的下一条事件再写。
+        // 心跳照写：它只有几十字节，却是「主循环还在跑」的唯一低成本证据。
         _chroniclePending = true;
+        WriteStatus();
     }
 
     /// <summary>是否还有被合并、尚未落盘的编年（测试与诊断用）。</summary>
@@ -827,6 +1187,23 @@ internal static class LineageLedger
     internal static string SnapshotJson()
     {
         return JsonConvert.SerializeObject(BuildFileDto(), Formatting.None);
+    }
+
+    /// <summary>心跳文件路径：与诊断快照同目录，独立文件，Load 从不读它。</summary>
+    internal static string DiagnosticStatusPath
+    {
+        get
+        {
+            try
+            {
+                return Path.Combine(Application.persistentDataPath, DIAGNOSTIC_ROOT_NAME,
+                    DIAGNOSTIC_FOLDER_NAME, DIAGNOSTIC_STATUS_NAME);
+            }
+            catch
+            {
+                return null;
+            }
+        }
     }
 
     /// <summary>诊断快照文件路径：persistentDataPath 下的独立目录，与任何存档目录无关。</summary>
@@ -855,19 +1232,93 @@ internal static class LineageLedger
         string path = DiagnosticSnapshotPath;
         if (string.IsNullOrEmpty(path)) return;
 
+        long started = Stopwatch.GetTimestamp();
         try
         {
-            string folder = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder)) Directory.CreateDirectory(folder);
-            WriteJsonFile(path, BuildFileDto());
+            using (PerfProbe.Measure("Ledger.Diagnostic"))
+            {
+                string folder = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder)) Directory.CreateDirectory(folder);
+                // 诊断快照不留 .bak：它是可再生的观测产物，多复制一份十几 MB 只是白付 IO。
+                WriteJsonFile(path, BuildFileDto(), false, false);
+                // 宗子表有自己的自适应节流（D162），没变过的世界不产生 IO。
+                ClanChiefArchive.FlushDiagnostic();
+            }
+
             _diagnostic_error_logged = false;
         }
         catch (Exception e)
         {
-            // 诊断写失败多为路径/权限问题，每 1.5 秒一条会刷屏；只报首次，写成功后重新武装。
-            if (_diagnostic_error_logged) return;
-            _diagnostic_error_logged = true;
-            ModClass.LogWarning("传承账本诊断快照写入失败：" + e.Message);
+            // 诊断写失败多为路径/权限问题，每次写盘都报会刷屏；只报首次，写成功后重新武装。
+            if (!_diagnostic_error_logged)
+            {
+                _diagnostic_error_logged = true;
+                ModClass.LogWarning("传承账本诊断快照写入失败：" + e.Message);
+            }
+        }
+        finally
+        {
+            // 失败也计时：坏盘上反复重试同样是主线程开销，间隔要照样放大。
+            RecordDiagnosticCost(started);
+        }
+    }
+
+    /// <summary>
+    /// 诊断快照的写盘间隔：按上次写盘耗时自适应，写盘占用封顶 5%，窗口 1.5–30 秒。
+    /// 纯函数，用例锁住公式：账本只增不裁时，写盘时间不会随存档变大而线性吃掉帧率。
+    /// </summary>
+    internal static int NextDiagnosticInterval(int pCostMs)
+    {
+        if (pCostMs <= 0) return CHRONICLE_FLUSH_INTERVAL_MS;
+        long next = (long)pCostMs * DIAGNOSTIC_COST_FACTOR;
+        if (next <= CHRONICLE_FLUSH_INTERVAL_MS) return CHRONICLE_FLUSH_INTERVAL_MS;
+        if (next >= MAX_DIAGNOSTIC_INTERVAL_MS) return MAX_DIAGNOSTIC_INTERVAL_MS;
+        return (int)next;
+    }
+
+    private static void RecordDiagnosticCost(long pStartedTimestamp)
+    {
+        long elapsed = Stopwatch.GetTimestamp() - pStartedTimestamp;
+        _diagnostic_cost_ms = (int)(elapsed * 1000L / Stopwatch.Frequency);
+        _diagnostic_interval_ms = NextDiagnosticInterval(_diagnostic_cost_ms);
+    }
+
+    /// <summary>
+    /// 极轻的心跳：只写几十个字节的计数与节流状态，不碰完整快照。
+    /// 诊断快照在长局里按自适应间隔变稀（最多 30 秒一次），监控若只看快照 mtime
+    /// 会把「正常的稀写」误判成主线程停摆；心跳在每次播报时尝试写（自身限流 500ms）。
+    /// </summary>
+    private static void WriteStatus()
+    {
+        int now = Environment.TickCount;
+        if (_lastStatusTick != 0 && unchecked(now - _lastStatusTick) < STATUS_HEARTBEAT_INTERVAL_MS) return;
+        _lastStatusTick = now;
+
+        string path = DiagnosticStatusPath;
+        if (string.IsNullOrEmpty(path)) return;
+        try
+        {
+            string folder = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder)) Directory.CreateDirectory(folder);
+            StringBuilder sb = new StringBuilder(192);
+            sb.Append("{\"year\":").Append(Date.getCurrentYear());
+            sb.Append(",\"kingdoms\":").Append(_kingdoms.Count);
+            sb.Append(",\"clans\":").Append(_clans.Count);
+            sb.Append(",\"clanEvents\":").Append(_clanEvents.Count);
+            sb.Append(",\"clanTies\":").Append(_clanTies.Count);
+            sb.Append(",\"contexts\":").Append(_contexts.Count);
+            sb.Append(",\"nodes\":").Append(_graph.Count);
+            sb.Append(",\"diagCostMs\":").Append(_diagnostic_cost_ms);
+            sb.Append(",\"diagIntervalMs\":").Append(_diagnostic_interval_ms);
+            sb.Append('}');
+            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+            _status_error_logged = false;
+        }
+        catch (Exception e)
+        {
+            if (_status_error_logged) return;
+            _status_error_logged = true;
+            ModClass.LogWarning("传承账本心跳写入失败：" + e.Message);
         }
     }
 
@@ -920,6 +1371,8 @@ internal static class LineageLedger
         data.countries.AddRange(_countries.Values);
         data.countryEvents.AddRange(_countryEvents);
         data.wars.AddRange(_wars);
+        data.clans.AddRange(_clans.Values);
+        data.clanTies.AddRange(_clanTies);
 
         return data;
     }
@@ -929,8 +1382,12 @@ internal static class LineageLedger
     {
         try
         {
-            if (!Directory.Exists(pFolder)) Directory.CreateDirectory(pFolder);
-            WriteJsonFile(Path.Combine(pFolder, FILE_NAME), BuildFileDto());
+            using (PerfProbe.Measure("Ledger.Save"))
+            {
+                if (!Directory.Exists(pFolder)) Directory.CreateDirectory(pFolder);
+                WriteJsonFile(Path.Combine(pFolder, FILE_NAME), BuildFileDto(), true, true);
+            }
+
             return true;
         }
         catch (Exception e)
@@ -941,19 +1398,21 @@ internal static class LineageLedger
     }
 
     /// <summary>
-    /// 原子写一个 JSON 文件：先写 .tmp，再删旧档、改名到正名。同卷改名本身是原子的。不用
-    /// File.Replace —— ReplaceFileW 在只读父目录/受限环境会抛 UnauthorizedAccessException；
+    /// 原子写一个 JSON 文件（章程不变量 1：要么完整，要么保持上一代）：
+    ///   1. 先把整份 JSON 写进 <c>.tmp</c>，写完 fsync，确保内容真的落盘；
+    ///   2. 正档存在时先整份复制成 <c>.bak</c>（只留一代，覆盖上一份 .bak）；
+    ///      正式档的备份也要 fsync，否则「删了正档、还没改名」的断电窗口里，
+    ///      备份可能只是 OS 缓存里的半截；诊断快照不需要这份保证，走普通复制。
+    ///   3. 再删正档、改名到正名；任一步失败就用 <c>.bak</c> 还原正档，并把失败抛给调用方。
+    ///
+    /// 不用 File.Replace —— ReplaceFileW 在只读父目录/受限环境会抛 UnauthorizedAccessException；
     /// 也不用 File.Move(src, dst, overwrite) —— NML 运行时按游戏程序集的 .NET Standard 面编译，
-    /// 没有这个重载（CS1501）。旧档先删、崩溃窗口里是「无档」而非「半截档」。
+    /// 没有这个重载（CS1501）。备份是这里新增的一代保险：崩溃窗口里最坏是「上一代」而非「无档」。
     /// </summary>
-    private static void WriteJsonFile(string pPath, LedgerFileDto pData)
+    private static void WriteJsonFile(string pPath, LedgerFileDto pData, bool pDurableBackup, bool pKeepBackup)
     {
-        string temp = pPath + ".tmp";
-        // 账本长局可到数 MB，缩进只是给人看的；机器读档不需要，改成紧凑格式能省一大截。
-        File.WriteAllText(temp, JsonConvert.SerializeObject(pData, Formatting.None));
-
-        if (File.Exists(pPath)) File.Delete(pPath);
-        File.Move(temp, pPath);
+        // 原子写规则只在 DurableJsonFile（D162）：账本与宗子表是两份文件，断电语义只能有一套。
+        DurableJsonFile.Write(pPath, pData, pDurableBackup, pKeepBackup, BACKUP_SUFFIX);
     }
 
     private static string NormalizeFolder(string pFolder)
@@ -1451,6 +1910,32 @@ internal static class LineageLedger
         return count;
     }
 
+    /// <summary>
+    /// 全图已定谥的末字计数（跨朝去重 R7 用）。双谥（「武灵」）按末字算——末字才是定性字；
+    /// 同朝不重号另由 ReignTitling.UsedPosthumous 保证。只在定谥时现扫一次并缓存，
+    /// 定谥写完后失效；不写存档，读档后自建。
+    /// </summary>
+    internal static Dictionary<string, int> TitleUsage()
+    {
+        if (_titleUsage != null) return _titleUsage;
+        Dictionary<string, int> usage = new Dictionary<string, int>();
+        foreach (KingdomLedger ledger in _kingdoms.Values)
+        {
+            if (ledger == null || ledger.records == null) continue;
+            for (int i = 0; i < ledger.records.Count; i++)
+            {
+                ReignRecord item = ledger.records[i];
+                if (item == null || string.IsNullOrEmpty(item.posthumous)) continue;
+                string last = item.posthumous.Substring(item.posthumous.Length - 1);
+                int n;
+                usage.TryGetValue(last, out n);
+                usage[last] = n + 1;
+            }
+        }
+        _titleUsage = usage;
+        return usage;
+    }
+
     private static void FreezeDeathRecord(long kingdomId, Kingdom kingdom, ReignRecord record, Actor actor, DeathFact fact, bool strict)
     {
         if (record.deathActorId >= 0L) return;
@@ -1475,8 +1960,9 @@ internal static class LineageLedger
             if (string.IsNullOrEmpty(record.posthumous))
             {
                 record.posthumous = ReignTitling.Posthumous(record, record.reignEndYear > 0 ? record.reignEndYear : year,
-                    ReignTitling.UsedPosthumous(ledger, record), out reason);
+                    ReignTitling.UsedPosthumous(ledger, record), TitleUsage(), out reason);
                 record.posthumousReason = reason;
+                _titleUsage = null;
             }
             // 死亡定谥后重算庙号：恶谥/殇伤/草头王/亡国会在这里被清空；
             // 先把本任的暂定庙号移出 used 表，避免它挡住自己的正式位子。
@@ -1578,7 +2064,20 @@ internal static class LineageLedger
 
     public static LedgerEvent RecordPending(Kingdom pKingdom, long pPreviousId, string pReason)
     {
-        return RecordLedgerEvent(pKingdom, "SuccessionPending", pPreviousId, -1L, pReason);
+        // 原因码是内核的诊断码（SuccessionKernel），落进史书 note 前翻成中文。
+        return RecordLedgerEvent(pKingdom, "SuccessionPending", pPreviousId, -1L,
+            PendingNote(pReason));
+    }
+
+    /// <summary>空位原因码 → 史书 note。未知码原样保留，方便核对。</summary>
+    private static string PendingNote(string pReason)
+    {
+        switch (pReason)
+        {
+            case "LORDS_NOT_ELIGIBLE": return "诸城主皆不合格";
+            case "NO_QUALIFIED_MALE": return "无合格继承人";
+            default: return pReason ?? string.Empty;
+        }
     }
 
     /// <summary>宗族事件（继承、无宗子、分宗）。不挂某个王国，存顶层 clanEvents。</summary>
@@ -1604,6 +2103,256 @@ internal static class LineageLedger
         }
 
         return item;
+    }
+
+    // ------------------------------------------------------------ 氏族档案（v15 / D151）
+
+    /// <summary>全部氏族档案的只读快照（含已消亡）。UI/导出用；写入走 EnsureClan/ObserveClans/CloseClan。</summary>
+    public static IReadOnlyList<ClanRecord> Clans()
+    {
+        return new List<ClanRecord>(_clans.Values);
+    }
+
+    public static bool TryGetClan(long pClanId, out ClanRecord pRecord)
+    {
+        pRecord = null;
+        if (pClanId < 0L) return false;
+        return _clans.TryGetValue(pClanId, out pRecord);
+    }
+
+    /// <summary>按 id 取档案；不存在返回 null。UI 与报告用。</summary>
+    public static ClanRecord FindClan(long pClanId)
+    {
+        ClanRecord record;
+        return pClanId >= 0L && _clans.TryGetValue(pClanId, out record) ? record : null;
+    }
+
+    /// <summary>
+    /// 建一条氏族档案（立族时调用）。已有档案时只补缺：不覆盖始祖、不把已终族的终年改回存续。
+    /// 立族年只认真正的建族钩子；<paramref name="pFoundedKnown"/> 为 false 时只写始见年。
+    /// </summary>
+    public static ClanRecord EnsureClan(Clan pClan, long pFounderId, string pFounderName,
+        bool pFoundedKnown)
+    {
+        if (pClan == null || pClan.getID() < 0L) return null;
+        // 只读态（档版本高于本版 / 上次读档隔离了坏档）不写内存：Save 反正会整份跳过，
+        // 改了只是白做，还会让界面显示一份永远不会落盘的档案（审查 N5）。
+        if (ReadOnly) return null;
+        int year = Date.getCurrentYear();
+        ClanRecord record;
+        if (!_clans.TryGetValue(pClan.getID(), out record))
+        {
+            record = new ClanRecord();
+            record.clanId = pClan.getID();
+            record.firstSeenYear = year;
+            _clans[record.clanId] = record;
+        }
+
+        record.NoteName(pClan.name);
+        if (record.firstSeenYear < 0) record.firstSeenYear = year;
+
+        if (record.founderId < 0L && pFounderId >= 0L)
+        {
+            record.founderId = pFounderId;
+            record.founderName = pFounderName ?? string.Empty;
+        }
+
+        if (!record.ended && !record.foundedKnown && pFoundedKnown)
+        {
+            record.foundedKnown = true;
+            record.foundedYear = year;
+        }
+
+        return record;
+    }
+
+    /// <summary>分家的族际关系（子族一侧记父族；父族查询时反向匹配）。</summary>
+    public static void RecordClanParent(long pClanId, long pParentClanId)
+    {
+        if (pClanId < 0L || pParentClanId < 0L || pClanId == pParentClanId) return;
+        ClanRecord record;
+        if (!_clans.TryGetValue(pClanId, out record)) return;
+        if (record.parentClanId < 0L) record.parentClanId = pParentClanId;
+    }
+
+    /// <summary>婚姻形成的一族对一族的亲家关系；同一对人同年只记一条。</summary>
+    public static void RecordClanMarriage(long pFromClanId, long pToClanId,
+        long pPersonAId, long pPersonBId)
+    {
+        if (pFromClanId < 0L || pToClanId < 0L || pFromClanId == pToClanId) return;
+        if (ReadOnly) return;
+
+        // 归一化方向：结伴事件在双方各触发一次（A→B 与 B→A），
+        // 不归一就会记成两条反向的关系，目录里同一桩婚事出现两遍。
+        long from_clan = pFromClanId;
+        long to_clan = pToClanId;
+        long person_a = pPersonAId;
+        long person_b = pPersonBId;
+        if (from_clan > to_clan)
+        {
+            long swap = from_clan;
+            from_clan = to_clan;
+            to_clan = swap;
+            swap = person_a;
+            person_a = person_b;
+            person_b = swap;
+        }
+
+        ClanTie tie = new ClanTie();
+        tie.kind = ClanTieKind.Marriage;
+        tie.fromClanId = from_clan;
+        tie.toClanId = to_clan;
+        tie.personAId = person_a;
+        tie.personBId = person_b;
+        tie.year = Date.getCurrentYear();
+        if (!_clanTieKeys.Add(TieKey(tie))) return;
+        _clanTies.Add(tie);
+        TrimClanTies();
+    }
+
+    /// <summary>关系表超上限时丢最旧的若干条，并按保留项重建去重键集。</summary>
+    private static void TrimClanTies()
+    {
+        if (_clanTies.Count <= MAX_CLAN_TIES) return;
+        _clanTies.RemoveRange(0, _clanTies.Count - MAX_CLAN_TIES);
+        _clanTieKeys.Clear();
+        for (int i = 0; i < _clanTies.Count; i++)
+        {
+            if (_clanTies[i] != null) _clanTieKeys.Add(TieKey(_clanTies[i]));
+        }
+    }
+
+    /// <summary>
+    /// 某族参与的全部关系（婚姻双向 + 分家）。
+    /// 分家不落表，由 <see cref="ClanRecord.parentClanId"/> 派生：档案本身永不裁剪，
+    /// 而事件流水裁到 <see cref="MAX_CLAN_EVENTS"/> 之后早期分家会被一起丢掉（审查 S2）。
+    /// </summary>
+    public static IReadOnlyList<ClanTie> ClanTies(long pClanId)
+    {
+        List<ClanTie> result = new List<ClanTie>();
+        if (pClanId < 0L) return result;
+        for (int i = 0; i < _clanTies.Count; i++)
+        {
+            ClanTie tie = _clanTies[i];
+            if (tie != null && (tie.fromClanId == pClanId || tie.toClanId == pClanId)) result.Add(tie);
+        }
+
+        foreach (KeyValuePair<long, ClanRecord> pair in _clans)
+        {
+            ClanRecord record = pair.Value;
+            if (record == null || record.parentClanId < 0L) continue;
+            if (record.parentClanId != pClanId && record.clanId != pClanId) continue;
+            ClanTie tie = new ClanTie();
+            tie.kind = ClanTieKind.Branch;
+            tie.fromClanId = record.parentClanId;
+            tie.toClanId = record.clanId;
+            tie.year = record.foundedYear > 0 ? record.foundedYear : record.firstSeenYear;
+            result.Add(tie);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 年度巡检：为现存的每一族补档案、记人数峰值，并记下族名沿革。
+    /// 只读世界状态，不做任何族籍/规则决定。
+    /// </summary>
+    public static int ObserveClans()
+    {
+        if (World.world == null || World.world.clans == null) return 0;
+        if (ReadOnly) return 0;
+        Dictionary<long, int> counts = CountLivingByClan();
+        int touched = 0;
+        List<Clan> living = World.world.clans.list;
+        if (living == null) return 0;
+        for (int i = 0; i < living.Count; i++)
+        {
+            Clan clan = living[i];
+            if (clan == null) continue;
+            ClanRecord record = EnsureClan(clan, GetClanFounderId(clan), GetClanFounderName(clan), false);
+            if (record == null || record.ended) continue;
+            record.NoteName(clan.name);
+            int size;
+            if (!counts.TryGetValue(clan.getID(), out size)) size = 0;
+            record.lastSize = size;
+            if (size > record.peakSize) record.peakSize = size;
+            touched++;
+        }
+
+        return touched;
+    }
+
+    /// <summary>
+    /// 氏族消失（唯一生产入口）：先补档案再冻结。建族与消亡之间可能没赶上年度巡检，
+    /// 所以这里用移除前的 Clan 本体补一条记录；立族年仍按「未确认」写，不猜。
+    /// </summary>
+    public static void CloseClan(Clan pClan, string pEndKind)
+    {
+        if (pClan == null || !WorldReady) return;
+        ClanRecord record = EnsureClan(pClan, GetClanFounderId(pClan), GetClanFounderName(pClan), false);
+        if (record == null) return;
+        record.NoteName(pClan.name);
+        FreezeClan(record, pEndKind);
+    }
+
+    /// <summary>按 id 冻结；档案不存在时什么也不做（旧档里没有记录的族不强造）。</summary>
+    public static void CloseClan(long pClanId, string pEndKind)
+    {
+        ClanRecord record;
+        if (pClanId < 0L || !_clans.TryGetValue(pClanId, out record) || record == null) return;
+        FreezeClan(record, pEndKind);
+    }
+
+    private static void FreezeClan(ClanRecord record, string pEndKind)
+    {
+        if (record == null || record.ended || ReadOnly) return;
+        record.ended = true;
+        record.endedYear = Date.getCurrentYear();
+        record.endKind = string.IsNullOrEmpty(pEndKind) ? ClanEndKind.Disbanded : pEndKind;
+        if (record.endedYear < record.firstSeenYear) record.endedYear = record.firstSeenYear;
+    }
+
+    private static Dictionary<long, int> CountLivingByClan()
+    {
+        Dictionary<long, int> counts = new Dictionary<long, int>();
+        if (World.world == null || World.world.units == null) return counts;
+        List<Actor> units = World.world.units.getSimpleList();
+        if (units == null) return counts;
+        for (int i = 0; i < units.Count; i++)
+        {
+            Actor actor = units[i];
+            if (actor == null || actor.data == null || !actor.isAlive() || !actor.hasClan()) continue;
+            long id = actor.clan.getID();
+            int value;
+            counts.TryGetValue(id, out value);
+            counts[id] = value + 1;
+        }
+
+        return counts;
+    }
+
+    private static long GetClanFounderId(Clan pClan)
+    {
+        return pClan == null || pClan.data == null ? -1L : pClan.data.founder_actor_id;
+    }
+
+    private static string GetClanFounderName(Clan pClan)
+    {
+        if (pClan == null || pClan.data == null) return string.Empty;
+        return pClan.data.founder_actor_name ?? string.Empty;
+    }
+
+    private static bool ValidTie(ClanTie pTie)
+    {
+        return pTie != null && !string.IsNullOrEmpty(pTie.kind)
+               && pTie.fromClanId >= 0L && pTie.toClanId >= 0L
+               && pTie.fromClanId != pTie.toClanId;
+    }
+
+    private static string TieKey(ClanTie pTie)
+    {
+        return pTie.kind + "|" + pTie.fromClanId + "|" + pTie.toClanId + "|" +
+               pTie.personAId + "|" + pTie.personBId + "|" + pTie.year;
     }
 
     // ------------------------------------------------------------ 国家档案（v9）
@@ -2234,6 +2983,7 @@ internal static class LineageLedger
                 record.posthumousFinalized = true;
             }
         }
+        _titleUsage = null;
     }
 
     private static void MigrateReigns(int version, long savedNextId)
@@ -2724,7 +3474,7 @@ internal static class LineageLedger
         if (regent_id > 0L)
         {
             RecordLedgerEvent(pKingdom, "RegencyRecorded", new_id, regent_id,
-                "幼主在位，辅政记录：" + (regent_kind ?? string.Empty));
+                "幼主在位，辅政记录：" + LineageReport.RegentText(regent_kind));
         }
 
         Trim(ledger);

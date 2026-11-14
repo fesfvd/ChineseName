@@ -37,7 +37,12 @@ internal static partial class Program
         evil.deathAge = 50;
         evil.traitMask = TraitMask.Evil;
         evil.personalKills = 10;
-        Equal("厉", ReignTitling.Posthumous(evil, 120, out _), "evil + ten kills reads 厉");
+        string mild = ReignTitling.Posthumous(evil, 120, out _);
+        Check("厉幽炀荒丑灵糠".IndexOf(mild, StringComparison.Ordinal) < 0,
+            "evil + ten kills alone is not a dark word: " + mild);
+
+        evil.events.Add(new ReignEvent(111, ReignEvent.DIPLOMACY, "某之盟散。"));
+        Equal("厉", ReignTitling.Posthumous(evil, 120, out _), "evil + a broken alliance reads 厉");
 
         ReignRecord lust = Known(cities: 10, endCities: 10, pop: 100, endPop: 70,
             won: 0, lost: 0, peace: 0, startYear: 100);
@@ -83,7 +88,7 @@ internal static partial class Program
             won: 0, lost: 0, peace: 0, startYear: 100);
         psychopath.reignEndYear = 120;
         psychopath.deathAge = 50;
-        psychopath.traitMask = TraitMask.Psychopath;
+        psychopath.traitMask = TraitMask.Evil | TraitMask.Psychopath;
         psychopath.personalKills = 20;
         Equal("戾", ReignTitling.Posthumous(psychopath, 120, out _), "psychopath + twenty kills reads 戾");
 

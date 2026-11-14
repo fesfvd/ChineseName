@@ -1,0 +1,27 @@
+{
+  "save": "C:\\Users\\lz\\AppData\\LocalLow\\mkarpenko\\WorldBox\\saves\\save19",
+  "stats": {
+    "kingdoms": 17,
+    "records": 92,
+    "transitions": 75,
+    "normal": 19,
+    "killed": 49,
+    "left": 7,
+    "unknown": 0,
+    "female_founders": 0,
+    "context_missing": 20,
+    "same_clan_unrelated": 0,
+    "line_checks": 1
+  },
+  "violations": [],
+  "line_checks": [
+    {
+      "kind": "同族但法线不通",
+      "kingdom": "匈奴国",
+      "year": 73,
+      "detail": "赵无痕 → 赵黎捷（侄，共同祖先 赵不鹏）；有共同祖先，但按 男系/父系 单线证明不通。若前任是女性/临时执政，需按其法统太祖复核，不能直接判违宪"
+    }
+  ],
+  "suspicions": [],
+  "unknowns": []
+}

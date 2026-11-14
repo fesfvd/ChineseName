@@ -8,68 +8,38 @@ namespace SuccessionSim
         {
             EgalitarianFatherWins();
             EgalitarianMotherWins();
-            FatherMatriarchalCulture();
-            MotherCultureIsTheFallback();
-            FatherCulturePresentAndPatriarchalBeatsMotherMatriarchal();
-            DefaultIsPatriarchy();
-            ChildCultureIsLastResort();
+            BothEgalitarian();
+            NeitherIsPatriarchy();
             EvidenceVersionIsStable();
         }
 
         private static void EgalitarianFatherWins()
         {
-            LineageLawSet laws = LineageCulturePolicy.Resolve(
-                true, true, true, true, false, false, true, false);
+            LineageLawSet laws = LineageCulturePolicy.Resolve(true, false);
             ExpectLaws("法理：父系精灵平权", laws,
                 GenderLaw.Equal, DescentLaw.Bilateral, ClanLineLaw.Ranked);
         }
 
         private static void EgalitarianMotherWins()
         {
-            LineageLawSet laws = LineageCulturePolicy.Resolve(
-                true, true, true, false, true, true, false, false);
+            LineageLawSet laws = LineageCulturePolicy.Resolve(false, true);
             ExpectLaws("法理：母系精灵仍平权", laws,
                 GenderLaw.Equal, DescentLaw.Bilateral, ClanLineLaw.Ranked);
         }
 
-        private static void FatherMatriarchalCulture()
+        private static void BothEgalitarian()
         {
-            LineageLawSet laws = LineageCulturePolicy.Resolve(
-                true, true, true, false, false, true, false, false);
-            ExpectLaws("法理：父文化母系", laws,
-                GenderLaw.FemaleOnly, DescentLaw.Matrilineal, ClanLineLaw.Matriarchal);
+            LineageLawSet laws = LineageCulturePolicy.Resolve(true, true);
+            ExpectLaws("法理：双方皆精灵仍平权", laws,
+                GenderLaw.Equal, DescentLaw.Bilateral, ClanLineLaw.Ranked);
         }
 
-        private static void MotherCultureIsTheFallback()
+        private static void NeitherIsPatriarchy()
         {
-            LineageLawSet laws = LineageCulturePolicy.Resolve(
-                false, true, true, false, false, false, true, false);
-            ExpectLaws("法理：父文化缺失看母文化", laws,
-                GenderLaw.FemaleOnly, DescentLaw.Matrilineal, ClanLineLaw.Matriarchal);
-        }
-
-        private static void FatherCulturePresentAndPatriarchalBeatsMotherMatriarchal()
-        {
-            LineageLawSet laws = LineageCulturePolicy.Resolve(
-                true, true, true, false, false, false, true, false);
-            ExpectLaws("法理：父文化存在时不因母文化翻盘", laws,
+            // v1.28：文化已退出判定，非平权种族只剩父系一种结果（宪法 2.4.1）。
+            LineageLawSet laws = LineageCulturePolicy.Resolve(false, false);
+            ExpectLaws("法理：非精灵一律父系", laws,
                 GenderLaw.MaleOnly, DescentLaw.Patrilineal, ClanLineLaw.Patrilineal);
-        }
-
-        private static void DefaultIsPatriarchy()
-        {
-            LineageLawSet laws = LineageCulturePolicy.Resolve(
-                false, false, false, false, false, false, false, false);
-            ExpectLaws("法理：无证据默认父系", laws,
-                GenderLaw.MaleOnly, DescentLaw.Patrilineal, ClanLineLaw.Patrilineal);
-        }
-
-        private static void ChildCultureIsLastResort()
-        {
-            LineageLawSet laws = LineageCulturePolicy.Resolve(
-                false, false, true, false, false, false, false, true);
-            ExpectLaws("法理：父母文化都缺失才看子文化", laws,
-                GenderLaw.FemaleOnly, DescentLaw.Matrilineal, ClanLineLaw.Matriarchal);
         }
 
         private static void EvidenceVersionIsStable()

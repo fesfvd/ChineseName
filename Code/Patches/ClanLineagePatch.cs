@@ -63,9 +63,12 @@ public class ClanLineagePatch : IPatch
             if (KinUtils.IsAvailable(father)) surname = KinUtils.GetSurname(father);
         }
 
-        // 始祖代数与宗支层级：新族默认是大宗（从别族分出来的会在 ClanFoundingPatch 里改成小宗）
+        // 始祖代数与宗支层级：新族默认是大宗；别子小宗的 parent_clan_id 由
+        // ClanFoundingPatch 的 postfix 写，若已写就保留 tier=2（两个 postfix 顺序不确定）。
         __result.data.set(DataS.founder_generation, pFounder.data.generation);
-        __result.data.set(DataS.clan_tier, 1);
+        long parent_clan_id = -1L;
+        __result.data.get(DataS.parent_clan_id, out parent_clan_id, -1L);
+        if (parent_clan_id < 0L) __result.data.set(DataS.clan_tier, 1);
 
         if (!string.IsNullOrEmpty(surname))
         {
@@ -172,6 +175,8 @@ public class ClanLineagePatch : IPatch
             total++;
             added++;
         }
+
+        if (added > 0) PatriarchalSystem.InvalidateClanMemberCount(pClan);
     }
 
     /// <summary>

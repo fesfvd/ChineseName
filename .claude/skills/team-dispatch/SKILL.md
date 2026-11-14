@@ -22,6 +22,7 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 - 建议默认：<最简可行方案，标明是建议>
 - 待决问题：<只在会改变行为/数据/权限/不可逆结果时列；否则写“无”>
 - 验收：<新鲜证据：命令/检查/实机项>
+- 难度：T?（判据：<跨层/根因未定/改契约…>）｜预算：<agent 数 / run-checks 次数 / 文档处数>
 - 风险：低 / 中 / 高；权限门：<commit/push/pack/deploy 是否需要明确授权>
 ```
 
@@ -31,6 +32,24 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 - 低风险且无待决问题：出完卡直接走最小路线。
 - 待决问题会改变行为/数据/权限：先问，再动。
 
+## 难度初判（意图卡之后、路由之前）
+
+先判档再选小队。档位是**上限**不是目标；写进意图卡那一行，别只在心里判。详细判据与防浪费条款见 `AGENTS.md` §十一「难度初判与资源档位」，本节只给调度用的映射。
+
+| 档 | 判据（命中多者取高） | 调度 | 验证预算 |
+|---|---|---|---|
+| T0 | 单文件单层、位置已知、不动契约与规则 | Lead 直做 / 单 skill | 定向 build/sim 一次；不跑全量 |
+| T1 | 1–3 文件同层、根因已定位 | 单 skill（不拉证明员） | 定向验证 + 全量 `run-checks` ≤1 次 |
+| T2 | 跨 2 层、同一事实源多处收口、根因未定 | 2 人（主判 + 证明）；守卫仅在有独立风险边界 | 全量 `run-checks` ≤2 次 |
+| T3 | 动内核/DTO/存档迁移/Harmony 时序、不可逆、发布门 | 3 人 + 交付门 | 按需多次；可建 IDC |
+
+升档四问：① 改数据契约/旧档？② 动继承/账本内核？③ 根因已定位？④ 错了不可逆或玩家可见错数据？任一命中至少 T2，命中后三问至少 T3。
+
+硬规则：
+
+1. 「团队」两个字不是升档理由；文件多不是升档理由；只有上表判据是。
+2. 不得为省 token 跳过档位要求的验证，也不得用高档位仪式替代判断。
+3. 执行中发现超出初判（旧档不兼容、跨层调用、根因推翻）：先回报证据再升档，不默默加人加轮次。
 ## 任务卡（持久记录）
 
 意图卡不是聊天里的临时块；每个「团队」可执行任务先在 `.workbuddy/tasks/` 建卡。可执行任务 = 会改代码/文档/配置，或会形成持久决定；纯问答/一次性查询不建卡。
@@ -60,6 +79,7 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 3. `project-verify` 是证明；`ingame-audit` / `release-pack` 是**交付门**，不计入小队，只在 UI/Harmony/发布时开。
 4. 不因为文件多就拉长链；文件数不决定风险，风险决定小队。
 5. 调度不替小队写代码；主 agent 实现时必须消费小队的影响契约，并满足退出条件。
+6. 先判难度档（见「难度初判」），再选小队；档位超支比省 token 更该报警，省 token 不得牺牲验证。
 
 ## 小队表
 
@@ -69,6 +89,7 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 | 质量小队 | `code-elegance-review` | — | `project-verify` | `ingame-audit`（动运行时） |
 | 文风小队 | `patriarchal-style` | `code-elegance-review`（改模板/代码时） | `project-verify` | `ingame-audit`（可见文案） |
 | 工程小队 | `rule-change` / `ledger-change` | `code-elegance-review`（跨层时） | `project-verify` | `ingame-audit`（运行时规则） |
+| 架构小队 | `system-architect` | `code-elegance-review`（跨层时） | `project-verify` | `ingame-audit`（运行时规则） |
 | 交接小队 | `session-handoff` | `concurrent-edit`（工作树脏时） | 接手简报/验证报告 | — |
 | 交付小队 | `project-verify` | — | 验证报告 | `ingame-audit` / `release-pack` |
 
@@ -78,6 +99,7 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 |---|---|---|---|---|
 | `ui` | 界面设计/改版 | 意图 → 路由 → 影响契约 → 设计与实现 → 证明 → 关闭 | `ui-design` + `code-elegance-review`（改代码）+ `project-verify` | `ingame-audit`（UI/Harmony） |
 | `style` | 文风/术语/本地化 | 意图 → 影响契约 → 文本统一 → 证明 → 关闭 | `patriarchal-style` + `project-verify` | `ingame-audit`（可见文案） |
+| `arch` | 换判断模型的系统设计 | 意图 → 设计（轴/数据/接缝/阶段）→ 影响契约 → 用户确认 → 交实现 → 证明 → 关闭 | `system-architect` + `code-elegance-review`（跨层）+ `project-verify` | `ingame-audit`（运行时规则） |
 | `rule` | 规则/宪法/继承 | 意图 → 宪法/决策 → 纯逻辑/内核 → 挂接 → 证明 → 关闭 | `rule-change` + `code-elegance-review`（跨层）+ `project-verify` | `ingame-audit`（运行时规则） |
 | `ledger` | 账本/DTO/存档 | 意图 → 用例 → 影响契约 → 实现 → 证明 → 关闭 | `ledger-change` + `code-elegance-review` + `project-verify` | — |
 | `review` | 审查/重构/性能 | 意图 → 审查 → findings →（改代码时）实现 → 证明 → 关闭 | `code-elegance-review` + `project-verify` | `ingame-audit`（动运行时） |
@@ -92,6 +114,7 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 - UI + 文风：`ui-design → patriarchal-style → project-verify`，交付门 `ingame-audit`。
 - 低风险精确改动（如改一个标签）：单 skill → `project-verify`，不拉整队。
 - 规则-only（只改宪法/决策，不动代码）：`rule-change` 单 skill + 用户确认；不为了凑队拉 `project-verify`。
+- 系统方案：`system-architect` 出设计与计划 → 用户确认轴与阈值 → 再进 `rule`/`ledger` 流程实现；设计未确认前不动代码。
 - 打包/发布：`project-verify → release-pack`；`release-pack` 是交付门，不在小队内。
 - 纯实机/日志/审计：`ingame-audit` 单 skill，不拉队。
 

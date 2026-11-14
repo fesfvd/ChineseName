@@ -28,11 +28,32 @@ namespace Chinese_Name.lineage
         public readonly int ClanSizeLarge;
         public readonly int ClanSizeDefault;
 
+        /// <summary>宗族巡检节拍（游戏年），见宪法 8.5.2。</summary>
+        public readonly int ClanSweepIntervalYears;
+
+        /// <summary>全量复算节拍（游戏年），见宪法 8.5.2。</summary>
+        public readonly int ClanFullRecalcIntervalYears;
+
         /// <summary>P3 继承内核总开关：true 走 SuccessionKernel + SuccessionEffects，false 走旧补丁路径。</summary>
         public readonly bool KernelTakeover;
 
         /// <summary>P4 宗祧内核总开关：true 走 SuccessionKernel.SelectChief，false 走旧宗祧路径。</summary>
         public readonly bool ChiefKernelTakeover;
+
+        /// <summary>血亲禁婚总开关（宪法 8.7.7）。</summary>
+        public readonly bool EnableKinshipMarriageBan;
+
+        /// <summary>旁系禁婚代数（宪法 8.7.2）。</summary>
+        public readonly int MarriageBanMaxDistance;
+
+        /// <summary>王位空悬年限（宪法 5.5）；0 或负数表示不设上限。</summary>
+        public readonly int KingVacancyMaxYears;
+
+        /// <summary>文化接管总开关（宪法 2.6.7）。</summary>
+        public readonly bool EnableCultureTakeover;
+
+        /// <summary>城主任命接管总开关（宪法 2.7.7）。</summary>
+        public readonly bool EnableMagistrateTakeover;
 
         public PatriarchalConfig(bool pAdultFirstWithinTier, bool pMaleOnlyFounding,
             bool pFindClanOnNewKingdom, bool pExtinctionFallback, bool pRoyalChiefIsKing,
@@ -40,8 +61,14 @@ namespace Chinese_Name.lineage
             int pMaxBranchSplitPerChief, int pEvidenceVersion, bool pNormalizeSurnameOnClanJoin,
             bool pDisableShatteredCrown, int pClanSizeSmall, int pClanSizeMedium,
             int pClanSizeLarge, int pClanSizeDefault, bool pKernelTakeover,
-            bool pChiefKernelTakeover)
+            bool pChiefKernelTakeover, int pClanSweepIntervalYears,
+            int pClanFullRecalcIntervalYears, bool pEnableKinshipMarriageBan,
+            int pMarriageBanMaxDistance, int pKingVacancyMaxYears,
+            bool pEnableCultureTakeover, bool pEnableMagistrateTakeover)
         {
+            ClanSweepIntervalYears = pClanSweepIntervalYears;
+            ClanFullRecalcIntervalYears = pClanFullRecalcIntervalYears;
+
             NormalizeSurnameOnClanJoin = pNormalizeSurnameOnClanJoin;
             DisableShatteredCrown = pDisableShatteredCrown;
             ClanSizeSmall = pClanSizeSmall;
@@ -60,6 +87,11 @@ namespace Chinese_Name.lineage
             EvidenceVersion = pEvidenceVersion;
             KernelTakeover = pKernelTakeover;
             ChiefKernelTakeover = pChiefKernelTakeover;
+            EnableKinshipMarriageBan = pEnableKinshipMarriageBan;
+            MarriageBanMaxDistance = pMarriageBanMaxDistance;
+            KingVacancyMaxYears = pKingVacancyMaxYears;
+            EnableCultureTakeover = pEnableCultureTakeover;
+            EnableMagistrateTakeover = pEnableMagistrateTakeover;
         }
 
         public static PatriarchalConfig FromRules()
@@ -82,7 +114,14 @@ namespace Chinese_Name.lineage
                 LineageRules.CLAN_SIZE_LARGE,
                 LineageRules.CLAN_SIZE_DEFAULT,
                 LineageRules.SUCCESSION_KERNEL_TAKEOVER,
-                LineageRules.CHIEF_KERNEL_TAKEOVER);
+                LineageRules.CHIEF_KERNEL_TAKEOVER,
+                LineageRules.CLAN_SWEEP_INTERVAL_YEARS,
+                LineageRules.CLAN_FULL_RECALC_INTERVAL_YEARS,
+                LineageRules.ENABLE_KINSHIP_MARRIAGE_BAN,
+                LineageRules.MARRIAGE_BAN_MAX_DISTANCE,
+                LineageRules.KING_VACANCY_MAX_YEARS,
+                LineageRules.ENABLE_CULTURE_TAKEOVER,
+                LineageRules.ENABLE_MAGISTRATE_TAKEOVER);
         }
 
         public static PatriarchalConfig Default

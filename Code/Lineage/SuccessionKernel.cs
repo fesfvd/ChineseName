@@ -46,6 +46,7 @@ namespace Chinese_Name.lineage
 
             KingdomCandidate best = null;
             int best_tier = 0;
+            int eligible_heirs = 0;
             var snapshot = new RankSnapshot();
 
             if (pRequest.Candidates != null)
@@ -60,6 +61,7 @@ namespace Chinese_Name.lineage
 
                     int tier = KingTier(candidate, pRequest);
                     if (tier <= 0) continue;
+                    eligible_heirs++;
 
                     if (best == null ||
                         CompareKing(candidate, tier, best, best_tier, snapshot) < 0)
@@ -112,6 +114,7 @@ namespace Chinese_Name.lineage
             {
                 KingdomDecision waiting = KingdomDecision.Of(KingdomOutcome.Pending,
                     "LORDS_NOT_ELIGIBLE");
+                waiting.Detail = DescribePools(pRequest, eligible_heirs, false);
                 waiting.NextPolity = pRequest.Polity;
                 waiting.FounderId = pRequest.Polity.DynastyFounderId;
                 return waiting;
@@ -131,9 +134,64 @@ namespace Chinese_Name.lineage
             }
 
             KingdomDecision pending = KingdomDecision.Of(KingdomOutcome.Pending, "NO_QUALIFIED_MALE");
+            pending.Detail = DescribePools(pRequest, eligible_heirs, true);
             pending.NextPolity = pRequest.Polity;
             pending.FounderId = pRequest.Polity.DynastyFounderId;
             return pending;
+        }
+
+        /// <summary>
+        /// Pending 的池子证据：每一项候选有多少人、其中多少已被「一生一次即位」挡下。
+        /// 只写进日志，不参与裁决；目的是让「确实没人」这句话可核对，而不是靠猜。
+        /// </summary>
+        private static string DescribePools(KingdomSuccessionRequest pRequest, int pEligibleHeirs,
+            bool pSagesChecked)
+        {
+            int seeds = pRequest.RebellionPlan == null ? 0 : pRequest.RebellionPlan.Seeds.Count;
+
+            int lords = 0;
+            int lord_reigned = 0;
+            int lord_female = 0;
+            int lord_minor = 0;
+            if (pRequest.Lords != null)
+            {
+                for (int i = 0; i < pRequest.Lords.Count; i++)
+                {
+                    LordCandidate lord = pRequest.Lords[i];
+                    if (lord == null || lord.Id <= 0L) continue;
+                    lords++;
+                    if (lord.Reigned) lord_reigned++;
+                    if (lord.Female) lord_female++;
+                    if (!lord.Adult) lord_minor++;
+                }
+            }
+
+            string text = "血亲 " + pEligibleHeirs + " · 裂国种子 " + seeds +
+                " · 城主 " + lords + "（女 " + lord_female + " · 幼 " + lord_minor +
+                " · 已即位 " + lord_reigned + "）";
+
+            if (!pSagesChecked)
+                return text + " · 贤者未及评估（有城主即不再择贤）";
+
+            int sages = 0;
+            int sage_reigned = 0;
+            int sage_female = 0;
+            int sage_minor = 0;
+            if (pRequest.Sages != null)
+            {
+                for (int i = 0; i < pRequest.Sages.Count; i++)
+                {
+                    SageCandidate sage = pRequest.Sages[i];
+                    if (sage == null || sage.Id <= 0L) continue;
+                    sages++;
+                    if (sage.Reigned) sage_reigned++;
+                    if (sage.Female) sage_female++;
+                    if (!sage.Adult) sage_minor++;
+                }
+            }
+
+            return text + " · 贤者 " + sages + "（女 " + sage_female + " · 幼 " + sage_minor +
+                " · 已即位 " + sage_reigned + "）";
         }
 
         /// <summary>
@@ -314,13 +372,7 @@ namespace Chinese_Name.lineage
             return pLeft.Id.CompareTo(pRight.Id);
         }
 
-        /// <summary>
-        /// 房秩（承重序）：沿证明路径从根往下一层层比「该层祖先是否嫡出 → 出生序」，
-        /// 第一个可判定的层决定胜负；路径完全相同才轮到候选人自己（由调用方补）。
-        /// 任一层证据不足即跳过该层；只有嫡庶与出生序都判不出来时才用节点 id 定序——
-        /// 那只是确定性的稳定次序，不冒充礼制证据（同一次比较里保证可复现，不代表优先级）。
-        /// 王位与宗祧共用本核心：D22 的用途差异在档位与后续补键，不在房秩。
-        /// </summary>
+        // 第 1–3 档（嫡子/其余子/直系后代）合成一个承重排序组，组内再按房秩比较。
         private static int SortGroup(int pTier) { return pTier <= 3 ? 1 : pTier; }
 
         // 同一候选快照内，各同胞组统一启用可比维度，禁止两两跳过未知造成比较环。
@@ -354,6 +406,15 @@ namespace Chinese_Name.lineage
         private static int Fact(int[] pFacts, int pIndex)
         { return pFacts != null && pIndex >= 0 && pIndex < pFacts.Length ? pFacts[pIndex] : 0; }
 
+        /// <summary>
+        /// 房秩（承重序）：沿证明路径从根往下一层层比「该层节点是否嫡出 → 出生序」，
+        /// 第一个分叉的层决定胜负。末层就是候选人本人——同父（同房）的比较比的是
+        /// 他自己的嫡庶与出生序，不是只比到父辈为止。
+        /// 路径长度不同时，短的一方是同支在世亲长，先于其后代（由末尾的长度比较给出）。
+        /// 任一层证据不足即跳过该层；只有嫡庶与出生序都判不出来时才用节点 id 定序——
+        /// 那只是确定性的稳定次序，不冒充礼制证据（同一次比较里保证可复现，不代表优先级）。
+        /// 王位与宗祧共用本核心：D22 的用途差异在档位与后续补键，不在房秩。
+        /// </summary>
         private static int CompareHouseCore(long[] pLeftPath, int[] pLeftConsort, int[] pLeftBirth,
             long[] pRightPath, int[] pRightConsort, int[] pRightBirth, RankSnapshot pSnapshot = null)
         {

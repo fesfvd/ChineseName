@@ -9,6 +9,9 @@ namespace Chinese_Name.constants
     public static class LineageRules
     {
         public static bool CHRONICLE_TAKEOVER = false;
+
+        /// <summary>性能汇总日志开关（真实文件里是 readonly false，运行时改常量重启才生效）。</summary>
+        public static bool PERF_LOG = false;
     }
 }
 #endif

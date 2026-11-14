@@ -657,46 +657,13 @@ namespace Chinese_Name.ui
         }
 
         /// <summary>
-        /// 本纪 → 宗谱（Q44）：按这位君主的账本节点找可考始祖，用快照开世系图并定位。
-        /// 不要求活 Clan：历史君主、已灭族、旧档都走得通；始祖无从确定时明确提示，不从族名猜 clanId。
+        /// 本纪 → 宗谱（Q44）：校验与开窗统一走 <see cref="LineageEntry"/>，
+        /// 免得本纪、纪略页签、纪略宽窗三处各写一套始祖口径（D167）。
         /// </summary>
         private void OpenLineageFor(LedgerRow pRow)
         {
-            if (pRow == null || _window == null) return;
-            if (pRow.toId <= 0L)
-            {
-                WorldTip.showNowTop(L("cn_chronicle_no_snapshot", "谱系档案缺失：未记录这位君主"), false);
-                return;
-            }
-
-            KinGraph graph = LineageLedger.Graph;
-            KinNode node;
-            if (graph == null || !graph.TryGet(pRow.toId, out node))
-            {
-                WorldTip.showNowTop(L("cn_chronicle_no_snapshot", "谱系档案缺失：未记录这位君主"), false);
-                return;
-            }
-
-            long founder = KinRelations.RootAncestor(graph, pRow.toId);
-            if (founder < 0L || !graph.TryGet(founder, out _))
-            {
-                WorldTip.showNowTop(L("cn_chronicle_no_founder", "始祖身份缺失，无法展开宗谱"), false);
-                return;
-            }
-
-            ClanLineageWindow.OpenSnapshot(graph, founder, null, pRow.toId, _window.Content, ShowActor);
-            Debug.Log("[CN_Chronicle] 本纪宗谱入口：toId=" + pRow.toId + " founder=" + founder);
-        }
-
-        /// <summary>双击宗谱里的人：收起世系图，打开人物面板；死者没有活 Actor，静默不动。</summary>
-        private static void ShowActor(long pId)
-        {
-            Actor actor = ClanLineageCanvas.Live(pId);
-            if (actor == null || actor.data == null) return;
-
-            SelectedUnit.clear();
-            SelectedUnit.select(actor, true);
-            ScrollWindow.showWindow("unit");
+            if (_window == null) return;
+            LineageEntry.Open(pRow, _window.Content, "本纪");
         }
 
         private void Toggle(string pKey)

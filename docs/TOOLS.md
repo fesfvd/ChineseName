@@ -119,7 +119,7 @@ dotnet run --project Tools/ledger-sim -- --audit-save "<存档目录>" --json
 - 审计经**生产读档**（`LineageLedger.Load` → 旧档迁移/国号自愈）后再判定，看到的是游戏内实际内存态：读档时被纠正的陈旧国号以 `LEDGER_LOAD_WARNING` 出现（「国号与国名不一致，已按国名修正（下次存档落盘）」）。判断**落盘本身**是否陈旧看这条警告；游戏内再存一次即消失（D113）。
 - 检查面：
   - 结构：八张表齐全（`version/nodes/contexts/kingdoms/clanEvents/countries/countryEvents/wars`）、国家/战争 id 无重复、国家 id 合法。
-  - 朝表（`CountryRecord.dynasties`，宪法 11.13.6 唯一事实源）：非空；`index` 连续；非末朝必须 `DynastyFall` 且 `endedYear>0`；末朝不得 `DynastyFall`；末朝 `endKind` 与 `endedYear` 同缺/同在；相邻朝 `前朝.endedYear == 后朝.foundedYear`；D112 国号 = `RealmName.Derive(firstName)`。
+  - 朝表（`CountryRecord.dynasties`，宪法 §10.8.11 唯一事实源）：非空；`index` 连续；非末朝必须 `DynastyFall` 且 `endedYear>0`；末朝不得 `DynastyFall`；末朝 `endKind` 与 `endedYear` 同缺/同在；相邻朝 `前朝.endedYear == 后朝.foundedYear`；D112 国号 = `RealmName.Derive(firstName)`。
   - 国家：终结后不得再有事件、`Ended` 只能一条；事件年份不得回退；`DynastyChanged` 数 = 朝数 − 1（非迁移档）。
   - 继位流水：`toId>0`、`seq` 连续、`accessionKind` 非空、有流水必有国家档案（反向仅警告）。
   - 战争：`ended` 与 `endYear` 一致、`startUnknown == (startYear<0)`、起止不倒挂、`winner` 合法、双方主国异常告警。
@@ -173,6 +173,7 @@ python Tools/scripts/audit-world.py [save12] [--out report.md]
 | `Tools/scripts/triage-feedback.ps1` | `-Bundle <zip> [-NoAudit] [-OutDir _feedback]` | 解压、打印版本/指纹/日志尾部、自动跑三支 Python 审计、写 `triage.md` |
 | `Tools/scripts/cache-hit-rate.ps1` | `-SessionFile <jsonl/目录> -Last N -Json -IncludeSidechain` | Claude Code 会话 prompt cache 命中率；本地日志口径，非服务端账单 |
 | `[CN_PERF]` + `--bench` | 见 2.2 | 内核 / Harmony 热路径耗时 |
+| `Tools/scripts/watch-live.ps1` | `pwsh -NoProfile -File Tools/scripts/watch-live.ps1`（可加 `-StatePath`、`-DiagPath`、`-ChiefPath`、`-StatusPath`、`-LogPath`、`-LogDir` 覆盖默认路径） | **实机巡检一次**：①性能增量——`Player.log` 自上次偏移起的 `SLOW`/`HANG`/真异常（Discord 等已知噪音单独计数）、error 日志新增 `missing text:` 条数、账本快照静默秒数；②机制体检——读 diag 账本与宗子任期快照，检查王位空悬（≥10 年未裂国）、宗祧空位（≥5 年未解）、本年新增近亲婚（`max(父系距,母系距) ≤ 2` 或直系）、氏族超硬线 288 人、宗族事件/单国君主记录触顶、婚姻边长期为零。退出码 0=无异常、1=有异常；偏移与轮次写回 `_tmp/live-poll/state.json`。只读，不改游戏文件 |
 
 ## 5. 打包分发
 
@@ -225,6 +226,7 @@ python Tools/scripts/task.py index
 
 ## 9. 变更记录
 
+- 2026-11-14：新增 `Tools/scripts/watch-live.ps1`（性能增量 + 账本机制体检一次跑完，供会话定时任务调用）。
 - 2026-11-10：`--audit-save` 的版本门改为跟随 `LineageLedger.FILE_VERSION`（当前 14），文档与报告模板不再写死 v12；`audit-anomalies.py` 删除硬编码的国名/年份/人口数与 N22 预设归因，结论改为按本次存档数据动态生成。新增 `--audit-titles` 与 v14 dump 重算。
 - 2026-11-09：新增 `Tools/scripts/vanilla.py`（反编译源码索引/查询/契约校验）与 `docs/reference/VANILLA_SOURCE.md`；`run-checks` 增加 `vanilla-contract` 步（步数以脚本为准）；§0/§2.2 增条目；§8 修正「仍有 3 个 CS0649」的过时登记。
 - 2026-11-08：新建本文件。新增 `ledger-sim --audit-save`（含 13 条 `AuditSaveCases`）；登记此前未入册的 `--dump-text`/`dump-chronicle-text.ps1`、`audit-anomalies.py`、`audit-world.py`、`dev-feedback.ps1`、`triage-feedback.ps1`、`check-mod-copies.ps1`、`check-lineage-architecture.ps1`、`task.py`、`cache-hit-rate.ps1`。

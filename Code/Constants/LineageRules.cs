@@ -19,17 +19,16 @@ public static class LineageRules
     };
 
     /// <summary>
-    /// 继承权的性别方向。种族平权优先级最高（文化随机到 patriarchy/matriarchy 也不改），
-    /// 其次是文化的母系特质，其余一律父系。
+    /// 继承权的性别方向。法度只由种族决定（宪法 2.4.1 / v1.28）：
+    /// 精灵平权，其余一律父系。文化不再参与判定——母系法度已废止，
+    /// 免得「各城皆女太守 → 父系国永久无君」（宪法 2.3.2、11.32）。
     /// </summary>
-    public static HeirGenderMode ResolveGenderMode(bool pCultureMatriarchy, string pSpeciesId)
+    public static HeirGenderMode ResolveGenderMode(string pSpeciesId)
     {
         if (!string.IsNullOrEmpty(pSpeciesId) && EQUAL_SUCCESSION_SPECIES.Contains(pSpeciesId))
         {
             return HeirGenderMode.Equal;
         }
-
-        if (pCultureMatriarchy) return HeirGenderMode.Female;
 
         return HeirGenderMode.Male;
     }
@@ -93,12 +92,23 @@ public static class LineageRules
 
     // ── 氏族规模 ────────────────────────────────────────────────
     // 原版三档是 5 / 12 / 1000，中间断层太大，且默认无上限。
-    // 这里压成 24 / 48 / 96 三档，并给没有规模特质的氏族一个 48 的兜底。
+    // 这里是**软水位**：48 / 96 / 192，无规模特质兜底 96。
+    // 软水位不再是入族门槛（宪法 8.1.5 / 8.4.4）：越过软水位只把族标记为待分家，
+    // 到硬保险丝（软水位 × 1.5 = 72 / 144 / 288）才拒收非直系新生儿。
 
-    public static readonly int CLAN_SIZE_SMALL = 24;    // 原 best_five
-    public static readonly int CLAN_SIZE_MEDIUM = 48;   // 原 divine_dozen
-    public static readonly int CLAN_SIZE_LARGE = 96;    // 原 we_are_legion
-    public static readonly int CLAN_SIZE_DEFAULT = 48;  // 无规模特质时的上限
+    public static readonly int CLAN_SIZE_SMALL = 48;    // 原 best_five
+    public static readonly int CLAN_SIZE_MEDIUM = 96;   // 原 divine_dozen
+    public static readonly int CLAN_SIZE_LARGE = 192;   // 原 we_are_legion
+    public static readonly int CLAN_SIZE_DEFAULT = 96;  // 无规模特质时的软水位
+
+    /// <summary>
+    /// 宗族巡检节拍（游戏年）。越软水位的族每 10 年处理一次分家，
+    /// 每族每周期最多分 MAX_BRANCH_SPLIT_PER_CHIEF 支（宪法 8.5.2）。
+    /// </summary>
+    public static readonly int CLAN_SWEEP_INTERVAL_YEARS = 10;
+
+    /// <summary>全量复算节拍（游戏年）：每 60 年、以及每次读档后首次年度，重扫全部活族（宪法 8.5.2）。</summary>
+    public static readonly int CLAN_FULL_RECALC_INTERVAL_YEARS = 60;
 
     // ── 开国与宗主 ──────────────────────────────────────────────
 
@@ -152,6 +162,48 @@ public static class LineageRules
     /// </summary>
     public static readonly bool CHIEF_KERNEL_TAKEOVER = true;
 
-    /// <summary>每次宗子更替最多分出几支，防止一次炸出十几个小族。</summary>
+    /// <summary>每个巡检周期（每族）最多分出几支，防止一次炸出十几个小族。</summary>
     public static readonly int MAX_BRANCH_SPLIT_PER_CHIEF = 1;
+
+    // ── 婚姻禁限（宪法 8.7）─────────────────────────────────────
+
+    /// <summary>
+    /// 血亲禁婚总开关（宪法 8.7.7）。关闭即完全回到原版 canFallInLoveWith 门，
+    /// 只剩原版 isRelatedTo（同 family 对象或直接父母子女）。
+    /// 补丁层不直接读本文件，一律经 PatriarchalSystem.KinshipMarriageBan。
+    /// </summary>
+    public static readonly bool ENABLE_KINSHIP_MARRIAGE_BAN = true;
+
+    /// <summary>
+    /// 旁系禁婚代数（宪法 8.7.2）：两人到共同祖先的步数取大者，≤ 本值即禁；本人为 0。
+    /// 2 = 同胞、叔侄、堂表（现行婚姻法「三代以内旁系」）；直系不看代数，不受本值约束。
+    /// </summary>
+    public static readonly int MARRIAGE_BAN_MAX_DISTANCE = 2;
+
+    /// <summary>
+    /// 王位空悬年限（宪法 5.5，v1.24）：空悬满这么多个游戏年，不再无限等事件，
+    /// 强制按 11.18 规划一次群雄逐鹿。0 或负数表示不设上限（回到 v1.23 的无限等待）。
+    /// </summary>
+    public static readonly int KING_VACANCY_MAX_YEARS = 10;
+
+    // ── 文化接管（宪法 2.6 / v1.25）─────────────────────────────
+
+    /// <summary>
+    /// 文化接管总开关（宪法 2.6.7）。开启：所有文化剥离 `matriarchy`、精灵王国换用「平权」文化、
+    /// 原版 `BehChangeKingdomCulture` 被拦下。关闭：三条行为全部停用，回到原版。
+    /// 补丁层不直接读本文件，一律经 PatriarchalSystem.CultureTakeover。
+    /// </summary>
+    public static readonly bool ENABLE_CULTURE_TAKEOVER = true;
+
+    /// <summary>平权文化的名字（宪法 2.6.2）：全世界唯一，按名字 + 原始种族识别，不用持久键。</summary>
+    public const string EQUAL_CULTURE_NAME = "平权";
+
+    // ── 太守任命（宪法 2.7 / v1.28）─────────────────────────────
+
+    /// <summary>
+    /// 城主任命接管开关（宪法 2.7.7）。开启：CityBehCheckLeader.execute 由宗法内核先算，
+    /// 资格硬门 + 确定性次序任命太守；关闭：整段放行，回到原版任选。
+    /// 补丁层不直接读本文件，一律经 PatriarchalSystem.MagistrateTakeover。
+    /// </summary>
+    public static readonly bool ENABLE_MAGISTRATE_TAKEOVER = true;
 }

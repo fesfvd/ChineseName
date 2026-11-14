@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Reflection;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.lineage;
@@ -25,27 +27,43 @@ public class LineageLedgerPatch : IPatch
     {
         if (_initialized) return;
         Harmony harmony = new Harmony(nameof(LineageLedgerPatch));
-        harmony.Patch(AccessTools.Method(typeof(Kingdom), "removeKing", Type.EmptyTypes),
+        harmony.Patch(RequireMethod(typeof(Kingdom), "removeKing", Type.EmptyTypes),
             prefix: new HarmonyMethod(GetType(), nameof(before_remove_king)),
             postfix: new HarmonyMethod(GetType(), nameof(after_remove_king)));
-        harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.setKing)),
+        harmony.Patch(RequireMethod(typeof(Kingdom), nameof(Kingdom.setKing), null),
             prefix: new HarmonyMethod(GetType(), nameof(before_set_king)),
             postfix: new HarmonyMethod(GetType(), nameof(after_set_king)));
-        harmony.Patch(AccessTools.Method(typeof(ActorManager), "destroyObject", new Type[] { typeof(Actor) }),
+        harmony.Patch(RequireMethod(typeof(ActorManager), "destroyObject", new Type[] { typeof(Actor) }),
             prefix: new HarmonyMethod(GetType(), nameof(before_actor_destroy)));
-        harmony.Patch(AccessTools.Method(typeof(SaveManager), "loadData",
+        harmony.Patch(RequireMethod(typeof(SaveManager), "loadData",
                 new Type[] { typeof(SavedMap), typeof(string) }),
             prefix: new HarmonyMethod(GetType(), nameof(before_load_data)));
-        harmony.Patch(AccessTools.Method(typeof(SaveManager), "saveWorldToDirectory",
+        harmony.Patch(RequireMethod(typeof(SaveManager), "saveWorldToDirectory",
                 new Type[] { typeof(string), typeof(bool), typeof(bool) }),
             prefix: new HarmonyMethod(GetType(), nameof(before_save_world)),
             postfix: new HarmonyMethod(GetType(), nameof(after_save_world)));
-        harmony.Patch(AccessTools.Method(typeof(MapBox), nameof(MapBox.generateNewMap)),
+        harmony.Patch(RequireMethod(typeof(MapBox), nameof(MapBox.generateNewMap), null),
             prefix: new HarmonyMethod(GetType(), nameof(before_new_map)));
-        harmony.Patch(AccessTools.Method(typeof(MapBox), nameof(MapBox.finishMakingWorld)),
+        harmony.Patch(RequireMethod(typeof(MapBox), nameof(MapBox.finishMakingWorld), null),
             postfix: new HarmonyMethod(GetType(), nameof(after_world_ready)));
         _initialized = true;
         Debug.Log("[CN_Lineage] 传承采集已挂接：setKing / removeKing / 国除 / 销毁前快照 / 存档生命周期 / 世界就绪");
+    }
+
+    /// <summary>
+    /// 原版契约自检：关键方法不存在时立刻抛出带类型/方法名的异常，让 NML 日志能直接指出
+    /// 是哪一处挂了；不要静默跳过，否则存档钩子缺失会被误当成「账本没数据」。
+    /// </summary>
+    private static MethodInfo RequireMethod(Type pType, string pName, Type[] pArgs)
+    {
+        MethodInfo method = AccessTools.Method(pType, pName, pArgs);
+        if (method == null)
+        {
+            throw new MissingMethodException("[CN_Lineage] 原版方法不存在，无法挂接：" +
+                pType.FullName + "." + pName + "（参数数 " + (pArgs == null ? 0 : pArgs.Length) + "）");
+        }
+
+        return method;
     }
 
     private static void before_remove_king(Kingdom __instance, out Actor __state)
@@ -161,19 +179,70 @@ public class LineageLedgerPatch : IPatch
         _logged_first = false;
     }
 
-    private static void before_save_world()
+    private static void before_save_world(string pFolder, bool pCompress)
     {
         try { GenealogyArchive.CaptureLivingActors(); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 存档前补录失败：" + e); }
+
+        // 记下写盘前的目标地图文件状态，postfix 用它判断这次存档是否真的落到了磁盘。
+        // 手动存档 pCompress=true 写 map.wbox；自动存档 pCompress=false 写 map.wbax。
+        _mapWrittenAt = MapStamp(pFolder, pCompress);
     }
 
-    private static void after_save_world(string pFolder, SavedMap __result)
+    private static void after_save_world(string pFolder, bool pCompress, SavedMap __result)
     {
-        // 注意：__result != null 只说明 saveMapData 返回了对象；磁盘写失败时它同样返回这份
-        // SavedMap（SaveManager.saveMapData 内部捕获异常）。该残余窗口下账本仍会写进存档槽、
-        // 而槽里的地图还是旧的——无法从 __result 判定写盘成功，暂登记为已知边界（D144 边界）。
-        if (__result != null) GenealogyArchive.Save(pFolder);
+        // __result != null 只说明 saveMapData 返回了对象：原版写盘失败时同样返回这份 SavedMap
+        // （SaveManager.saveMapData 内部捕获异常后照常 return）。所以改判目标地图文件：
+        //   成功路径必过 Toolbox.MoveSafely(tmp, map.wbox / map.wbax)，mtime/length 必进；
+        //   失败路径删掉 tmp、正档不动，mtime/length 都不进。
+        // 未前进时不写账本，避免槽里出现「地图旧、账本新」的时空错位（D144 边界，本轮收口）。
+        if (__result == null) return;
+
+        SaveFileStamp now = MapStamp(pFolder, pCompress);
+        if (!SaveFileStampCore.WrittenAfter(_mapWrittenAt, now))
+        {
+            Debug.LogWarning("[CN_Lineage] 本次存档未确认写入 " +
+                SaveFileStampCore.MapFileName(pCompress) + "，账本保持上一代、不写入存档槽：" + pFolder);
+            return;
+        }
+
+        if (!GenealogyArchive.Save(pFolder))
+        {
+            // 地图已落盘、账本没跟上：存档槽里留下「旧谱系 + 新地图」。不能只写 warning——
+            // 玩家看到的是「存档成功」，实际丢的是这一代婚育、立族与死亡记录（审查 S3）。
+            ModClass.LogError("[CN_Lineage] 地图已保存，但传承账本未能写入存档槽 " + pFolder +
+                "：本代谱系改动缺失。请检查磁盘空间与目录权限。");
+        }
     }
+
+    /// <summary>目标地图文件的存在性与时间戳快照；只读，失败一律视为「未写入」。</summary>
+    private static SaveFileStamp MapStamp(string pFolder, bool pCompress)
+    {
+        SaveFileStamp stamp = default(SaveFileStamp);
+        if (string.IsNullOrEmpty(pFolder)) return stamp;
+
+        try
+        {
+            // 与 LineageLedger.NormalizeFolder 同一口径：原版先过 folderPath 再拼文件名。
+            string folder = SaveManager.folderPath(pFolder);
+            if (string.IsNullOrEmpty(folder)) return stamp;
+
+            FileInfo map = new FileInfo(Path.Combine(folder, SaveFileStampCore.MapFileName(pCompress)));
+            if (!map.Exists) return stamp;
+
+            stamp.Exists = true;
+            stamp.Length = map.Length;
+            stamp.WriteTicksUtc = map.LastWriteTimeUtc.Ticks;
+        }
+        catch
+        {
+            // 取不到就按「未写入」处理：宁可账本不动，也不写进一个没确认落盘的槽。
+        }
+
+        return stamp;
+    }
+
+    private static SaveFileStamp _mapWrittenAt;
 
     private static void before_new_map()
     {

@@ -118,7 +118,7 @@ namespace Chinese_Name.ui
             Layout();
 
             UiKit.Clear(_column);
-            KingdomLineageTable.Writer writer = new KingdomLineageTable.Writer(_column, _scroll.ListWidth, true);
+            KingdomLineageTable.Writer writer = new KingdomLineageTable.Writer(_column, _scroll.ListWidth, true, rows);
             writer.Header(L("cn_ledger_header_name", "帝系"),
                 L("cn_ledger_header_relation", "承继"));
 
@@ -135,12 +135,17 @@ namespace Chinese_Name.ui
                     last_dynasty = row.dynastyIndex;
                 }
 
-                writer.Row(row);
+                writer.Row(row, OpenLineage);
             }
 
             writer.Divider();
 
             writer.Footer(L("cn_ledger_overview", "传承概况"), summary.ShortText(),
+                UiPalette.ReaderMuted, null);
+
+            // 双击进宗谱必须有可见提示：只挂 tooltip 的话，不悬停就发现不了（D167）。
+            writer.Footer(L("cn_ledger_entry", "宗谱"),
+                L("cn_ledger_entry_hint", "双击任一行 · 展开世系"),
                 UiPalette.ReaderMuted, null);
 
             writer.Footer(L("cn_ledger_scope", "范围"),
@@ -250,6 +255,13 @@ namespace Chinese_Name.ui
         {
             if (_window == null || _window.Content == null) return;
             CountryHistoryWindow.Open(_kingdomId, _window.Content);
+        }
+
+        /// <summary>双击一任进宗谱：与页签、本纪共用 <see cref="LineageEntry"/>（D167）。</summary>
+        private void OpenLineage(LedgerRow pRow)
+        {
+            if (_window == null || _window.Content == null) return;
+            LineageEntry.Open(pRow, _window.Content, "纪略宽窗");
         }
 
         private void Export()

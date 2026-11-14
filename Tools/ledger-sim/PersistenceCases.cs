@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json;
 using Chinese_Name;
 using Chinese_Name.debug;
+using Chinese_Name.utils;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
@@ -33,6 +34,207 @@ internal static partial class Program
             FailedSaveKeepsOldSlot);
         yield return ("Fix1: saving to another slot leaves the first slot alone",
             SaveToAnotherSlot);
+        yield return ("T-20261113-002: every Save keeps exactly the previous generation in .bak",
+            SaveKeepsPreviousGeneration);
+        yield return ("T-20261113-002: a ledger from a newer module version is refused and never overwritten",
+            NewerVersionIsRefused);
+        yield return ("T-20261113-002: an unparsable ledger is quarantined and later Saves are blocked",
+            CorruptLedgerIsQuarantined);
+        yield return ("T-20261113-002: a missing ledger is restored from .bak before loading",
+            MissingLedgerRestoresFromBackup);
+        yield return ("T-20261113-003: a save is only accepted when map.wbox actually advanced",
+            SaveStampRejectsUnwrittenSave);
+        yield return ("T-20261113-009: autosaves judge map.wbax, manual saves judge map.wbox",
+            SaveStampUsesTheCompressionBranch);
+        yield return ("T-20261113-009: an empty-shell ledger is quarantined and stays read-only",
+            EmptyShellLedgerIsQuarantined);
+    }
+
+    /// <summary>
+    /// 章程 A4：原版写盘失败仍返回 SavedMap，所以判据改看 map.wbox。
+    /// 这里直接测纯逻辑判据（补丁层不进 ledger-sim），覆盖：未变 / mtime 前进 / mtime 倒退 /
+    /// 仅长度变化 / 文件不存在。
+    /// </summary>
+    private static void SaveStampRejectsUnwrittenSave(string folder)
+    {
+        SaveFileStamp before = new SaveFileStamp(true, 1024L, 1000L);
+
+        Check(!SaveFileStampCore.WrittenAfter(before, new SaveFileStamp(true, 1024L, 1000L)),
+            "an unchanged map.wbox means the save did not land");
+        Check(SaveFileStampCore.WrittenAfter(before, new SaveFileStamp(true, 1024L, 2000L)),
+            "a newer mtime means the save landed");
+        Check(SaveFileStampCore.WrittenAfter(before, new SaveFileStamp(true, 2048L, 1000L)),
+            "a changed length means the save landed");
+        Check(SaveFileStampCore.WrittenAfter(before, new SaveFileStamp(true, 1024L, 900L)),
+            "an mtime that moved backwards still means the map was rewritten");
+        Check(!SaveFileStampCore.WrittenAfter(before, new SaveFileStamp(false, 0L, 0L)),
+            "a missing map.wbox never counts as a successful save");
+        Check(SaveFileStampCore.WrittenAfter(new SaveFileStamp(false, 0L, 0L),
+                new SaveFileStamp(true, 10L, 1L)),
+            "the first save into an empty slot counts as written");
+        Check(!SaveFileStampCore.WrittenAfter(new SaveFileStamp(false, 0L, 0L),
+                new SaveFileStamp(false, 0L, 0L)),
+            "no map before and no map after is still not a save");
+    }
+
+    /// <summary>
+    /// 原版 saveMapData 的 pCompress 分支：true 写 map.wbox，false（自动存档）写 map.wbax。
+    /// 补丁必须按同一次调用的 pCompress 取文件，否则 autosave 槽永远判「未写入」。
+    /// </summary>
+    private static void SaveStampUsesTheCompressionBranch(string folder)
+    {
+        Check(SaveFileStampCore.MapFileName(true) == "map.wbox",
+            "compressed saves judge map.wbox");
+        Check(SaveFileStampCore.MapFileName(false) == "map.wbax",
+            "autosaves judge map.wbax");
+        Check(SaveFileStampCore.MapFileName(true) != SaveFileStampCore.MapFileName(false),
+            "the two save branches never share one file name");
+    }
+
+    /// <summary>
+    /// 空壳 JSON（`{}` 或 `null`）不是合法账本：没有 version、没有 nodes。
+    /// 必须按坏档隔离并保持只读，不能让空账本在下一次存档覆盖原文件。
+    /// </summary>
+    private static void EmptyShellLedgerIsQuarantined(string folder)
+    {
+        string path = LedgerPath(folder);
+        File.WriteAllText(path, "{}");
+        byte[] broken = File.ReadAllBytes(path);
+
+        ModClass.Warnings.Clear();
+        Reload(folder);
+        Check(LineageLedger.ReadOnly, "an empty shell puts the archive in read-only mode");
+        Equal(0, LineageLedger.Graph.Count, "an empty shell loads nothing");
+        Check(!File.Exists(path), "the empty shell is moved out of the way");
+
+        string[] quarantined = System.IO.Directory.GetFiles(folder, LineageLedger.FILE_NAME + ".bad.*");
+        Equal(1, quarantined.Length, "the empty shell leaves exactly one .bad copy");
+        Check(SameBytes(broken, File.ReadAllBytes(quarantined[0])),
+            "the .bad copy keeps the original bytes for manual recovery");
+
+        LineageLedger.Touch(Make(9201, "空壳之后的人"));
+        LineageLedger.Save(folder);
+        Check(!File.Exists(path), "a read-only archive does not write into the empty-shell slot");
+        ModClass.Warnings.Clear();
+    }
+
+    /// <summary>
+    /// 章程不变量 1 的崩溃窗口收口：正档缺失、.bak 还在，说明上次写盘死在
+    /// 「删了正档、还没改名」之间。Load 必须先用备份还原，而不是当作「没有账本」。
+    /// </summary>
+    private static void MissingLedgerRestoresFromBackup(string folder)
+    {
+        Date.CurrentYear = 800;
+        LineageLedger.Touch(Make(2801, "备份里的一代"));
+        LineageLedger.Save(folder);
+        byte[] first = File.ReadAllBytes(LedgerPath(folder));
+
+        Date.CurrentYear = 850;
+        LineageLedger.Touch(Make(2802, "正档里的一代"));
+        LineageLedger.Save(folder);
+
+        string path = LedgerPath(folder);
+        string backup = OwnedSandbox.Current.RequireOwned(path + LineageLedger.BACKUP_SUFFIX);
+        Check(File.Exists(backup), "the previous generation exists before the crash window");
+        File.Delete(path);
+        Check(!File.Exists(path), "the crash window leaves the active ledger missing");
+
+        Reload(folder);
+        Check(File.Exists(path), "Load restores the missing active ledger from .bak");
+        Check(SameBytes(first, File.ReadAllBytes(path)), "the restored ledger is the previous generation");
+        Check(LineageLedger.Graph.Contains(2801), "the restored ledger carries its own generation");
+        // 还原是有意为之的恢复路径，会写一条提示；清掉以免触发用例尾部的「无警告」断言。
+        ModClass.Warnings.Clear();
+    }
+
+    /// <summary>
+    /// 章程不变量 1：正式档要么完整、要么保持上一代。每次 Save 前把旧正档复制成 .bak，
+    /// 只留一代：第二次 Save 之后 .bak 必须等于第一次的内容，而不是更早的。
+    /// </summary>
+    private static void SaveKeepsPreviousGeneration(string folder)
+    {
+        Date.CurrentYear = 600;
+        LineageLedger.Touch(Make(2701, "第一代"));
+        LineageLedger.Save(folder);
+
+        string path = LedgerPath(folder);
+        string backup = OwnedSandbox.Current.RequireOwned(path + LineageLedger.BACKUP_SUFFIX);
+        byte[] first = File.ReadAllBytes(path);
+        Check(!File.Exists(backup), "the very first Save has no previous generation to back up");
+
+        Date.CurrentYear = 650;
+        LineageLedger.Touch(Make(2702, "第二代"));
+        LineageLedger.Save(folder);
+        Check(File.Exists(backup), "the second Save writes a .bak");
+        Check(SameBytes(first, File.ReadAllBytes(backup)), "the .bak holds exactly the first generation");
+
+        byte[] second = File.ReadAllBytes(path);
+        Check(!SameBytes(first, second), "the active ledger advanced past the first generation");
+
+        Date.CurrentYear = 700;
+        LineageLedger.Touch(Make(2703, "第三代"));
+        LineageLedger.Save(folder);
+        Check(SameBytes(second, File.ReadAllBytes(backup)), "the .bak keeps only one generation back");
+
+        // .bak 不是正文：读档读的是正档（含第一、二、三代），不会只拿到 .bak 的第二代快照。
+        Reload(folder);
+        Check(LineageLedger.Graph.Contains(2703), "reload reads the active ledger, not the .bak");
+        Check(LineageLedger.Graph.Contains(2701), "the active ledger still carries its full history");
+    }
+
+    /// <summary>
+    /// 章程不变量 2：读到更高版本必须拒绝装载、并且不许写回覆盖。
+    /// 用一个 version = FILE_VERSION + 1 的最小合法档模拟「新版模组存下的档」。
+    /// </summary>
+    private static void NewerVersionIsRefused(string folder)
+    {
+        string path = LedgerPath(folder);
+        int newer = LineageLedger.FILE_VERSION + 1;
+        File.WriteAllText(path,
+            "{\"version\":" + newer + ",\"nextReignId\":1,\"nodes\":{\"9001\":{\"id\":9001,\"name\":\"未来的人\"}}}");
+        byte[] original = File.ReadAllBytes(path);
+
+        ModClass.Warnings.Clear();
+        Reload(folder);
+        Equal(newer, LineageLedger.ForeignVersion, "the newer version is remembered");
+        Check(LineageLedger.ReadOnly, "a newer ledger puts the archive in read-only mode");
+        Equal(0, LineageLedger.Graph.Count, "a newer ledger is not loaded");
+        Check(ModClass.Warnings.Count > 0, "refusing a newer ledger is reported");
+        ModClass.Warnings.Clear();
+
+        LineageLedger.Touch(Make(9002, "本版的人"));
+        LineageLedger.Save(folder);
+        Check(SameBytes(original, File.ReadAllBytes(path)),
+            "a read-only archive never overwrites the newer ledger");
+        Check(ModClass.Warnings.Count > 0, "the blocked Save is reported");
+        ModClass.Warnings.Clear();
+    }
+
+    /// <summary>
+    /// 章程不变量 1 的另一半：坏档必须留证（改名 .bad），并且本轮不许再写回该槽。
+    /// </summary>
+    private static void CorruptLedgerIsQuarantined(string folder)
+    {
+        string path = LedgerPath(folder);
+        File.WriteAllText(path, "{\"version\":14,\"nodes\":{\"1\":{\"id\":1,");
+        byte[] broken = File.ReadAllBytes(path);
+
+        ModClass.Warnings.Clear();
+        Reload(folder);
+        Check(LineageLedger.ReadOnly, "a quarantined load puts the archive in read-only mode");
+        Equal(0, LineageLedger.Graph.Count, "a corrupt ledger loads nothing");
+        Check(!File.Exists(path), "the corrupt file is moved out of the way");
+
+        string[] quarantined = System.IO.Directory.GetFiles(folder, LineageLedger.FILE_NAME + ".bad.*");
+        Equal(1, quarantined.Length, "the corrupt file leaves exactly one .bad copy");
+        Check(SameBytes(broken, File.ReadAllBytes(quarantined[0])),
+            "the .bad copy keeps the original bytes for manual recovery");
+
+        LineageLedger.Touch(Make(9101, "坏档之后的人"));
+        LineageLedger.Save(folder);
+        Check(!File.Exists(path), "a read-only archive does not create a new ledger in the broken slot");
+        Check(SameBytes(broken, File.ReadAllBytes(quarantined[0])), "the .bad copy is untouched by the blocked Save");
+        ModClass.Warnings.Clear();
     }
 
     /// <summary>

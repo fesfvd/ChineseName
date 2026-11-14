@@ -58,6 +58,18 @@ Run-Step "assets" {
     & (Join-Path $PSScriptRoot "validate-assets.ps1")
 }
 
+# Clan-size thresholds live in LineageRules.cs only; this step proves the player-facing
+# text (Locales, intro page, mod blurb, constitution) still quotes the same numbers.
+# Soft when python is absent, like the other python steps.
+Run-Step "clan-size-text" {
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $py) {
+        Write-Host "python not found: clan-size-text skipped (soft)."
+        return
+    }
+    & $py.Source (Join-Path $PSScriptRoot "check-clan-size-text.py") $root
+}
+
 # Generator-aware realm suffix coverage: every suffix-position word library must be
 # classified in RealmName (strip or keep); full-name institution tails are warnings.
 # Soft when python is absent, like vanilla-contract.
@@ -86,6 +98,12 @@ Run-Step "vanilla-contract" {
         return
     }
     & $py.Source (Join-Path $PSScriptRoot "vanilla.py") check --soft
+}
+
+# Docs are part of the toolchain: a normative doc that outgrows its budget (docs/DOC_BUDGET.md)
+# fails the whole run, so the bloat cannot come back quietly.
+Run-Step "doc-budget" {
+    & (Join-Path $PSScriptRoot "check-doc-budget.ps1") -ModRoot $root
 }
 
 # Architecture guard goes last: earlier steps prove it compiles, this proves it is still the same patriarchal engine.

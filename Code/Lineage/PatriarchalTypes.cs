@@ -256,6 +256,12 @@ namespace Chinese_Name.lineage
         public bool HasBranchClan;
         public bool BranchFull;
         public bool EligibleAsFounder;
+
+        /// <summary>
+        /// 该人是否为合法太祖（宪法 8.3.7）：只有开国之君能立根族（tier 1）；
+        /// 其余人本宗已满时只能立小宗（tier 2），不得另起一个与新宗同名的根氏族。
+        /// </summary>
+        public bool IsLegitFounder;
     }
 
     public sealed class ClanFoundingDecision
@@ -274,6 +280,13 @@ namespace Chinese_Name.lineage
         public int SplitsUsed;
         public int MaxSplits;
         public bool CandidateOnChiefLine;
+
+        /// <summary>
+        /// 候选是否属于君统直系（宪法 8.5.13）：现任国王本人、国王的君统直系祖先与
+        /// 合法单线后代、王储本人。君统与宗祧分立（2.1.4 C2），王位一系永不分出，
+        /// 否则会重演「第五世孙继承王位时自立为族」的旧 bug。
+        /// </summary>
+        public bool CandidateOnKingshipLine;
         public RelationKind CandidateRelation;
         public bool CandidateFemale;
     }

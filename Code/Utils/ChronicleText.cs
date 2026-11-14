@@ -160,6 +160,23 @@ public static class ChronicleText
         return relation + "·" + degree;
     }
 
+    /// <summary>
+    /// 关系称谓（D146）：只回答「继任者是前任的什么」，不写谱系证据（共祖/代距留给判定列）。
+    /// 换族（或法统上判为改朝）写「异姓」，同族无血缘写「同族疏属」，首任写「—」，复辟写「复辟」。
+    /// </summary>
+    public static string RelationLabel(string pRelation, KinDegree pDegree, bool pSameClan,
+                                       bool pRecorded, bool pFirst, bool pRestored, bool pDynastyFounded)
+    {
+        if (!pRecorded) return "未记录";
+        if (pFirst) return "—";
+        if (pRestored) return "复辟";
+        if (pDynastyFounded || (pDegree == KinDegree.Unrelated && !pSameClan)) return "异姓";
+        if (pDegree == KinDegree.Unrelated) return "同族疏属";
+
+        string relation = KinTermText.Normalize(pRelation ?? string.Empty).Trim();
+        return relation.Length == 0 ? "关系失载" : relation;
+    }
+
     /// <summary>世次：世代 1 起为「一世」，未记录世次（0 或负）归「附卷」。</summary>
     public static string Volume(int pGeneration)
     {

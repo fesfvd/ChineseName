@@ -67,6 +67,7 @@ internal sealed class ClanData
     public long id { get; set; } = -1L;
     public string name { get; set; } = string.Empty;
     public long founder_actor_id { get; set; } = -1L;
+    public string founder_actor_name { get; set; } = string.Empty;
 }
 
 internal sealed class Clan
@@ -215,6 +216,7 @@ internal sealed class ActorCollection : IEnumerable<Actor>
 {
     private readonly Dictionary<long, Actor> _actors = new Dictionary<long, Actor>();
     public Actor get(long id) { return _actors.TryGetValue(id, out Actor actor) ? actor : null; }
+    public List<Actor> getSimpleList() { return new List<Actor>(_actors.Values); }
     public void Add(Actor actor) { _actors.Add(actor.data.id, actor); }
     public void Remove(long id) { _actors.Remove(id); }
     public IEnumerator<Actor> GetEnumerator() { return _actors.Values.GetEnumerator(); }
@@ -235,13 +237,21 @@ internal sealed class KingdomCollection
 internal sealed class ClanCollection
 {
     private readonly Dictionary<long, Clan> _clans = new Dictionary<long, Clan>();
+    public List<Clan> list { get { return new List<Clan>(_clans.Values); } }
     public Clan get(long id) { return _clans.TryGetValue(id, out Clan clan) ? clan : null; }
     public void Add(Clan clan) { if (clan != null && clan.data != null) _clans[clan.data.id] = clan; }
+}
+
+internal sealed class MapStats
+{
+    // 与生产同名：World.world.map_stats.name。导出索引书名取它（D146），默认值即「未命名世界」。
+    public string name = "WorldBox";
 }
 
 internal sealed class World
 {
     public static World world { get; set; } = new World();
+    public MapStats map_stats { get; set; } = new MapStats();
     public ActorCollection units { get; set; } = new ActorCollection();
     public KingdomCollection kingdoms { get; set; } = new KingdomCollection();
     public ClanCollection clans { get; set; } = new ClanCollection();
@@ -336,6 +346,8 @@ namespace UnityEngine
     internal static class Debug
     {
         public static void LogWarning(object message) { }
+
+        public static void Log(object message) { }
     }
 }
 #endif

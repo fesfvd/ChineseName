@@ -29,8 +29,14 @@ internal static class ClanHistoryTab
 
     private const float PanelWidth = 268f;
     // 世系图不再画在窗口里：这一栏只放一个入口按钮。整屏画布在 ClanLineageWindow 里。
-    // 宗谱卡片：标题 + 金线 + 两行数据 + 一行引子，整块可点。原先只有一颗 26 高的红按钮。
-    private const float TreeHostHeight = 74f;
+    // 宗谱卡片：标题 + 金线 + 一行引子，整块可点（D153 起两行数据挪到卡片下的统计行）。
+    private const float CardHeight = 48f;
+    // 卡片下按原版统计页的行式排基础统计：一行一项，标签左、值右，楷体值 + 宋体标签。
+    // 明细口径只读账本谱系（始祖闭包），与世系图同源，不新增持久字段。
+    private const float StatTop = 52f;
+    private const float StatRowHeight = 17f;
+    private const int StatCount = 5;
+    private const float TreeHostHeight = StatTop + StatRowHeight * StatCount + 8f;
 
     // 列表区之外的固定高度：概况 18 + 切换行 18 + 三处 4px 间距 + 上下内边距 4
     private const float ListReserved = 30f;
@@ -59,8 +65,7 @@ internal static class ClanHistoryTab
     private static Transform _list_column;
     private static ClanScrollList _list_scroll;
     private static Transform _tree_column;
-    private static Text _card_founder;
-    private static Text _card_span;
+    private static readonly Text[] _stat_values = new Text[StatCount];
     private static Button _list_button;
     private static Button _tree_button;
     private static Button _clan_tree_button;
@@ -221,10 +226,12 @@ internal static class ClanHistoryTab
         _list_scroll = _content.GetComponentInChildren<ClanScrollList>(true);
         _list_column = _list_scroll != null ? _list_scroll.content : _content.transform.Find("cn_history_list");
         _tree_column = _content.transform.Find("cn_tree_host");
-        Transform founder = _content.transform.Find("cn_chronicle_founder");
-        _card_founder = founder == null ? null : founder.GetComponent<Text>();
-        Transform span = _content.transform.Find("cn_chronicle_span");
-        _card_span = span == null ? null : span.GetComponent<Text>();
+        Transform stats = _tree_column == null ? null : _tree_column.Find("cn_chronicle_stats");
+        for (int i = 0; i < StatCount; i++)
+        {
+            Transform stat = stats == null ? null : stats.Find("cn_chronicle_stat_" + i);
+            _stat_values[i] = stat == null ? null : stat.GetComponent<Text>();
+        }
         Transform switches = _content.transform.Find("cn_switch_row");
         Transform list_button = switches == null ? null : switches.Find("cn_history_list_button");
         Transform tree_button = switches == null ? null : switches.Find("cn_history_tree_button");
@@ -299,6 +306,7 @@ internal static class ClanHistoryTab
         _lineage_canvas = null;
 
         BuildChronicleCard(tree_host.transform);
+        BuildChronicleStats(tree_host.transform);
         _list_scroll.gameObject.SetActive(!_show_tree);
         tree_host.SetActive(_show_tree);
 
@@ -317,9 +325,8 @@ internal static class ClanHistoryTab
     }
 
     /// <summary>
-    /// 「宗谱」卡片：一块漆底、一道金线、两行数据（始祖 / 已记录人数与传承世数）、
-    /// 一行引子。整块都能点，点开就是占满屏幕的谱系图——入口本来就在旁边的页签上，
-    /// 这里不再放第二颗按钮。
+    /// 「宗谱」卡片：一块漆底、一道金线、一行引子。整块都能点，点开就是占满屏幕的谱系图。
+    /// 始祖、立族、世数、人数自 D153 起排在卡片下面的统计行里，不再挤在卡内。
     /// </summary>
     private static void BuildChronicleCard(Transform pParent)
     {
@@ -345,7 +352,7 @@ internal static class ClanHistoryTab
         rect.anchorMin = new Vector2(0f, 1f);
         rect.anchorMax = new Vector2(1f, 1f);
         rect.pivot = new Vector2(0.5f, 1f);
-        rect.offsetMin = new Vector2(0f, -(TreeHostHeight - 2f));
+        rect.offsetMin = new Vector2(0f, -(CardHeight - 2f));
         rect.offsetMax = new Vector2(0f, -2f);
 
         float inner = _panel_width - 16f;
@@ -359,25 +366,69 @@ internal static class ClanHistoryTab
         titleRect.anchoredPosition = new Vector2(8f, -4f);
         titleRect.sizeDelta = new Vector2(inner, 18f);
 
-        ClanPanelUi.Hairline(card.transform, 8f, 25f, inner, ClanPanelUi.RuleColor);
-
-        _card_founder = ClanPanelUi.Label(card.transform, string.Empty, 8, TextAnchor.MiddleLeft,
-            ClanPanelUi.MutedColor, inner, 13f);
-        _card_founder.name = "cn_chronicle_founder";
-        _card_founder.raycastTarget = false;
-        UiKit.TopLeft(_card_founder.rectTransform, 8f, 28f, inner, 13f);
-
-        _card_span = ClanPanelUi.Label(card.transform, string.Empty, 8, TextAnchor.MiddleLeft,
-            ClanPanelUi.MutedColor, inner, 13f);
-        _card_span.name = "cn_chronicle_span";
-        _card_span.raycastTarget = false;
-        UiKit.TopLeft(_card_span.rectTransform, 8f, 42f, inner, 13f);
+        ClanPanelUi.Hairline(card.transform, 8f, 23f, inner, ClanPanelUi.RuleColor);
 
         Text hint = ClanPanelUi.Label(card.transform,
             ClanLineageCanvas.L("cn_lineage_chronicle_hint", "点此展卷 · 整屏宗谱"), 8,
             TextAnchor.MiddleRight, UiPalette.Hint, inner, 12f);
         hint.raycastTarget = false;
-        UiKit.TopLeft(hint.rectTransform, 8f, 57f, inner, 12f);
+        UiKit.TopLeft(hint.rectTransform, 8f, 25f, inner, 12f);
+    }
+
+    /// <summary>
+    /// 卡片下的基础统计：标签宋体、值楷体，一行一项，行式同原版统计页（标签左、值右）。
+    /// 值每次 Refresh 重算；标签只在建页时落一次。
+    /// </summary>
+    private static void BuildChronicleStats(Transform pParent)
+    {
+        GameObject block = new GameObject("cn_chronicle_stats", typeof(RectTransform));
+        block.transform.SetParent(pParent, false);
+        RectTransform rect = block.transform as RectTransform;
+        UiKit.AnchorTopLeft(rect);
+        rect.anchoredPosition = new Vector2(0f, -StatTop);
+        rect.sizeDelta = new Vector2(_panel_width, StatRowHeight * StatCount + 1f);
+
+        float label_width = Mathf.Clamp(_panel_width * 0.42f, 52f, 84f);
+        for (int i = 0; i < StatCount; i++)
+        {
+            GameObject row = new GameObject("cn_chronicle_stat_row_" + i, typeof(RectTransform), typeof(Image));
+            row.transform.SetParent(block.transform, false);
+            RectTransform row_rect = row.transform as RectTransform;
+            UiKit.TopLeft(row_rect, 0f, i * StatRowHeight, _panel_width, StatRowHeight);
+
+            Image background = row.GetComponent<Image>();
+            background.color = i % 2 == 0 ? UiPalette.TableRow : UiPalette.TableRowAlt;
+            background.raycastTarget = false;
+
+            UiKit.TextAt(row.transform, ChronicleStatLabel(i), UiPalette.DetailSize, TextAnchor.MiddleLeft,
+                ClanPanelUi.MutedColor, 6f, 0f, label_width, StatRowHeight, UiFontRole.Body);
+
+            float value_x = 6f + label_width;
+            Text value = UiKit.TextAt(row.transform, string.Empty, UiPalette.DetailSize,
+                TextAnchor.MiddleRight, ClanPanelUi.TextColor, value_x, 0f,
+                Mathf.Max(30f, _panel_width - value_x - 6f), StatRowHeight, UiFontRole.Title);
+            value.name = "cn_chronicle_stat_" + i;
+            value.horizontalOverflow = HorizontalWrapMode.Wrap;
+            value.verticalOverflow = VerticalWrapMode.Truncate;
+            value.raycastTarget = false;
+            _stat_values[i] = value;
+
+            if (i < StatCount - 1)
+                UiKit.Hairline(block.transform, 6f, (i + 1) * StatRowHeight - 1f,
+                    Mathf.Max(20f, _panel_width - 12f), ClanPanelUi.RuleColor);
+        }
+    }
+
+    private static string ChronicleStatLabel(int pIndex)
+    {
+        switch (pIndex)
+        {
+            case 0: return ClanLineageCanvas.L("cn_clan_index_founder", "始祖");
+            case 1: return ClanLineageCanvas.L("cn_clan_stat_founded", "立族");
+            case 2: return ClanLineageCanvas.L("cn_clan_stat_generations", "传世");
+            case 3: return ClanLineageCanvas.L("cn_clan_stat_total", "历史族人总计");
+            default: return ClanLineageCanvas.L("cn_clan_stat_living", "现存族人");
+        }
     }
 
     private static void SetView(bool pTree)
@@ -481,34 +532,41 @@ internal static class ClanHistoryTab
         ScrollWindow.showWindow("unit");
     }
 
-    internal static int GetFounderGeneration(Clan pClan)
-    {
-        return ClanChiefTable.GetFounderGeneration(pClan);
-    }
-
     // ------------------------------------------------------------ 世系图
 
     private static void RenderTree(Clan pClan)
     {
         if (_tree_column == null) return;
 
-        if (_card_founder != null)
-        {
-            string founder = pClan.data == null ? null : pClan.data.founder_actor_name;
-            _card_founder.text = ClanLineageCanvas.L("cn_clan_history_founder", "始祖") + " · " +
-                (string.IsNullOrEmpty(founder) ? "—" : founder);
-        }
+        int count;
+        int deepest;
+        ClanChiefTable.Summary(pClan, out count, out deepest);
+        ClanRecord record = LineageLedger.FindClan(pClan.id);
+        string founder = pClan.data == null ? null : pClan.data.founder_actor_name;
+        if (string.IsNullOrEmpty(founder) && record != null) founder = record.founderName;
+        string unrecorded = ClanLineageCanvas.L("cn_clan_index_unrecorded", "未载");
 
-        if (_card_span != null)
-        {
-            int count;
-            int deepest;
-            ClanChiefTable.Summary(pClan, out count, out deepest);
+        SetStat(0, string.IsNullOrEmpty(founder) ? unrecorded : founder);
+        SetStat(1, record != null && record.foundedKnown
+            ? string.Format(ClanLineageCanvas.L("cn_clan_index_years", "{0} 年"), record.foundedYear)
+            : unrecorded);
+        SetStat(2, string.Format(ClanLineageCanvas.L("cn_clan_stat_generations_value", "传 {0} 世"),
+            Mathf.Max(1, deepest)));
+        SetStat(3, string.Format(ClanLineageCanvas.L("cn_clan_index_people", "{0} 人"), count));
+        SetStat(4, string.Format(ClanLineageCanvas.L("cn_clan_index_people", "{0} 人"),
+            ClanIndexData.LivingMembers(pClan.id)));
+    }
 
-            _card_span.text = string.Format(
-                ClanLineageCanvas.L("cn_lineage_card_summary", "已记录 {0} 人 · 传 {1} 世"),
-                count, Mathf.Max(1, deepest));
-        }
+    /// <summary>统计值统一走截断：窄栏里长族名只截不合，行高固定。</summary>
+    private static void SetStat(int pIndex, string pText)
+    {
+        if (_stat_values == null || pIndex < 0 || pIndex >= _stat_values.Length) return;
+        Text text = _stat_values[pIndex];
+        if (text == null) return;
+        text.text = UiTextFit.Fit(pText, string.Empty, text.rectTransform.rect.width, UiPalette.DetailSize);
+        text.horizontalOverflow = HorizontalWrapMode.Wrap;
+        text.verticalOverflow = VerticalWrapMode.Truncate;
+        text.raycastTarget = false;
     }
 
     /// <summary>打开整屏大宗小宗页；pWindow 用于统计行入口，未传则用当前世系页窗口。</summary>

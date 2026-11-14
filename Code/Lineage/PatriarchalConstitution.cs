@@ -147,51 +147,45 @@ namespace Chinese_Name.lineage
                 return decision;
             }
 
-            if (pRequest.HasOriginClan)
+            // 男性路径与挂接层的「建族单入口」共用同一判定（宪法 8.3.1 / 8.3.7），
+            // 避免宪法与补丁各写一套顺序。根族只允许合法太祖立（8.3.7）。
+            Chinese_Name.utils.ClanSweepRoute route = Chinese_Name.utils.ClanSweepCore.DecideFoundingRoute(
+                pRequest.HasOriginClan,
+                pRequest.OriginFull,
+                pRequest.HasBranchClan,
+                pRequest.BranchFull,
+                pRequest.EligibleAsFounder,
+                pRequest.IsLegitFounder);
+
+            switch (route)
             {
-                if (!pRequest.OriginFull)
-                {
+                case Chinese_Name.utils.ClanSweepRoute.JoinOrigin:
                     decision.Kind = ClanFoundingDecisionKind.JoinOrigin;
                     decision.Reason = "归宗";
                     return decision;
-                }
 
-                if (pRequest.HasBranchClan && !pRequest.BranchFull)
-                {
+                case Chinese_Name.utils.ClanSweepRoute.JoinBranch:
                     decision.Kind = ClanFoundingDecisionKind.JoinBranch;
                     decision.Reason = "入别支";
                     return decision;
-                }
 
-                if (pRequest.EligibleAsFounder)
-                {
+                case Chinese_Name.utils.ClanSweepRoute.FoundSubline:
                     decision.Kind = ClanFoundingDecisionKind.FoundSubline;
                     decision.Reason = "本宗已满，别子立小宗";
                     return decision;
-                }
 
-                decision.Kind = ClanFoundingDecisionKind.Reject;
-                decision.Reason = "本宗已满且无立族资格";
-                return decision;
+                case Chinese_Name.utils.ClanSweepRoute.FoundRoot:
+                    decision.Kind = ClanFoundingDecisionKind.FoundNew;
+                    decision.Reason = "别子立族";
+                    return decision;
+
+                default:
+                    decision.Kind = ClanFoundingDecisionKind.Reject;
+                    decision.Reason = pRequest.HasOriginClan
+                        ? "本宗已满且无立族资格"
+                        : "非太祖不得立根族，保持无族";
+                    return decision;
             }
-
-            if (pRequest.HasBranchClan && !pRequest.BranchFull)
-            {
-                decision.Kind = ClanFoundingDecisionKind.JoinBranch;
-                decision.Reason = "入别支";
-                return decision;
-            }
-
-            if (pRequest.EligibleAsFounder)
-            {
-                decision.Kind = ClanFoundingDecisionKind.FoundNew;
-                decision.Reason = "别子立族";
-                return decision;
-            }
-
-            decision.Kind = ClanFoundingDecisionKind.Reject;
-            decision.Reason = "无宗可归且无立族资格";
-            return decision;
         }
 
         public static ClanSplitDecision DecideClanSplit(ClanSplitRequest pRequest)
@@ -230,6 +224,13 @@ namespace Chinese_Name.lineage
             {
                 decision.Kind = ClanSplitDecisionKind.Keep;
                 decision.Reason = "宗子本人一系不分出";
+                return decision;
+            }
+
+            if (pRequest.CandidateOnKingshipLine)
+            {
+                decision.Kind = ClanSplitDecisionKind.Keep;
+                decision.Reason = "君统直系不分（8.5.13）";
                 return decision;
             }
 

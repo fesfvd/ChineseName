@@ -23,10 +23,8 @@ namespace Chinese_Name.lineage
                 long parentId = proof.Path[i < proof.UpDepth ? i + 1 : i];
                 KinNode child;
                 if (!pRepository.Graph.TryGet(childId, out child) || child.birthEvidenceVersion <= 0) continue;
-                bool fatherSide = child.father == parentId;
-                long other = fatherSide ? child.mother : child.father;
-                long primary = fatherSide ? child.fatherPrimaryPartnerAtBirth : child.motherPrimaryPartnerAtBirth;
-                if (primary > 0 && other > 0) result.Consorts[childIndex] = primary == other ? 1 : 2;
+                // 嫡庶口径只在 KinshipRules.ConsortClass 一处实现，世系秩与 UI 称谓共用。
+                result.Consorts[childIndex] = KinshipRules.ConsortClass(child, parentId);
                 int order;
                 if (pRepository.Index.TryGetReliableBirthOrder(parentId, childId, out order))
                     result.Orders[childIndex] = order;

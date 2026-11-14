@@ -25,6 +25,8 @@ internal static partial class Program
         yield return ("D110：每次导出动作独占时间戳目录，连导两次不覆盖", ExportActionsNeverOverwrite);
         yield return ("D110：模组目录不可写时回退持久化目录并报告真实路径", ExportFallsBackWhenModFolderUnwritable);
         yield return ("D110：命名规则唯一，年份与扩展名只有一处决定", ExportNamingRules);
+        yield return ("D146：同名异国的国史/本纪不互相覆盖，索引文件数等于磁盘件数", ExportSameNameCountriesKeepBothFiles);
+        yield return ("D146：动作内撞名按「始祖→国 id→序号」逐级让位", ExportUniqueNameLadder);
     }
 
     private static void ExportAllLayout(string folder)
@@ -222,6 +224,92 @@ internal static partial class Program
         Check(ExportCenter.Kind.Overview.StartsWith("01", StringComparison.Ordinal)
               && ExportCenter.Kind.Tables.StartsWith("05", StringComparison.Ordinal),
             "category folders keep their numeric prefixes");
+    }
+
+    /// <summary>
+    /// D146：不同 kingdomId 可以重名（跨国改名、分裂后同名）。旧实现只用「国名+朝次」当文件名，
+    /// 同名的两份国史静默互相覆盖。这里造两个同名「陈」，各两朝，验证四份国史都在、两本本纪都在，
+    /// 且索引「文件数」不再把被覆盖的写入算成件数。
+    /// </summary>
+    private static void ExportSameNameCountriesKeepBothFiles(string folder)
+    {
+        Date.CurrentYear = 300;
+        PolityKingdom(880, 8801, 8802, "陈", 200, 250);
+        PolityKingdom(881, 8811, 8812, "陈", 210, 260);
+        LineageLedger.Save(folder);
+        Date.CurrentYear = 300;
+
+        string root;
+        int files;
+        Check(ExportRun.ExportAll(out root, out files), "export all succeeds with duplicate country names");
+        string owned = OwnedSandbox.Current.RequireOwned(root);
+
+        string[] histories = Directory.GetFiles(Path.Combine(owned, ExportCenter.Kind.History));
+        Equal(4, histories.Length, "each polity keeps its own history file even when country names collide");
+        // 两个同名国各有两朝：每个「陈（第N朝）」都必须恰好两份，说明撞名靠区分词让位而不是覆盖。
+        Equal(2, CountMatching(histories, "陈（第1朝）"), "the first dynasty title keeps both files: "
+            + string.Join(" | ", histories));
+        Equal(2, CountMatching(histories, "陈（第2朝）"), "the second dynasty title keeps both files");
+
+        string[] chronicles = Directory.GetFiles(Path.Combine(owned, ExportCenter.Kind.Chronicle));
+        Equal(2, chronicles.Length, "two same-named countries keep two chronicle files");
+
+        string indexBody = File.ReadAllText(Path.Combine(owned, ExportCenter.INDEX_FILE)).TrimStart('\uFEFF');
+        int declared = IndexFileCount(indexBody);
+        int onDisk = CountKindFiles(owned);
+        Equal(onDisk, declared, "the index file count is the number of files on disk");
+        Equal(onDisk, files, "the run reports the same number of files it wrote");
+        Check(declared >= 4 + 2, "the export is not empty: " + declared);
+    }
+
+    /// <summary>D146：文件名撞车时的让位顺序——先带始祖名，始祖也同名再带国 id，最后才是序号。</summary>
+    private static void ExportUniqueNameLadder(string folder)
+    {
+        ExportCenter.BeginRun();
+        string first = ExportCenter.UniqueFileName(ExportCenter.Kind.History, "国史_辽", 300, "txt", "耶律阿保机", 1L);
+        string second = ExportCenter.UniqueFileName(ExportCenter.Kind.History, "国史_辽", 300, "txt", "耶律阿保机", 2L);
+        string third = ExportCenter.UniqueFileName(ExportCenter.Kind.History, "国史_辽", 300, "txt", "耶律阿保机", 3L);
+        string fourth = ExportCenter.UniqueFileName(ExportCenter.Kind.History, "国史_辽", 300, "txt", string.Empty, 4L);
+
+        Equal("国史_辽_三百年.txt", first, "the first file keeps the plain name");
+        Equal("国史_辽·耶律阿保机_三百年.txt", second, "a collision is disambiguated by the founder name");
+        Equal("国史_辽·国3_三百年.txt", third, "a repeated founder name falls back to the country id");
+        Equal("国史_辽·国4_三百年.txt", fourth, "a missing founder name still gets the country id");
+    }
+
+    private static int CountMatching(string[] pFiles, string pNeedle)
+    {
+        int count = 0;
+        for (int i = 0; i < pFiles.Length; i++)
+        {
+            if (pFiles[i].IndexOf(pNeedle, StringComparison.Ordinal) >= 0) count++;
+        }
+        return count;
+    }
+
+    /// <summary>索引里的「文件数：N」。</summary>
+    private static int IndexFileCount(string pIndexBody)
+    {
+        const string label = "文件数：";
+        int start = pIndexBody.IndexOf(label, StringComparison.Ordinal);
+        if (start < 0) return -1;
+        start += label.Length;
+        int end = pIndexBody.IndexOf('\n', start);
+        if (end < 0) end = pIndexBody.Length;
+        int value;
+        return int.TryParse(pIndexBody.Substring(start, end - start).Trim(), out value) ? value : -1;
+    }
+
+    /// <summary>分类目录下的真实文件数（索引与清单本身不算导出件）。</summary>
+    private static int CountKindFiles(string pRoot)
+    {
+        int count = 0;
+        for (int i = 0; i < ExportCenter.Kind.All.Length; i++)
+        {
+            string dir = Path.Combine(pRoot, ExportCenter.Kind.All[i]);
+            if (Directory.Exists(dir)) count += Directory.GetFiles(dir).Length;
+        }
+        return count;
     }
 
     private static int CountLines(string pText)

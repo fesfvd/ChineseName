@@ -183,9 +183,8 @@ internal sealed class LineageIdentityIndex
             if (last_chief > 0L && last_chief != pId) return false;
         }
 
-        int founder_generation = ClanChiefTable.GetFounderGeneration(pClan);
-        int generation = ClanChiefTable.LookupGeneration(pClan, pId, pActor);
-        pRank = generation > 0 && founder_generation > 0 ? generation - founder_generation + 1 : 0;
+        // 世次只认谱系图证明（1 基，始祖 = 1），与宗子表同源；图外/证据不足返回 0。
+        pRank = ClanChiefTable.LookupGenerationRank(pClan, pId);
         return true;
     }
 }

@@ -9,8 +9,11 @@ namespace Chinese_Name.ui.kit
     /// font 常是 null，量出来是 0，于是「宽了就截断」永远不触发。这里按「CJK 一字宽、
     /// ASCII 0.55 字宽」估算，与游戏字号同单位（像素），不依赖任何字体对象。
     ///
-    /// 降级顺序：原文 → 备选（去掉年号括注）→ 截断加省略号。绝不允许横向 Overflow 溢出，
-    /// 实机曾出现帝系的名字压到「在位」列上、拼成「8伊」这种两列叠字。
+    /// <see cref="Fit"/> 的降级顺序：原文 → 调用方给的备选 → 截断加省略号。
+    /// 备选必须由调用方自证「信息可丢」：帝系这类有契约信息的列不得传去掉年号的短串，
+    /// 应改用 <see cref="FitPrefix"/> 保住前缀、只截姓名。
+    /// 两条路径都绝不允许横向 Overflow 溢出，实机曾出现帝系的名字压到「在位」列上、
+    /// 拼成「8伊」这种两列叠字。
     /// </summary>
     internal static class UiTextFit
     {
@@ -44,6 +47,44 @@ namespace Chinese_Name.ui.kit
             if (Estimate(shorter, pFontSize) <= pWidth) return shorter;
 
             return Truncate(shorter, pWidth, pFontSize);
+        }
+
+        /// <summary>
+        /// 保前缀的单行拟合：前缀（庙号 + 谥号 + 年号括注）是契约信息，必须原样可见；
+        /// 一行放不下时只截姓名部分，绝不退回「去掉年号」的短串。
+        /// 前缀自己都超宽时按单行截断兜底（留头加省略号），不横向溢出；完整信息仍在 tooltip。
+        /// 前缀为空时等价于 <see cref="Fit"/>，姓名会正常截断。
+        /// </summary>
+        internal static string FitPrefix(string pPrefix, string pSeparator, string pTail,
+            float pWidth, float pFontSize)
+        {
+            string prefix = pPrefix ?? string.Empty;
+            string tail = pTail ?? string.Empty;
+            string separator = pSeparator ?? string.Empty;
+
+            if (prefix.Length == 0) return Fit(tail, tail, pWidth, pFontSize);
+            if (tail.Length == 0) return Fit(prefix, prefix, pWidth, pFontSize);
+            if (pWidth <= 0f || pFontSize <= 0f) return prefix + separator + tail;
+
+            string full = prefix + separator + tail;
+            if (Estimate(full, pFontSize) <= pWidth) return full;
+
+            float prefix_width = Estimate(prefix, pFontSize);
+            if (prefix_width > pWidth) return Truncate(prefix, pWidth, pFontSize);
+
+            float body_width = prefix_width;
+            if (separator.Length > 0)
+            {
+                float separator_width = Estimate(separator, pFontSize);
+                if (body_width + separator_width > pWidth) return prefix;
+                body_width += separator_width;
+            }
+
+            string body = prefix + separator;
+            string cut = Truncate(tail, pWidth - body_width, pFontSize);
+            // 截断保留的最小字数可能仍超出剩余宽度：宁可不显示姓名，也不越过列宽。
+            if (Estimate(cut, pFontSize) > pWidth - body_width) return prefix;
+            return body + cut;
         }
 
         /// <summary>按估算宽度留头截断，末尾补省略号；至少保留一个字。</summary>

@@ -137,25 +137,19 @@ public class PatriarchyPatch : IPatch
         }
         else
         {
-            bool line_female = context.Gender == GenderLaw.FemaleOnly;
-            if (baby_female == line_female)
+            // 非平权只剩父系（v1.28 废止母系法度，宪法 2.3.1）：儿子入子序，女儿不入。
+            if (!baby_female)
             {
-                int order = KinUtils.GetBirthOrder(pBaby, line_parent, !line_female);
-                pBaby.data.set(line_female ? DataS.daughter_index : DataS.son_index, order);
+                pBaby.data.set(DataS.son_index, KinUtils.GetBirthOrder(pBaby, line_parent, true));
             }
         }
 
-        // 入族：不看是否为统治者，只受氏族规模上限约束
+        // 入族（宪法 8.4.4）：软水位以下一律入族；到软水位入族并标脏待分家；
+        // 到硬保险丝只有直系（宗子/君统/王储一系）例外。判定与一岁结算共用同一入口。
         if (line_parent.hasClan() && line_parent.clan != null &&
             (!pBaby.hasClan() || pBaby.clan != line_parent.clan))
         {
-            Clan clan = line_parent.clan;
-            // 宗子必须有后：族长的子女不占上限名额；其余人满员则入不了族
-            bool chief_child = clan.getChief() == line_parent;
-            if (chief_child || !clan.isFull())
-            {
-                pBaby.setClan(clan);
-            }
+            PatriarchalSystem.TryJoinClanAtBirth(pBaby, line_parent.clan, line_parent);
         }
 
         GenealogyArchive.CaptureActor(pBaby);

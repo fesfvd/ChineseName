@@ -57,6 +57,37 @@ public struct KinNode
     }
 }
 
+/// <summary>
+/// 血亲边枚举。父、母、parent1、parent2 四个槽去重后写入 pBuffer（容量 ≥ SlotCount），返回个数。
+/// 亲等计算、禁婚判定、世系展示必须共用这一处，避免「有的地方认 parent1、有的地方不认」。
+/// 顺序固定为 father → mother → parent1 → parent2，调用方据此判父系（只有 father 槽算父系证据）。
+/// </summary>
+public static class KinEdges
+{
+    public const int SlotCount = 4;
+
+    public static int ParentsOf(KinNode pNode, long[] pBuffer)
+    {
+        int count = Add(pNode.father, pBuffer, 0);
+        count = Add(pNode.mother, pBuffer, count);
+        count = Add(pNode.parent1, pBuffer, count);
+        count = Add(pNode.parent2, pBuffer, count);
+        return count;
+    }
+
+    private static int Add(long pId, long[] pBuffer, int pCount)
+    {
+        if (pId < 0L) return pCount;
+        for (int i = 0; i < pCount; i++)
+        {
+            if (pBuffer[i] == pId) return pCount;
+        }
+
+        pBuffer[pCount] = pId;
+        return pCount + 1;
+    }
+}
+
 /// <summary>某个人往上第 N 代祖先，以及通往它的路径。</summary>
 public struct AncestorStep
 {
@@ -108,6 +139,11 @@ public sealed class KinGraph
     /// <summary>
     /// 图内容版本号。任何真正改变内容的 Set / Clear 都会 +1，供派生索引（KinIndex）
     /// 判断缓存是否还能用。重复写入同一份节点不会推高版本，避免无谓重建。
+    ///
+    /// 为什么不拆「结构版本 / 展示版本」（P0-4 评估后不做）：KinIndex 会把 birth 与
+    /// alive 定格在索引里，出生年修正与死亡都必须让索引重建，否则世次与出生序读到旧值；
+    /// 而新增节点本身就是结构变化——拆分只能省下「死亡触发的重建」，代价是一条
+    /// 语义分叉的第二版本线，不划算。
     /// </summary>
     public int Revision { get { return _revision; } }
 
@@ -185,6 +221,7 @@ public sealed class KinGraph
         if (!_nodes.ContainsKey(pId)) return result;
 
         Queue<long> queue = new Queue<long>();
+        long[] parents = new long[KinEdges.SlotCount];
         result[pId] = new AncestorStep { distance = 0, via = pId, viaFather = false, allFather = false };
         queue.Enqueue(pId);
 
@@ -197,8 +234,16 @@ public sealed class KinGraph
             KinNode node;
             if (!_nodes.TryGetValue(current, out node)) continue;
 
-            TryEnqueue(result, queue, node.father, current, step, true);
-            TryEnqueue(result, queue, node.mother, current, step, false);
+            // 四个父母槽（父、母、parent1、parent2）一律算血亲边：
+            // parent1/parent2 是「性别未知的父母槽」，原版只为未知性别的一方写这里；
+            // 只认 father/mother 会让「母未知」的半同胞算不出血缘（宪法 8.7.3 双系同权）。
+            // 走父槽才标 viaFather，parent1/parent2 一律不是父系证据。
+            int parentCount = KinEdges.ParentsOf(node, parents);
+            for (int i = 0; i < parentCount; i++)
+            {
+                bool viaFather = node.father >= 0L && parents[i] == node.father;
+                TryEnqueue(result, queue, parents[i], current, step, viaFather);
+            }
         }
 
         return result;
@@ -427,8 +472,10 @@ public static class KinshipRules
     private static string BuildTerm(KinNode pFrom, KinNode pTo, int pFromDistance, int pToDistance,
                                     bool pFromPaternal, bool pToPaternal)
     {
-        // 前任就是共祖：继任者是前任的后代
-        if (pFromDistance == 0 && pToDistance > 0) return DescendantTerm(pToDistance, pTo.female);
+        // 前任就是共祖：继任者是前任的后代。
+        // 这条链只带「是否同宗」的父系标记（pFromPaternal/pToPaternal），没有经子/经女的路径证据，
+        // 所以不称外——宁可按本宗孙辈记，也不凭猜测加「外」。
+        if (pFromDistance == 0 && pToDistance > 0) return DescendantTerm(pToDistance, pTo.female, false);
 
         // 继任者就是共祖：继任者是前任的祖先（隔代复辟、上一辈夺位）
         if (pToDistance == 0 && pFromDistance > 0) return AncestorTerm(pFromDistance, pTo.female);
@@ -544,13 +591,49 @@ public static class KinshipRules
         return AncestorTerm(pDistance, pFemale);
     }
 
-    /// <summary>第 N 代直系后代的称谓（子/女、孙/孙女……）。</summary>
-    public static string DescendantName(int pDistance, bool pFemale)
+    /// <summary>
+    /// 第 N 代直系后代的称谓（子/女、孙/孙女……）。<paramref name="pMaternal"/> 为真表示
+    /// 这一支是经女儿传下来的（女之子 = 外孙，女之孙 = 外曾孙），其余称谓不变。
+    /// </summary>
+    public static string DescendantName(int pDistance, bool pFemale, bool pMaternal = false)
     {
-        return DescendantTerm(pDistance, pFemale);
+        return DescendantTerm(pDistance, pFemale, pMaternal);
     }
 
-    private static string DescendantTerm(int pDistance, bool pFemale)
+    /// <summary>嫡庶证据：0=证据不足/1=嫡/2=庶。世系、继承、UI 称谓共用这一处口径。</summary>
+    public const int ConsortUnknown = 0;
+    public const int ConsortPrimary = 1;
+    public const int ConsortSecondary = 2;
+
+    /// <summary>
+    /// 这个孩子出生时，父/母 pParentId 的主伴侣是不是另一位亲长：是=嫡，不是=庶。
+    /// 只认出生事件冻结下来的证据（birthEvidenceVersion &gt; 0）；旧档没记就算证据不足，
+    /// 不拿当前伴侣反推（否则后娶的伴侣、改嫁所生都会被算成嫡）。pParentId 既不是父也不是母时按母侧取，
+    /// 与世系秩（GenealogyPathFacts）原先的内联口径逐字一致。
+    /// </summary>
+    public static int ConsortClass(KinNode pChild, long pParentId)
+    {
+        if (pChild.birthEvidenceVersion <= 0) return ConsortUnknown;
+        bool fatherSide = pChild.father == pParentId;
+        long other = fatherSide ? pChild.mother : pChild.father;
+        long primary = fatherSide
+            ? pChild.fatherPrimaryPartnerAtBirth
+            : pChild.motherPrimaryPartnerAtBirth;
+        if (primary <= 0L || other <= 0L) return ConsortUnknown;
+        return primary == other ? ConsortPrimary : ConsortSecondary;
+    }
+
+    private static string DescendantTerm(int pDistance, bool pFemale, bool pMaternal)
+    {
+        if (pDistance <= 1) return pFemale ? "女" : "子";
+
+        // 孙辈以下经女儿传下来的写「外」（外孙、外曾孙、外玄孙……）：宗法里外孙不入本宗，
+        // 称谓必须与孙区分开，否则「嫡五孙」会被读成本宗的第五个孙子。
+        if (pMaternal) return "外" + DescendantBaseTerm(pDistance, pFemale);
+        return DescendantBaseTerm(pDistance, pFemale);
+    }
+
+    private static string DescendantBaseTerm(int pDistance, bool pFemale)
     {
         switch (pDistance)
         {

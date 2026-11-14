@@ -68,6 +68,24 @@ namespace SuccessionSim
             Check("读档一次门", RebellionPlanner.Consumed(gate, 42, 7, RebellionCause.MinorRegency));
             Check("不同任期门", !RebellionPlanner.Consumed(gate, 42, 8, RebellionCause.MinorRegency));
             Check("不同类型门", !RebellionPlanner.Consumed(gate, 42, 7, RebellionCause.ForeignReform));
+
+            // 宪法 11.18 / 5.5.3：忠诚非负的城留旧国，空悬到期也走同一判据（v1.27 订正后不再另开一口）。
+            var vacant = new List<RebellionCity> {
+                RCity(1, -1, true, 10, 2), RCity(2, 30, true, 10, 1), RCity(3, 5, true, 10, 2) };
+            vacant[0].Capital = true;
+            Check("忠诚非负非首都城不参与规划", RebellionPlanner.Build(vacant).Seeds.Count == 0);
+            var negative = new List<RebellionCity> {
+                RCity(1, -1, true, 10, 2), RCity(2, -3, true, 10, 1) };
+            negative[0].Capital = true;
+            RebellionPlan planned = RebellionPlanner.Build(negative);
+            Check("负忠诚非首都城可发起", planned.Seeds.Contains(2L) && !planned.Seeds.Contains(1L));
+            var only_capital = new List<RebellionCity> { RCity(1, -1, true, 10) };
+            only_capital[0].Capital = true;
+            Check("单城国无种子", RebellionPlanner.Build(only_capital).Seeds.Count == 0);
+            var no_qualifier = new List<RebellionCity> {
+                RCity(1, -1, true, 10, 2), RCity(2, -1, false, 10, 1) };
+            no_qualifier[0].Capital = true;
+            Check("负忠诚但无开国资格无种子", RebellionPlanner.Build(no_qualifier).Seeds.Count == 0);
         }
 
         private static RebellionCity RCity(long id, int loyalty, bool canFound, int warriors, params long[] neighbours)

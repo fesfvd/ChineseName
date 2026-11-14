@@ -28,16 +28,15 @@ public class ActorAgeNamePatch : IPatch
     [Hotfixable]
     private static void Actor_UpdateAge_Postfix(Actor __instance)
     {
-        // 每年每个活人都会走这里，是性能计划 H1 的头号热点，单独计时。
+        // 每年每个活人都会走这里（MapStats.updateWorldTime 每年一次全表 updateAge）。
+        // 绝大多数人一辈子只有满一岁那一次要结算，所以先用一次廉价判定挡掉，
+        // 计时探针只为真正结算的那一次开（否则每人每年都白付一次计时开销）。
         try
         {
+            if (!NeedsFirstYearSettlement(__instance)) return;
             using (PerfProbe.Measure("AgeHook"))
             {
                 SettleFirstYear(__instance);
-
-                // P4：成年/入族会改变宗祧与分宗的候选池。只往脏集里放一个 id（HashSet），
-                // 真正的证明与分宗在每游戏年统一处理，不在每个角色身上跑。
-                PatriarchalSystem.MarkClanDirty(__instance);
             }
         }
         catch (System.Exception e)
@@ -47,13 +46,18 @@ public class ActorAgeNamePatch : IPatch
         }
     }
 
+    /// <summary>满一岁那一次才结算；判定单列一处，探针与结算共用。</summary>
+    private static bool NeedsFirstYearSettlement(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return false;
+        // getAge 返回 int，不存在浮点误差。
+        if (pActor.getAge() != 1) return false;
+        return pActor.isSapient();
+    }
+
     private static void SettleFirstYear(Actor __instance)
     {
-        if (__instance == null || __instance.data == null) return;
-
-        // 只在满一岁那一次结算（getAge 返回 int，不存在浮点误差）
-        if (__instance.getAge() != 1) return;
-        if (!__instance.isSapient()) return;
+        if (!NeedsFirstYearSettlement(__instance)) return;
 
         if (!__instance.hasClan())
         {
@@ -79,11 +83,9 @@ public class ActorAgeNamePatch : IPatch
                 Clan clan = line_parent.clan;
                 if (clan != null)
                 {
-                    // 与出生入族同一条口径：宗子子女不占名额，其余受上限约束（N22）。
-                    bool chief_child = clan.getChief() == line_parent;
-                    if (chief_child || !clan.isFull())
+                    // 与出生入族同一条口径（宪法 8.4.4：软水位/硬保险丝 + 直系例外）。
+                    if (PatriarchalSystem.TryJoinClanAtBirth(__instance, clan, line_parent))
                     {
-                        __instance.setClan(clan);
                         return;
                     }
                 }

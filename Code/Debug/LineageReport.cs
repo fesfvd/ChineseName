@@ -94,7 +94,7 @@ internal sealed class LedgerRow
         {
             if (!recorded) return "补录";
             if (accessionKind == AccessionKinds.DynastyFounded) return "改朝";
-            if (regentId > 0L || regentKind == "RecordedCounsel") return "幼主";
+            if (regentId > 0L || regentKind == RegentKinds.RecordedCounsel) return "幼主";
             if (isFirst) return "开国";
             if (degree == KinDegree.Direct) return "直系";
             if (degree == KinDegree.Sibling) return "同辈";
@@ -143,16 +143,6 @@ internal sealed class LedgerRow
         }
     }
 
-    /// <summary>称谓里不含年号的那一段，供窄栏使用（268 宽放不下括注时退回这个）。</summary>
-    public string StyleShort
-    {
-        get
-        {
-            string title = StyleTitleShort;
-            return title.Length == 0 ? KingText : title + "　" + KingText;
-        }
-    }
-
     /// <summary>
     /// 称谓前段：庙号 + 谥号 + 年号括注，不含姓名（Q45 要分色显示，整串同色就不能叫分语义）。
     /// 没有谥号时返回空串，调用方只画姓名。
@@ -170,47 +160,16 @@ internal sealed class LedgerRow
         }
     }
 
-    /// <summary>同上去掉年号括注的短形态。</summary>
-    public string StyleTitleShort
-    {
-        get
-        {
-            string honorific = Honorific;
-            if (honorific.Length == 0) return string.Empty;
-            string head = !string.IsNullOrEmpty(temple) ? temple : (realm ?? string.Empty).Trim();
-            return head + honorific;
-        }
-    }
-
     /// <summary>
-    /// 先君关系列：次子·直系 / 开国 / 未记录 / 复辟 / 改朝。
-    /// 表格只显示这一列；完整的共祖与两条路径仍在 detail 注文里。
+    /// 关系列：只回答「继任者是前任的什么」（D146），不写共祖、代距这类谱系证据。
+    /// 无血缘写「异姓」/「同族疏属」，首任写「—」；谱系证据留给「判定」列。
     /// </summary>
     public string RelationText
     {
         get
         {
-            if (!recorded) return ChronicleText.RelationText(relation, string.Empty, false, false);
-            if (isFirst) return "开国";
-            if (restored) return "复辟";
-            if (accessionKind == AccessionKinds.DynastyFounded) return "改朝";
-            return ChronicleText.RelationText(relation, RelationDegreeText, true, false);
-        }
-    }
-
-    private string RelationDegreeText
-    {
-        get
-        {
-            switch (degree)
-            {
-                case KinDegree.Direct: return "直系";
-                case KinDegree.Sibling: return "同辈";
-                case KinDegree.Collateral: return "旁支";
-                case KinDegree.Ancestor: return "长辈";
-                case KinDegree.Unrelated: return sameClan ? "入继" : "改朝";
-                default: return string.Empty;
-            }
+            return ChronicleText.RelationLabel(relation, degree, sameClan, recorded, isFirst,
+                restored, accessionKind == AccessionKinds.DynastyFounded);
         }
     }
 }
@@ -691,6 +650,17 @@ internal static class LineageReport
             pRecord.fromPath, pRecord.toPath, pRecord.pathVersion);
     }
 
+    /// <summary>
+    /// 序号口径：本朝视图用朝内任次，全史视图用通任序号（跨朝连续）。
+    /// 表格、本纪、在位纪略与旁支逐条共用这一处，统计行与本表不再各说一套。
+    /// 补录行没有王任，全史视图仍写「—」。
+    /// </summary>
+    private static string SeqText(LedgerRow pRow, DynastyScope pScope)
+    {
+        if (pScope == DynastyScope.All) return pRow.volume > 0 ? pRow.volume.ToString() : "—";
+        return pRow.index.ToString();
+    }
+
     /// <summary>写一份完整的传承核查报告，返回文件路径；失败返回 null。</summary>
     public static string Export(Kingdom pKingdom)
     {
@@ -707,7 +677,9 @@ internal static class LineageReport
         int year = Date.getCurrentYear();
         string name = SafeName(pKingdom.name);
         string scope = pScope == DynastyScope.All ? "_全史" : "_本朝";
-        string file = ExportCenter.FileName("传承核查_" + name + scope, Date.getCurrentYear(), "txt");
+        // 同一动作内两个同名王国（跨国改名/分裂后同名）会互相覆盖，撞名时按「现任国王→国 id」让位（D146）。
+        string file = ExportCenter.UniqueFileName(ExportCenter.Kind.Lineage,
+            "传承核查_" + name + scope, year, "txt", summary.currentKing, pKingdom.getID());
         string path;
 
         try
@@ -727,8 +699,9 @@ internal static class LineageReport
             text.AppendLine("享国：\t" + (summary.dynastyYears > 0
                 ? ChronicleText.Count(summary.dynastyYears) + "年" : "—"));
             text.AppendLine("统计：\t" + summary.Text());
-            text.AppendLine("体例：\t「关系」是继任者相对前任的称谓。");
-            text.AppendLine("\t直系＝子/女/孙；同辈＝兄终弟及；旁支＝侄/堂/族；入继＝同族但无血缘；改朝＝换族。");
+            text.AppendLine("体例：\t「关系」只写继任者相对前任的称谓：直系＝子/女/孙；同辈＝兄终弟及；旁支＝侄/堂/族；无血缘＝异姓或同族疏属。");
+            text.AppendLine("\t「状态」记继位来路（开国/改朝/复辟/幼主/补录等），谱系证据写在「判定」列。");
+            text.AppendLine("\t「序号」本朝视图为本朝内任次，全史视图为通任序号（跨朝连续）；补录行没有任次，写「—」。");
             text.AppendLine();
 
             // 「判定」列是谱系证据（共祖、代距、路径），给核对用；玩家叙述另见「承继叙述」。
@@ -752,11 +725,11 @@ internal static class LineageReport
                 string detail = row.detail.Replace("\n", " ");
                 string state = row.recorded ? row.Marker : "—";
 
-                text.Append(row.volume > 0 ? row.volume.ToString() : "—").Append('\t')
+                text.Append(SeqText(row, pScope)).Append('\t')
                     .Append(row.ReignText).Append('\t')
                     .Append(row.fromName).Append('\t')
                     .Append(row.KingText).Append('\t')
-                    .Append(row.relation).Append('\t')
+                    .Append(row.RelationText).Append('\t')
                     .Append(row.GenerationText).Append('\t')
                     .Append(state).Append('\t')
                     .Append(string.IsNullOrEmpty(row.title) ? "—" : row.title).Append('\t')
@@ -770,7 +743,7 @@ internal static class LineageReport
                 text.AppendLine();
                 text.AppendLine("法统事件");
                 text.AppendLine("====================");
-                text.AppendLine("体例：\t每条事件带事务 id；群雄逐鹿另记自立城/新国 id 与开战家数（争立或清君侧）。");
+                text.AppendLine("体例：\t每条事件按当时写下的文本记录；群雄逐鹿另记自立城/新国 id 与开战家数（争立或清君侧）。");
                 text.AppendLine();
 
                 foreach (LedgerEvent item in ledger_events)
@@ -781,13 +754,7 @@ internal static class LineageReport
                         .Append(item.year).Append(" 年\t")
                         .Append(KindText(item.kind));
 
-                    if (item.fromId >= 0L || item.toId >= 0L)
-                    {
-                        text.Append("\t").Append(item.fromId).Append(" → ").Append(item.toId);
-                    }
-
                     if (!string.IsNullOrEmpty(item.note)) text.Append("　").Append(item.note);
-                    if (item.transactionId >= 0L) text.Append("　tx=").Append(item.transactionId);
                     if (item.wars > 0) text.Append("　开战家数=").Append(item.wars);
                     if (!string.IsNullOrEmpty(item.cities)) text.Append("　自立城=").Append(item.cities);
                     if (!string.IsNullOrEmpty(item.newKingdoms)) text.Append("　新国=").Append(item.newKingdoms);
@@ -813,7 +780,7 @@ internal static class LineageReport
 
                 foreach (LedgerRow row in stats_rows)
                 {
-                    text.AppendLine("[" + row.index + "] 第 " + row.year + " 年　" + row.KingText);
+                    text.AppendLine("[" + SeqText(row, pScope) + "] 第 " + row.year + " 年　" + row.KingText);
                     text.AppendLine("      " + ReignStatsText.Cities(row.startCities, row.endCities)
                         + "　" + ReignStatsText.Population(row.startPopulation, row.endPopulation));
                     text.AppendLine("      " + ReignStatsText.Wars(row.warsWon, row.warsLost, row.warsPeace, row.warsOngoing));
@@ -847,7 +814,7 @@ internal static class LineageReport
                         text.AppendLine();
                     }
 
-                    string head = "[" + (row.volume > 0 ? row.volume : row.index) + "] "
+                    string head = "[" + SeqText(row, pScope) + "] "
                         + row.ReignText + "　" + row.KingText;
                     if (!string.IsNullOrEmpty(row.era)) head += "　年号 " + row.era;
                     if (!string.IsNullOrEmpty(row.regnal)) head += "　" + row.regnal;
@@ -905,8 +872,8 @@ internal static class LineageReport
 
                 foreach (LedgerRow row in gaps)
                 {
-                    text.AppendLine("[" + row.index + "] 第 " + row.year + " 年　" + row.fromName + " → " + row.toName);
-                    text.AppendLine("      关系：" + row.relation + "（" + row.tier + "）");
+                    text.AppendLine("[" + SeqText(row, pScope) + "] 第 " + row.year + " 年　" + row.fromName + " → " + row.toName);
+                    text.AppendLine("      关系：" + row.RelationText);
                     if (!string.IsNullOrEmpty(row.clanName)) text.AppendLine("      继任者氏族：" + row.clanName);
                     if (!string.IsNullOrEmpty(row.narrative)) text.AppendLine("      承继叙述：" + row.narrative);
                     if (!string.IsNullOrEmpty(row.detail))
@@ -930,9 +897,9 @@ internal static class LineageReport
     {
         switch (pKind)
         {
-            case "Mother": return "母后";
-            case "ClanElder": return "宗正";
-            case "RecordedCounsel": return "已记录";
+            case RegentKinds.Mother: return "母后";
+            case RegentKinds.ClanElder: return "宗正";
+            case RegentKinds.RecordedCounsel: return "已记录";
             default: return string.IsNullOrEmpty(pKind) ? "已记录" : pKind;
         }
     }
@@ -950,7 +917,8 @@ internal static class LineageReport
             case "RegencyRecorded": return "幼主辅政";
             case "ChiefAccession": return "宗子继任";
             case "NoChief": return "无合法宗子";
-            case "BranchSplit": return "五服别族";
+            case ClanEventKinds.BranchSplit: return "五服别族";
+            case ClanEventKinds.ChiefVacant: return "宗祧空位";
             case "MigrationWarning": return "旧档告警";
             default: return string.IsNullOrEmpty(pKind) ? "—" : pKind;
         }

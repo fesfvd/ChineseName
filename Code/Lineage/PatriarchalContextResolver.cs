@@ -21,20 +21,11 @@ namespace Chinese_Name.lineage
         {
             if (pChild == null || pChild.data == null) return LineageContext.Unknown(-1L);
 
-            bool father_known = HasCulture(pFather);
-            bool mother_known = HasCulture(pMother);
-            bool child_known = HasCulture(pChild);
-
+            // 只认种族（宪法 2.4.1 / v1.28）：文化已退出法度判定，不再读 KinUtils.IsMatriarchy。
             bool father_egalitarian = IsEgalitarian(pFather);
             bool mother_egalitarian = IsEgalitarian(pMother);
-            bool father_matriarchal = father_known && KinUtils.IsMatriarchy(pFather.culture);
-            bool mother_matriarchal = mother_known && KinUtils.IsMatriarchy(pMother.culture);
-            bool child_matriarchal = child_known && KinUtils.IsMatriarchy(pChild.culture);
 
-            LineageLawSet laws = LineageCulturePolicy.Resolve(
-                father_known, mother_known, child_known,
-                father_egalitarian, mother_egalitarian,
-                father_matriarchal, mother_matriarchal, child_matriarchal);
+            LineageLawSet laws = LineageCulturePolicy.Resolve(father_egalitarian, mother_egalitarian);
 
             long line_parent_id = ResolveLineParentId(pFather, pMother, laws.ClanLine);
             if (line_parent_id < 0L) return LineageContext.Unknown(pChild.data.id);
@@ -166,11 +157,6 @@ namespace Chinese_Name.lineage
                 HeirGenderMode.Equal);
 
             return to_mother ? pMother.data.id : pFather.data.id;
-        }
-
-        private static bool HasCulture(Actor pActor)
-        {
-            return pActor != null && pActor.data != null && pActor.hasCulture() && pActor.culture != null;
         }
 
         private static bool IsEgalitarian(Actor pActor)

@@ -9,7 +9,7 @@ using NeoModLoader.api.attributes;
 namespace Chinese_Name;
 
 /// <summary>
-/// 宗子继承。族长走宗祧法度：嫡子 → 庶子 → 承重孙 → 侄 → 下代其余；
+/// 宗子继承。族长走宗祧法度：嫡子 → 其余子 → 直系后代（承重序）→ 兄弟之子 → 下一辈同线宗亲；
 /// 旁支须恰低一辈；性别依族法，无人可立由内核选摄理或保空位。
 /// 皇家氏族同样依宗祧法度独立处理，国王不强制兼任。
 /// </summary>
@@ -60,6 +60,7 @@ public class ClanSuccessionPatch : IPatch
         {
             PatriarchalSystem.ConsumeNoChief(__instance, pActor);
             NoteActingChief(__instance, pActor);
+            ClanChiefRecords.OnActing(__instance, pActor);
             return;
         }
 
@@ -89,8 +90,10 @@ public class ClanSuccessionPatch : IPatch
         __instance.data.set(DataS.last_chief_mother, KinUtils.GetMotherId(pActor));
         __instance.data.set(DataS.last_chief_partner, KinUtils.GetPrimaryPartnerId(pActor));
         __instance.data.set(DataS.last_chief_generation, pActor.data.generation);
-        RecordChiefGeneration(__instance, pActor);
-        RecordChiefRelation(__instance, previous_id, first_chief, pActor);
+        // 任期表（D162）要的是「这一任从哪年开始、以什么身份、与前任什么关系」。
+        // 关系词与历代表同源，所以先由 RecordChiefRelation 算好再交给档案，避免两处各算一遍。
+        string relation = RecordChiefRelation(__instance, previous_id, first_chief, pActor);
+        ClanChiefRecords.OnAccession(__instance, pActor, relation);
     }
 
     /// <summary>
@@ -109,15 +112,13 @@ public class ClanSuccessionPatch : IPatch
         pClan.data.set(DataS.acting_chief_id, pActor.data.id);
 
         pClan.data.get(DataS.last_chief_id, out long previous_id, -1L);
-        // 文案按族法性别出（宪法 6.5，v1.12）：平权氏族没有「男性宗子」这回事，
-        // 母系氏族缺的是女性宗子；写死「男性」会让这两类氏族的事件记录全部失实。
+        // 文案按族法性别出（宪法 6.5）：平权氏族没有「男性宗子」这回事，写死「男性」
+        // 会让精灵族的事件记录失实。母系法度自 v1.28 废止（宪法 11.32），不再有第三支。
         Actor previous = previous_id > 0L ? World.world.units.get(previous_id) : null;
         GenderLaw gender = PatriarchalSystem.ResolveClanGender(pClan, previous);
         string no_chief_reason = gender == GenderLaw.Equal
             ? "无合法宗子，尊长摄理"
-            : gender == GenderLaw.FemaleOnly
-                ? "无合法女性宗子，尊长摄理"
-                : "无合法男性宗子，尊长摄理";
+            : "无合法男性宗子，尊长摄理";
         LineageLedger.RecordClanEvent(pClan, "NoChief", previous_id, pActor.data.id,
             no_chief_reason);
         // 「宗子」是宗法身份，「摄政」是代行政务（§四 F2）。原句「无合法宗子，X 摄理」
@@ -127,48 +128,19 @@ public class ClanSuccessionPatch : IPatch
     }
 
     /// <summary>
-    /// 另存一份「宗子 id → 代数」的映射，供氏族面板的历代表显示代际。
-    /// 原版 past_chiefs 只留 id 与时间，人死对象销毁后就算不出代数了。
+    /// 另存一份「宗子 id → 与前任关系」的映射，供氏族面板的历代表显示血缘，并把同一个词
+    /// 返回给任期表（D162 要的「关系」与历代表必须同源，不能两处各算一遍）。
+    /// 按键累积，超过 30 条从最早一端丢弃，与原版 past_chiefs 的 30 条上限对齐。
+    /// 代际不在这里存：世次由谱系图证明重算（ClanChiefTable.LookupGenerationRank），
+    /// 存下来的原版 generation 只会把错值固化成旧档契约。算不出关系时返回空串。
     /// </summary>
-    private static void RecordChiefGeneration(Clan pClan, Actor pChief)
+    private static string RecordChiefRelation(Clan pClan, long pPreviousId, bool pFirstChief, Actor pChief)
     {
-        pClan.data.get(DataS.chief_generations, out string raw, string.Empty);
-
-        List<string> parts = new List<string>();
-        if (!string.IsNullOrEmpty(raw)) parts.AddRange(raw.Split(';'));
-
-        string entry = pChief.data.id + ":" + pChief.data.generation;
-        string prefix = pChief.data.id + ":";
-
-        bool replaced = false;
-        for (int i = 0; i < parts.Count; i++)
-        {
-            if (!parts[i].StartsWith(prefix, System.StringComparison.Ordinal)) continue;
-            parts[i] = entry;
-            replaced = true;
-            break;
-        }
-
-        if (!replaced) parts.Add(entry);
-
-        // 与原版 past_chiefs 的 30 条上限保持一致
-        if (parts.Count > 30) parts.RemoveRange(0, parts.Count - 30);
-
-        pClan.data.set(DataS.chief_generations, string.Join(";", parts.ToArray()));
-    }
-
-    /// <summary>
-    /// 另存一份「宗子 id → 与前任关系」的映射，供氏族面板的历代表显示血缘。
-    /// 与 chief_generations 同一口径：按键累积，超过 30 条从最早一端丢弃，
-    /// 与原版 past_chiefs 的 30 条上限对齐。
-    /// </summary>
-    private static void RecordChiefRelation(Clan pClan, long pPreviousId, bool pFirstChief, Actor pChief)
-    {
-        if (pClan == null || pClan.data == null) return;
-        if (pChief == null || pChief.data == null) return;
+        if (pClan == null || pClan.data == null) return string.Empty;
+        if (pChief == null || pChief.data == null) return string.Empty;
 
         // 同一人重复 setChief（读档补设、国王复位）不是交接，别把已经算好的关系词冲掉
-        if (pPreviousId == pChief.data.id) return;
+        if (pPreviousId == pChief.data.id) return string.Empty;
 
         // 谱系快照只存在内存里：现任上位这一刻补拍一次，关系词才不至于总是「未知」
         LineageLedger.CaptureAncestry(pChief);
@@ -180,11 +152,11 @@ public class ClanSuccessionPatch : IPatch
         }
         else
         {
-            if (pPreviousId < 0L) return; // 旧档没有前任记录，不编关系
+            if (pPreviousId < 0L) return string.Empty; // 旧档没有前任记录，不编关系
             term = LineageLedger.DescribeChiefRelation(pPreviousId, pChief);
         }
 
-        if (string.IsNullOrEmpty(term)) return;
+        if (string.IsNullOrEmpty(term)) return string.Empty;
 
         pClan.data.get(DataS.chief_relations, out string raw, string.Empty);
 
@@ -209,6 +181,7 @@ public class ClanSuccessionPatch : IPatch
         if (parts.Count > 30) parts.RemoveRange(0, parts.Count - 30);
 
         pClan.data.set(DataS.chief_relations, string.Join(";", parts.ToArray()));
+        return term;
     }
 
     /// <summary>

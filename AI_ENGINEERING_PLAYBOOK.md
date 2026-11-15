@@ -27,9 +27,10 @@ Ask only about open decisions. Discover files, tests, architecture, and implemen
 ## Task Contract
 
 Capture each actionable request before substantial work and promote durable work
-to `IDC-<PROJECT>-<YYYYMMDD>-<NNN>`. Append changes to `events.jsonl`; use
-[`templates/IDC_TASK.md`](templates/IDC_TASK.md) only as the generated human-readable
-projection. [`docs/TASK_SCENARIOS.md`](docs/TASK_SCENARIOS.md) supplies
+to `IDC-<PROJECT>-<YYYYMMDD>-<NNN>`. `.idc/work-items/<id>/events.jsonl` is the
+single authoritative record; `.workbuddy/tasks/` cards are a human-readable view
+that references the record id — do not duplicate content between them.
+[`docs/TASK_SCENARIOS.md`](docs/TASK_SCENARIOS.md) supplies
 mutable labels. Current impact and uncertainty derive dynamic obligations.
 
 For non-trivial work, establish:
@@ -59,13 +60,10 @@ Skip a written contract for obvious, one-file, low-risk corrections.
 
 ## Squad Selection
 
-Use `SQUADS.md` as the project registry.
-
-- The router/control plane is not a squad member.
-- Prefer a two-Skill closed loop: primary judgment plus independent proof.
-- Add a third Skill only for a distinct material domain or risk boundary.
-- Define a concrete handoff artifact between sequential members.
-- Direct low-risk work does not need a ceremonial squad.
+- `SQUADS.md` is the only formation registry; routing and intent cards live in the
+  `team-dispatch` Skill; difficulty tiers live in `AGENTS.md` (开工流程).
+- The router/control plane is not a squad member. Direct low-risk work does not
+  need a ceremonial squad.
 - Use `meta-skill-designer -> skill-creator` when designing or evolving the Skill system itself.
 
 ## Daily Loop
@@ -81,23 +79,9 @@ Use `SQUADS.md` as the project registry.
 
 ## Verification Commands
 
-Replace every placeholder with a real command or `not applicable`.
-
-| Proof | Command |
-|---|---|
-| Focused tests | `{{FOCUSED_TEST_COMMAND}}` |
-| Full relevant suite | `{{FULL_TEST_COMMAND}}` |
-| Lint | `{{LINT_COMMAND}}` |
-| Type check | `{{TYPECHECK_COMMAND}}` |
-| Build/package | `{{BUILD_COMMAND}}` |
-
-Project-specific change matrix:
-
-| Changed area | Minimum checks |
-|---|---|
-| {{AREA_1}} | {{AREA_1_CHECKS}} |
-| {{AREA_2}} | {{AREA_2_CHECKS}} |
-| {{AREA_3}} | {{AREA_3_CHECKS}} |
+Project checks live in `docs/TOOLS.md` (command table, per-change minimums) and
+`.claude/skills/project-verify/SKILL.md` (gates and pass criteria). This file
+does not copy commands.
 
 Tests are evidence for specific claims, not proof that every requirement is met. Re-read acceptance criteria before completion.
 

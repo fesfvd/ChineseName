@@ -59,30 +59,19 @@ Read `AGENTS.md` for current architecture and `AI_ENGINEERING_PLAYBOOK.md` for r
 | Exit | Candidate Skills have realistic positive, near-miss, handoff, and safety evaluations |
 | Permission | Installation and publication remain explicitly authorized |
 
-## Project-Specific Squads
-
-Add formations using `.agent/templates/SQUAD.md`. Replace this section with outcomes derived from repeated project work.
-
-### {{CUSTOM_SQUAD_NAME}}
-
-| Field | Definition |
-|---|---|
-| Outcome | {{CUSTOM_SQUAD_OUTCOME}} |
-| Activity hints | {{CUSTOM_SQUAD_PHASE_ROUTE}} |
-| Members | {{CUSTOM_SQUAD_MEMBERS}} |
-| Handoff | {{CUSTOM_SQUAD_HANDOFF}} |
-| Exit | {{CUSTOM_SQUAD_EXIT}} |
-| Permission | {{CUSTOM_SQUAD_PERMISSION}} |
+Routing (who is picked for a task) lives in the `team-dispatch` Skill; difficulty
+tiers and escalation questions live in `AGENTS.md` (开工流程). This file only
+registers formations.
 
 ## Evaluation
 
 For each registered squad maintain:
-
-Legacy templates called the activity-hint field `Phase route`; retain that name
-only when importing an old contract. It is not a fixed state machine.
 
 - positive selection cases;
 - near misses that should route elsewhere;
 - handoff usability cases;
 - permission-boundary cases;
 - one case proving the third member is necessary, when present.
+
+Legacy templates called the activity-hint field `Phase route`; retain that name
+only when importing an old contract. It is not a fixed state machine.

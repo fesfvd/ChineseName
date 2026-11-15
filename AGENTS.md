@@ -17,13 +17,13 @@ Use the project root as `--project` when working elsewhere. Read `IDC.md` and it
 # 工程手册（WorldBox 模组「中文名宗法制」）
 
 > **对话约定**：每次回复开头以「一号」称呼用户。
-> **接手顺序**：`docs/HANDOVER.md`（现在是什么/哪里没验/下一步）→ 本文（工程规矩）→ 宪法（游戏规则）→ `docs/CODE_MAP.md`（定位代码）→ 要推翻旧取舍才查 `docs/DECISIONS.md`。
+> **接手顺序**：可执行请求先按顶部 IDC 段捕获（`idc start`）→ `docs/HANDOVER.md`（现在是什么/哪里没验/下一步）→ 本文（工程规矩）→ 宪法（游戏规则）→ `docs/CODE_MAP.md`（定位代码）→ 要推翻旧取舍才查 `docs/DECISIONS.md`。`IDC.md`/`AI_ENGINEERING_PLAYBOOK.md` 为框架细则，按需查阅。
 > **一条事实只写一处**：规则→宪法，现状→HANDOVER，理由→DECISIONS，工程规矩→本文，文风→`docs/CHRONICLE_STYLE.md`。文档有硬预算（`docs/DOC_BUDGET.md`），超限 `run-checks` 直接失败。
 
 ## 开工流程
 
 1. **用户的话是线索，不是需求**。先翻成「目标 / 范围 / 验收标准」列给用户确认，同时判难度档写进意图卡。未确认前只做只读侦察（读文件、只读工具），不改代码、不建工具、不写文档。
-2. **会改代码/文档/配置的任务先建卡**：`.workbuddy/tasks/T-YYYYMMDD-NNN.md`（`python Tools/scripts/task.py new --type <类型> --title <标题>`），卡里先写意图与验收再写实现。纯问答、一次性查询不建卡。
+2. **会改代码/文档/配置的任务先建卡**：`.workbuddy/tasks/T-YYYYMMDD-NNN.md`（`python Tools/scripts/task.py new --type <类型> --title <标题>`），卡里先写意图与验收再写实现。纯问答、一次性查询不建卡。**记录主从**：IDC `events.jsonl` 唯一权威，`.workbuddy` 卡是人读视图（引用 record_id）。
 3. **不擅自扩大范围**：用户没点名的选项列出来让他选，不代替他决定。
 4. **汇报先给结论与证据**（工具原始输出），再给解释。
 5. **授权边界**：提交、推送、打包、发版、对外发布、动用户其他项目，都需要针对该动作的明确授权；任务卡与 IDC 记录都不构成授权。
@@ -59,7 +59,7 @@ Use the project root as `--project` when working elsewhere. Read `IDC.md` and it
 
 ## 一、工程概况
 
-- 游戏 WorldBox 0.51.2 + NeoModLoader 1.2.0.1（BepInEx + Harmony）。**没有预编译 DLL**：NML 在运行时编译模组目录下全部 `.cs`，语法错误只在启动日志里炸。
+- 游戏 WorldBox 0.51.2 + NeoModLoader 1.2.1.1（BepInEx + Harmony）；须兼容旧装载器 1.2.0.1。**没有预编译 DLL**：NML 在运行时编译模组目录下全部 `.cs`，语法错误只在启动日志里炸。
 - 每个功能是一个 `IPatch` 实现，`ModClass.OnModLoad` 反射扫描并逐个 `Initialize()`，不需要注册。
 - 两套系统叠在一起：**命名系统**（`name_generators/*.json` + `word_libraries/**/*.txt` + `CN_Name*` 引擎）与**宗法系统**（姓氏、氏族、继承、规模，全部 Harmony patch 游戏本体）。
 - 中文显示名由 `mod.json` 承载（GUID `一米_中文名`，不可改）；目录名用英文不影响游戏内显示。
@@ -69,17 +69,20 @@ Use the project root as `--project` when working elsewhere. Read `IDC.md` and it
 ```
 Code/Constants/DataS.cs        所有自定义数据键（禁止在别处硬编码字符串键）
 Code/Constants/LineageRules.cs 规则开关（规模、成人优先、绝嗣立后、裂国）
+Code/Lineage/*.cs              继承内核/状态机/改朝（SuccessionKernel 等）
 Code/Utils/LineageRuleCore.cs  继承排序纯逻辑（不引用游戏类型）
 Code/Utils/{LineageRanker,ExtinctionFinder,KinUtils}.cs  Actor 适配、绝嗣寻人、亲属姓氏读写
 Code/Utils/{KinshipCore,ClanLineageGraph,ClanLineageLayout}.cs 亲等、始祖 DAG、分层布局
 Code/Patches/*.cs              Harmony 补丁
-Code/Debug/LineageLedger.cs    人员档案、王位流水、国家档案（DTO v14）
+Code/Debug/LineageLedger.cs    人员档案、王位流水、国家档案（DTO v16）
 Code/Debug/{DynastyEpochs,CountryHistoryReport}.cs 朝界派生、国家史只读模型
-Code/UI/*.cs                   氏族面板、页签、世系画布、国家史窗口
+Code/UI/*.cs                   氏族/世系/国史窗口与面板
+Code/UI/Kit/*.cs               UI 基建（UiPalette/UiKit/UiWindow/UiFont 等）
 Locales/ch.json, cz.json       繁体 / 简体（ch=繁，cz=简）
 name_generators/               命名模板（default 必加载，W_西幻 / 中式西幻 为覆盖层）
 word_libraries/default/        词库，文件名即词库 ID（<id>@<风格>.txt 是风格变体）
-Tools/build/ sim/ ledger-sim/  编译校验、规则与布局推演、账本回归（LEDGER_SIM 隔离）
+naming/style_catalog.json      四族风格目录
+Tools/{build,sim,ledger-sim,naming-sim,naming-runtime-sim}/  编译校验与规则/图/账本/命名推演（LEDGER_SIM 隔离）
 Tools/scripts/                 校验脚本（run-checks 等）与 vanilla.py；反馈收集与分诊
 docs/                          宪法、交接、代码地图、决策、文风、验收单；reference/ 资料；archive/ 历史
 ```
@@ -89,7 +92,7 @@ docs/                          宪法、交接、代码地图、决策、文风�
 在模组根目录执行：
 
 ```powershell
-Tools/scripts/run-checks.ps1          # 全量：整树编译 + 规则/图推演 + 账本回归 + 资源 + 命名质量 + 原版契约 + 架构 + 文档预算
+Tools/scripts/run-checks.ps1          # 全量：编译 + nml 兼容 + 规则/图推演 + 账本回归 + 资源 + 命名质量 + 原版契约 + 架构 + 文档预算
 Tools/scripts/run-checks.ps1 -Verbose # 推演时逐条打印
 Tools/scripts/verify-build.ps1        # 只编译
 Tools/scripts/verify-ledger.ps1       # 只跑账本回归
@@ -99,11 +102,11 @@ Tools/scripts/verify-ledger.ps1       # 只跑账本回归
 
 四条硬性要求：① `verify-build` 0 error 0 warning（警告也是问题）；② 继承推演全绿（直链 `LineageRuleCore.cs` 本体，不是副本）；③ `ledger-sim` 全绿（链接真实账本源码，游戏对象只用替身）；④ `validate-assets` OK。
 
-`run-checks` 末步 `vanilla-contract` 用 `python Tools/scripts/vanilla.py check --soft` 校验每处 `AccessTools.Method/Property/Field` 的目标在反编译源码里仍存在；源码树不存在时自动跳过（不是硬门），但改过原版挂接必须手跑一次看到「全部一致」。**原版实现以反编译源码为唯一事实源。** 工具细节见 `docs/TOOLS.md`。
+`run-checks` 末步 `vanilla-contract` 用 `python Tools/scripts/vanilla.py check --soft` 校验每处 `AccessTools.Method/Property/Field` 的目标在反编译源码里仍存在；源码树不存在时自动跳过；改过原版挂接必须手跑一次看到「全部一致」。**原版实现以反编译源码为唯一事实源。** 工具细节见 `docs/TOOLS.md`。
 
-`Tools/Test-NameQuality.ps1` 是命名质量权威入口（按 `Tools/name_quality_rules.json` 判定，有 error 退出码 1）；`ValidateNameResources.ps1`、`SimulateNames.ps1` 是被取代的早期脚本。
+`Tools/Test-NameQuality.ps1` 是命名质量权威入口（按 `Tools/name_quality_rules.json` 判定，有 error 退出码 1）。
 
-分发：`Tools/scripts/pack-release.ps1` 按白名单收 `mod.json`/`icon.png`/`default_config.json`/`LICENSE`/`Code/`/`Locales/`/`name_generators/`/`word_libraries/`（`反馈收集器/` 随包），输出到 `E:\Game\输出mod\中文名<版本>（宗法制）-workshop-<时间戳>\`。三条铁律：**输出绝不能放进 `Mods\`**（NML 递归扫 `mod.json`，同 GUID 只留一份，会混载——D46）；只打 run-checks 全绿后的代码，`Tools/`、`docs/`、`scripts/`、`_tmp/`、`.git/` 不进包；版本号以 `mod.json` 的 `version` 为单一源（当前 2.1），脚本只改暂存副本。打包前删各工具工程的 `bin/`、`obj/`。
+分发：`Tools/scripts/pack-release.ps1` 按白名单收文件与目录（清单以脚本头 `$copyFiles`/`$copyDirs` 为准，`反馈收集器/` 随包），输出到 `E:\Game\输出mod\中文名<版本>（宗法制）-workshop-<时间戳>\`。三条铁律：**输出绝不能放进 `Mods\`**（D46）；只打 run-checks 全绿后的代码；版本号以 `mod.json` 的 `version` 为单一源（当前 2.2）。打包前删各工具工程的 `bin/`、`obj/`。
 
 ## 四、架构地图
 
@@ -179,11 +182,9 @@ Tools/scripts/verify-ledger.ps1       # 只跑账本回归
 
 ## 九、工具与环境
 
-- 每次命令是独立新进程（不保留 `cd` 与变量）；能把多步合并成一条就合并。长命令会转后台，被强杀报 `exit 1` 不代表失败，先读输出。
-- 跨 shell 调 PowerShell 用 `powershell -NoProfile -ExecutionPolicy Bypass`（脚本须兼容 5.1）；PS7 在 `C:\Users\lz\Tools\PowerShell\7\pwsh.exe`，**新进程**才认 PATH。
-- 含中文的 `.ps1` 必须存成 UTF-8 **带 BOM**；读无 BOM 的 JSON 显式 `-Encoding UTF8`。5.1 下 UTF-8 中文显示乱码≠文件损坏，用读文件工具复核。
-- 搜索内容用 `rg`（`C:\Users\lz\Tools\bin\rg.exe`），不要 `findstr`；`jq`/`fzf` 同目录。系统级环境约定见用户级 `~/.dsh/AGENTS.md`。
-- 首次读写目标前用 `pwd`/`rg --files` 确认路径；修改前读完整目标文件与相关接口，按「数据模型 → 纯逻辑测试 → 挂接 → UI → 文档」分阶段成批编辑。
+- 每次命令是独立新进程（不保留 `cd` 与变量），能合并就合并；长命令转后台，被强杀报 `exit 1` 不代表失败，先读输出。
+- 跨 shell 调 PowerShell 用 `powershell -NoProfile -ExecutionPolicy Bypass`（脚本须兼容 5.1；含中文的 `.ps1` 必须存 UTF-8 带 BOM）。PS7、rg/jq 路径、编码坑等系统级环境约定见用户级 `~/.dsh/AGENTS.md`，本文不复述。
+- 首次读写目标前确认路径；修改前读完整目标文件与调用链，按「数据模型 → 纯逻辑测试 → 挂接 → UI → 文档」成批编辑。
 - 并发会话：开工前 `git status` 认领归属，别人 WIP 不整文件覆盖、不 `git add` 整文件（用 `concurrent-edit`）；worktree 绝不能放进 `Mods/`（D46）。
 - 最终报告区分已验证、未运行、待实机验收。编译、纯逻辑与对象替身测试不能证明真实 Harmony、prefab 或鼠标/触控正确。
 
@@ -198,7 +199,7 @@ Tools/scripts/verify-ledger.ps1       # 只跑账本回归
 
 ## 十一、Skill 与小队
 
-- 项目级 skill 在 `.claude/skills/`，**清单与路由只在 `team-dispatch` 维护**，本文不复制表；换会话先 `session-handoff`，按任务类型调对应 skill（`rule-change`、`ledger-change`、`project-verify`、`ingame-audit`、`release-pack`、`ui-design`、`code-elegance-review` 等）。
+- 项目级 skill 在 `.claude/skills/`。**职责收口**：小队 formation 注册只在 `SQUADS.md`；路由与意图卡只在 `team-dispatch`；难度档位判据只在本文 §开工流程（skill 只做映射）。换会话先 `session-handoff`，按任务类型调对应 skill（`rule-change`、`ledger-change`、`project-verify`、`ingame-audit`、`release-pack`、`ui-design`、`code-elegance-review` 等）。
 - 用户消息含「团队」时先走 `team-dispatch`（全局 `team` skill 属另一个项目，不要用）。小队上限 3 人：主判 + 守卫（可选）+ 证明；`ingame-audit`/`release-pack` 是交付门，不计入小队。一个队能做完就不拉第二个，拉队要写理由。
 - 纪律：调度只编排不写代码，专家流程在各自 skill 里；没有 `project-verify` 不写「完成」；UI/Harmony 没进游戏写「待实机」；所有小队结果合成**一份**报告。
 - Skill 有生命周期：至少 3 次观察到同类摩擦才新建；每 2–3 个真实任务审计一次，合并或退役没被调用、没有独立判断、只是重复文档的 skill。确定性约束优先做成脚本/测试。

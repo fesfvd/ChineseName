@@ -182,8 +182,8 @@ internal static partial class Program
             DynastyScope.Current);
         Equal(2, current_rows.Count, "current scope keeps only the current dynasty");
         Equal("玄晶", current_rows[0].toName, "current scope starts at the usurper");
-        Equal(3, current_rows[0].volume, "volume is continuous across country history");
-        Equal(4, current_rows[1].volume, "fourth volume");
+        Equal(1, current_rows[0].volume, "dynasty volume restarts at the usurper (constitution 10.8.2)");
+        Equal(2, current_rows[1].volume, "second volume of the dynasty");
         Check(current_rows[0].dynastyFirst, "first row of the dynasty");
         Equal(2, current_summary.totalDynasties, "two dynasties in the ledger");
         Equal(1, current_summary.dynasties, "current view covers one dynasty");
@@ -198,7 +198,7 @@ internal static partial class Program
         Equal(5, all_rows.Count, "all scope keeps past backfill plus both dynasties");
         Check(!all_rows[0].recorded, "past backfill stays first");
         Equal(1, all_rows[1].volume, "first dynasty first volume");
-        Equal(3, all_rows[3].volume, "new dynasty keeps country ordinal");
+        Equal(1, all_rows[3].volume, "new dynasty restarts ordinal (constitution 10.8.2)");
         Equal(2, all_rows[3].dynastyIndex, "second dynasty index");
         Check(all_rows[3].dynastyFirst, "second dynasty starts here");
         Check(all_rows[4].reigning, "last row is the living king");

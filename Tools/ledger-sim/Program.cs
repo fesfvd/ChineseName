@@ -47,6 +47,7 @@ internal static partial class Program
         all.AddRange(ClanArchiveCases());
         all.AddRange(ChiefTermCases());
         all.AddRange(RetentionCases());
+        all.AddRange(HistoryFactCases());
         return all.ToArray();
     }
 

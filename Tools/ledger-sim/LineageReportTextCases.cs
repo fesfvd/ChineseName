@@ -60,13 +60,13 @@ internal static partial class Program
         string[] allRows = ReportTableRows(all);
         Equal(4, allRows.Length, "all scope adds the backfilled ruler");
         Equal("—", allRows[0], "backfilled row has no reign number");
-        Equal("1", allRows[1], "all scope uses the first global reign number");
-        Equal("2", allRows[2], "all scope uses the second global reign number");
-        Equal("3", allRows[3], "all scope uses the third global reign number");
+        Equal("1", allRows[1], "all scope numbers the founding dynasty from one");
+        Equal("2", allRows[2], "second reign of the founding dynasty");
+        Equal("1", allRows[3], "new dynasty restarts its ordinal in all scope too (constitution 10.8.2)");
         string allHistory = SectionTo(all, "本纪（编年）", "旁支与改朝逐条");
-        Check(Regex.IsMatch(allHistory, "(?m)^\\[1\\] "), "本纪 keeps the global number for reign one");
-        Check(Regex.IsMatch(allHistory, "(?m)^\\[2\\] "), "本纪 keeps the global number for reign two");
-        Check(Regex.IsMatch(allHistory, "(?m)^\\[3\\] "), "本纪 keeps the global number for reign three");
+        Check(Regex.IsMatch(allHistory, "(?m)^\\[1\\] "), "本纪 numbers the founding dynasty from one");
+        Check(Regex.IsMatch(allHistory, "(?m)^\\[2\\] "), "本纪 second reign of the founding dynasty");
+        Check(!Regex.IsMatch(allHistory, "(?m)^\\[3\\] "), "本纪 restarts at the new dynasty instead of continuing");
     }
 
     private static void ReportRelationUsesChronicleLabel(string folder)

@@ -81,9 +81,20 @@ internal sealed class Clan
     public IEnumerable<Kingdom> getKingdoms() { yield break; }
 }
 
+internal sealed class CityData
+{
+    public long id { get; set; } = -1L;
+    public long leaderID { get; set; } = -1L;
+    public List<LeaderEntry> past_rulers { get; set; } = new List<LeaderEntry>();
+}
+
 internal sealed class City
 {
+    public CityData data { get; set; } = new CityData();
     public string name { get; set; } = string.Empty;
+    public Kingdom kingdom { get; set; }
+    public Actor leader { get; set; }
+    public long getID() { return data != null ? data.id : -1L; }
 }
 
 // Mirrors the game's LeaderEntry shape; the linked ledger only reads id/name/timestamp_ago.
@@ -254,6 +265,7 @@ internal sealed class World
     public MapStats map_stats { get; set; } = new MapStats();
     public ActorCollection units { get; set; } = new ActorCollection();
     public KingdomCollection kingdoms { get; set; } = new KingdomCollection();
+    public List<City> cities { get; set; } = new List<City>();
     public ClanCollection clans { get; set; } = new ClanCollection();
 }
 

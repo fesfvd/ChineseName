@@ -110,10 +110,12 @@ public static class NameModeSettings
     private static void Store(string key, string value)
     {
         ModConfigItem item = Find(DataS.name_style_group, key);
+        // 建项只用六参重载：pSkipCallback 是 NML 1.2.1 才加的第七参，写成命名参数后旧装载器
+        // （1.2.0.1）整包编译失败 CS1739，模组在旧版上直接不加载。回调传 null 即静默，语义不变。
         if (item == null)
-            _config.AddConfigItem(DataS.name_style_group, key, ConfigItemType.TEXT, value, pSkipCallback: true);
+            _config.AddConfigItem(DataS.name_style_group, key, ConfigItemType.TEXT, value, null, null);
         else
-            item.SetValue(value, pSkipCallback: true);
+            item.SetValue(value, true);
     }
 
     private static bool ReadSwitch(string id, bool fallback)

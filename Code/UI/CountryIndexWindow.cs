@@ -56,12 +56,20 @@ namespace Chinese_Name.ui
 
         private static CountryIndexWindow _instance;
 
+        // 筛选排序是会话级选择：窗口关了再开保持上次的选择（静态字段，与 UiTabs 约定一致）。
+        private static CountryIndexData.CountryIndexSort _sort = CountryIndexData.CountryIndexSort.RecentEnd;
+        private static CountryIndexData.CountryIndexFilter _filter = CountryIndexData.CountryIndexFilter.All;
+
         private UiWindow _window;
         private ClanScrollList _scroll;
         private Transform _column;
         private Text _head;
         private Text _sub;
         private Text _note;
+        private RectTransform _sort_row;
+        private RectTransform _filter_row;
+        private readonly Button[] _sort_buttons = new Button[3];
+        private readonly Button[] _filter_buttons = new Button[3];
 
         internal static void Open(Transform pAnchor)
         {
@@ -104,11 +112,13 @@ namespace Chinese_Name.ui
             _sub.name = "cn_country_index_sub";
 
             _note = Place(_window.Content,
-                L("cn_country_index_note",
-                    "依终年由近及远排列；终年未载者列后。点击条目查看该国国史。"),
+                L("cn_country_index_note_sort",
+                    "依所选排序排列；点击条目查看该国国史。"),
                 UiPalette.ReaderNoteSize, TextAnchor.UpperLeft, UiPalette.ReaderMuted,
                 PageInset, 0f, width, NoteHeight);
             _note.name = "cn_country_index_note";
+
+            BuildSortRows(_window.Content, width);
 
             UiKit.Hairline(_window.Content, PageInset, 0f, width, UiPalette.Rule)
                 .name = "cn_country_index_rule";
@@ -125,7 +135,8 @@ namespace Chinese_Name.ui
         {
             if (_window == null || _column == null) return;
 
-            List<CountryIndexData.Row> rows = CountryIndexData.Gather();
+            List<CountryIndexData.Row> rows = CountryIndexData.Gather(_sort, _filter);
+            SyncTabLooks();
 
             _window.SetTitle(L("cn_country_index_title", "往昔之国"));
             _head.text = L("cn_country_index_title", "往昔之国");
@@ -168,7 +179,13 @@ namespace Chinese_Name.ui
             y += SubHeight;
 
             UiKit.TopLeft(_note.rectTransform, PageInset, y, width, NoteHeight);
-            y += NoteHeight + Gap;
+            y += NoteHeight;
+
+            UiKit.TopLeft(_sort_row, PageInset, y, width, UiPalette.TabRowHeight);
+            y += UiPalette.TabRowHeight;
+
+            UiKit.TopLeft(_filter_row, PageInset, y, width, UiPalette.TabRowHeight);
+            y += UiPalette.TabRowHeight + Gap;
 
             UiKit.TopLeft(_window.Content.Find("cn_country_index_rule") as RectTransform,
                 PageInset, y, width, UiPalette.LineHeight);
@@ -177,6 +194,77 @@ namespace Chinese_Name.ui
             UiKit.TopLeft(_scroll.transform as RectTransform, PageInset, y, width,
                 _window.ContentHeight - y - 12f);
             _scroll.SetSource(_window.Content, y + 12f);
+        }
+
+        // ------------------------------------------------------------ 筛选排序行
+
+        /// <summary>
+        /// 排序与亡因两行单选页签（UiTabs 样板，不进布局组，手动摆位）。
+        /// 行首一格是小标签，页签从第 2 格起；切换后只重跑 Render，不重建窗壳。
+        /// </summary>
+        private void BuildSortRows(Transform pParent, float pWidth)
+        {
+            _sort_row = UiTabs.CreateRow(pParent, "cn_country_index_sort_row", pWidth);
+            RowLabel(_sort_row, L("cn_index_sort_label", "排序"));
+            _sort_buttons[0] = UiTabs.Add(_sort_row, "cn_sort_recent_end",
+                L("cn_index_sort_recent_end", "最近灭亡"), 1,
+                delegate { SwitchSort(CountryIndexData.CountryIndexSort.RecentEnd); });
+            _sort_buttons[1] = UiTabs.Add(_sort_row, "cn_sort_longest",
+                L("cn_country_index_sort_longest", "国祚最久"), 2,
+                delegate { SwitchSort(CountryIndexData.CountryIndexSort.LongestSpan); });
+            _sort_buttons[2] = UiTabs.Add(_sort_row, "cn_sort_peak",
+                L("cn_index_sort_peak", "峰值最大"), 3,
+                delegate { SwitchSort(CountryIndexData.CountryIndexSort.LargestPeak); });
+
+            _filter_row = UiTabs.CreateRow(pParent, "cn_country_index_filter_row", pWidth);
+            RowLabel(_filter_row, L("cn_country_index_filter_label", "亡因"));
+            _filter_buttons[0] = UiTabs.Add(_filter_row, "cn_filter_all",
+                L("cn_index_filter_all", "全部"), 1,
+                delegate { SwitchFilter(CountryIndexData.CountryIndexFilter.All); });
+            _filter_buttons[1] = UiTabs.Add(_filter_row, "cn_filter_removed",
+                L("cn_country_index_filter_removed", "国除"), 2,
+                delegate { SwitchFilter(CountryIndexData.CountryIndexFilter.RemovedOnly); });
+            _filter_buttons[2] = UiTabs.Add(_filter_row, "cn_filter_dynastyfall",
+                L("cn_country_index_filter_dynastyfall", "改朝"), 3,
+                delegate { SwitchFilter(CountryIndexData.CountryIndexFilter.DynastyFallOnly); });
+        }
+
+        /// <summary>行首小标签：与页签同基线，灰字，不吃点击。</summary>
+        private static void RowLabel(RectTransform pRow, string pText)
+        {
+            GameObject go = new GameObject("cn_index_row_label", typeof(RectTransform));
+            go.transform.SetParent(pRow, false);
+
+            RectTransform rect = go.GetComponent<RectTransform>();
+            UiKit.AnchorTopLeft(rect);
+            rect.sizeDelta = new Vector2(48f, UiPalette.TabHeight);
+            rect.anchoredPosition = new Vector2(0f, (UiPalette.TabRowHeight - UiPalette.TabHeight) * 0.5f);
+
+            Text label = UiKit.AnchoredText(go.transform, pText, UiPalette.NoteSize,
+                TextAnchor.MiddleLeft, UiPalette.ReaderMuted, 0f, 0f, 48f, UiPalette.TabHeight);
+            label.raycastTarget = false;
+        }
+
+        private void SwitchSort(CountryIndexData.CountryIndexSort pSort)
+        {
+            _sort = pSort;
+            SyncTabLooks();
+            Render();
+        }
+
+        private void SwitchFilter(CountryIndexData.CountryIndexFilter pFilter)
+        {
+            _filter = pFilter;
+            SyncTabLooks();
+            Render();
+        }
+
+        private void SyncTabLooks()
+        {
+            for (int i = 0; i < _sort_buttons.Length; i++)
+                UiTabs.ApplyLook(_sort_buttons[i], (int)_sort == i);
+            for (int i = 0; i < _filter_buttons.Length; i++)
+                UiTabs.ApplyLook(_filter_buttons[i], (int)_filter == i);
         }
 
         // ------------------------------------------------------------ 行
@@ -349,7 +437,8 @@ namespace Chinese_Name.ui
             UiKit.Hairline(row, 0f, 0f, Mathf.Max(8f, pWidth - RightPad), UiPalette.Rule);
 
             Text caption = Place(row,
-                L("cn_country_index_footer", "国祚带 + 表示始见以来的下限"),
+                L("cn_country_index_footer", "国祚带 + 表示始见以来的下限")
+                + "；" + L("cn_country_index_peak_bound", "峰值为历任快照上限，非连续观测"),
                 UiPalette.ReaderNoteSize, TextAnchor.MiddleLeft, UiPalette.ReaderMuted,
                 8f, 0f, Mathf.Max(80f, pWidth - RightPad - 8f), FooterHeight);
             caption.name = "cn_country_index_footer_text";

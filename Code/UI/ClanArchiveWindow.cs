@@ -59,11 +59,14 @@ namespace Chinese_Name.ui
             if (shell != null && shell._window != null) shell._window.Close();
         }
 
-        /// <summary>关本窗后回原版目录页签（页签与滚动的状态归 ClanIndexTab）。</summary>
+        /// <summary>关本窗回往昔氏族宽窗。先开后关：锚点取自本窗内容，销毁前锚点必须还有效。</summary>
         internal static void OpenIndex()
         {
+            Transform anchor = _instance != null && _instance._window != null
+                ? _instance._window.Content
+                : null;
+            ClanIndexWindow.Open(anchor);
             Close();
-            ClanIndexTab.Open();
         }
 
         private void Build()

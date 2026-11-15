@@ -15,10 +15,29 @@ namespace Chinese_Name.ui
     /// </summary>
     internal static class ClanIndexData
     {
+        /// <summary>目录排序（窗口按钮行单选）。Catalog = 既有编目（已亡在前、存续按峰值殿后）。</summary>
+        internal enum ClanIndexSort
+        {
+            Catalog = 0,     // 编目（默认；已亡按终年由近及远，即「最近灭亡」）
+            LongestSpan = 1, // 存续最久
+            LargestPeak = 2  // 峰值最大
+        }
+
+        /// <summary>目录过滤（窗口按钮单选）。亡因口径与 EndKindText 同源。</summary>
+        internal enum ClanIndexFilter
+        {
+            All = 0,
+            LiveOnly = 1,       // 只看存续
+            ExtinctOnly = 2,    // 只看绝嗣
+            DisbandedOnly = 3,  // 只看散族
+            EnforcedOnly = 4    // 只看被并裁
+        }
+
         internal sealed class Row
         {
             public long id;
             public string name;
+            public string surname;
             public string founder;
             public int foundedYear = -1;
             public bool foundedKnown;
@@ -30,6 +49,8 @@ namespace Chinese_Name.ui
             public int lastSize;
             public string span;
             public string status;
+            /// <summary>存续年数（排序键）：起年=立族年>0 否则始见年；终年=灭亡年>0 否则当年；起年无据则 -1。</summary>
+            public int spanYears = -1;
         }
 
         internal sealed class Relation
@@ -41,8 +62,13 @@ namespace Chinese_Name.ui
             public string text;
         }
 
-        internal static List<Row> Gather()
+        /// <summary>
+        /// 目录数据源（带筛选排序）：过滤按亡因裁行；排序键在收数时一次算好，
+        /// 比较函数只碰 Row 字段（确定性，口径与 CountryIndexData 同链）。
+        /// </summary>
+        internal static List<Row> Gather(ClanIndexSort pSort, ClanIndexFilter pFilter)
         {
+            int current_year = Date.getCurrentYear();
             List<Row> rows = new List<Row>();
             IReadOnlyList<ClanRecord> records = LineageLedger.Clans();
             for (int i = 0; i < records.Count; i++)
@@ -53,6 +79,7 @@ namespace Chinese_Name.ui
                 Row row = new Row();
                 row.id = record.clanId;
                 row.name = ClanName(record);
+                row.surname = record.surname;
                 row.founder = record.founderName;
                 row.foundedYear = record.foundedYear;
                 row.foundedKnown = record.foundedKnown;
@@ -64,11 +91,45 @@ namespace Chinese_Name.ui
                 row.lastSize = record.lastSize;
                 row.span = Span(row);
                 row.status = Status(row);
+                row.spanYears = SpanYears(row, pCurrentYear: current_year);
+
+                if (!PassFilter(row, pFilter)) continue;
                 rows.Add(row);
             }
 
-            rows.Sort(Compare);
+            switch (pSort)
+            {
+                case ClanIndexSort.LongestSpan: rows.Sort(CompareLongestSpan); break;
+                case ClanIndexSort.LargestPeak: rows.Sort(CompareLargestPeak); break;
+                default: rows.Sort(Compare); break;
+            }
             return rows;
+        }
+
+        private static bool PassFilter(Row pRow, ClanIndexFilter pFilter)
+        {
+            switch (pFilter)
+            {
+                case ClanIndexFilter.LiveOnly: return !pRow.ended;
+                case ClanIndexFilter.ExtinctOnly: return pRow.ended && pRow.endKind == ClanEndKind.Extinct;
+                case ClanIndexFilter.EnforcedOnly: return pRow.ended && pRow.endKind == ClanEndKind.Enforced;
+                case ClanIndexFilter.DisbandedOnly:
+                    // 亡因失载（旧档）的已亡族按 EndKindText 口径归入「散族」。
+                    return pRow.ended && pRow.endKind != ClanEndKind.Extinct && pRow.endKind != ClanEndKind.Enforced;
+                default: return true;
+            }
+        }
+
+        /// <summary>存续年数（排序键，非展示）：起年无据返回 -1 排最后；存续族按当年收口。</summary>
+        private static int SpanYears(Row pRow, int pCurrentYear)
+        {
+            int start = pRow.foundedKnown && pRow.foundedYear >= 0
+                ? pRow.foundedYear
+                : (pRow.firstSeenYear >= 0 ? pRow.firstSeenYear : -1);
+            if (start < 0) return -1;
+            int end = pRow.ended && pRow.endedYear >= 0 ? pRow.endedYear : pCurrentYear;
+            if (end < start) end = start;
+            return end - start + 1;
         }
 
         internal static List<Relation> Relations(long pClanId)
@@ -260,6 +321,22 @@ namespace Chinese_Name.ui
             if (!pLeft.ended && pLeft.peakSize != pRight.peakSize)
                 return pRight.peakSize.CompareTo(pLeft.peakSize);
             return string.Compare(pLeft.name, pRight.name, StringComparison.Ordinal);
+        }
+
+        /// <summary>存续最久：spanYears 降序，未载（-1）排最后；平手走编目定序链。</summary>
+        private static int CompareLongestSpan(Row pLeft, Row pRight)
+        {
+            int by_span = pRight.spanYears.CompareTo(pLeft.spanYears);
+            if (by_span != 0) return by_span;
+            return Compare(pLeft, pRight);
+        }
+
+        /// <summary>峰值最大：peakSize 降序（未观测 0 排后）；平手走编目定序链。</summary>
+        private static int CompareLargestPeak(Row pLeft, Row pRight)
+        {
+            int by_peak = pRight.peakSize.CompareTo(pLeft.peakSize);
+            if (by_peak != 0) return by_peak;
+            return Compare(pLeft, pRight);
         }
 
         // 历史族人总计按始祖缓存（切换档案窗不重建同一棵闭包）；换图换代即整表作废。

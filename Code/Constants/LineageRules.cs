@@ -110,6 +110,13 @@ public static class LineageRules
     /// <summary>全量复算节拍（游戏年）：每 60 年、以及每次读档后首次年度，重扫全部活族（宪法 8.5.2）。</summary>
     public static readonly int CLAN_FULL_RECALC_INTERVAL_YEARS = 60;
 
+    // ── 出生性别 ────────────────────────────────────────────────
+    // 原版 BabyMaker.makeBaby 是「显式指定 → 50% 按城市/物种男女存量拉平 → 50% 纯随机」，
+    // 稳态约 50/50 略偏女（宪法 2.8.1 修订前）。这里只留比例，不再拉平。
+
+    /// <summary>出生时每 100 名女婴对应的男婴数（宪法 2.8.1）。只被 BirthSexCore 读，补丁层经它间接使用。</summary>
+    public static readonly int BIRTH_MALE_PER_HUNDRED = 105;
+
     // ── 开国与宗主 ──────────────────────────────────────────────
 
     /// <summary>
@@ -197,6 +204,13 @@ public static class LineageRules
 
     /// <summary>平权文化的名字（宪法 2.6.2）：全世界唯一，按名字 + 原始种族识别，不用持久键。</summary>
     public const string EQUAL_CULTURE_NAME = "平权";
+
+    /// <summary>
+    /// 兵役性别开关（宪法 2.9.6）。开启：父系种族的文化必带 `conscription_male_only`、
+    /// 平权种族两条都不带；关闭：兵役特质回到原版随机分配（征募门仍在原版 City 里）。
+    /// 补丁层不直接读本文件，一律经 PatriarchalSystem.ConscriptionLaw。
+    /// </summary>
+    public static readonly bool ENABLE_CONSCRIPTION_LAW = true;
 
     // ── 太守任命（宪法 2.7 / v1.28）─────────────────────────────
 

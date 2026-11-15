@@ -55,6 +55,9 @@ namespace Chinese_Name.lineage
         /// <summary>城主任命接管总开关（宪法 2.7.7）。</summary>
         public readonly bool EnableMagistrateTakeover;
 
+        /// <summary>兵役性别开关（宪法 2.9.6）：父系文化必带男性参军优先，平权文化两条都不带。</summary>
+        public readonly bool EnableConscriptionLaw;
+
         public PatriarchalConfig(bool pAdultFirstWithinTier, bool pMaleOnlyFounding,
             bool pFindClanOnNewKingdom, bool pExtinctionFallback, bool pRoyalChiefIsKing,
             bool pEnableBranchSplit, int pBranchSplitGeneration, int pMaxRecruit,
@@ -64,7 +67,8 @@ namespace Chinese_Name.lineage
             bool pChiefKernelTakeover, int pClanSweepIntervalYears,
             int pClanFullRecalcIntervalYears, bool pEnableKinshipMarriageBan,
             int pMarriageBanMaxDistance, int pKingVacancyMaxYears,
-            bool pEnableCultureTakeover, bool pEnableMagistrateTakeover)
+            bool pEnableCultureTakeover, bool pEnableMagistrateTakeover,
+            bool pEnableConscriptionLaw)
         {
             ClanSweepIntervalYears = pClanSweepIntervalYears;
             ClanFullRecalcIntervalYears = pClanFullRecalcIntervalYears;
@@ -92,6 +96,7 @@ namespace Chinese_Name.lineage
             KingVacancyMaxYears = pKingVacancyMaxYears;
             EnableCultureTakeover = pEnableCultureTakeover;
             EnableMagistrateTakeover = pEnableMagistrateTakeover;
+            EnableConscriptionLaw = pEnableConscriptionLaw;
         }
 
         public static PatriarchalConfig FromRules()
@@ -121,7 +126,8 @@ namespace Chinese_Name.lineage
                 LineageRules.MARRIAGE_BAN_MAX_DISTANCE,
                 LineageRules.KING_VACANCY_MAX_YEARS,
                 LineageRules.ENABLE_CULTURE_TAKEOVER,
-                LineageRules.ENABLE_MAGISTRATE_TAKEOVER);
+                LineageRules.ENABLE_MAGISTRATE_TAKEOVER,
+                LineageRules.ENABLE_CONSCRIPTION_LAW);
         }
 
         public static PatriarchalConfig Default

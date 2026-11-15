@@ -266,7 +266,11 @@ internal static class ClanChiefTable
         }
     }
 
-    private static ClanLineageGraph CachedClanGraph(Clan pClan)
+    /// <summary>
+    /// 本族始祖闭包的谱系图（按族缓存，随账本版本失效）。世系图画布、宗子表与
+    /// 氏族统计「出过领主」共用同一份节点集，不各自重建。
+    /// </summary>
+    internal static ClanLineageGraph CachedClanGraph(Clan pClan)
     {
         KinGraph archive = LineageLedger.Graph;
         if (pClan == null || pClan.data == null || archive == null) return null;

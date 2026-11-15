@@ -35,8 +35,9 @@ internal static class ClanHistoryTab
     // 明细口径只读账本谱系（始祖闭包），与世系图同源，不新增持久字段。
     private const float StatTop = 52f;
     private const float StatRowHeight = 17f;
-    private const int StatCount = 5;
-    private const float TreeHostHeight = StatTop + StatRowHeight * StatCount + 8f;
+    private const int StatCount = 7;
+    private const float StatNoteHeight = 16f;
+    private const float TreeHostHeight = StatTop + StatRowHeight * StatCount + StatNoteHeight + 8f;
 
     // 列表区之外的固定高度：概况 18 + 切换行 18 + 三处 4px 间距 + 上下内边距 4
     private const float ListReserved = 30f;
@@ -76,6 +77,15 @@ internal static class ClanHistoryTab
     private static ClanLineageGraph _graph_cache;
     private static long _graph_cache_founder = -1L;
     private static int _graph_cache_revision = -1;
+
+    // 「出过国王 / 领主」聚合缓存：键 = 始祖闭包图实例 + 始祖 id（图随 Revision 失效，
+    // 实例变了必重算）。领主索引一次扫全城，比计数贵，缓存避免每次刷新重扫。
+    private static ClanLineageGraph _stat_graph;
+    private static long _stat_graph_founder = -1L;
+    // 事实层版本：图不变时新君即位、新城主就任仍会让计数变化，靠它失效重算。
+    private static int _stat_revision = -1;
+    private static int _stat_kings;
+    private static int _stat_lords;
 
     private static bool _show_tree;
     private static bool _retrying;
@@ -226,11 +236,22 @@ internal static class ClanHistoryTab
         _list_scroll = _content.GetComponentInChildren<ClanScrollList>(true);
         _list_column = _list_scroll != null ? _list_scroll.content : _content.transform.Find("cn_history_list");
         _tree_column = _content.transform.Find("cn_tree_host");
+        // 值文本建在行节点（cn_chronicle_stat_row_i）之下，只找直接子级会全部落空 —— 必须递归。
         Transform stats = _tree_column == null ? null : _tree_column.Find("cn_chronicle_stats");
+        Text[] stat_texts = stats == null ? null : stats.GetComponentsInChildren<Text>(true);
         for (int i = 0; i < StatCount; i++)
         {
-            Transform stat = stats == null ? null : stats.Find("cn_chronicle_stat_" + i);
-            _stat_values[i] = stat == null ? null : stat.GetComponent<Text>();
+            _stat_values[i] = null;
+            if (stat_texts == null) continue;
+            string stat_name = "cn_chronicle_stat_" + i;
+            for (int t = 0; t < stat_texts.Length; t++)
+            {
+                if (stat_texts[t] != null && stat_texts[t].name == stat_name)
+                {
+                    _stat_values[i] = stat_texts[t];
+                    break;
+                }
+            }
         }
         Transform switches = _content.transform.Find("cn_switch_row");
         Transform list_button = switches == null ? null : switches.Find("cn_history_list_button");
@@ -417,6 +438,19 @@ internal static class ClanHistoryTab
                 UiKit.Hairline(block.transform, 6f, (i + 1) * StatRowHeight - 1f,
                     Mathf.Max(20f, _panel_width - 12f), ClanPanelUi.RuleColor);
         }
+
+        // 口径小注：范围只到本族始祖闭包；旧档的首领与任期只补到存档里尚存的部分。
+        Text note = UiKit.TextAt(block.transform,
+            ClanLineageCanvas.L("cn_clan_stat_reign_bound",
+                "图外族人不计；旧档只含存档里尚存的首领与任期"),
+            UiPalette.NoteSize, TextAnchor.UpperLeft, ClanPanelUi.MutedColor,
+            6f, StatRowHeight * StatCount + 2f, Mathf.Max(20f, _panel_width - 12f), StatNoteHeight);
+        note.name = "cn_clan_stat_note";
+        note.horizontalOverflow = HorizontalWrapMode.Wrap;
+        note.verticalOverflow = VerticalWrapMode.Truncate;
+        note.raycastTarget = false;
+        UiKit.TopLeft(note.rectTransform, 6f, StatRowHeight * StatCount + 2f,
+            Mathf.Max(20f, _panel_width - 12f), StatNoteHeight);
     }
 
     private static string ChronicleStatLabel(int pIndex)
@@ -427,7 +461,9 @@ internal static class ClanHistoryTab
             case 1: return ClanLineageCanvas.L("cn_clan_stat_founded", "立族");
             case 2: return ClanLineageCanvas.L("cn_clan_stat_generations", "传世");
             case 3: return ClanLineageCanvas.L("cn_clan_stat_total", "历史族人总计");
-            default: return ClanLineageCanvas.L("cn_clan_stat_living", "现存族人");
+            case 4: return ClanLineageCanvas.L("cn_clan_stat_living", "现存族人");
+            case 5: return ClanLineageCanvas.L("cn_clan_stat_kings", "出过国王");
+            default: return ClanLineageCanvas.L("cn_clan_stat_lords", "出过领主");
         }
     }
 
@@ -555,6 +591,38 @@ internal static class ClanHistoryTab
         SetStat(3, string.Format(ClanLineageCanvas.L("cn_clan_index_people", "{0} 人"), count));
         SetStat(4, string.Format(ClanLineageCanvas.L("cn_clan_index_people", "{0} 人"),
             ClanIndexData.LivingMembers(pClan.id)));
+
+        // 出过国王 / 领主：聚合范围 = 本族始祖闭包（与世系图同一份节点集）。
+        // 国王任数与领主事实都读账本事实层（v16 / D177），不随正文与城市列表裁剪而变小；
+        // 聚合缓存键并入事实层版本，图没变但有人即位时也会重算。
+        ClanLineageGraph graph = ClanChiefTable.CachedClanGraph(pClan);
+        if (graph == null)
+        {
+            SetStat(5, unrecorded);
+            SetStat(6, unrecorded);
+            return;
+        }
+
+        long founder_id = pClan.data.founder_actor_id;
+        int revision = LineageLedger.HistoryRevision;
+        if (!ReferenceEquals(_stat_graph, graph) || _stat_graph_founder != founder_id ||
+            _stat_revision != revision)
+        {
+            _stat_graph = graph;
+            _stat_graph_founder = founder_id;
+            _stat_revision = revision;
+            _stat_kings = 0;
+            _stat_lords = 0;
+            LineageIdentityIndex identities = new LineageIdentityIndex(pClan);
+            foreach (long member_id in graph.nodes.Keys)
+            {
+                _stat_kings += LineageLedger.ReignCount(member_id);
+                if (identities.HasLordship(member_id)) _stat_lords++;
+            }
+        }
+
+        SetStat(5, string.Format(ClanLineageCanvas.L("cn_clan_stat_kings_value", "{0} 任"), _stat_kings));
+        SetStat(6, string.Format(ClanLineageCanvas.L("cn_clan_stat_lords_value", "{0} 位"), _stat_lords));
     }
 
     /// <summary>统计值统一走截断：窄栏里长族名只截不合，行高固定。</summary>

@@ -46,7 +46,8 @@ internal sealed class LineageIdentity
 /// <summary>
 /// 谱面身份索引：打开/刷新谱面时建一次，按人取用，绝不在每帧扫城市与账本。
 /// 数据全部来自现有档案：账本任期（王）、氏族 past_chiefs + 摄理流水（宗子）、
-/// 城市 leaderID + past_rulers（领主）。城市只保留最近 30 任、氏族失载等上限照旧接受。
+/// 账本城主事实层 + 城市 leaderID/past_rulers（领主）。v16 起领主读账本事实层，
+/// 不再受原版「每城只留最近 30 任」限制；更早的旧档仍只有补种到的范围。
 /// </summary>
 internal sealed class LineageIdentityIndex
 {
@@ -75,6 +76,9 @@ internal sealed class LineageIdentityIndex
                 if (entry != null) AddLord(entry.id, city.name);
             }
         }
+
+        // 事实层并进来：账本不裁剪，原版 30 任以前的城主也要出身份牌。
+        LineageLedger.MergeLordships(_lords);
     }
 
     private void AddLord(long pId, string pCity)
@@ -89,6 +93,13 @@ internal sealed class LineageIdentityIndex
         }
 
         if (!cities.Contains(pCity)) cities.Add(pCity);
+    }
+
+    /// <summary>此人是否任过城主（领主）：与谱面身份档同源（账本事实层 + city leaderID/past_rulers）。</summary>
+    internal bool HasLordship(long pId)
+    {
+        List<string> cities;
+        return _lords.TryGetValue(pId, out cities) && cities != null && cities.Count > 0;
     }
 
     internal LineageIdentity Resolve(long pId, Actor pActor)

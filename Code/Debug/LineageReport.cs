@@ -393,7 +393,12 @@ internal static class LineageReport
                 rows.Add(new LedgerRow
                 {
                     index = rows.Count + 1,
-                    volume = record.seq > 0 ? record.seq : i + 1,
+                    // 帝系任数按朝代段从 1 重计（宪法 10.8.2/10.8.3「每朝重置卷次与任数」）。
+                    // epoch.start 即该朝首任在 records 里的下标；朝界推不出（旧档）视作一朝，
+                    // 保留全局 seq 作为任数，与 10.8.5「不猜旧档」一致。
+                    volume = epoch != null && i >= epoch.start
+                        ? i - epoch.start + 1
+                        : record.seq > 0 ? record.seq : i + 1,
                     reignId = record.reignId,
                     endKind = record.endKind,
                     year = record.year,
@@ -657,8 +662,9 @@ internal static class LineageReport
     /// </summary>
     private static string SeqText(LedgerRow pRow, DynastyScope pScope)
     {
-        if (pScope == DynastyScope.All) return pRow.volume > 0 ? pRow.volume.ToString() : "—";
-        return pRow.index.ToString();
+        // 序号单一口径（D146 修订，T-20261114-016）：一律朝内任次——volume 已按朝代段重计
+        // （宪法 10.8.2/10.8.3「每朝重置卷次与任数」）；补录行没有任数，照旧写「—」。
+        return pRow.volume > 0 ? pRow.volume.ToString() : "—";
     }
 
     /// <summary>写一份完整的传承核查报告，返回文件路径；失败返回 null。</summary>

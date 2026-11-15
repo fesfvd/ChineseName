@@ -131,6 +131,13 @@ internal sealed class KingdomLedger
     public string name = string.Empty;
     public List<ReignRecord> records = new List<ReignRecord>();
 
+    /// <summary>
+    /// 下一任的序号（v16）。seq 是「本国第几任」的绝对值，写入时定，裁剪不重排——
+    /// 旧档 seq 是裁剪后的列表位置（第 801 任写着 1），只能从现有最大值续号，补不回已丢的名次。
+    /// 0 = 旧档未载，装载时按 records 的最大 seq 归一。
+    /// </summary>
+    public int nextSeq = 1;
+
     // P5：法统一级的流水（即位、改朝、裂国、空悬）。records 只记「谁接了谁」，
     // 这里记「这一次交接按什么规则发生」——两者分开，UI 不再自己猜。
     public List<LedgerEvent> ledgerEvents = new List<LedgerEvent>();
@@ -394,6 +401,39 @@ internal sealed class ClanTie
 }
 
 /// <summary>
+/// 一任城主（v16 / D177）。城主流水的事实层：原版 <c>City.addRuler</c> 每就任一次落一条，
+/// 原版自己只留最近 30 任（City.cs:2568 的 Shift），这里永不裁剪——上限只决定正文层常驻多少，
+/// 不决定记住多少。
+///
+/// 旧档迁移从 <c>city.data.past_rulers</c> 与 <c>leaderID</c> 补种一次：past_rulers 的
+/// <c>timestamp_ago</c> 是就任时刻，按 <c>Date.getYear</c> 换算成年份；只有一个 id 的现任城主
+/// 记 -1（不可考），不拿当年冒充即位年。
+/// </summary>
+internal sealed class LordshipRecord
+{
+    public long cityId = -1L;
+    public string cityName = string.Empty;
+    public long kingdomId = -1L;
+    public long actorId = -1L;
+    public string actorName = string.Empty;
+    public int year = -1;
+}
+
+/// <summary>
+/// 一任国王的事实层（v16 / D177）：即位即落一条，永不裁剪。
+/// 正文层（<see cref="KingdomLedger.records"/>）仍按 MAX_RECORDS 裁剪，那一层是史官正文，
+/// 会越来越厚；事实层只留身份与年份，保证「出过国王」这类计数不随裁剪变小。
+/// <c>reignId</c> 与正文同一任期的身份一致。
+/// </summary>
+internal sealed class ReignFact
+{
+    public long reignId = -1L;
+    public long kingdomId = -1L;
+    public long actorId = -1L;
+    public int year = -1;
+}
+
+/// <summary>
 /// 一朝（v12 / D111）。这是「朝」的唯一落盘事实：
 ///
 ///   国号 <see cref="realm"/>     —— 1–2 字，取族姓或都城名，一朝一号，同朝换人不换号。
@@ -604,6 +644,11 @@ internal sealed class LedgerFileDto
     // 首次观测只写始见年，不反推立族年/始祖。
     public List<ClanRecord> clans = new List<ClanRecord>();
     public List<ClanTie> clanTies = new List<ClanTie>();
+    // v16：历史事实层（D177）。lordships = 每一任城主，reignFacts = 每一任国王；
+    // 两者只增不裁，正文层（records / ledgerEvents / clanEvents）仍按窗口保留。
+    // 旧档缺这两个集合时按空表读入，装载后从现存正文与城市流水各补种一次。
+    public List<LordshipRecord> lordships = new List<LordshipRecord>();
+    public List<ReignFact> reignFacts = new List<ReignFact>();
 }
 
 /// <summary>
@@ -649,8 +694,11 @@ internal static class LineageLedger
     /// 两者都向后兼容，不升版本号。
     /// v15：新增氏族档案 clans 与族际关系 clanTies（D151）。旧档缺这两个集合时按空表读入，
     ///      不对旧族补猜立族年/始祖，首次观测只写始见年。
+    /// v16：新增历史事实层 lordships（每一任城主）与 reignFacts（每一任国王），只增不裁；
+    ///      KingdomLedger.nextSeq 让任次序号写入即定值、裁剪不重排。旧档按空表读入后补种一次，
+    ///      更早已被裁掉的任期补不回来（下限口径，见宪法 11.35）。
     /// </summary>
-    public const int FILE_VERSION = 15;
+    public const int FILE_VERSION = 16;
 
     /// <summary>
     /// 每个王国最多保留多少条继位记录。2026-11-13 由 400 提到 800（D161）：玩家明确要求
@@ -673,11 +721,9 @@ internal static class LineageLedger
     /// </summary>
     private const int MAX_CLAN_EVENTS = 4000;
 
-    /// <summary>
-    /// 族际关系（婚姻/联姻）的保留上限。一对情侣一年一条，长局里无上限会长到几千行。
-    /// 2026-11-13 由 2000 提到 6000（D161）：关系是「亲家」档案的唯一来源，不能太早丢。
-    /// 单条约 90 字符，6000 条约 540 KB。
-    /// </summary>
+    // 族际关系（clanTies）自 v16 起不设上限（D177）：一桩跨族婚姻一条、约 90 字节，
+    // 千人族约 300 条；上限只决定主文件常驻多少，不决定记住多少，所以这一层不再裁。
+    // 检索走 _clanTieKeys 去重，读取面只有亲家档案与国史，没有逐帧扫描。
 
     /// <summary>加冕时向上拍几代祖先。5 代够判到「五服」（同高祖的族兄弟）。</summary>
     public const int CAPTURE_DEPTH = KinshipRules.DEFAULT_DEPTH;
@@ -696,10 +742,25 @@ internal static class LineageLedger
     private static List<WarRecord> _wars = new List<WarRecord>();
     // 氏族档案独立于宗族事件流水：不随 MAX_CLAN_EVENTS 裁剪（D151）。
     private static Dictionary<long, ClanRecord> _clans = new Dictionary<long, ClanRecord>();
-    private const int MAX_CLAN_TIES = 2000;
     private static List<ClanTie> _clanTies = new List<ClanTie>();
     // 同一条婚姻/分家只落一条：按（种类, 两族, 两人, 年）去重。
     private static HashSet<string> _clanTieKeys = new HashSet<string>();
+
+    // ── L0 事实层（v16 / D177）：即位与城主就任各一条，永不裁剪 ──
+    private static List<ReignFact> _reignFacts = new List<ReignFact>();
+    private static List<LordshipRecord> _lordships = new List<LordshipRecord>();
+    // 去重键：reignId 全球唯一；城主按（城, 人, 年）——同一人复任是不同年的事实。
+    private static HashSet<string> _reignFactKeys = new HashSet<string>();
+    private static HashSet<string> _lordshipKeys = new HashSet<string>();
+    // 城+人：用来挡「同一城同一人的无年份补种」重复。
+    private static HashSet<string> _lordshipSites = new HashSet<string>();
+    // 谱面统计按人直读，避免每次刷新重扫全表。
+    private static Dictionary<long, int> _reignsByActor = new Dictionary<long, int>();
+    private static Dictionary<long, List<string>> _lordCitiesByActor = new Dictionary<long, List<string>>();
+    // 旧档的城主流水只能从现存城市补种一次；同一世界不重复补（否则每次载入都翻倍）。
+    private static bool _lordshipsSeeded;
+    // 事实层版本号：新就任一条就 +1，供 UI 判断聚合缓存是否需要重算。
+    private static int _historyRevision;
     private static int _nextCountryEventId = 1;
     private static long _nextReignId = 1L;
     private static readonly Dictionary<long, List<HistoricalReign>> _actorReigns = new Dictionary<long, List<HistoricalReign>>();
@@ -792,6 +853,15 @@ internal static class LineageLedger
         _clans = new Dictionary<long, ClanRecord>();
         _clanTies = new List<ClanTie>();
         _clanTieKeys = new HashSet<string>();
+        _reignFacts = new List<ReignFact>();
+        _lordships = new List<LordshipRecord>();
+        _reignFactKeys = new HashSet<string>();
+        _lordshipKeys = new HashSet<string>();
+        _lordshipSites = new HashSet<string>();
+        _reignsByActor = new Dictionary<long, int>();
+        _lordCitiesByActor = new Dictionary<long, List<string>>();
+        _lordshipsSeeded = false;
+        _historyRevision++;
         _nextCountryEventId = 1;
         _nextReignId = 1L;
         _actorReigns.Clear();
@@ -819,6 +889,8 @@ internal static class LineageLedger
     {
         _world_ready = true;
         CaptureLivingActors();
+        // 旧档（v16 前）没有城主事实层：世界就绪后从现存城市补种一次。
+        SeedLordshipsFromWorld();
     }
 
     public static void Load(string pFolder)
@@ -1011,9 +1083,29 @@ internal static class LineageLedger
                 }
             }
 
+            // v16 旧档没有事实层：保持空表，由 MigrateHistoryFacts 从现存正文补种。
+            if (data.reignFacts != null)
+            {
+                foreach (ReignFact fact in data.reignFacts)
+                {
+                    if (fact == null || fact.actorId < 0L) continue;
+                    LoadReignFact(fact);
+                }
+            }
+
+            if (data.lordships != null)
+            {
+                foreach (LordshipRecord item in data.lordships)
+                {
+                    if (item == null || item.cityId < 0L || item.actorId < 0L) continue;
+                    LoadLordship(item);
+                }
+            }
+
             // v11 → v12：旧档把 pastPolities 与顶层字段折成朝表；顺手修 v11 的前朝错名。
             MigrateDynasties();
             MigrateReigns(data.version, data.nextReignId);
+            MigrateHistoryFacts(data.version);
         }
         catch (Exception e)
         {
@@ -1306,6 +1398,8 @@ internal static class LineageLedger
             sb.Append(",\"clans\":").Append(_clans.Count);
             sb.Append(",\"clanEvents\":").Append(_clanEvents.Count);
             sb.Append(",\"clanTies\":").Append(_clanTies.Count);
+            sb.Append(",\"lordships\":").Append(_lordships.Count);
+            sb.Append(",\"reignFacts\":").Append(_reignFacts.Count);
             sb.Append(",\"contexts\":").Append(_contexts.Count);
             sb.Append(",\"nodes\":").Append(_graph.Count);
             sb.Append(",\"diagCostMs\":").Append(_diagnostic_cost_ms);
@@ -1373,6 +1467,8 @@ internal static class LineageLedger
         data.wars.AddRange(_wars);
         data.clans.AddRange(_clans.Values);
         data.clanTies.AddRange(_clanTies);
+        data.reignFacts.AddRange(_reignFacts);
+        data.lordships.AddRange(_lordships);
 
         return data;
     }
@@ -2206,20 +2302,9 @@ internal static class LineageLedger
         tie.personBId = person_b;
         tie.year = Date.getCurrentYear();
         if (!_clanTieKeys.Add(TieKey(tie))) return;
+        // v16 起关系表不裁（D177）：一桩婚一条、约 90 字节，长局里也只有几千条；
+        // 亲家档案与国史都是按族查，不扫全表。
         _clanTies.Add(tie);
-        TrimClanTies();
-    }
-
-    /// <summary>关系表超上限时丢最旧的若干条，并按保留项重建去重键集。</summary>
-    private static void TrimClanTies()
-    {
-        if (_clanTies.Count <= MAX_CLAN_TIES) return;
-        _clanTies.RemoveRange(0, _clanTies.Count - MAX_CLAN_TIES);
-        _clanTieKeys.Clear();
-        for (int i = 0; i < _clanTies.Count; i++)
-        {
-            if (_clanTies[i] != null) _clanTieKeys.Add(TieKey(_clanTies[i]));
-        }
     }
 
     /// <summary>
@@ -2741,6 +2826,27 @@ internal static class LineageLedger
     }
 
     /// <summary>
+    /// 某人历任国王的任数（复辟各算一任）。v16 起读事实层 reignFacts（D177）：
+    /// 正文记录按国裁到 MAX_RECORDS，事实层不裁，所以这个数不再随长局变小。
+    /// 旧档只在补种覆盖到的范围里完整——更早已被裁掉的任期补不回来。
+    /// </summary>
+    internal static int ReignCount(long pActorId)
+    {
+        int count;
+        return _reignsByActor.TryGetValue(pActorId, out count) ? count : 0;
+    }
+
+    /// <summary>某国全部任期记录（只读视图）。无档案返回空表。供往昔之国峰值聚合等只读查询。</summary>
+    internal static IReadOnlyList<ReignRecord> ReignRecordsOf(long pKingdomId)
+    {
+        KingdomLedger ledger;
+        if (!_kingdoms.TryGetValue(pKingdomId, out ledger) || ledger == null ||
+            ledger.records == null || ledger.records.Count == 0)
+            return Array.Empty<ReignRecord>();
+        return ledger.records;
+    }
+
+    /// <summary>
     /// v11 → v12 迁移：把旧字段与 pastPolities 折成朝表（D111 / 宪法 11.13）。
     ///
     /// 关键修正：v11 的 <c>pastPolities[i].name</c> 存的是**下一朝的国名**——
@@ -2994,6 +3100,16 @@ internal static class LineageLedger
                 if (item != null && item.reignId >= _nextReignId) _nextReignId = item.reignId + 1L;
         foreach (KingdomLedger ledger in _kingdoms.Values)
         {
+            // 任次续号：旧档没有 nextSeq（0），按现有最大 seq 续；v16 档照落盘值用。
+            if (ledger.nextSeq < 1)
+            {
+                int max_seq = 0;
+                for (int i = 0; i < ledger.records.Count; i++)
+                    if (ledger.records[i] != null && ledger.records[i].seq > max_seq)
+                        max_seq = ledger.records[i].seq;
+                ledger.nextSeq = max_seq + 1;
+            }
+
             CountryRecord country;
             _countries.TryGetValue(ledger.kingdomId, out country);
             for (int i = 0; i < ledger.records.Count; i++)
@@ -3056,6 +3172,228 @@ internal static class LineageLedger
         if (!entries.Exists(e => ReferenceEquals(e.record, record)))
             entries.Add(new HistoricalReign { kingdomId = kingdomId, record = record });
     }
+
+    /// <summary>
+    /// v16 事实层补种（D177）：v16 之前的档没有 lordships / reignFacts，装载时从现存正文补一次。
+    /// 只补「还在内存里的事实」——比正文窗口更早的任期早已被裁掉，补不回来，这是旧档的下限口径；
+    /// 不按名字、不按年份反推。新档两份都随正文落盘，这里直接跳过。
+    /// </summary>
+    private static void MigrateHistoryFacts(int pVersion)
+    {
+        if (pVersion >= FILE_VERSION) return;
+
+        foreach (KingdomLedger ledger in _kingdoms.Values)
+        {
+            if (ledger == null || ledger.records == null) continue;
+            for (int i = 0; i < ledger.records.Count; i++)
+                AppendReignFact(ledger.kingdomId, ledger.records[i]);
+        }
+    }
+
+    /// <summary>正文一任落一条事实；reignId 与正文同源，同一条任期不会重复计数。</summary>
+    private static void AppendReignFact(long pKingdomId, ReignRecord pRecord)
+    {
+        if (pRecord == null || pRecord.toId < 0L) return;
+        LoadReignFact(new ReignFact
+        {
+            reignId = pRecord.reignId,
+            kingdomId = pKingdomId,
+            actorId = pRecord.toId,
+            year = pRecord.year
+        });
+    }
+
+    private static void LoadReignFact(ReignFact pFact)
+    {
+        if (pFact == null || pFact.actorId < 0L) return;
+        string key = pFact.reignId >= 0L
+            ? "r" + pFact.reignId
+            : "k" + pFact.kingdomId + "|" + pFact.actorId + "|" + pFact.year;
+        if (!_reignFactKeys.Add(key)) return;
+
+        _reignFacts.Add(pFact);
+        int count;
+        _reignsByActor.TryGetValue(pFact.actorId, out count);
+        _reignsByActor[pFact.actorId] = count + 1;
+        _historyRevision++;
+    }
+
+    private static void LoadLordship(LordshipRecord pItem)
+    {
+        if (pItem == null || pItem.cityId < 0L || pItem.actorId < 0L) return;
+        if (!_lordshipKeys.Add(LordshipKey(pItem.cityId, pItem.actorId, pItem.year))) return;
+
+        _lordships.Add(pItem);
+        string site = pItem.cityId + "|" + pItem.actorId;
+        _lordshipSites.Add(site);
+
+        List<string> cities;
+        if (!_lordCitiesByActor.TryGetValue(pItem.actorId, out cities))
+        {
+            cities = new List<string>();
+            _lordCitiesByActor[pItem.actorId] = cities;
+        }
+        if (!string.IsNullOrEmpty(pItem.cityName) && !cities.Contains(pItem.cityName))
+            cities.Add(pItem.cityName);
+        _historyRevision++;
+    }
+
+    private static string LordshipKey(long pCityId, long pActorId, int pYear)
+    {
+        return pCityId + "|" + pActorId + "|" + pYear;
+    }
+
+    /// <summary>
+    /// 记一任城主（v16 / D177）。原版 City.addRuler 每就任一次调用，原版自己只留最近 30 任，
+    /// 这一层永不裁剪——「出过领主」不再随城主任期表滚动而少算。
+    /// 只记事实，不改任何玩法状态；读档只读态下整条跳过。
+    /// </summary>
+    public static void RecordLordship(City pCity, Actor pActor)
+    {
+        if (!_world_ready || ReadOnly) return;
+        if (pCity == null || pCity.data == null || pActor == null || pActor.data == null) return;
+
+        long city_id = pCity.getID();
+        long actor_id = pActor.data.id;
+        if (city_id < 0L || actor_id < 0L) return;
+
+        AddLordship(city_id, pCity.name,
+            pCity.kingdom == null ? -1L : pCity.kingdom.getID(),
+            actor_id, SafeActorName(pActor), Date.getCurrentYear());
+    }
+
+    private static void AddLordship(long pCityId, string pCityName, long pKingdomId,
+        long pActorId, string pActorName, int pYear)
+    {
+        if (pCityId < 0L || pActorId < 0L) return;
+
+        // 年份不可考（-1）只用于旧档补种的现任城主：同城同人已有任何年份的记录时不再补。
+        if (pYear < 0 && _lordshipSites.Contains(pCityId + "|" + pActorId)) return;
+
+        LoadLordship(new LordshipRecord
+        {
+            cityId = pCityId,
+            cityName = pCityName ?? string.Empty,
+            kingdomId = pKingdomId,
+            actorId = pActorId,
+            actorName = pActorName ?? string.Empty,
+            year = pYear
+        });
+    }
+
+    /// <summary>
+    /// 旧档补种：从现存城市的 past_rulers 与 leaderID 补一次城主事实（D177）。
+    /// past_rulers 最多 30 条——更早的城主原版没留，补不回来；只种一次，不重复翻倍。
+    /// </summary>
+    private static void SeedLordshipsFromWorld()
+    {
+        if (_lordshipsSeeded) return;
+        _lordshipsSeeded = true;
+        if (ReadOnly) return;
+        if (World.world == null || World.world.cities == null) return;
+
+        try
+        {
+            foreach (City city in World.world.cities)
+            {
+                if (city == null || city.data == null) continue;
+                long city_id = city.getID();
+                if (city_id < 0L) continue;
+                long kingdom_id = city.kingdom == null ? -1L : city.kingdom.getID();
+
+                List<LeaderEntry> past = city.data.past_rulers;
+                if (past != null)
+                {
+                    for (int i = 0; i < past.Count; i++)
+                    {
+                        LeaderEntry entry = past[i];
+                        if (entry == null || entry.id <= 0L) continue;
+                        AddLordship(city_id, city.name, kingdom_id, entry.id, entry.name,
+                            LeaderYear(entry));
+                    }
+                }
+
+                long leader_id = city.data.leaderID;
+                if (leader_id > 0L)
+                {
+                    Actor leader = city.leader;
+                    AddLordship(city_id, city.name, kingdom_id, leader_id,
+                        leader == null ? string.Empty : SafeActorName(leader), -1);
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            ModClass.LogWarning("城主事实层补种失败：" + e.Message);
+        }
+    }
+
+    /// <summary>LeaderEntry.timestamp_ago 是就任时刻的世界时间，按原版公式换算成年份。</summary>
+    private static int LeaderYear(LeaderEntry pEntry)
+    {
+        try
+        {
+            int year = Date.getYear(pEntry.timestamp_ago);
+            return year > 0 ? year : -1;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
+    /// <summary>只读名字：不走 getName()——命名是惰性的，记账时不能顺手触发命名生成。</summary>
+    private static string SafeActorName(Actor pActor)
+    {
+        try
+        {
+            return pActor.data == null ? string.Empty : (pActor.data.name ?? string.Empty);
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>事实层版本号：即位/领主变更即 +1。UI 聚合缓存把它当失效键。</summary>
+    internal static int HistoryRevision { get { return _historyRevision; } }
+
+    /// <summary>把事实层的「人 → 城名」并进调用方的索引（谱面身份牌用）。</summary>
+    internal static void MergeLordships(Dictionary<long, List<string>> pTarget)
+    {
+        if (pTarget == null) return;
+        foreach (KeyValuePair<long, List<string>> pair in _lordCitiesByActor)
+        {
+            List<string> cities;
+            if (!pTarget.TryGetValue(pair.Key, out cities))
+            {
+                cities = new List<string>();
+                pTarget[pair.Key] = cities;
+            }
+            for (int i = 0; i < pair.Value.Count; i++)
+                if (!cities.Contains(pair.Value[i])) cities.Add(pair.Value[i]);
+        }
+    }
+
+    /// <summary>此人任过的城名（去重，按首次记录序）。事实层 + 现存城市由调用方各自合并。</summary>
+    internal static void CollectLordshipCities(long pActorId, List<string> pCities)
+    {
+        if (pCities == null) return;
+        List<string> cities;
+        if (!_lordCitiesByActor.TryGetValue(pActorId, out cities) || cities == null) return;
+        for (int i = 0; i < cities.Count; i++)
+        {
+            if (!pCities.Contains(cities[i])) pCities.Add(cities[i]);
+        }
+    }
+
+    /// <summary>此人是否任过城主：只读事实层（v16 起），不再受原版 30 任窗口限制。</summary>
+    internal static bool HasLordship(long pActorId)
+    {
+        List<string> cities;
+        return _lordCitiesByActor.TryGetValue(pActorId, out cities) && cities != null && cities.Count > 0;
+    }
+
 
     /// <summary>
     /// 裂国：母国记 SplitOff、子国记 SplitFrom，并向子国补一条 Founded。
@@ -3384,9 +3722,13 @@ internal static class LineageLedger
         int snapCities = SafeCityCount(pKingdom, out snapCitiesKnown);
         int snapPopulation = SafePopulation(pKingdom, out snapPopulationKnown);
 
+        // 任次是绝对序号（v16）：写入时定值，裁剪不重排（旧档 seq 归一在 MigrateReigns）。
+        int next_seq = ledger.nextSeq > 0 ? ledger.nextSeq : ledger.records.Count + 1;
+        ledger.nextSeq = next_seq + 1;
+
         ReignRecord record = new ReignRecord
         {
-            seq = ledger.records.Count + 1,
+            seq = next_seq,
             reignId = _nextReignId++,
             year = Date.getCurrentYear(),
             fromId = pPrevId,
@@ -3453,6 +3795,8 @@ internal static class LineageLedger
         }
         ledger.records.Add(record);
         IndexReign(pKingdom.getID(), record);
+        // 事实层同步落一条：正文会按 MAX_RECORDS 裁，这一条不裁（D177）。
+        AppendReignFact(pKingdom.getID(), record);
 
         // 名号在交接这一刻补齐：年号与庙号给新君，谥号给上一任（此时它的卸任快照刚拍完）
         ReignTitling.Grant(ledger, record, previous, record.year);
@@ -3848,17 +4192,15 @@ internal static class LineageLedger
         }
     }
 
+    /// <summary>
+    /// 正文裁剪：只丢最旧的继位记录，不重排名次（v16 / D177）。
+    /// 旧实现裁完把 seq 重写成 1..N，第 801 任会显示成「第 1 任」；现在 seq 是写入即定的绝对序号，
+    /// 被裁掉的名次由事实层记住，正文只负责「还能读到多细」。
+    /// </summary>
     private static void Trim(KingdomLedger pLedger)
     {
         if (pLedger.records.Count <= MAX_RECORDS) return;
-
-        int drop = pLedger.records.Count - MAX_RECORDS;
-        pLedger.records.RemoveRange(0, drop);
-
-        for (int i = 0; i < pLedger.records.Count; i++)
-        {
-            pLedger.records[i].seq = i + 1;
-        }
+        pLedger.records.RemoveRange(0, pLedger.records.Count - MAX_RECORDS);
     }
 
     /// <summary>这个人此前是否已经在位过。用于标「复辟」。</summary>

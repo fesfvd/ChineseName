@@ -21,11 +21,31 @@ namespace Chinese_Name.ui
     /// </summary>
     internal static class CountryIndexData
     {
+        /// <summary>目录排序（窗口按钮行单选）。默认与既有目录一致：终年由近及远。</summary>
+        internal enum CountryIndexSort
+        {
+            RecentEnd = 0,   // 最近灭亡
+            LongestSpan = 1, // 国祚最久
+            LargestPeak = 2  // 峰值最大
+        }
+
+        /// <summary>目录过滤（窗口按钮行单选）。亡因口径与 EndKind 同源。</summary>
+        internal enum CountryIndexFilter
+        {
+            All = 0,
+            RemovedOnly = 1,    // 只看国除
+            DynastyFallOnly = 2 // 只看改朝
+        }
+
         /// <summary>目录一行：一个政体（前朝一行政体，已亡国的本朝一行）。</summary>
         internal sealed class Row
         {
             internal PolityView polity;
             internal int firstSeenYear = -1;
+            /// <summary>峰值人口（历任快照上限）：reignPopulation / 卸任 endPopulation / 亡国 endPopulation 取最大；-1 = 未载。</summary>
+            internal int peakPopulation = -1;
+            /// <summary>国祚年数（排序键）：起年=建国年>0 否则始见年；终年=灭亡年>0 否则当年；起年无据则 -1。</summary>
+            internal int spanYears = -1;
         }
 
         private static GameObject _banner_prefab;
@@ -36,9 +56,11 @@ namespace Chinese_Name.ui
         /// <summary>
         /// 目录数据源 = 各国政体摊平（D109）：存续国的本朝不进目录，其前朝进；
         /// 已亡国的本朝与前朝都进。一国一行的旧口径会让前朝凭空消失。
+        /// 过滤按亡因裁行；排序键在收数时一次算好，比较函数只碰 Row 字段（确定性）。
         /// </summary>
-        internal static List<Row> Gather()
+        internal static List<Row> Gather(CountryIndexSort pSort, CountryIndexFilter pFilter)
         {
+            int current_year = Date.getCurrentYear();
             List<Row> rows = new List<Row>();
             IReadOnlyList<CountryRecord> all = LineageLedger.Countries();
             for (int i = 0; i < all.Count; i++)
@@ -48,17 +70,69 @@ namespace Chinese_Name.ui
 
                 bool gone = IsPast(record);
                 List<PolityView> polities = LineageLedger.PolitiesOf(record.kingdomId);
+                int peak = -1;
+                bool peak_done = false;
                 for (int k = 0; k < polities.Count; k++)
                 {
                     PolityView polity = polities[k];
                     if (polity == null) continue;
                     if (polity.current && !gone) continue;
-                    rows.Add(new Row { polity = polity, firstSeenYear = record.firstSeenYear });
+                    if (pFilter == CountryIndexFilter.RemovedOnly &&
+                        !string.Equals(polity.endKind, CountryEndKind.Removed, StringComparison.Ordinal)) continue;
+                    if (pFilter == CountryIndexFilter.DynastyFallOnly &&
+                        !string.Equals(polity.endKind, CountryEndKind.DynastyFall, StringComparison.Ordinal)) continue;
+
+                    if (!peak_done)
+                    {
+                        peak = CountryPeak(record);
+                        peak_done = true;
+                    }
+
+                    Row row = new Row { polity = polity, firstSeenYear = record.firstSeenYear };
+                    row.peakPopulation = peak;
+                    row.spanYears = SpanYears(polity, pRowFirstSeen: record.firstSeenYear, pCurrentYear: current_year);
+                    rows.Add(row);
                 }
             }
 
-            rows.Sort(Compare);
+            switch (pSort)
+            {
+                case CountryIndexSort.LongestSpan: rows.Sort(CompareLongestSpan); break;
+                case CountryIndexSort.LargestPeak: rows.Sort(CompareLargestPeak); break;
+                default: rows.Sort(Compare); break;
+            }
             return rows;
+        }
+
+        /// <summary>峰值人口：历任快照（即位 reignPopulation、卸任 endPopulation）与亡国终局取最大；全无则 -1。</summary>
+        private static int CountryPeak(CountryRecord pRecord)
+        {
+            int peak = -1;
+            IReadOnlyList<ReignRecord> reigns = LineageLedger.ReignRecordsOf(pRecord.kingdomId);
+            for (int i = 0; i < reigns.Count; i++)
+            {
+                ReignRecord reign = reigns[i];
+                if (reign == null) continue;
+                if (reign.reignPopulation > peak) peak = reign.reignPopulation;
+                if (reign.statsKnown && reign.endPopulation > peak) peak = reign.endPopulation;
+            }
+            if (pRecord.endStatsKnown && pRecord.endPopulation > peak) peak = pRecord.endPopulation;
+            return peak;
+        }
+
+        /// <summary>
+        /// 国祚年数（排序键，非展示）：起年优先建国年，退始见年；无据返回 -1 排最后。
+        /// 终年未载（部分可考的政体）按当年收口，与「存续最久」的直觉一致。
+        /// </summary>
+        private static int SpanYears(PolityView pPolity, int pRowFirstSeen, int pCurrentYear)
+        {
+            int start = pPolity.foundedYear > 0
+                ? pPolity.foundedYear
+                : (pPolity.firstSeenYear > 0 ? pPolity.firstSeenYear : pRowFirstSeen);
+            if (start <= 0) return -1;
+            int end = pPolity.endedKnown && pPolity.endedYear > 0 ? pPolity.endedYear : pCurrentYear;
+            if (end < start) end = start;
+            return end - start + 1;
         }
 
         /// <summary>
@@ -104,6 +178,22 @@ namespace Chinese_Name.ui
             int by_seen = pRight.firstSeenYear.CompareTo(pLeft.firstSeenYear);
             if (by_seen != 0) return by_seen;
             return string.Compare(left.name, right.name, StringComparison.Ordinal);
+        }
+
+        /// <summary>国祚最久：spanYears 降序，未载（-1）排最后；平手走通用定序链。</summary>
+        internal static int CompareLongestSpan(Row pLeft, Row pRight)
+        {
+            int by_span = pRight.spanYears.CompareTo(pLeft.spanYears);
+            if (by_span != 0) return by_span;
+            return Compare(pLeft, pRight);
+        }
+
+        /// <summary>峰值最大：peakPopulation 降序，未载（-1）排最后；平手走通用定序链。</summary>
+        internal static int CompareLargestPeak(Row pLeft, Row pRight)
+        {
+            int by_peak = pRight.peakPopulation.CompareTo(pLeft.peakPopulation);
+            if (by_peak != 0) return by_peak;
+            return Compare(pLeft, pRight);
         }
 
         // ------------------------------------------------------------ 文本

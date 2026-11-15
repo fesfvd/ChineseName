@@ -7,8 +7,10 @@ using UnityEngine;
 namespace Chinese_Name;
 
 /// <summary>
-/// 「往昔之国」页签注入点：原版国家列表窗（<c>list_kingdoms</c>）每次显示后，
-/// 把左侧未启用的 Dead 槽位改造成「往昔之国」。
+/// 往昔目录入口注入点：原版国家列表窗（<c>list_kingdoms</c>）与氏族列表窗
+/// （<c>list_clans</c>）每次显示后，把左侧未启用的页签槽位改造成「往昔之国 /
+/// 往昔氏族」纯启动页签——点击直接打开对应独立宽窗，小窗不再建内容页
+/// （T-20261114-015：目录内容整体迁宽窗，与国史同一条做法）。
 ///
 /// 为什么挂 <c>ScrollWindow.clickShow</c> 而不是 <c>ListWindow.Awake</c>：
 /// Awake 阶段页签容器可能还没 init 完，_tabs 为空；clickShow 发生在窗口创建、

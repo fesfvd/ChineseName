@@ -39,6 +39,7 @@ namespace Chinese_Name.lineage
         internal static int KingVacancyMaxYears { get { return Config.KingVacancyMaxYears; } }
         internal static bool CultureTakeover { get { return Config.EnableCultureTakeover; } }
         internal static bool MagistrateTakeover { get { return Config.EnableMagistrateTakeover; } }
+        internal static bool ConscriptionLaw { get { return Config.EnableConscriptionLaw; } }
 
         /// <summary>硬保险丝：软水位 ×1.5（宪法 8.1.5），只做纯算术，规则在 ClanSweepCore。</summary>
         internal static int ClanHardLimit(int pSoftLimit)

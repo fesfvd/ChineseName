@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Chinese_Name.constants;
+using Chinese_Name.debug;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using UnityEngine;
@@ -276,6 +277,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         _cards.Clear();
 
         List<ClanTreeEntry> entries = CollectEntries();
+        // 分出层级是纯派生：活族与账本侧的已灭族一起定级，卡片与排序共用。
+        ClanTreeModel.AssignBranchLevels(entries);
         long home = _clan == null ? -1L : _clan.getID();
         if (_focusId < 0L) _focusId = home;
 
@@ -375,14 +378,16 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         // 2026-11-07：不能按「有没有父宗在表里」数大宗。父宗灭绝的小宗在树上
         // 会变成一个根，但它仍然是 clan_tier=2 的小宗，不能冒充大宗。
         int major = 0;
+        int ended = 0;
         foreach (ClanTreeEntry entry in pComponent)
         {
             if (entry == null) continue;
             if (entry.Tier < 2) major++;
+            if (entry.Ended) ended++;
         }
 
-        _summary.text = string.Format(L("cn_clan_tree_summary", "大宗 {0} · 小宗 {1} · 共 {2} 族"),
-            major, pComponent.Count - major, pComponent.Count)
+        _summary.text = string.Format(L("cn_clan_tree_summary", "大宗 {0} · 小宗 {1} · 已灭 {2} · 共 {3} 族"),
+            major, pComponent.Count - major - ended, ended, pComponent.Count)
             + " · " + string.Format(L("cn_clan_tree_focus", "以 {0} 为中心"), focus_name);
     }
 
@@ -423,7 +428,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         }
 
         // 颜色只表示宗法身份，不再取每个氏族自己的随机色（D43 之后的配色统一）。
-        Color tier = ClanTierColor.Of(pHome, pRoyal, pRoot, pOrphan);
+        // 已灭压过一切身份：灰白底 + 身份条同灰，扫一眼就知道这族已经不在了。
+        Color tier = ClanTierColor.Of(pHome, pRoyal, pRoot, pOrphan, pEntry.Ended);
         background.color = ClanTierColor.Card(tier, pFocus);
         background.raycastTarget = true;
         Color ink = ClanPanelUi.TextColor;
@@ -461,6 +467,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         string title = pEntry.Name;
         if (pHome) title += " · " + L("cn_clan_tree_selected", "本宗");
         if (pRoyal) title += " · " + L("cn_clan_tree_royal", "君统");
+        if (pEntry.Ended) title += " · " + L("cn_clan_tree_ended", "已灭");
 
         Text name_text = ClanPanelUi.AnchoredText(go.transform, title, pFocus ? 12 : 10,
             TextAnchor.MiddleLeft, ink, 6f, pFocus ? -8f : -4f, text_width, pFocus ? 26f : 20f);
@@ -479,7 +486,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         line_two.horizontalOverflow = HorizontalWrapMode.Wrap;
         line_two.verticalOverflow = VerticalWrapMode.Truncate;
 
-        MakePin(go.transform, pFocus ? 24f : 20f, pEntry.Id);
+        // 已灭氏族没有原版氏族页可开，图钉不画，省一次注定落空的点击。
+        if (!pEntry.Ended) MakePin(go.transform, pFocus ? 24f : 20f, pEntry.Id);
 
         ClanTreeCard card = new ClanTreeCard();
         card.Id = pEntry.Id;
@@ -495,16 +503,37 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         string tier = pEntry.Tier >= 2
             ? L("cn_clan_tree_branch", "小宗")
             : (pRoot ? L("cn_clan_tree_root", "大宗") : L("cn_clan_tree_branch", "小宗"));
-        return tier + " · " + string.Format(L("cn_clan_tree_card_founder", "始祖 {0}"), founder);
+        string text = tier;
+        // 分出层级：1 = 大宗直分；2 起是小宗再分出去的第几代支。根宗与断链不标。
+        if (pEntry.Tier >= 2 && pEntry.BranchLevel >= 1)
+        {
+            text += " · " + (pEntry.BranchLevel == 1
+                ? L("cn_clan_tree_split_direct", "大宗直分")
+                : string.Format(L("cn_clan_tree_split_gen", "{0}代分出"), pEntry.BranchLevel));
+        }
+        return text + " · " + string.Format(L("cn_clan_tree_card_founder", "始祖 {0}"), founder);
     }
 
     private static string LineTwo(ClanTreeEntry pEntry, bool pOrphan)
     {
-        // 不要直接在「宗子 {0}」里塞「宗子空缺」，否则读成「宗子 宗子空缺」。
-        string chief = string.IsNullOrEmpty(pEntry.Chief)
-            ? L("cn_clan_tree_missing", "—") : pEntry.Chief;
-        string text = string.Format(L("cn_clan_tree_card_chief", "宗子 {0} · {1} 人"),
-            chief, pEntry.Members);
+        string text;
+        if (pEntry.Ended)
+        {
+            // 亡因词条与往昔氏族目录同源（cn_clan_index_end_*），不另造一套说法。
+            text = L("cn_clan_tree_ended", "已灭") + " · " + ClanIndexData.EndKindText(pEntry.EndKind);
+            if (pEntry.PeakSize > 0)
+            {
+                text += " · " + string.Format(L("cn_clan_tree_peak", "峰值 {0} 人"), pEntry.PeakSize);
+            }
+        }
+        else
+        {
+            // 不要直接在「宗子 {0}」里塞「宗子空缺」，否则读成「宗子 宗子空缺」。
+            string chief = string.IsNullOrEmpty(pEntry.Chief)
+                ? L("cn_clan_tree_missing", "—") : pEntry.Chief;
+            text = string.Format(L("cn_clan_tree_card_chief", "宗子 {0} · {1} 人"),
+                chief, pEntry.Members);
+        }
         if (pOrphan)
         {
             text += " · " + L("cn_clan_tree_orphan", "上宗已灭");
@@ -878,14 +907,16 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     }
 
     /// <summary>
-    /// 把当前世界的活氏族拍成扁平数据：只取宗支需要的字段，图由布局器去建。
+    /// 把当前世界的活氏族拍成扁平数据，再并上账本里已记终年的氏族。
     /// 父宗已灭时保留 parent_clan_id 原值（失宗），不在这里改写，否则「上宗已灭」就看不出来了。
+    /// 覆灭宗从账本档案进图（D151 起档案永不裁剪），与往昔氏族同一数据源。
     /// </summary>
     private static List<ClanTreeEntry> CollectEntries()
     {
         List<ClanTreeEntry> result = new List<ClanTreeEntry>();
         if (World.world == null || World.world.clans == null || World.world.clans.list == null) return result;
 
+        HashSet<long> seen = new HashSet<long>();
         foreach (Clan clan in World.world.clans.list)
         {
             if (clan == null || clan.data == null || clan.isRekt()) continue;
@@ -938,10 +969,78 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             Kingdom kingdom = KinUtils.FindRoyalKingdom(clan);
             if (kingdom != null && kingdom.data != null) entry.Kingdom = kingdom.data.name;
 
+            // CloseClan 落笔到对象移除之间可能有几帧窗口期：账本说已终年就照灰白画。
+            ClanRecord record;
+            if (LineageLedger.TryGetClan(entry.Id, out record) && record != null && record.ended)
+            {
+                entry.Ended = true;
+                entry.EndKind = record.endKind ?? string.Empty;
+                entry.PeakSize = record.peakSize;
+            }
+
+            seen.Add(entry.Id);
             result.Add(entry);
         }
 
+        AppendEndedEntries(result, seen);
+        ResolveParentNames(result);
         return result;
+    }
+
+    /// <summary>
+    /// 账本里已记终年、活表又没有的氏族补进图：彻底移除的族与 isRekt 的漏项都从这里进来。
+    /// Tier 按 parentClanId 派生（≥0 即小宗）；旧档没记父宗的按大宗显示，不猜（旧档未知不补）。
+    /// 宗子、在册人数无从考，留空由 LineTwo 走已灭口径。
+    /// </summary>
+    private static void AppendEndedEntries(List<ClanTreeEntry> pResult, HashSet<long> pSeen)
+    {
+        IReadOnlyList<ClanRecord> records = LineageLedger.Clans();
+        if (records == null) return;
+
+        for (int i = 0; i < records.Count; i++)
+        {
+            ClanRecord record = records[i];
+            if (record == null || !record.ended || record.clanId < 0L || pSeen.Contains(record.clanId)) continue;
+
+            ClanTreeEntry entry = new ClanTreeEntry();
+            entry.Id = record.clanId;
+            entry.ParentId = record.parentClanId;
+            entry.Tier = record.parentClanId >= 0L ? 2 : 1;
+
+            string name = record.Name();
+            entry.Name = string.IsNullOrEmpty(name)
+                ? L("cn_clan_index_name_unknown", "族名未载") : name;
+            entry.Founder = record.founderName ?? string.Empty;
+            entry.FounderId = record.founderId;
+            entry.Ended = true;
+            entry.EndKind = record.endKind ?? string.Empty;
+            entry.PeakSize = record.peakSize;
+
+            pSeen.Add(entry.Id);
+            pResult.Add(entry);
+        }
+    }
+
+    /// <summary>
+    /// 补父宗名：账本侧条目只记 parentClanId，名字从图内其它条目（含已灭父宗自己）回填，
+    /// 失宗卡片才能写「上宗已灭（某某）」。图里没有的父宗不查账本，保持空。
+    /// </summary>
+    private static void ResolveParentNames(List<ClanTreeEntry> pEntries)
+    {
+        Dictionary<long, string> names = new Dictionary<long, string>();
+        for (int i = 0; i < pEntries.Count; i++)
+        {
+            ClanTreeEntry entry = pEntries[i];
+            if (entry == null || entry.Id < 0L || names.ContainsKey(entry.Id)) continue;
+            names.Add(entry.Id, entry.Name);
+        }
+        for (int i = 0; i < pEntries.Count; i++)
+        {
+            ClanTreeEntry entry = pEntries[i];
+            if (entry == null || entry.ParentId < 0L || !string.IsNullOrEmpty(entry.ParentName)) continue;
+            string parent_name;
+            if (names.TryGetValue(entry.ParentId, out parent_name)) entry.ParentName = parent_name;
+        }
     }
 
     private static Sprite FrameSprite(Transform pAnchor)

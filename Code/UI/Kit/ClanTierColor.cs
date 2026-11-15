@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Chinese_Name.ui.kit
 {
     /// <summary>
-    /// 宗法身份的四档语义色：本宗、君统、大宗、小宗（外加失宗）。
+    /// 宗法身份的语义色：本宗、君统、大宗、小宗（外加失宗、已灭）。
     ///
     /// 以前大宗小宗图直接用 clan.getColor()——那是每个氏族自己的随机色，
     /// 于是「大宗」一个绿、「小宗」一个紫，同一张图上颜色不表达任何身份，
@@ -27,9 +27,13 @@ namespace Chinese_Name.ui.kit
         /// <summary>失宗：上宗已灭、接不上谱的。</summary>
         internal static readonly Color Lost = new Color(0.60f, 0.56f, 0.50f, 1f);
 
-        /// <summary>按身份取档位色。优先级：失宗 &gt; 本宗 &gt; 君统 &gt; 大宗 &gt; 小宗。</summary>
-        internal static Color Of(bool pHome, bool pRoyal, bool pMajor, bool pLost)
+        /// <summary>已灭：账本记了终年的氏族。与失宗区分——失宗是接不上，已灭是本体没了。</summary>
+        internal static readonly Color Ended = new Color(0.78f, 0.77f, 0.74f, 1f);
+
+        /// <summary>按身份取档位色。优先级：已灭 &gt; 失宗 &gt; 本宗 &gt; 君统 &gt; 大宗 &gt; 小宗。</summary>
+        internal static Color Of(bool pHome, bool pRoyal, bool pMajor, bool pLost, bool pEnded)
         {
+            if (pEnded) return Ended;
             if (pLost) return Lost;
             if (pHome) return Home;
             if (pRoyal) return Royal;

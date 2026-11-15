@@ -7,49 +7,85 @@ using UnityEngine;
 namespace Chinese_Name.lineage;
 
 /// <summary>
-/// 文化接管（宪法 2.6、D164）：
+/// 文化接管（宪法 2.6、2.9，D164/D176）：
 ///   1. 所有文化剥离 matriarchy —— 母系法度从此不可达，法度只由种族判定；
 ///   2. 精灵王国换用唯一的「平权」文化对象（名字 + 美术抄自来源文化）；
-///   3. 原版 BehChangeKingdomCulture 在补丁层被拦下，文化不再中途被改写。
-/// 只动可见形态与原版的行为入口，不碰建国继承与读档写入。
-/// 总开关关掉时三条全部停用，回到原版（2.6.7）。
+///   3. 原版 BehChangeKingdomCulture 在补丁层被拦下，文化不再中途被改写；
+///   4. 按种族法度对齐兵役特质 —— 父系必带男性参军优先，平权两条都不带。
+/// 只动可见形态与原版的行为入口，不碰建国继承与读档写入；只拦新募，不逐已募的兵。
+/// 总开关关掉时回到原版（2.6.7、2.9.6）。
 /// </summary>
 internal static class CultureTakeover
 {
     private const string SUCCESSION_GROUP = "succession";
 
-    // removeTrait 内部会再进 recalcBaseStats，补丁后置又会回来剥一次：用重入标记挡住递归。
-    private static bool _stripping;
+    // removeTrait / addTrait 内部都会再进 recalcBaseStats，补丁后置又会回来改一次：用重入标记挡住递归。
+    private static bool _applying;
 
-    /// <summary>剥掉母系特质（幂等）。没有这个特质时什么都不做。</summary>
-    public static void StripMatriarchy(Culture pCulture)
+    /// <summary>
+    /// 文化法度接管的唯一入口（幂等）：剥母系特质 + 按种族法度对齐兵役特质（宪法 2.6、2.9）。
+    /// 新建、读档、任何特质变更与年度巡检都走这里；两个开关都关时什么都不做。
+    /// </summary>
+    public static void ApplyLaw(Culture pCulture)
     {
-        if (pCulture == null || _stripping) return;
-        if (!pCulture.hasTrait(CultureLawCore.MATRIARCHY)) return;
+        if (pCulture == null || _applying) return;
 
-        _stripping = true;
+        bool strip = PatriarchalSystem.CultureTakeover;
+        bool conscription = PatriarchalSystem.ConscriptionLaw;
+        if (!strip && !conscription) return;
+
+        _applying = true;
         try
         {
-            pCulture.removeTrait(CultureLawCore.MATRIARCHY);
+            if (strip) StripMatriarchyInner(pCulture);
+            if (conscription) EnforceConscriptionInner(pCulture);
         }
         catch (Exception e)
         {
-            Debug.LogWarning("[CN_Lineage] 剥离母系文化特质失败：" + e.Message);
+            Debug.LogWarning("[CN_Lineage] 文化法度接管失败：" + e.Message);
         }
         finally
         {
-            _stripping = false;
+            _applying = false;
         }
+    }
+
+    /// <summary>剥掉母系特质（幂等）。没有这个特质时什么都不做。</summary>
+    private static void StripMatriarchyInner(Culture pCulture)
+    {
+        if (!pCulture.hasTrait(CultureLawCore.MATRIARCHY)) return;
+        pCulture.removeTrait(CultureLawCore.MATRIARCHY);
+    }
+
+    /// <summary>
+    /// 兵役性别对齐（宪法 2.9）：父系种族必带 male_only、不得带 female_only；平权种族两条都不带。
+    /// 只改文化特质，不动已经在役的士兵——原版特质只在征募时读，历史兵保持原样（2.9.4）。
+    /// </summary>
+    private static void EnforceConscriptionInner(Culture pCulture)
+    {
+        // 文化特质库尚未加载（启动早期或测试替身）时无从判断，留到下一次 recalc。
+        if (AssetManager.culture_traits == null) return;
+
+        string species = pCulture.data != null ? pCulture.data.original_actor_asset : null;
+        string required = CultureLawCore.ConscriptionTraitFor(species);
+
+        if (pCulture.hasTrait(CultureLawCore.CONSCRIPTION_FEMALE_ONLY))
+            pCulture.removeTrait(CultureLawCore.CONSCRIPTION_FEMALE_ONLY);
+
+        if (required != null && !pCulture.hasTrait(required))
+            pCulture.addTrait(required, true);
     }
 
     /// <summary>年度巡检：先剥全图文化，再把精灵王国的文化指向「平权」（2.6.2、2.6.4）。</summary>
     public static void SweepAll()
     {
-        if (!PatriarchalSystem.CultureTakeover) return;
+        if (!PatriarchalSystem.CultureTakeover && !PatriarchalSystem.ConscriptionLaw) return;
         if (World.world == null || World.world.cultures == null) return;
 
-        foreach (Culture culture in World.world.cultures) StripMatriarchy(culture);
+        foreach (Culture culture in World.world.cultures) ApplyLaw(culture);
 
+        // 平权文化的建立与迁移仍只受文化接管开关控制（2.6.2）：只开兵役开关时不重建文化。
+        if (!PatriarchalSystem.CultureTakeover) return;
         if (World.world.kingdoms == null) return;
 
         Culture equal = null;

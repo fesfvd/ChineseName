@@ -21,6 +21,21 @@ internal sealed class ClanTreeEntry
     public int Tier = 1;
     public int Generation;
     public int Members;
+
+    /// <summary>已灭：账本记了终年（Extinct / Enforced / Disbanded），卡片转灰白。</summary>
+    public bool Ended;
+
+    /// <summary>已灭氏族的亡因，取 ClanEndKind 原值；空串按「散族」口径显示。</summary>
+    public string EndKind = string.Empty;
+
+    /// <summary>峰值在册人数；仅账本侧的已灭氏族有观测值，活族取当前人数。</summary>
+    public int PeakSize = -1;
+
+    /// <summary>
+    /// 分出层级（AssignBranchLevels 派生，不落盘）：0 = 根大宗；
+    /// 1 = 大宗直分；n ≥ 2 = 小宗再分出去的第 n 代支。
+    /// </summary>
+    public int BranchLevel;
 }
 
 internal sealed class ClanTreeNode
@@ -41,6 +56,10 @@ internal sealed class ClanTreeNode
     public bool IsOrphan;
     public bool IsSelected;
     public bool IsRoyal;
+    public bool Ended;
+    public string EndKind;
+    public int PeakSize;
+    public int BranchLevel;
 }
 
 /// <summary>
@@ -222,6 +241,53 @@ internal static class ClanTreeModel
         return result;
     }
 
+    /// <summary>
+    /// 分出层级派生（纯逻辑，sim 直链）：沿 parent 链上看父宗档位。
+    /// 父宗是大宗（tier &lt; 2）→ 本支是「大宗直分」（1）；父宗是小宗 → 父的层级 + 1。
+    /// 根宗与父宗不在表内的 → 0（不标层级，不猜）；旧档断链停在哪层就显示哪层。
+    /// 父子成环是脏数据：靠行走集终止递归保证不挂死，环上的层级值不保证语义。
+    /// </summary>
+    internal static void AssignBranchLevels(IReadOnlyList<ClanTreeEntry> pEntries)
+    {
+        if (pEntries == null) return;
+
+        Dictionary<long, ClanTreeEntry> by_id = new Dictionary<long, ClanTreeEntry>();
+        for (int i = 0; i < pEntries.Count; i++)
+        {
+            ClanTreeEntry entry = pEntries[i];
+            if (entry == null || entry.Id < 0L || by_id.ContainsKey(entry.Id)) continue;
+            by_id.Add(entry.Id, entry);
+        }
+
+        Dictionary<long, int> cache = new Dictionary<long, int>();
+        HashSet<long> walking = new HashSet<long>();
+        foreach (ClanTreeEntry entry in by_id.Values)
+            entry.BranchLevel = LevelOf(entry.Id, by_id, cache, walking);
+    }
+
+    private static int LevelOf(long pId, Dictionary<long, ClanTreeEntry> pById,
+                               Dictionary<long, int> pCache, HashSet<long> pWalking)
+    {
+        int cached;
+        if (pCache.TryGetValue(pId, out cached)) return cached;
+
+        ClanTreeEntry entry;
+        if (!pById.TryGetValue(pId, out entry) || entry == null) return 0;
+        // pWalking 已含 pId 说明父子成环：这一环按「不标层级」收尾，靠缓存终止递归。
+        if (!pWalking.Add(pId)) return 0;
+
+        int level = 0;
+        ClanTreeEntry parent;
+        if (entry.ParentId >= 0L && entry.ParentId != pId &&
+            pById.TryGetValue(entry.ParentId, out parent) && parent != null)
+        {
+            level = parent.Tier >= 2 ? LevelOf(parent.Id, pById, pCache, pWalking) + 1 : 1;
+        }
+        pWalking.Remove(pId);
+        pCache[pId] = level;
+        return level;
+    }
+
     /// <summary>大宗小宗页的统一排序键：法理层级 → 代次（未知排最后）→ ID。排序与放射子序共用。</summary>
     internal static int Compare(ClanTreeEntry pA, ClanTreeEntry pB)
     {
@@ -260,6 +326,10 @@ internal static class ClanTreeModel
         node.IsOrphan = pOrphan;
         node.IsSelected = pEntry.Id == pSelectedId;
         node.IsRoyal = !string.IsNullOrEmpty(node.Kingdom);
+        node.Ended = pEntry.Ended;
+        node.EndKind = pEntry.EndKind ?? string.Empty;
+        node.PeakSize = pEntry.PeakSize;
+        node.BranchLevel = pEntry.BranchLevel;
         pOut.Add(node);
 
         List<ClanTreeEntry> list;

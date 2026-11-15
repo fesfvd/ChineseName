@@ -88,7 +88,7 @@ namespace Chinese_Name.ui
             _sub.name = "cn_country_sub";
             Tool("prev", "‹", delegate { ChangePolity(-1); });
             Tool("next", "›", delegate { ChangePolity(1); });
-            Tool("back", L("cn_country_back", "返回目录"), OpenIndexTab);
+            Tool("back", L("cn_country_back", "返回目录"), OpenIndex);
             Tool("chronicle", L("cn_country_chronicle", "本纪"), OpenChronicle);
             Tool("export", L("cn_country_export", "导出"), Export);
             UiKit.Hairline(_window.Content, PageInset, 0f, width, UiPalette.Rule).name = "cn_country_rule";
@@ -321,11 +321,12 @@ namespace Chinese_Name.ui
             pText.text = value;
         }
 
-        private void OpenIndexTab()
+        private void OpenIndex()
         {
-            // 先关详情浮层，再交给原版国家列表窗；避免窗口过渡动画期间 showWindow 被拒。
+            // 先开后关：锚点取自本窗内容，销毁前锚点必须还有效；目录已是独立宽窗，不再回原版小窗。
+            Transform anchor = _window != null ? _window.Content : null;
+            CountryIndexWindow.Open(anchor);
             Close();
-            CountryIndexTab.Open();
         }
 
         private void OpenChronicle()

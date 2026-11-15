@@ -36,6 +36,13 @@ Run-Step "build" {
     & (Join-Path $PSScriptRoot "verify-build.ps1") -Configuration "Debug"
 }
 
+# Same tree, older loader: players on NeoModLoader 1.2.0.1 get a failed compile (one API that
+# only newer loaders declare is enough), and a failed compile means the mod never loads.
+# Soft: prints SKIP unless -NmlDll / CN_OLD_NML_DLL points at such a loader.
+Run-Step "nml-compat" {
+    & (Join-Path $PSScriptRoot "check-nml-compat.ps1")
+}
+
 Run-Step "succession-sim" {
     $simArgs = @("run", "--project", (Join-Path $root "Tools\sim\SuccessionSim.csproj"), "-c", $Configuration, "--nologo", "-v", "q", "--")
     if ($Verbose) { $simArgs += "--verbose" }

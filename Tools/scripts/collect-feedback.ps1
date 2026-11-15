@@ -391,10 +391,12 @@ if ($saveDir) {
 # ── 2. 问几个问题 ────────────────────────────────────────────────────
 $categories = @(
     '启动失败/崩溃/黑屏',
-    '游戏内报错/红字/卡顿',
+    '游戏内报错/红字',
+    '性能/卡顿/掉帧',
     '继承/王朝/绝嗣/改朝',
     '氏族/族姓/分宗/上限',
     '命名/乱码/空名',
+    '性别/兵役/太守/继承性别',
     '界面/操作',
     '其他/建议'
 )
@@ -403,10 +405,11 @@ if ([string]::IsNullOrWhiteSpace($Category)) {
         Write-Host ''
         Write-Host '问题类型：'
         for ($i = 0; $i -lt $categories.Count; $i++) { Write-Host ('  {0}. {1}' -f ($i + 1), $categories[$i]) }
-        $answer = Read-Answer ('类型 [1-{0}，默认 7]' -f $categories.Count) '7'
-        $index = 7
+        $defaultIndex = $categories.Count
+        $answer = Read-Answer ('类型 [1-{0}，默认 {1}]' -f $categories.Count, $defaultIndex) "$defaultIndex"
+        $index = $defaultIndex
         [void][int]::TryParse($answer, [ref]$index)
-        if ($index -lt 1 -or $index -gt $categories.Count) { $index = 7 }
+        if ($index -lt 1 -or $index -gt $categories.Count) { $index = $defaultIndex }
         $Category = $categories[$index - 1]
     }
     else { $Category = '未分类' }
@@ -655,6 +658,54 @@ foreach ($path in $excerptSources) {
     }
 }
 Write-TextFile (Join-Path $logDir '日志摘录.txt') (Protect-Text ($excerpt -join [Environment]::NewLine))
+
+# ── 4b. 性能摘要（SLOW / HANG 标记，内核接管与主线程卡顿的自动量化）──
+Write-Step '性能摘要（SLOW / HANG）'
+$perf = New-Object System.Collections.Generic.List[string]
+[void]$perf.Add('中文名模组 · 性能摘要（SLOW / HANG 标记）')
+[void]$perf.Add('生成时间：' + $CreatedAt)
+[void]$perf.Add('')
+$perfSlowTotal = 0
+$perfHangTotal = 0
+$perfMaxMs = 0
+$perfSample = New-Object System.Collections.Generic.List[string]
+foreach ($path in $excerptSources) {
+    $text = Read-TextShared $path 3000000
+    if (-not $text) { continue }
+    $lines = $text -split '\r?\n'
+    $fileSlow = 0
+    $fileHang = 0
+    foreach ($line in $lines) {
+        if ($line -notmatch '\[CN_Lineage\] (SLOW |HANG gap)') { continue }
+        if ($line -match 'SLOW (\S+) (\d+)ms') {
+            $fileSlow++
+            if ([int]$Matches[2] -gt $perfMaxMs) { $perfMaxMs = [int]$Matches[2] }
+        }
+        elseif ($line -match 'HANG gap=(\d+)ms') {
+            $fileHang++
+            if ([int]$Matches[1] -gt $perfMaxMs) { $perfMaxMs = [int]$Matches[1] }
+        }
+        else { continue }
+        if ($perfSample.Count -lt 300) { [void]$perfSample.Add($line) }
+    }
+    if ($fileSlow -gt 0 -or $fileHang -gt 0) {
+        [void]$perf.Add(('{0}：SLOW {1} 次 · HANG {2} 次' -f [System.IO.Path]::GetFileName($path), $fileSlow, $fileHang))
+    }
+    $perfSlowTotal += $fileSlow
+    $perfHangTotal += $fileHang
+}
+[void]$perf.Add('')
+[void]$perf.Add(('合计：SLOW {0} 次 · HANG {1} 次 · 最长卡顿 {2} ms' -f $perfSlowTotal, $perfHangTotal, $perfMaxMs))
+if ($perfSlowTotal -eq 0 -and $perfHangTotal -eq 0) {
+    [void]$perf.Add('日志里没有 SLOW / HANG 标记：本轮没有量到的内核卡顿。玩家报「卡」时优先查帧率设置与机器负载。')
+}
+else {
+    [void]$perf.Add('说明：SLOW = 单步结算超预算；HANG = 主线程单帧明显停顿。多发生在王位更替/改朝瞬间（KernelTakeover）。')
+    [void]$perf.Add('')
+    [void]$perf.Add('明细（最多 300 行）：')
+    foreach ($line in $perfSample) { [void]$perf.Add($line) }
+}
+Write-TextFile (Join-Path $logDir '性能摘要.txt') (Protect-Text ($perf -join [Environment]::NewLine))
 
 # ── 5. 存档 ──────────────────────────────────────────────────────────
 $saveFiles = New-Object System.Collections.ArrayList

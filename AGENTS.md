@@ -160,6 +160,7 @@ Tools/scripts/verify-ledger.ps1       # 只跑账本回归
 | 文本框比一行矮就整块不画 | UGUI `Truncate` 下「连一行都放不下」时生成 0 顶点：Text 在、bounds 在、alpha=1，画面上一个字都没有。矩形高至少字号 ×1.3（现有能显示的最低 1.375 倍）。 |
 | 两套坐标方向 | `UiKit.TopLeft` 的 pY **向下为正**；`UiKit.TextAt` 内部 `AnchoredText(pX, -pY)`，pY **向上为正**。混用会把整行推到上一行。 |
 | 模组目录下任何 `.cs` 都会进游戏编译 | NML 编译整棵树（含 `Tools/`、`_tmp/`），缓存/镜像目录**不能**放模组里（`vanilla.py` 镜像已改到 `%LOCALAPPDATA%\ChineseName\vanilla-src`）。本地工具若声明同名游戏类型（`Actor`、`Clan`、`World`、`ModClass`…）会压过引用程序集，必须整体包在 `#if <宏>` 里并在自己 csproj 里 `<DefineConstants>` 定义（`ledger-sim` 用 `LEDGER_SIM`）。 |
+| 旧装载器缺新 API | NML 1.2.0.1 的 `ModConfig.AddConfigItem` 无 `pSkipCallback`，写命名参数旧版整包编译失败、模组不加载；新增 NML 调用只许用旧版已有参数，并跑 `check-nml-compat.ps1`。 |
 
 ## 八、文档归属与预算
 

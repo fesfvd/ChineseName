@@ -10,7 +10,7 @@
   做四件事：
     1. 解压到 _feedback\<包名>（zip 原样只读）；
     2. 打印自述、版本、源码指纹、重复 GUID 告警、日志摘录尾部；
-    3. 用现有 audit-save.py / audit-anomalies.py / audit-world.py 跑存档审计；
+    3. 用现有 audit-save.py / audit-anomalies.py / audit-world.py / audit-sexratio.py 跑存档审计；
     4. 写 triage.md，把「先看什么、还缺什么」列出来。
 #>
 [CmdletBinding()]
@@ -161,7 +161,8 @@ if (-not $NoAudit -and $saveDir) {
         $audits = @(
             @{ Script = 'audit-save.py';      Name = 'audit-save';      Need = @('cn_lineage_ledger.json') },
             @{ Script = 'audit-anomalies.py'; Name = 'audit-anomalies'; Need = @('cn_lineage_ledger.json', 'map.wbox', 'map_stats.s3db') },
-            @{ Script = 'audit-world.py';     Name = 'audit-world';     Need = @('cn_lineage_ledger.json', 'map.wbox') }
+            @{ Script = 'audit-world.py';     Name = 'audit-world';     Need = @('cn_lineage_ledger.json', 'map.wbox') },
+            @{ Script = 'audit-sexratio.py';  Name = 'audit-sexratio';  Need = @('cn_lineage_ledger.json', 'map.wbox') }
         )
         foreach ($audit in $audits) {
             $scriptPath = Join-Path $ModRoot ('Tools\scripts\' + $audit.Script)

@@ -10,6 +10,7 @@
 | 你现在要做什么 | 跑这个 |
 |---|---|
 | 改完代码，想知道有没有编坏 | `Tools/scripts/verify-build.ps1` |
+| 动了 NML 配置 API，怕旧装载器玩家加载失败 | `Tools/scripts/check-nml-compat.ps1 -NmlDll <旧 NeoModLoader.dll>` |
 | 要改 Harmony 挂接 / 查原版某个方法怎么实现的 | `python Tools/scripts/vanilla.py show <Type|Type.Member>`（见 §2.3） |
 | 提交前 / 打包前，一次跑完全部硬门 | `Tools/scripts/run-checks.ps1` |
 | 改了继承规则或纯逻辑 | `dotnet run --project Tools/sim`（succession-sim） |
@@ -37,12 +38,13 @@ Tools/scripts/run-checks.ps1            # 退出码 0 = 全绿
 Tools/scripts/run-checks.ps1 -Verbose   # 推演时逐条打印用例
 ```
 
-十一步，任一步非零退出即 `STEP FAILED` 并在末尾汇总：
+十二步，任一步非零退出即 `STEP FAILED` 并在末尾汇总：
 
 | 步骤 | 实际命令 | 证明什么 |
 |---|---|---|
 | mod-copies | `check-mod-copies.ps1` | `Mods/` 下没有同 GUID 的第二份 `mod.json`（NML 只留一份，防 D46 静默加载旧源码） |
 | build | `verify-build.ps1` | 整树 `.cs` 按 NML 口径可编译，**0 error 0 warning** |
+| nml-compat | `check-nml-compat.ps1` | 同一棵树换旧装载器 DLL 也 0 error 0 warning（未给 DLL 时 SKIP） |
 | succession-sim | `dotnet run --project Tools/sim` | 规则/亲等/图/布局推演全绿（直链 `LineageRuleCore.cs` 本体） |
 | ledger-sim | `scripts/verify-ledger.ps1` | 账本/本纪/导出/审计用例全绿（直链真实源码） |
 | naming-sim | `dotnet run --project Tools/naming-sim -- --root .` | 四族风格核心、81组合、旧配置迁移及资源回退契约 |
@@ -59,6 +61,7 @@ Tools/scripts/run-checks.ps1 -Verbose   # 推演时逐条打印用例
 |---|---|---|
 | `Tools/scripts/verify-build.ps1` | `-Configuration Debug -GameRoot <游戏根>` | 只编译；游戏根非默认时才传 `-GameRoot` |
 | `Tools/scripts/validate-assets.ps1` | 无参 | 只校验资源与本地化 |
+| `Tools/scripts/check-nml-compat.ps1` | `-NmlDll <旧 NeoModLoader.dll>`（或环境变量 `CN_OLD_NML_DLL`） | 用指定装载器重编整树，证明没有依赖新版才有的 API；旧 DLL 自带的 System.Collections.Immutable 会带 MSB3277，脚本只认 CS 诊断 |
 | `Tools/scripts/check-realm-suffixes.py` | `[--strict] [--include-wild] [--out path]` | 生成器感知的国号通名覆盖：只扫 `kingdoms.json` 的后缀位词库，外加模板引用的全名库结尾；显式后缀未分类即退出 1，全名库的非政权尾词默认只警告 |
 | `Tools/Test-NameQuality.ps1` | `-Count N -Strict` | 命名质量权威入口；输出 `Tools/audit/name_quality_*.md/.json` |
 | `Tools/scripts/check-mod-copies.ps1` | 无参 | 扫 `..\..`（Mods 根）与 `..\..\..\worldbox_Data\StreamingAssets\mods`，同 GUID 即失败 |

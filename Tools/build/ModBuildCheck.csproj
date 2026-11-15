@@ -15,6 +15,9 @@
     <!-- build → Tools → 模组根 → Mods → 游戏根（D78 单层化后少一级） -->
     <GameRoot>$(MSBuildThisFileDirectory)..\..\..\..\</GameRoot>
     <GameData>$(GameRoot)worldbox_Data\</GameData>
+    <!-- 装载器 DLL 可被 -p:NeoModLoaderHint=<path> 覆盖：check-nml-compat.ps1 用旧版 NML 重编一次，
+         证明模组没有依赖只有新版才有的 API。缺省仍是游戏实际加载的那一份。 -->
+    <NeoModLoaderHint Condition="'$(NeoModLoaderHint)' == ''">$(GameData)StreamingAssets\mods\NeoModLoader.dll</NeoModLoaderHint>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,7 +34,7 @@
       <HintPath>$(GameData)StreamingAssets\mods\NML\Assembly-CSharp-Publicized.dll</HintPath>
     </Reference>
     <Reference Include="NeoModLoader">
-      <HintPath>$(GameData)StreamingAssets\mods\NeoModLoader.dll</HintPath>
+      <HintPath>$(NeoModLoaderHint)</HintPath>
     </Reference>
     <Reference Include="Newtonsoft.Json">
       <HintPath>$(GameData)Managed\Newtonsoft.Json.dll</HintPath>

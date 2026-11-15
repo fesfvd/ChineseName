@@ -33,6 +33,19 @@ namespace SuccessionSim
             Check("文化·人类不是平权种族", !CultureLawCore.IsEqualCultureSpecies("human"));
             Check("文化·空种族不平权", !CultureLawCore.IsEqualCultureSpecies(null) && !CultureLawCore.IsEqualCultureSpecies(string.Empty));
 
+            // 宪法 2.9：父系种族必带男性参军优先，平权种族两条都不带。
+            Check("兵役·父系带男性参军优先",
+                CultureLawCore.ConscriptionTraitFor("human") == CultureLawCore.CONSCRIPTION_MALE_ONLY);
+            Check("兵役·兽人同样父系",
+                CultureLawCore.ConscriptionTraitFor("orc") == CultureLawCore.CONSCRIPTION_MALE_ONLY);
+            Check("兵役·平权种族两条都不带", CultureLawCore.ConscriptionTraitFor("elf") == null);
+            Check("兵役·空种族按父系",
+                CultureLawCore.ConscriptionTraitFor(null) == CultureLawCore.CONSCRIPTION_MALE_ONLY
+                && CultureLawCore.ConscriptionTraitFor(string.Empty) == CultureLawCore.CONSCRIPTION_MALE_ONLY);
+            Check("兵役·原版 id 不改写",
+                CultureLawCore.CONSCRIPTION_MALE_ONLY == "conscription_male_only"
+                && CultureLawCore.CONSCRIPTION_FEMALE_ONLY == "conscription_female_only");
+
             // 单一事实源：IsEqualCultureSpecies 必须与法度用的 EQUAL_SUCCESSION_SPECIES 逐项一致。
             int agree = 0;
             foreach (string species in LineageRules.EQUAL_SUCCESSION_SPECIES)

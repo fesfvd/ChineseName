@@ -84,6 +84,67 @@ namespace SuccessionSim
             List<ClanTreeNode> tier_nodes = ClanTreeModel.Build(tiers, -1);
             Expect("族树·大宗先于小宗", tier_nodes[0].Id, 8);
 
+            // 分出层级：父宗是大宗 → 直分（1）；父宗是小宗 → 父层级 + 1；根宗不标。
+            List<ClanTreeEntry> levels = new List<ClanTreeEntry>
+            {
+                Clan(1, -1, "大宗", 1, 1),
+                Clan(2, 1, "长支", 2, 2),
+                Clan(4, 2, "长孙支", 2, 3),
+                Clan(5, 4, "曾孙支", 2, 4),
+                Clan(3, 1, "次支", 2, 2)
+            };
+            ClanTreeModel.AssignBranchLevels(levels);
+            Expect("族树·根宗不标层级", ClanById(levels, 1).BranchLevel, 0);
+            Expect("族树·直分支层级 1", ClanById(levels, 2).BranchLevel, 1);
+            Expect("族树·直分支层级 1·次支", ClanById(levels, 3).BranchLevel, 1);
+            Expect("族树·再分支层级 2", ClanById(levels, 4).BranchLevel, 2);
+            Expect("族树·三代分支层级 3", ClanById(levels, 5).BranchLevel, 3);
+
+            // 断链：父宗不在表内（旧档没记父宗）按根处理，不猜层级。
+            List<ClanTreeEntry> broken = new List<ClanTreeEntry>
+            {
+                Clan(6, 99, "断链支", 2, 4)
+            };
+            ClanTreeModel.AssignBranchLevels(broken);
+            Expect("族树·断链支不标层级", ClanById(broken, 6).BranchLevel, 0);
+
+            List<ClanTreeEntry> parentless = new List<ClanTreeEntry>
+            {
+                Clan(99, -1, "无父宗小宗", 2, 1)
+            };
+            ClanTreeModel.AssignBranchLevels(parentless);
+            Expect("族树·无父宗小宗不标层级", ClanById(parentless, 99).BranchLevel, 0);
+
+            // 成环是脏数据：必须终止且每个层级都落在合法区间，不允许挂死或负数。
+            List<ClanTreeEntry> loop = new List<ClanTreeEntry>
+            {
+                Clan(20, 21, "环甲", 2, 2),
+                Clan(21, 20, "环乙", 2, 2)
+            };
+            ClanTreeModel.AssignBranchLevels(loop);
+            Check("族树·成环层级合法",
+                ClanById(loop, 20).BranchLevel >= 0 && ClanById(loop, 20).BranchLevel <= 2 &&
+                ClanById(loop, 21).BranchLevel >= 0 && ClanById(loop, 21).BranchLevel <= 2);
+
+            // 已灭宗进连通分量：本宗在活支上，已灭父链与已灭旁支都要收进图。
+            List<ClanTreeEntry> mixed = new List<ClanTreeEntry>
+            {
+                Clan(1, -1, "大宗", 1, 1),
+                Clan(2, 1, "长支", 2, 2),
+                Clan(3, 1, "灭掉的次支", 2, 2),
+                Clan(4, 2, "活孙支", 2, 3),
+                Clan(5, 2, "灭掉的长孙支", 2, 3)
+            };
+            ClanById(mixed, 3).Ended = true;
+            ClanById(mixed, 5).Ended = true;
+            List<ClanTreeEntry> component = ClanTreeModel.CollectComponent(mixed, 4);
+            Check("族树·已灭父链仍连通", ContainsId(component, 1));
+            Check("族树·已灭兄弟支进图", ContainsId(component, 3));
+            Check("族树·已灭旁孙支进图", ContainsId(component, 5));
+            Check("族树·本宗自身在图", ContainsId(component, 4));
+            Check("族树·已灭标记保留",
+                ClanById(mixed, 3).Ended && !ClanById(mixed, 4).Ended);
+
             Check("族树·空表", ClanTreeModel.Build(new List<ClanTreeEntry>(), -1).Count == 0);
         }
 
@@ -97,6 +158,20 @@ namespace SuccessionSim
             entry.Generation = pGeneration;
             entry.Members = 1;
             return entry;
+        }
+
+        private static ClanTreeEntry ClanById(List<ClanTreeEntry> pEntries, long pId)
+        {
+            for (int i = 0; i < pEntries.Count; i++)
+            {
+                if (pEntries[i] != null && pEntries[i].Id == pId) return pEntries[i];
+            }
+            return null;
+        }
+
+        private static bool ContainsId(List<ClanTreeEntry> pEntries, long pId)
+        {
+            return ClanById(pEntries, pId) != null;
         }
     }
 }

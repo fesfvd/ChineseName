@@ -86,6 +86,7 @@ namespace SuccessionSim
             RunLineageCulturePolicy();
             RunMagistrateCore();
             RunGenderModePreset();
+            RunBirthSex();
             RunPolityStateMachine();
             RunDynasticAnchor();
             RunLineageExtinctionSearch();

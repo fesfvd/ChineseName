@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$ModRoot = (Join-Path $PSScriptRoot "..\..")
 )
 

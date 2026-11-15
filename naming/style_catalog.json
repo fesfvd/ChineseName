@@ -203,7 +203,8 @@
             "夏人城名",
             "夏人城名2",
             "夏人城名后缀"
-          ]
+          ],
+          "inlineTemplates": []
         },
         "kingdom": {
           "profileDir": "default",
@@ -220,7 +221,8 @@
           "id": "human_culture",
           "libraryUses": [
             "夏人文化"
-          ]
+          ],
+          "inlineTemplates": []
         },
         "religion": {
           "profileDir": "default",

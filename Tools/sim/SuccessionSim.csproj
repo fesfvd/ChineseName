@@ -64,6 +64,7 @@
     <Compile Include="..\..\Code\Utils\ReignStatsText.cs" Link="Linked\ReignStatsText.cs" />
     <Compile Include="..\..\Code\Debug\TitlingAxes.cs" Link="Linked\TitlingAxes.cs" />
     <Compile Include="..\..\Code\Constants\LineageRules.cs" Link="Linked\LineageRules.cs" />
+    <Compile Include="..\..\Code\Utils\BirthSexCore.cs" Link="Linked\BirthSexCore.cs" />
     <Compile Include="..\..\Code\Constants\RegentKinds.cs" Link="Linked\RegentKinds.cs" />
   </ItemGroup>
 

@@ -135,7 +135,8 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
   灾异 / 宣战 / 同盟 / 城陷 / 营建 → ChronicleSourcePatch
   MapBox.updateObjectAge → LineageYearlyPatch → ChronicleYearly：人口增减、饥疫阈值
 
-账本 LineageLedger（DTO v14）：
+账本 LineageLedger（DTO v16，历史三层的第一层已落）：
+  事实层 lordships / reignFacts 只增不裁，任次用 nextSeq 绝对值；正文 records 仍留 800 任窗口，clanTies 自 v16 不设上限
   ReignTitling / ReignScore 年号、庙号、谥号、事功向量
   朝表固定实体身份与王任所属朝/稳定王任 id；任期结束、死亡和逐国战争结局独立记录
   LineageReport 传承核查行、本纪数据
@@ -144,7 +145,8 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 
 界面：
   KingdomLineageTab 传承核查 · ChronicleWindow 本纪
-  ClanHistoryTab 世系页签 · CountryIndexTab 往昔之国目录
+  ClanHistoryTab 世系页签（含出过国王/领主统计） · 往昔双目录宽窗（CountryIndexWindow / ClanIndexWindow）
+  CountryIndexTab / ClanIndexTab 纯启动页签（点击直开宽窗，小窗不再建内容）
   ClanLineageWindow 世系图 · CountryHistoryWindow 国史详情
   KinWindow 人物家谱 · ClanTreeWindow 大宗小宗 · SuccessionLogWindow 传承核查浮层
 ```
@@ -158,7 +160,7 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | 游戏方法 | 补丁 | 用途 |
 |---|---|---|
 | `Actor.getName` | `ActorNamePatch` | 定姓与取名（prefix） |
-| `BabyMaker.makeBaby` | `ActorNamePatch` / `PatriarchyPatch` | 出生即定名；完整父母与终身出生计数的现场证据 |
+| `BabyMaker.makeBaby` | `ActorNamePatch` / `PatriarchyPatch` / `BirthSexPatch` | 出生即定名；完整父母与终身出生计数的现场证据；出生性别比 105:100（prefix 写 `ref pForcedSexType`，只对 `isSapient()`，显式指定不覆盖，D174） |
 | `ActionLibrary.turnIntoZombie/turnIntoSkeleton` | `ActorNamePatch` | 亡灵改名（唯一 transpiler） |
 | `Actor.setParent1/setParent2` | `PatriarchyPatch` | 补 `father_id` / `mother_id` |
 | `BabyHelper.applyParentsMeta` | `PatriarchyPatch` | 出生元数据落定后入族 |
@@ -166,6 +168,7 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `Actor.updateAge` | `ClanFoundingPatch` | 成年无族：归宗 → 别支 → 立族 |
 | `Actor.setClan` | `ClanLineagePatch` / `ClanFoundingPatch` | 入族即同姓；立族候选判定 |
 | `ClanManager.newClan` | `ClanLineagePatch` / `ClanFoundingPatch` | 立族写族姓、收三代 |
+| `Culture.recalcBaseStats` / `CultureManager.newCulture` | `CultureTakeoverPatch` | 文化法度接管（后置，幂等）：剥 `matriarchy` + 按种族对齐兵役特质（D164 / D176） |
 | `Actor.becomeLoversWith` | `MarriagePatch` | 真实结伴固定首位伴侣及证据版本；setLover读档恢复不认证 |
 | `Clan.getNextChief` | `ClanSuccessionPatch` | 宗祧内核 |
 | `Clan.setChief` | `ClanSuccessionPatch` / `ClanBranchSplitPatch` | 记录历代代际；五服别族 |
@@ -186,13 +189,14 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `WorldLog.logDisaster`、`DiplomacyManager.startWar`、`AllianceManager.newAlliance`、`Alliance.leave`、`AllianceManager.dissolveAlliance`、`City.joinAnotherKingdom`、`BuildingManager.addBuilding` | `ChronicleSourcePatch` | 灾异、宣战、同盟、城陷、营建 |
 | `MapBox.updateObjectAge` | `LineageYearlyPatch` | 年度调度：脏族巡检（每 10 游戏年）、60 年/读档全量复算、Pending 兜底、`ChronicleYearly.ObserveYear`（人口与饥疫） |
 | `City.setLeader/removeLeader` | `LineageYearlyPatch` | 解除 Pending 节流 |
+| `City.addRuler` | `LordshipPatch` | 城主事实层只增不裁（后置，`LineageLedger.RecordLordship`，D177 / §11.35） |
 | `CityBehCheckLeader.execute` | `CityLeaderPatch` | 太守由宗法任命（前置换掉原版任选；在位合资格时放行原版以保留 `checkLeaderClan` 立族，D170） |
 | `ActorManager.destroyObject` | `LineageLedgerPatch` | 死亡快照 |
 | `SaveManager.loadData` / `saveWorldToDirectory` | `LineageLedgerPatch` | 读档迁移、落盘 |
 | `MapBox.generateNewMap` / `finishMakingWorld` | `LineageLedgerPatch` | 换图、世界就绪、世界隔离 |
 | `ClanWindow.showStatsRows` | `ClanWindowTabPatch` | 氏族窗「世系」页签 |
 | `KingdomWindow.showStatsRows` / `StatsWindow.OnEnable` | `KingdomWindowLedgerPatch` | 王国窗「传承」入口 |
-| `ScrollWindow.clickShow` | `CountryIndexTabPatch` | `list_kingdoms` 的「往昔之国」页签 |
+| `ScrollWindow.clickShow` | `CountryIndexTabPatch` | `list_kingdoms` / `list_clans` 的往昔入口页签（直开宽窗） |
 | `UnitGenealogyElement.showContent` | `KinWindowPatch` | 人物面板家谱页接管 |
 | 各对象 `generateName` / `newX` | `*NamePatch` | 城市、文化、宗教、语言、种族、战争、地块、书、物品、军队、联盟、家族、氏族 |
 
@@ -270,6 +274,8 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `LineageRanker.cs` | 适配 | `Actor` ↔ `HeirCandidate`，无第二套顺序 |
 | `ExtinctionFinder.cs` | 适配 | 绝嗣适配：把 Actor 世界翻译成 id 判定 |
 | `KinUtils.cs` | 适配 | 亲属、姓氏、族姓、法理层级、宗支命名 |
+| `BirthSexCore.cs` | 纯 | 出生性别判定：`MaleChance` = 105/205、`IsMale(roll)` 边界（宪法 2.8，D174） |
+| `CultureLawCore.cs` | 纯 | 文化判据：剥 `matriarchy`、平权种族清单、兵役特质映射（宪法 2.6 / 2.9，D164 / D176） |
 | `RealmNamer.cs` | 服务 | **国号唯一入口** |
 | `GeneralUtils.cs` | 工具 | 通用小函数 |
 
@@ -277,7 +283,7 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 
 | 文件 | 职责 |
 |---|---|
-| `LineageLedger.cs` | 谱系节点与出生证据 + 稳定王任及朝外键 + 独立任期/死亡/逐国战争事实 + 国家朝表与事件，DTO v14；PolitiesOf为只读视图 |
+| `LineageLedger.cs` | 谱系节点与出生证据 + 稳定王任及朝外键 + 独立任期/死亡/逐国战争事实 + 国家朝表与事件 + 城主/任期事实层（只增不裁），DTO v16；PolitiesOf为只读视图 |
 | `ReignEvent.cs` | 编年一条（DTO），稳定排序 |
 | `ReignTitling.cs` | 年号、庙号、谥号与判据 |
 | `ReignScore.cs` | 事功向量：八个数落在 [-1,1] |
@@ -310,7 +316,10 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `ClanTreeModel.cs` / `ClanTreeRadialLayout.cs` / `ClanTreeWindow.cs` | 大宗小宗：纯数据 → 放射布局 → 整屏思维导图 |
 | `KingdomLineageTab.cs` | 王国窗「传承」核查表 |
 | `ChronicleWindow.cs` | 本纪整屏：固定表头、卷次、年号纪年 |
-| `CountryIndexTab.cs` / `CountryHistoryWindow.cs` | 往昔之国目录（按政体出行，原版列表窗页签）/ 国史详情（按政体打开，含「全部导出」） |
+| `CountryIndexTab.cs` / `ClanIndexTab.cs` | 往昔双目录入口页签：只注入槽位，点击直开对应宽窗（无内容页） |
+| `CountryIndexWindow.cs` / `ClanIndexWindow.cs` | 往昔之国 / 往昔氏族独立宽窗（Reader* 基准，排序/过滤 UiTabs 两行，数据走各自 IndexData） |
+| `CountryIndexData.cs` / `ClanIndexData.cs` | 双目录唯一数据源与文本口径：Sort/Filter 枚举、确定性比较链、峰值聚合 |
+| `CountryHistoryWindow.cs` | 国史详情（按政体打开，含「全部导出」；返回目录回宽窗） |
 | `ClanScrollList.cs` | 页内竖向滚动列表（自动 4px 手柄 + 整轨命中） |
 | `ClanPanelUi.cs` | 旧门面，转发到 `UI/Kit` 与新页面 |
 | `SuccessionLogWindow.cs` | 传承核查浮层 |

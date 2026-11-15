@@ -1,4 +1,4 @@
-# 宪法修订原文 §11.7–§11.32（归档）
+# 宪法修订原文 §11.7–§11.35（归档）
 
 2026-11-14 从 `docs/PATRIARCHAL_CONSTITUTION.md` 原样切出，条文与理由一字未改。宪法正文里这些编号各留一行指针，指向本文件同名小节。
 
@@ -537,3 +537,76 @@ score = 30×战争 + 30×管理 + 25×外交 + 15×智略        // 整数运算
 11.32.5 **旧档边界**：不升 DTO、不迁移、不改既成史档（11.16.6）；既有女太守在首个巡检改任，历史记录不回写。
 
 11.32.6 **验证**：`Tools/sim/MagistrateCoreSim.cs` 锁资格门与选任次序；`GenderModeSim` 与 `LineageCulturePolicy` 相关用例改为两档；`run-checks` 全绿；实机需确认：父系国不再出现女太守、原「城主皆女」空悬国恢复改朝、精灵国仍可出女太守。
+
+# 11.33 版本 1.29 修订：出生性别比 105:100
+
+11.33.1 **决定来源**：用户 2026-11-14 指示「改为105:100。」；追问范围后选「只对智慧种族」，机制细节交由设计角色定。
+
+11.33.2 **原版实现（唯一事实源 E:/Game/源码/Assembly-CSharp/）**：`BabyMaker.makeBaby`（BabyMaker.cs:172）的性别段在 254-291：显式 `pForcedSexType` 直接用 → 50% 按 `city.status.females > males` 拉平（相等或无城按 `subspecies.cached_females > cached_males`）→ 仍未定则 `actor.generateSex()` 纯 50%（Actor.cs:1361-1369，`Randy.randomBool` 见 Randy.cs:90-93）。一个入口兼两职：出生基线 + 城市性别均衡。
+
+11.33.3 **实证（2026-11-14 抽样 9 个存档）**：数据源 `map.wbox` 活人 + `cn_lineage_ledger.json` 出生队列。
+1. 活人存量 96.5–103.2 男/100 女，合计 8499:8468 = 100.4:100，几乎对半。
+2. 近 20 年出生队列 74.4–153.8 男/100 女：save2 546 胎 74.4（偏离 1:1 约 5σ），save13 40 胎 153.8，跨存档摆动远大于二项噪声。
+3. 分城看：save2 城 5 老人口 152 男:124 女（122.6），近 20 年新生儿却 31:57（54.4）；城 3 老 124.1 → 新生 46.3。出生在往城市存量反向拉平，正是原版 50% 分支的指纹。
+结论：出生不是固定比例，而是「城市存量纠偏 + 一半纯随机」；存量的 50/50 是拉平的结果，不是出生基线。
+
+11.33.4 **取舍**：
+1. 只取 105:100，不保留拉平：保留拉平会把偏斜吃掉（出生约 43.75% 男），规则名存实亡。
+2. 只对智慧种族：野生动物走同一入口，改比例会连带改动生态；范围也以用户所选为限。
+3. 不设失衡保险阀（如 0.30/0.70 强制纠偏）：超出本次范围，先观察 105:100 的自然漂移。
+4. 存量会缓慢偏男（出生 +2.4 个百分点，扣男性较高死亡后落在 102–104:100 一带）：这是预期结果，不是回归，不得据此把拉平加回来。
+
+11.33.5 **实现契约**：`LineageRules.BIRTH_MALE_PER_HUNDRED = 105`；纯逻辑 `Code/Utils/BirthSexCore.cs`（`MaleChance`、`IsMale`）；挂接 `Code/Patches/BirthSexPatch.cs`（`makeBaby` prefix，`ref ActorSex pForcedSexType`）；显式值与非智慧种族不覆盖；异常回退原版并记日志。
+
+11.33.6 **旧档边界**：不改写已出生角色的性别；读档后新出生才按新比例判定。
+
+11.33.7 **验证**：`Tools/sim/BirthSexSim.cs`（比例常量、105/205、边界骰子、20 万次抽样 50.4%–52.0%）；`run-checks` 全绿；实机抽样近一年新生儿性别比与奇迹降生。
+
+# 11.34 版本 1.30 修订：兵役性别随法度
+
+11.34.1 **决定来源**：用户（m00447）问「那原版的性别拉平机制还存在吗，我们应该同样强制父系法度的国家文化勾选男性参军优先吗」；给出 A 不动 / B 强制文化特质 / C 征兵门前缀三案后，用户（m00543）选 B「强制文化特质（推荐方向）」。
+
+11.34.2 **原版事实（唯一事实源 E:/Game/源码/Assembly-CSharp/）**：
+1. 征兵的性别门只有一处：`City.checkCanMakeWarrior`（City.cs:1802）在 1814 拦 `isSexFemale() && culture.hasTrait("conscription_male_only")`，1818 对称拦 `conscription_female_only`；唯一调用者是 `tryToMakeWarrior`（City.cs:1775），之后 `makeWarrior`（City.cs:1827）内无第二道性别门。
+2. 两个特质互斥（CultureTraitLibrary.cs:80-93，`addOpposite`），group_id `kingdom`。
+3. 来源三路全随机：种族预设（ActorAssetLibrary 里兽人与部分精灵预设直接带）、生物群系特质（`CultureManager.newCulture`）、每文化再随机 1–2 条（`MetaHelper.addRandomTrait`）。随机池按 `spawn_random_trait_allowed`（默认 true）× `spawn_random_rate`（默认 5）填充，因此任何文化都可能抽到任意一条。
+4. `MetaObjectWithTraits.addTrait(string, bool pRemoveOpposites)`（MetaObjectWithTraits.cs:305/312）在加入后调 `recalcBaseStats()`；`removeTrait`（:220）同样会重算——写入路径必然回到我们的后置补丁，必须幂等 + 重入标记。
+
+11.34.3 **取舍**：
+1. 选 B（文化特质）而非 C（征兵门前缀）：特质在文化面板可见、写进存档、由原版唯一门执行；C 会让面板继续显示与法度相反的特质，且多一份规则副本。
+2. 平权种族两条都不带：2.7.2 与 2.6.3 已定平权不限性别，留 `female_only` 等于给精灵反向加门。
+3. 只拦新募、不逐已募：原版特质只在征募时读，强制退役会改写军队现状，超出「文化可见形态」范围。
+4. 不改写其余特质：2.6.4 的剥离清单不扩大，`patriarchy` 等风味特质照旧保留。
+
+11.34.4 **实现契约**：映射唯一出处 `CultureLawCore.ConscriptionTraitFor`（纯逻辑，`Tools/sim` 直链）；写入唯一入口 `CultureTakeover.ApplyLaw`（重入标记 `_applying`）；挂接 `CultureTakeoverPatch` 的两个后置（`Culture.recalcBaseStats`、`CultureManager.newCulture`）与年度 `CultureTakeover.SweepAll`；开关 `LineageRules.ENABLE_CONSCRIPTION_LAW`，经 `PatriarchalSystem.ConscriptionLaw` 暴露；异常只记 `[CN_Lineage] 文化法度接管失败`，不阻断出生/读档/巡检。
+
+11.34.5 **旧档边界**：读档触发 `recalcBaseStats`，文化特质当场按 2.9.1/2.9.2 改写；人物、军队、世系、王位记录一律不动；被删除的 `conscription_female_only` 不追溯解释为历史错误。
+
+11.34.6 **验证**：`Tools/sim/CultureLawSim.cs` 新增 5 条（父系→male_only、兽人同、精灵→null、空种族按父系、原版 id 不改写）；`run-checks` 全绿；实机需确认父系国不再新募女兵、既有女兵在役、精灵仍可征女兵、关闭开关后回到随机。
+
+# 11.35 版本 1.31 修订：历史事实层（城主与任期不随裁剪丢失）
+
+11.35.1 **决定来源**：用户（m00857）问「所有能够记录历史的功能是否都面临着这种问题呢？给出一个统一或者都能照顾到的优化方案」；（m00884）追问世系图容量与「6000／2000」的含义；（m00893）指出五六百年一族历史总人数即可过千；（m00899）「无上限，按定案推进」。
+
+11.35.2 **问题事实（实测，2026-11-14）**：
+1. 账本体积集中在谱系：16 个真实存档中 save10 共 13.2MB，其中 nodes 11.0MB（29981 人、约 385 字节/人）、contexts 2.2MB、kingdoms 720KB；正文 records 每国 10–266 任，远未到窗口。
+2. 三处会真正丢历史的窗口：本纪正文每国 800 任（`MAX_RECORDS`），且裁剪后 `seq = i + 1` 重排，第 801 任被写成第 1 任；原版 `City.addRuler` 每城只留最近 30 任（City.cs:2567-2571）；族际关系表上限（D161 声称 6000，代码实为 2000）。
+3. 世系页七行统计的值全空：值文本建在行节点下（`cn_chronicle_stat_row_i`），而 `BindExisting` 只 `Find` 直接子级，七个全 null，`SetStat` 遇 null 直接 return。
+
+11.35.3 **取舍**：
+1. 分三层：事实层（只增不裁）／正文层（保留窗口、超窗搬卷）／谱系层（冷分卷 + 瘦身）。上限只决定主文件常驻多少，不决定记住多少。
+2. 先做事实层：lordships（城 + 人 + 年）与 reignFacts（reignId + 国 + 人 + 年）两张小表，每题约 60–120 字节；「出过国王／领主」改读它们。
+3. 任次改绝对值并落盘（`nextSeq`）：第 801 任永远叫第 801 任。
+4. 族际关系无上限：一桩婚约一条（约 90 字节），千人族约 300 条，主文件不会因此失控；按族查询，不扫全表。
+5. 旧档只补种尚存的事实：从正文补 reignFacts、从城市 `past_rulers`/`leaderID` 补 lordships；更早已被原版或正文窗口丢掉的，不猜、不按名字反推。
+
+11.35.4 **实现契约**：`FILE_VERSION = 16`；`LedgerFileDto.lordships / reignFacts`（只增）；`KingdomLedger.nextSeq`；`LineageLedger.RecordLordship` 由新增 `LordshipPatch`（`City.addRuler` 后置）写入；`RecordAccession` 追加事实；`FinishWorldChange` 调 `SeedLordshipsFromWorld` 补种一次；`ReignCount` / `HasLordship` 改读事实层；`Trim` 不再重排 seq；`TrimClanTies` 连同 `MAX_CLAN_TIES` 删除。
+
+11.35.5 **旧档边界**：v15 及更早的档装载即补种，facts 只覆盖「正文与城市列表里还在」的范围——这是旧档的下限口径，不是新档的。新档两份事实表随正文档落盘，重启后计数不变。旧档第一次装载后写盘版本升为 16，此后不可被旧版客户端读取（与原版本拒绝策略一致）。
+
+11.35.6 **验证**：`Tools/ledger-sim/HistoryFactCases.cs` 六条（绝对任次、事实层跨窗口、城主去重与重载、旧档补种、clanTies 无上限、v15 补种）；`run-checks` 全绿；实机按 `docs/CHECKLIST_INGAME.md` §73。
+
+11.35.7 **未做（另立卡）**：正文超窗搬卷（P1，`cn_lineage_chronicle_<年段>.json`）与谱系冷分卷／字段瘦身（P2）；本轮只保证「新产生的事不再丢」，不回收既有体积。
+
+
+

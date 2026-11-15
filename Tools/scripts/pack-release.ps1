@@ -68,9 +68,9 @@ if ($WithChecks) {
 # ── 白名单 ────────────────────────────────────────────────────────────
 # 文件：必须存在的在 $requiredFiles 里校验；可选的存在才收。
 # 目录：整个拷入，但拷完后全树扫 bin/obj 与可疑文件，见尾部验收。
-$copyFiles = @('mod.json', 'icon.png', 'default_config.json', 'LICENSE')
+$copyFiles = @('mod.json', 'icon.png', 'default_config.json', 'LICENSE', '模组简介.txt')
 $copyDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries', 'naming', 'AssetBundles', '介绍')
-$requiredFiles = @('mod.json', 'icon.png', 'naming/style_catalog.json')
+$requiredFiles = @('mod.json', 'icon.png', 'naming/style_catalog.json', '模组简介.txt')
 $requiredDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries', '介绍')
 
 if (Test-Path -LiteralPath $ReleaseDir) {

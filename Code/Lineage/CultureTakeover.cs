@@ -50,11 +50,15 @@ internal static class CultureTakeover
         }
     }
 
-    /// <summary>剥掉母系特质（幂等）。没有这个特质时什么都不做。</summary>
+    /// <summary>剥掉法度接管要禁的文化特质（幂等）。清单只有一处：CultureLawCore。</summary>
     private static void StripMatriarchyInner(Culture pCulture)
     {
-        if (!pCulture.hasTrait(CultureLawCore.MATRIARCHY)) return;
-        pCulture.removeTrait(CultureLawCore.MATRIARCHY);
+        for (int i = 0; i < CultureLawCore.StrippableTraitIds.Length; i++)
+        {
+            string traitId = CultureLawCore.StrippableTraitIds[i];
+            if (!pCulture.hasTrait(traitId)) continue;
+            pCulture.removeTrait(traitId);
+        }
     }
 
     /// <summary>

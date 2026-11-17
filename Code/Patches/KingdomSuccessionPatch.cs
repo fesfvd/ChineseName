@@ -2,6 +2,7 @@ using System.Reflection;
 using Chinese_Name.constants;
 using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
+using Chinese_Name.traits;
 using Chinese_Name.utils;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
@@ -284,6 +285,9 @@ public class KingdomSuccessionPatch : IPatch
         {
             SuccessionEffects.MarkReigned(__instance, pActor.data.id);
         }
+
+        // 身份特质：王位真的易主才对齐国君（分则 T2.2）；临时法统由 SyncKing 自行挡掉。
+        TraitLifecycle.SyncKing(__instance, pActor);
 
         __instance.data.set(DataS.last_king_id, pActor.data.id);
         __instance.data.set(DataS.last_king_father, KinUtils.GetFatherId(pActor));

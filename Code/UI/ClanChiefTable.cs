@@ -348,8 +348,11 @@ internal static class ClanChiefTable
     /// （账本快照，人死仍在）→ 在世始祖/现任宗子按族文化 + 种族重算。末一步与继承判定
     /// 共用 PatriarchalSystem 的族法入口，不在这里另写一套「文化→法理」映射。
     /// 全无证据返回 false：宁可显示「世代未记录」，不按默认父系猜。
+    ///
+    /// 世系图的默认视图（单系族起手父系、双系族起手全血缘）与入口副标题也读这一处，
+    /// 免得同一页的「第 N 世」和图上的裁剪方向按两套法度算。
     /// </summary>
-    private static bool TryResolveDescent(Clan pClan, out DescentLaw pDescent)
+    internal static bool TryResolveDescent(Clan pClan, out DescentLaw pDescent)
     {
         pDescent = DescentLaw.Patrilineal;
         if (pClan == null || pClan.data == null) return false;

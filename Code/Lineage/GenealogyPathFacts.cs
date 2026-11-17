@@ -10,10 +10,29 @@ namespace Chinese_Name.lineage
         public int ConsortClass;
         public int BirthOrder;
 
+        /// <summary>
+        /// 任意来源的证明（存档、计划、手工构造）都先规范化再取秩。
+        /// 来自 <see cref="GenealogyRepository.Prove"/> 的返回值请改用 BuildVerified。
+        /// </summary>
         public static GenealogyPathFacts Build(GenealogyRepository pRepository,
             GenealogyProof pProof, DescentLaw pDescent)
         {
-            var proof = pRepository.Normalize(pProof, pDescent);
+            return BuildCore(pRepository, pRepository.Normalize(pProof, pDescent));
+        }
+
+        /// <summary>
+        /// 只接受 Prove 的返回值：那里的 Accept 已经做过 Normalize（端点、共祖、逐边复核），
+        /// 这里省掉第二遍同样的逐边复核。证明若来自别处，必须走 Build。
+        /// </summary>
+        public static GenealogyPathFacts BuildVerified(GenealogyRepository pRepository,
+            GenealogyProof pProof)
+        {
+            return BuildCore(pRepository, pProof);
+        }
+
+        private static GenealogyPathFacts BuildCore(GenealogyRepository pRepository,
+            GenealogyProof proof)
+        {
             int length = proof.Path == null ? 0 : proof.Path.Length;
             var result = new GenealogyPathFacts { Consorts = new int[length], Orders = new int[length] };
             for (int i = 0; i + 1 < length; i++)

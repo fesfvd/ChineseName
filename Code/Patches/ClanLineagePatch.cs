@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
+using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
@@ -54,7 +55,9 @@ public class ClanLineagePatch : IPatch
         pFounder.getName();
 
         // 建族瞬间已在族内的人。不能用 clan.units：setClan 只置脏标记，列表尚未重建。
+        long line_stamp = YearlyPerfDump.Stamp();
         List<Actor> existing = CollectFounderLine(__result, pFounder);
+        YearlyPerfDump.Mark(YearlyPerfDump.SegSplitLine, line_stamp);
 
         string surname = KinUtils.GetSurname(pFounder);
         if (string.IsNullOrEmpty(surname))
@@ -77,14 +80,20 @@ public class ClanLineagePatch : IPatch
             // 那一刻族姓还没写入，setClan 的改姓钩子什么也没做。
             // 这里补一刀，否则建族瞬间就是「族名张氏、子女李姓」。
             // 不能遍历 clan.units：那批人只是置了脏标记，列表还没重建。
+            long rename_stamp = YearlyPerfDump.Stamp();
             foreach (Actor member in existing)
             {
                 NormalizeOne(member, surname);
             }
+            YearlyPerfDump.Mark(YearlyPerfDump.SegSplitRename, rename_stamp);
         }
 
+        long recruit_stamp = YearlyPerfDump.Stamp();
         RecruitKin(__result, pFounder, existing);
+        YearlyPerfDump.Mark(YearlyPerfDump.SegSplitRecruit, recruit_stamp);
+        long capture_stamp = YearlyPerfDump.Stamp();
         LineageLedger.CaptureFounderLine(pFounder);
+        YearlyPerfDump.Mark(YearlyPerfDump.SegSplitCapture, capture_stamp);
         PatriarchalSystem.MarkClanDirty(__result);
     }
 

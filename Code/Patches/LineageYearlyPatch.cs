@@ -1,6 +1,7 @@
 using Chinese_Name.debug;
 using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
+using Chinese_Name.traits;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
 
@@ -35,9 +36,14 @@ public class LineageYearlyPatch : IPatch
     [Hotfixable]
     private static void after_update_object_age()
     {
+        // 临时性能采样：每游戏年一行，见 Code/Diagnostics/YearlyPerfDump.cs。
+        YearlyPerfDump.Begin();
+
         try
         {
-            using (PerfProbe.Measure("Yearly.Kernel")) PatriarchalSystem.OnGameYear();
+            using (YearlyPerfDump.Sub(YearlyPerfDump.StepKernel))
+            using (PerfProbe.Measure("Yearly.Kernel"))
+                PatriarchalSystem.OnGameYear();
         }
         catch (System.Exception e)
         {
@@ -48,7 +54,9 @@ public class LineageYearlyPatch : IPatch
         try
         {
             // 宪法 5.5.8／5.6：不依赖原版 AI 心跳，每游戏年主动巡检空悬与无地之国。
-            using (PerfProbe.Measure("Yearly.VacancySweep")) PatriarchalSystem.SweepVacancies();
+            using (YearlyPerfDump.Sub(YearlyPerfDump.StepVacancy))
+            using (PerfProbe.Measure("Yearly.VacancySweep"))
+                PatriarchalSystem.SweepVacancies();
         }
         catch (System.Exception e)
         {
@@ -59,7 +67,9 @@ public class LineageYearlyPatch : IPatch
         {
             if (LineageLedger.WorldReady)
             {
-                using (PerfProbe.Measure("Yearly.ObserveClans")) LineageLedger.ObserveClans();
+                using (YearlyPerfDump.Sub(YearlyPerfDump.StepObserveClans))
+            using (PerfProbe.Measure("Yearly.ObserveClans"))
+                LineageLedger.ObserveClans();
             }
         }
         catch (System.Exception e)
@@ -69,7 +79,9 @@ public class LineageYearlyPatch : IPatch
 
         try
         {
-            using (PerfProbe.Measure("Yearly.Culture")) CultureTakeover.SweepAll();
+            using (YearlyPerfDump.Sub(YearlyPerfDump.StepCulture))
+            using (PerfProbe.Measure("Yearly.Culture"))
+                CultureTakeover.SweepAll();
         }
         catch (System.Exception e)
         {
@@ -78,7 +90,9 @@ public class LineageYearlyPatch : IPatch
 
         try
         {
-            using (PerfProbe.Measure("Yearly.ChiefTerms")) ClanChiefRecords.Annual();
+            using (YearlyPerfDump.Sub(YearlyPerfDump.StepChiefTerms))
+            using (PerfProbe.Measure("Yearly.ChiefTerms"))
+                ClanChiefRecords.Annual();
         }
         catch (System.Exception e)
         {
@@ -87,18 +101,40 @@ public class LineageYearlyPatch : IPatch
 
         try
         {
-            using (PerfProbe.Measure("Yearly.ObserveYear")) ChronicleYearly.ObserveYear();
+            // 分则 T2.7：身份特质每年对账一次。事件漏了（旧档、读档、外部改人）
+            // 靠这一步补齐或摘除；全量遍历活人，不依赖任何脏标记。
+            using (YearlyPerfDump.Sub(YearlyPerfDump.StepTraits))
+            using (PerfProbe.Measure("Yearly.Traits"))
+                TraitLifecycle.ReconcileAll();
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 特质年度对账异常：" + e);
+        }
+
+        try
+        {
+            using (YearlyPerfDump.Sub(YearlyPerfDump.StepObserveYear))
+            using (PerfProbe.Measure("Yearly.ObserveYear"))
+                ChronicleYearly.ObserveYear();
         }
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Chronicle] 年度人口观察异常：" + e);
         }
+
+        YearlyPerfDump.End();
     }
 
     [Hotfixable]
     private static void before_mapbox_update()
     {
         SlowWatch.Frame();
+
+        // D183：编年/账本事件只标脏，整份诊断快照改在帧边界写，避免叠在分宗、即位这些时刻上。
+        // 帧内无待写时只是一次布尔判断。
+        try { GenealogyArchive.FlushIfPending(); }
+        catch (System.Exception) { }
     }
 
     [Hotfixable]

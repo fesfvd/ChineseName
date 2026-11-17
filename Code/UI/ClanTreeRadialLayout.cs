@@ -50,8 +50,23 @@ internal sealed class ClanTreeRadialLayout
     /// <summary>第一层至少离中心这么远：中心卡片比普通卡片大一圈。</summary>
     internal const float FirstRing = 215f;
 
-    /// <summary>同一环上相邻两张卡片之间至少预留的弧长。</summary>
-    internal const float MinArc = 165f;
+    /// <summary>松弛求解的固定迭代数与各项强度；全部为常量，保证同一份数据每次布局一致。</summary>
+    internal const int RelaxIterations = 240;
+
+    /// <summary>弹簧每步把卡片拉向本环目标半径的比例。</summary>
+    internal const float RelaxSpring = 0.055f;
+
+    /// <summary>角向回拉强度：只防止卡片跑出本支扇区，不强行拉回等角距。</summary>
+    internal const float RelaxAnchor = 0.0045f;
+
+    /// <summary>初始半径的确定性抖动幅度（0–6%），让同一个环的两支不会从同一条线上起步。</summary>
+    internal const float RelaxSeedJitter = 0.06f;
+
+    /// <summary>两张卡片之间预留的空隙。</summary>
+    internal const float CardGap = 14f;
+
+    /// <summary>收尾的纯分离迭代次数：弹簧停下后只解重叠，保证最终没有两张卡片压在一起。</summary>
+    internal const int RelaxPolish = 160;
 
     /// <summary>后代扇面的总角度（度）。</summary>
     internal const float DownSpan = 160f;
@@ -89,7 +104,9 @@ internal sealed class ClanTreeRadialLayout
     internal float width { get { return maxX - minX; } }
     internal float height { get { return maxY - minY; } }
 
-    internal static ClanTreeRadialLayout Build(IReadOnlyList<ClanTreeEntry> pEntries, long pSelectedId)
+    internal static ClanTreeRadialLayout Build(IReadOnlyList<ClanTreeEntry> pEntries, long pSelectedId,
+                                              float pCardWidth = 158f, float pCardHeight = 72f,
+                                              float pFocusWidth = 210f, float pFocusHeight = 96f)
     {
         ClanTreeRadialLayout result = new ClanTreeRadialLayout();
         if (pEntries == null || pEntries.Count == 0) return result;
@@ -109,7 +126,8 @@ internal sealed class ClanTreeRadialLayout
         result.centerId = center;
 
         ClanTreeAdjacency adjacency = ClanTreeAdjacency.Build(pEntries);
-        Plotter plotter = new Plotter(result, by_id, adjacency, center);
+        Plotter plotter = new Plotter(result, by_id, adjacency, center,
+                                      pCardWidth, pCardHeight, pFocusWidth, pFocusHeight);
         plotter.Run();
         return result;
     }
@@ -143,6 +161,10 @@ internal sealed class ClanTreeRadialLayout
         private readonly Dictionary<long, ClanTreeEntry> _byId;
         private readonly ClanTreeAdjacency _adjacency;
         private readonly long _center;
+        private readonly float _cardWidth;
+        private readonly float _cardHeight;
+        private readonly float _focusWidth;
+        private readonly float _focusHeight;
 
         private readonly List<long> _chain = new List<long>();
         private readonly Dictionary<long, int> _chainIndex = new Dictionary<long, int>();
@@ -153,15 +175,19 @@ internal sealed class ClanTreeRadialLayout
         private readonly Dictionary<long, int> _rings = new Dictionary<long, int>();
         private readonly Dictionary<long, int> _generations = new Dictionary<long, int>();
         private readonly Dictionary<long, float> _angles = new Dictionary<long, float>();
-        private Dictionary<int, List<float>> _ringAngles = new Dictionary<int, List<float>>();
 
         internal Plotter(ClanTreeRadialLayout pOut, Dictionary<long, ClanTreeEntry> pById,
-                         ClanTreeAdjacency pAdjacency, long pCenter)
+                         ClanTreeAdjacency pAdjacency, long pCenter,
+                         float pCardWidth, float pCardHeight, float pFocusWidth, float pFocusHeight)
         {
             _out = pOut;
             _byId = pById;
             _adjacency = pAdjacency;
             _center = pCenter;
+            _cardWidth = pCardWidth;
+            _cardHeight = pCardHeight;
+            _focusWidth = pFocusWidth;
+            _focusHeight = pFocusHeight;
         }
 
         internal void Run()
@@ -175,32 +201,10 @@ internal sealed class ClanTreeRadialLayout
             _rings.Clear();
             _generations.Clear();
             _angles.Clear();
-            _ringAngles = new Dictionary<int, List<float>>();
             Place(_center, 0, 0, 0f, DownSpan, false);
 
-            float[] radius = ComputeRadius();
-            foreach (KeyValuePair<long, int> pair in _rings)
-            {
-                long id = pair.Key;
-                int ring = pair.Value;
-                float x = 0f;
-                float y = 0f;
-                if (ring > 0)
-                {
-                    float r = radius[ring < radius.Length ? ring : radius.Length - 1];
-                    // 每张卡按 id 做 0–15% 的向外偏移：同一环不再一条等长线，
-                    // 父→子的线因此有长有短，视觉才像手绘宗支图而不是同心圆。
-                    r *= 1f + StableJitter(id) * 0.15f;
-                    double angle = _angles[id] * Math.PI / 180.0;
-                    x = (float)(r * Math.Cos(angle));
-                    y = (float)(r * Math.Sin(angle));
-                }
-                _out.positions[id] = new ClanTreePoint(x, y);
-                _out.depths[id] = _generations[id];
-                _out.rings[id] = ring;
-            }
-
-            PlaceLeftovers(radius);
+            PlaceLeftovers();
+            Relax();
             BuildEdges();
             ComputeBounds();
         }
@@ -289,13 +293,6 @@ internal sealed class ClanTreeRadialLayout
             _rings[pId] = pRing;
             _generations[pId] = pGeneration;
             _angles[pId] = pAngle;
-            List<float> angles;
-            if (!_ringAngles.TryGetValue(pRing, out angles))
-            {
-                angles = new List<float>();
-                _ringAngles.Add(pRing, angles);
-            }
-            angles.Add(pAngle);
 
             List<long> kids;
             if (!_children.TryGetValue(pId, out kids) || kids.Count == 0) return;
@@ -411,42 +408,142 @@ internal sealed class ClanTreeRadialLayout
         }
 
         /// <summary>
-        /// 每层半径 = max(上一环 + RingGap, 最小弧长需求的半径)。
-        /// 最小弧长需求看该环上相邻角度的最小间隙：挤在一条扇区里的节点会把整环推远，
-        /// 否则同一环的卡片会叠在一起。两层之间强制递增，避免外环落进内环里。
+        /// 每环的目标半径：只求「尽量靠内」，不再按最小弧长把整环推远。
+        /// 谁被推到更外面由碰撞决定，所以同一环的线自然有长有短。
         /// </summary>
-        private float[] ComputeRadius()
+        private static float TargetRadius(int pRing)
         {
+            return pRing <= 0 ? 0f : FirstRing + (pRing - 1) * RingGap;
+        }
+
+        /// <summary>
+        /// 定点松弛：弹簧把每支拉向本环目标半径，弱角向锚防止跑出扇区，
+        /// 矩形真尺寸碰撞把叠在一起的卡片沿最小重叠轴推开。
+        /// 全程无随机数（初始抖动来自 StableJitter(id)），迭代次数固定，同一份数据每次结果一致。
+        /// 本宗固定在原点不动。
+        /// </summary>
+        private void Relax()
+        {
+            List<long> ids = new List<long>(_rings.Keys);
+            ids.Sort();
+
+            int count = ids.Count;
+            if (count == 0) return;
+            int center_index = -1;
+            for (int i = 0; i < count; i++) if (ids[i] == _center) center_index = i;
+
+            float[] x = new float[count];
+            float[] y = new float[count];
+            float[] target = new float[count];
+            float[] seed = new float[count];
+            float[] half_width = new float[count];
+            float[] half_height = new float[count];
+
             int max_ring = 0;
-            foreach (int ring in _rings.Values) if (ring > max_ring) max_ring = ring;
+            for (int i = 0; i < count; i++)
+            {
+                long id = ids[i];
+                int ring = _rings[id];
+                if (ring > max_ring) max_ring = ring;
+                target[i] = TargetRadius(ring);
+                seed[i] = (float)(_angles[id] * Math.PI / 180.0);
+                float start = target[i] * (1f + StableJitter(id) * RelaxSeedJitter);
+                x[i] = (float)(start * Math.Cos(seed[i]));
+                y[i] = (float)(start * Math.Sin(seed[i]));
+                bool focus = i == center_index;
+                half_width[i] = (focus ? _focusWidth : _cardWidth) * 0.5f;
+                half_height[i] = (focus ? _focusHeight : _cardHeight) * 0.5f;
+            }
             _out.maxRing = max_ring;
 
-            float[] radius = new float[max_ring + 1];
-            float previous = 0f;
-            for (int ring = 1; ring <= max_ring; ring++)
+            for (int step = 0; step < RelaxIterations; step++)
             {
-                float required = 0f;
-                List<float> angles;
-                if (_ringAngles.TryGetValue(ring, out angles) && angles.Count > 1)
+                for (int i = 0; i < count; i++)
                 {
-                    angles.Sort();
-                    float min_gap = 360f;
-                    for (int i = 1; i < angles.Count; i++)
-                    {
-                        float gap = angles[i] - angles[i - 1];
-                        if (gap > 0.01f && gap < min_gap) min_gap = gap;
-                    }
-                    float wrap = 360f - (angles[angles.Count - 1] - angles[0]);
-                    if (wrap > 0.01f && wrap < min_gap) min_gap = wrap;
-                    if (min_gap < 359f)
-                        required = MinArc / (min_gap * (float)(Math.PI / 180.0));
-                }
+                    if (i == center_index) continue;
 
-                float base_radius = ring == 1 ? FirstRing : previous + RingGap;
-                previous = Math.Max(base_radius, required);
-                radius[ring] = previous;
+                    float radius = (float)Math.Sqrt(x[i] * x[i] + y[i] * y[i]);
+                    if (radius < 1f) radius = 1f;
+                    float pull = RelaxSpring * (target[i] - radius);
+                    x[i] += pull * x[i] / radius;
+                    y[i] += pull * y[i] / radius;
+
+                    float drift = NormalizeRadians((float)Math.Atan2(y[i], x[i]) - seed[i]);
+                    float turn = -RelaxAnchor * drift;
+                    float px = x[i];
+                    x[i] -= turn * y[i];
+                    y[i] += turn * px;
+                }
+                Separate(x, y, half_width, half_height, center_index);
             }
-            return radius;
+
+            // 弹簧停在目标半径后可能仍有余留重叠（挤压的支互相顶住），
+            // 再跑一段纯分离，把最后那点压边推开。
+            for (int step = 0; step < RelaxPolish; step++)
+                Separate(x, y, half_width, half_height, center_index);
+
+            for (int i = 0; i < count; i++)
+            {
+                long id = ids[i];
+                _out.positions[id] = new ClanTreePoint(x[i], y[i]);
+                _out.depths[id] = _generations[id];
+                _out.rings[id] = _rings[id];
+            }
+        }
+
+        /// <summary>两遍 AABB 分离：只沿重叠更浅的那条轴推开，避免卡片无谓地横移。</summary>
+        private static void Separate(float[] pX, float[] pY, float[] pHalfWidth, float[] pHalfHeight,
+                                     int pFixed)
+        {
+            int count = pX.Length;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    for (int j = i + 1; j < count; j++)
+                    {
+                        float dx = pX[i] - pX[j];
+                        float dy = pY[i] - pY[j];
+                        float overlap_x = pHalfWidth[i] + pHalfWidth[j] + CardGap - Math.Abs(dx);
+                        if (overlap_x <= 0f) continue;
+                        float overlap_y = pHalfHeight[i] + pHalfHeight[j] + CardGap - Math.Abs(dy);
+                        if (overlap_y <= 0f) continue;
+
+                        bool along_x = overlap_x <= overlap_y;
+                        float sign_x = dx >= 0f ? 1f : -1f;
+                        float sign_y = dy >= 0f ? 1f : -1f;
+                        float push = (along_x ? overlap_x : overlap_y) + 0.5f;
+
+                        if (i == pFixed || j == pFixed)
+                        {
+                            float full = i == pFixed ? -push : push;
+                            if (along_x) pX[i == pFixed ? j : i] += full * sign_x;
+                            else pY[i == pFixed ? j : i] += full * sign_y;
+                            continue;
+                        }
+
+                        float half = push * 0.5f;
+                        if (along_x)
+                        {
+                            pX[i] += half * sign_x;
+                            pX[j] -= half * sign_x;
+                        }
+                        else
+                        {
+                            pY[i] += half * sign_y;
+                            pY[j] -= half * sign_y;
+                        }
+                    }
+                }
+            }
+        }
+
+        private static float NormalizeRadians(float pAngle)
+        {
+            const float two_pi = (float)(Math.PI * 2.0);
+            while (pAngle > (float)Math.PI) pAngle -= two_pi;
+            while (pAngle < -(float)Math.PI) pAngle += two_pi;
+            return pAngle;
         }
 
         private static float StableJitter(long pId)
@@ -463,8 +560,8 @@ internal sealed class ClanTreeRadialLayout
             }
         }
 
-        /// <summary>畸形数据里没被布局树覆盖到的节点：放最外圈兜底，保证不丢数据。</summary>
-        private void PlaceLeftovers(float[] pRadius)
+        /// <summary>畸形数据里没被布局树覆盖到的节点：登记到最外圈兜底，交给松弛摆位，保证不丢数据。</summary>
+        private void PlaceLeftovers()
         {
             List<long> leftovers = new List<long>();
             foreach (long id in _byId.Keys)
@@ -472,21 +569,21 @@ internal sealed class ClanTreeRadialLayout
             if (leftovers.Count == 0) return;
             leftovers.Sort();
 
-            int ring = _out.maxRing + 1;
-            _out.maxRing = ring;
-            float radius = pRadius.Length > 0 ? pRadius[pRadius.Length - 1] + RingGap : FirstRing;
+            int max_ring = 0;
+            foreach (int ring in _rings.Values) if (ring > max_ring) max_ring = ring;
+            int leftover_ring = max_ring + 1;
+
             for (int i = 0; i < leftovers.Count; i++)
             {
-                float angle = 360f * i / leftovers.Count - 90f;
-                double rad = angle * Math.PI / 180.0;
-                _out.positions[leftovers[i]] = new ClanTreePoint(
-                    (float)(radius * Math.Cos(rad)), (float)(radius * Math.Sin(rad)));
+                long id = leftovers[i];
                 int generation = 0;
                 long parent;
-                if (_adjacency.parentOf.TryGetValue(leftovers[i], out parent) && _generations.ContainsKey(parent))
+                if (_adjacency.parentOf.TryGetValue(id, out parent) && _generations.ContainsKey(parent))
                     generation = _generations[parent] + 1;
-                _out.depths[leftovers[i]] = generation;
-                _out.rings[leftovers[i]] = ring;
+                _placed.Add(id);
+                _rings[id] = leftover_ring;
+                _generations[id] = generation;
+                _angles[id] = Normalize(360f * i / leftovers.Count - 90f);
             }
         }
 

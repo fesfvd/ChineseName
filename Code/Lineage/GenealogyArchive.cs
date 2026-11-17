@@ -63,6 +63,20 @@ namespace Chinese_Name.lineage
             LineageLedger.Flush();
         }
 
+        /// <summary>
+        /// 请求落盘诊断快照（不立即写）。分宗/即位这类事件走这里，写盘留给帧边界（D183）。
+        /// </summary>
+        public static void RequestFlush()
+        {
+            LineageLedger.RequestChronicleFlush();
+        }
+
+        /// <summary>帧边界上的延迟落盘；没标脏或仍在节流窗口内时是空操作。</summary>
+        public static void FlushIfPending()
+        {
+            LineageLedger.FlushPending();
+        }
+
         public static void CaptureActor(Actor pActor)
         {
             LineageLedger.Touch(pActor);

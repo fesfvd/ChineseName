@@ -220,4 +220,52 @@ public static class LineageRules
     /// 补丁层不直接读本文件，一律经 PatriarchalSystem.MagistrateTakeover。
     /// </summary>
     public static readonly bool ENABLE_MAGISTRATE_TAKEOVER = true;
+
+    // ── 个人特质（分则 docs/PATRIARCHAL_TRAITS.md）────────────────
+    // 概率与数值全部在这里，Code/Traits/* 读取；Code/Patches 不许直接读（守门脚本会拦）。
+
+    /// <summary>
+    /// 天生禀性的遗传权重（原版 fertile 是 7、attractive 是 3）。
+    /// 取 12 略高于原版：家族底色看得见，但不至于把原版特质挤出抽签池
+    /// （BabyHelper.addTraitsFromParentToList 按 rate_birth + rate_inherit 加权）。
+    /// </summary>
+    public static readonly int TRAIT_INHERIT_RATE = 12;
+
+    /// <summary>
+    /// personality_* 键一档的量。原版这些键 normalize 到 0–1（BaseStatsLibrary），
+    /// 原版自身写 -0.5f 就是一档（ActorTraitLibrary 的沉猜类）。
+    /// </summary>
+    public static readonly float TRAIT_PERSONALITY_STEP = 0.5f;
+
+    // 出生掷骰（千分比）。按稀有度从高到低掷，先得者胜自然成立。
+    // 越强越稀：天日 40 点 < 天纵 28 点 < 龙凤 25 点 < 圣质 12 点。
+    public static readonly int TRAIT_CHANCE_SUN_FACE = 1;    // 天日之表（四维各 10）
+    public static readonly int TRAIT_CHANCE_PRODIGY = 3;     // 天纵之才（28 点）
+    public static readonly int TRAIT_CHANCE_SAINT = 8;       // 圣质（12 点）
+    public static readonly int TRAIT_CHANCE_PHOENIX = 4;     // 龙凤之姿（25 点）
+    public static readonly int TRAIT_CHANCE_FIERCE = 40;     // 刚戾
+    public static readonly int TRAIT_CHANCE_SUSPICIOUS = 40; // 沉猜
+
+    // 成年德行的抽签权重（进 pot_traits_growup，原版每年成年按此权重抽）。
+    public static readonly int TRAIT_RATE_FILIAL = 8;     // 孝悌
+    public static readonly int TRAIT_RATE_THRIFTY = 8;    // 勤俭
+    public static readonly int TRAIT_RATE_REBEL = 5;      // 悖逆
+    public static readonly int TRAIT_RATE_STRATEGIST = 2; // 雄才大略
+
+    // 瓜瓞绵绵（氏族特质，手动授予）。原版 fertile 是 birth_rate 4 + multiplier_offspring 0.8。
+    // 2026-11-15 实机对照（三族授此特质，人口不见涨）后改口径：birth_rate 只决定同一次分娩的
+    // 多胞胎数（BabyMaker.cs:136 只读母方），每对夫妇的子女总数被 offspring 硬上限卡住
+    // （Actor.hasReachedOffspringLimit ← getMaxOffspring ← stats["offspring"]，人类基准 5，
+    // 且按年龄比衰减），所以只乘倍率在长局里会被上限吃掉。
+    // 现在直接抬上限本体 5 → 10，再配同胞概率与婴儿成活。
+    public static readonly float TRAIT_FRUITFUL_BIRTH_RATE = 2f;
+    public static readonly float TRAIT_FRUITFUL_OFFSPRING_CAP = 5f;
+    public static readonly float TRAIT_FRUITFUL_HEALTH = 0.2f;
+
+    // 门第分档阈值（分则 T5，批 2 使用）。累计口径含现任。
+    public static readonly int PEDIGREE_LORDSHIPS_HUMBLE = 1;   // 微：累计太守 ≥1
+    public static readonly int PEDIGREE_LORDSHIPS_NOTED = 3;    // 望：累计太守 ≥3
+    public static readonly int PEDIGREE_REIGNS_NOTED = 1;       // 望：累计人王 ≥1
+    public static readonly int PEDIGREE_REIGNS_MINISTER = 2;    // 卿：累计人王 ≥2
+    public static readonly int PEDIGREE_REIGNS_ROYAL = 2;       // 天潢：现任皇家且累计人王 ≥2
 }

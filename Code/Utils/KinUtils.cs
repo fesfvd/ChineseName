@@ -108,14 +108,6 @@ internal static class KinUtils
     }
 
     /// <summary>
-    /// 是否母系文化。母系文化下宗法顺序整套镜像，子女也随母族。
-    /// </summary>
-    public static bool IsMatriarchy(Culture pCulture)
-    {
-        return pCulture != null && pCulture.hasTrait("matriarchy");
-    }
-
-    /// <summary>
     /// 指定族是不是这个王国的皇家氏族（只看本国，不全局扫描）。
     /// 用于「国王即位时同步宗子」这类必须限定本国的场合。
     /// </summary>

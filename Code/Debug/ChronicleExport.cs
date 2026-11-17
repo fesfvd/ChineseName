@@ -95,6 +95,18 @@ internal static class ChronicleExport
     /// </summary>
     internal static string BuildCountryHistory(long pKingdomId, bool pMarkdown, int pPolityIndex)
     {
+        int[] ignored;
+        return BuildCountryHistory(pKingdomId, pMarkdown, pPolityIndex, out ignored);
+    }
+
+    /// <summary>
+    /// 同上的导出全文，另给出每一行是纪事还是数据（0 = 纪事，2 = 任期数据，3 = 战事数据）。
+    /// 阅读窗按这份结构排版，不去数行首的全角空格——缩进只是给纯文本导出看的版式，不是数据通道。
+    /// </summary>
+    internal static string BuildCountryHistory(long pKingdomId, bool pMarkdown, int pPolityIndex,
+                                               out int[] pDetailByLine)
+    {
+        pDetailByLine = null;
         CountryHistoryReport report = CountryHistoryReport.Build(pKingdomId, Date.getCurrentYear(),
             pPolityIndex);
         if (!HasCountry(report)) return MissingCountryText(pKingdomId);
@@ -115,9 +127,11 @@ internal static class ChronicleExport
         AppendCountryPreamble(text, pMarkdown, report);
         AppendCountryNames(text, pMarkdown, report);
         AppendCountryDynasties(text, pMarkdown, report);
-        AppendCountryTimeline(text, pMarkdown, report);
+        List<KeyValuePair<int, int>> detailRows = new List<KeyValuePair<int, int>>();
+        AppendCountryTimeline(text, pMarkdown, report, detailRows);
         AppendCountryRelations(text, pMarkdown, report);
         AppendCountrySummary(text, pMarkdown, report);
+        pDetailByLine = DetailByLine(text.ToString(), detailRows);
         return text.ToString();
     }
 
@@ -345,7 +359,8 @@ internal static class ChronicleExport
     /// 卷首讲国祚、国号沿革讲改名、朝代讲朝次，这里只写逐年发生的事。
     /// </summary>
     private static void AppendCountryTimeline(StringBuilder pText, bool pMarkdown,
-                                               CountryHistoryReport pReport)
+                                               CountryHistoryReport pReport,
+                                               List<KeyValuePair<int, int>> pDetailRows)
     {
         List<ChronicleLine> lines = new List<ChronicleLine>();
         int order = 0;
@@ -360,8 +375,31 @@ internal static class ChronicleExport
 
         AppendHeading(pText, pMarkdown, 2, ChronicleSections.Timeline);
         for (int i = 0; i < lines.Count; i++)
-            AppendCountryLine(pText, lines[i].year, lines[i].text);
+            AppendCountryLine(pText, lines[i].year, lines[i].text, lines[i].detail, pDetailRows);
         pText.Append('\n');
+    }
+
+    /// <summary>当前已写正文的行数，也就是下一行的下标。</summary>
+    private static int LineIndex(StringBuilder pText)
+    {
+        int count = 0;
+        for (int i = 0; i < pText.Length; i++) if (pText[i] == '\n') count++;
+        return count;
+    }
+
+    /// <summary>行号 → 级别；行号按落笔前已写的换行数算，与最终 split 的下标一致。</summary>
+    private static int[] DetailByLine(string pText, List<KeyValuePair<int, int>> pRows)
+    {
+        int count = string.IsNullOrEmpty(pText) ? 0 : 1;
+        for (int i = 0; i < (pText == null ? 0 : pText.Length); i++) if (pText[i] == '\n') count++;
+        int[] result = new int[count];
+        if (pRows == null) return result;
+        for (int i = 0; i < pRows.Count; i++)
+        {
+            int line = pRows[i].Key;
+            if (line >= 0 && line < result.Length) result[line] = pRows[i].Value;
+        }
+        return result;
     }
 
     // 同一年的先后（CHRONICLE_STYLE 三）：先按「这事归哪一任」，再按「任内的阶段」。
@@ -391,7 +429,7 @@ internal static class ChronicleExport
             if (who.Length == 0) who = "王";
             string era = string.IsNullOrEmpty(record.era) ? string.Empty : "，改元" + record.era;
             AddCountryLine(pLines, record.year, i, RANK_ACCESSION, pOrder++,
-                who + AccessionPhrase(record) + era);
+                who + AccessionPhrase(record) + era, AccessionData(record), DETAIL_REIGN);
         }
     }
 
@@ -447,17 +485,21 @@ internal static class ChronicleExport
         int endReign = ReignIndexOfYear(pReport.reigns, end);
         if (dated && finished && end == start)
         {
-            AddCountryLine(pLines, start, startReign, RANK_WAR_START, pOrder++,
-                CountryWarStartText(pReport, pWar, attacker, true));
+            // 同年起讫合成一条叙事，数据行仍是两条：开战的双方国力在前提，结案的折损与得失在后。
+            AddCountryLine(pLines, start, startReign, RANK_WAR_START, pOrder,
+                CountryWarStartText(pReport, pWar, attacker, true), WarStartData(pWar, attacker), DETAIL_WAR);
+            AddDetailLine(pLines, start, startReign, RANK_WAR_START, pOrder, WarEndData(pWar, attacker),
+                DETAIL_WAR);
+            pOrder++;
             return;
         }
 
         if (dated)
             AddCountryLine(pLines, start, startReign, RANK_WAR_START, pOrder++,
-                CountryWarStartText(pReport, pWar, attacker, false));
+                CountryWarStartText(pReport, pWar, attacker, false), WarStartData(pWar, attacker), DETAIL_WAR);
         if (finished)
             AddCountryLine(pLines, end, endReign, RANK_WAR_END, pOrder++,
-                CountryWarEndText(pReport, pWar, attacker));
+                CountryWarEndText(pReport, pWar, attacker), WarEndData(pWar, attacker), DETAIL_WAR);
     }
 
     private static string CountryWarStartText(CountryHistoryReport pReport, WarRecord pWar,
@@ -552,19 +594,24 @@ internal static class ChronicleExport
             : participant.outcome == LineageLedger.WAR_WON ? (pAttacker ? "克之" : "却敌")
             : participant.outcome == LineageLedger.WAR_LOST ? "我师败绩"
             : participant.outcome == LineageLedger.WAR_PEACE ? "罢兵" : "胜负失载";
-        string outcome = result + "。";
-        if (participant != null && participant.deadOurs >= 0 && participant.deadTheirs >= 0)
-        {
-            if (participant.deadOurs > 0 || participant.deadTheirs > 0)
-                outcome += "我折 " + participant.deadOurs + "，彼折 " + participant.deadTheirs + "。";
-        }
-        else if (participant == null && (pWar.deadAttackers > 0 || pWar.deadDefenders > 0))
-        {
-            int ours = pAttacker ? pWar.deadAttackers : pWar.deadDefenders;
-            int theirs = pAttacker ? pWar.deadDefenders : pWar.deadAttackers;
-            outcome += "我折 " + ours + "，彼折 " + theirs + "。";
-        }
-        return outcome;
+        // 陷都在事句里点名（「我师败绩，都城营丘陷」），不带数字、不另起一条。
+        // 折损搬去数据行（宪法 10.8.17）：叙事句只讲胜负，数字另起一行。
+        // 一句里既说「克之」又报伤亡，读起来是战报，不是本纪。
+        return result + WarCapitalFallText(pWar, pAttacker) + "。";
+    }
+
+    /// <summary>
+    /// 本役陷都：我方失都写「都城X陷」，对方失都写「彼都城X陷」；两侧都失就都写出来。
+    /// 只写都名，不写陷落年份——句子本身在收场年下，年份由纪年行担着。
+    /// </summary>
+    private static string WarCapitalFallText(WarRecord pWar, bool pAttacker)
+    {
+        string ours = pAttacker ? pWar.attackerCapitalLost : pWar.defenderCapitalLost;
+        string theirs = pAttacker ? pWar.defenderCapitalLost : pWar.attackerCapitalLost;
+        string text = string.Empty;
+        if (!string.IsNullOrEmpty(ours)) text += "，都城" + ours.Trim() + "陷";
+        if (!string.IsNullOrEmpty(theirs)) text += "，彼都城" + theirs.Trim() + "陷";
+        return text;
     }
 
     /// <summary>国号值加「」隔断单字国号（「任」「齐」紧邻动词易误读）；失载不包引号。</summary>
@@ -644,7 +691,7 @@ internal static class ChronicleExport
                 int years = ChronicleText.ReignYears(record.year, endYear);
                 if (years > 0)
                     leave = leave.TrimEnd('。') + "，在位" + ChronicleEvents.CountText(years) + "年。";
-                AddCountryLine(pLines, endYear, i, RANK_ABDICATION, pOrder++, leave);
+                AddCountryLine(pLines, endYear, i, RANK_ABDICATION, pOrder++, leave, AbdicationData(record), DETAIL_REIGN);
             }
             if (record.deathYear > 0)
             {
@@ -658,7 +705,9 @@ internal static class ChronicleExport
                         death = death.TrimEnd('。') + "，在位"
                                 + ChronicleEvents.CountText(years) + "年。";
                 }
-                AddCountryLine(pLines, record.deathYear, i, RANK_DEATH, pOrder++, death);
+                // 崩就是这一任的交割；已去位者不重复写数据（一个任期只有一个末日快照）。
+                AddCountryLine(pLines, record.deathYear, i, RANK_DEATH, pOrder++, death,
+                    record.endKind == "Death" ? AbdicationData(record) : null, DETAIL_REIGN);
             }
         }
     }
@@ -675,6 +724,12 @@ internal static class ChronicleExport
         return ChronicleText.WorldTitle(pRecord.Regnal, country, pRecord.realm);
     }
 
+    /// <summary>任期数据行的级别：编年里的一条记事，紧跟它那句叙事。</summary>
+    private const int DETAIL_REIGN = 2;
+
+    /// <summary>战事数据行的级别：那条战事的注，同样紧跟它那句叙事。</summary>
+    private const int DETAIL_WAR = 3;
+
     /// <summary>
     /// 记一条纪年。pReignSeq 是这条事归在哪一任名下（pReport.reigns 的下标），
     /// 排序时先比年、再比任序、最后比相位，理由见上面那组 RANK 常量的注释。
@@ -682,12 +737,86 @@ internal static class ChronicleExport
     private static void AddCountryLine(List<ChronicleLine> pLines, int pYear, int pReignSeq, int pRank,
                                         int pOrder, string pText)
     {
+        AddCountryLine(pLines, pYear, pReignSeq, pRank, pOrder, pText, null, 0);
+    }
+
+    /// <summary>
+    /// 一条纪事，带它自己的数据行（可为空）。数据行与叙事行同年、同任、同相位、同写入序，
+    /// 只靠 detail 级别排在后面——所以「城由几座到几座」永远贴着它解释的那句话，不会漂到别的年份下。
+    /// </summary>
+    private static void AddCountryLine(List<ChronicleLine> pLines, int pYear, int pReignSeq, int pRank,
+                                        int pOrder, string pText, string pDetail, int pLevel)
+    {
         if (pYear <= 0 || string.IsNullOrEmpty(pText)) return;
         string body = pText.Trim();
         if (body.Length == 0) return;
         pLines.Add(new ChronicleLine { year = pYear, seq = pReignSeq, rank = pRank, order = pOrder, text = body });
+        AddDetailLine(pLines, pYear, pReignSeq, pRank, pOrder, pDetail, pLevel);
     }
 
+    /// <summary>只加一条数据行的场合（如同年起讫的第二行、结案的折损行），不改年、不占写入序。</summary>
+    private static void AddDetailLine(List<ChronicleLine> pLines, int pYear, int pReignSeq, int pRank,
+                                       int pOrder, string pDetail, int pLevel)
+    {
+        string detail = (pDetail ?? string.Empty).Trim();
+        if (pYear <= 0 || detail.Length == 0 || pLevel <= 0) return;
+        pLines.Add(new ChronicleLine
+        {
+            year = pYear, seq = pReignSeq, rank = pRank, order = pOrder, text = detail, detail = pLevel
+        });
+    }
+
+    /// <summary>即位年的国势：城、疆、民、兵、都。缺载项整项不写，五项全缺就整行不出。</summary>
+    private static string AccessionData(ReignRecord pRecord)
+    {
+        if (pRecord == null || !pRecord.statsKnown) return null;
+        return ReignStatsText.Snapshot(pRecord.reignCities, pRecord.reignLand, pRecord.reignPopulation,
+            pRecord.reignTroops, pRecord.reignCapital);
+    }
+
+    /// <summary>卸任年的国势：末值加对即位值的括号（+ 增 / − 减 / ±0）。</summary>
+    private static string AbdicationData(ReignRecord pRecord)
+    {
+        if (pRecord == null || !pRecord.statsKnown) return null;
+        return ReignStatsText.SnapshotDelta(pRecord.reignCities, pRecord.endCities,
+            pRecord.reignLand, pRecord.endLand,
+            pRecord.reignPopulation, pRecord.endPopulation,
+            pRecord.reignTroops, pRecord.endTroops,
+            string.IsNullOrEmpty(pRecord.endCapital) ? pRecord.reignCapital : pRecord.endCapital);
+    }
+
+    /// <summary>开战年的双方国力：我兵/城/疆；彼兵/城/疆。任一方读不出就整行不出。</summary>
+    private static string WarStartData(WarRecord pWar, bool pAttacker)
+    {
+        if (pWar == null) return null;
+        return ReignStatsText.WarStart(
+            pAttacker ? pWar.attackerStartTroops : pWar.defenderStartTroops,
+            pAttacker ? pWar.attackerStartCities : pWar.defenderStartCities,
+            pAttacker ? pWar.attackerStartLand : pWar.defenderStartLand,
+            pAttacker ? pWar.defenderStartTroops : pWar.attackerStartTroops,
+            pAttacker ? pWar.defenderStartCities : pWar.attackerStartCities,
+            pAttacker ? pWar.defenderStartLand : pWar.attackerStartLand);
+    }
+
+    /// <summary>
+    /// 结案年的折损与得失。我方的得 = 我方末值 − 初值，我方的失 = 敌方初值 − 末值；
+    /// 折损为 0 的项不写（零不是史料），全都无据时整行不出。
+    /// </summary>
+    private static string WarEndData(WarRecord pWar, bool pAttacker)
+    {
+        if (pWar == null) return null;
+        return ReignStatsText.WarEnd(
+            pAttacker ? pWar.deadAttackers : pWar.deadDefenders,
+            pAttacker ? pWar.deadDefenders : pWar.deadAttackers,
+            pAttacker ? pWar.attackerStartCities : pWar.defenderStartCities,
+            pAttacker ? pWar.attackerEndCities : pWar.defenderEndCities,
+            pAttacker ? pWar.attackerStartLand : pWar.defenderStartLand,
+            pAttacker ? pWar.attackerEndLand : pWar.defenderEndLand,
+            pAttacker ? pWar.defenderStartCities : pWar.attackerStartCities,
+            pAttacker ? pWar.defenderEndCities : pWar.attackerEndCities,
+            pAttacker ? pWar.defenderStartLand : pWar.attackerStartLand,
+            pAttacker ? pWar.defenderEndLand : pWar.attackerEndLand);
+    }
     /// <summary>某任在账本里的序号；找不到返回 -1。</summary>
     private static int ReignIndexOf(List<ReignRecord> pReigns, ReignRecord pRecord)
     {
@@ -900,14 +1029,16 @@ internal static class ChronicleExport
         ReignRecord last = LastReign(pReport);
         if (first != null && first.statsKnown && last != null && last.statsKnown)
         {
-            // 没变的量只报终值：「城由 0 至 0」等于没说（§四 E3，长句按项拆）。
-            string cities = first.reignCities == last.endCities
-                ? "城 " + last.endCities + " 座"
-                : "城由 " + first.reignCities + " 至 " + last.endCities;
-            string people = first.reignPopulation == last.endPopulation
-                ? "民 " + last.endPopulation + " 口"
-                : "民由 " + first.reignPopulation + " 至 " + last.endPopulation;
-            AppendProse(pText, cities + "，" + people + "。");
+            // 疆域一行、生民一行、都城一行：一项一逗号，靠行分组不靠列对齐（§8.2）。
+            // 没变的量只报终值：「城由 3 座至 3 座」等于没说（§四 E3）。
+            string realm = ReignStatsText.TrendPair("城", "座", first.reignCities, last.endCities,
+                "疆", "格", first.reignLand, last.endLand);
+            if (realm.Length > 0) AppendProse(pText, realm + "。");
+            string people = ReignStatsText.TrendPair("民", "口", first.reignPopulation, last.endPopulation,
+                "兵", "人", first.reignTroops, last.endTroops);
+            if (people.Length > 0) AppendProse(pText, people + "。");
+            string capital = string.IsNullOrEmpty(last.endCapital) ? first.reignCapital : last.endCapital;
+            if (!string.IsNullOrEmpty(capital)) AppendProse(pText, ReignStatsText.Capital(capital) + "。");
         }
         else
         {
@@ -939,8 +1070,28 @@ internal static class ChronicleExport
 
     private static void AppendCountryLine(StringBuilder pText, int pYear, string pBody)
     {
+        AppendCountryLine(pText, pYear, pBody, 0);
+    }
+
+    /// <summary>数据行的缩进固定四个全角空格：正文之下只深一层，任期与战事同级（CHRONICLE_STYLE §8.1）。</summary>
+    private const string DETAIL_INDENT = "　　　　";
+
+    /// <summary>
+    /// 数据行不重写年份与叙事：缩进深一级，只放数字。
+    /// 年份已经在上面那行说过，再说一遍会让读者以为这一年另起一事（CHRONICLE_STYLE §8.1）；
+    /// 任期与战事的数据行缩进相同——「同级」是版面规矩，二者的区别在 detail 级别与字号，不在缩进。
+    /// </summary>
+    private static void AppendCountryLine(StringBuilder pText, int pYear, string pBody, int pLevel,
+                                          List<KeyValuePair<int, int>> pDetailRows = null)
+    {
         string body = string.IsNullOrEmpty(pBody) ? "事失载。" : pBody.Trim();
         if (body.Length > 0 && body[body.Length - 1] != '。') body += "。";
+        if (pLevel > 0)
+        {
+            if (pDetailRows != null) pDetailRows.Add(new KeyValuePair<int, int>(LineIndex(pText), pLevel));
+            pText.Append(DETAIL_INDENT).Append(body).Append('\n');
+            return;
+        }
         AppendProse(pText, CountryYear(pYear) + "，" + body);
     }
 
@@ -1233,6 +1384,12 @@ internal static class ChronicleExport
         public int rank;
         public int order;
         public string text = string.Empty;
+        /// <summary>
+        /// 数据行标记（宪法 10.8.17）：0 = 纪事行，2 = 任期数据，3 = 战事数据。
+        /// 只用来认「这是数据行」并让它在同序里排到叙事行之后；缩进一律四个全角空格，
+        /// 由 AppendCountryLine 统一写，窗口不再按级别分样式。
+        /// </summary>
+        public int detail;
     }
 
     private static int CompareChronicle(ChronicleLine pLeft, ChronicleLine pRight)
@@ -1243,7 +1400,10 @@ internal static class ChronicleExport
         if (result != 0) return result;
         result = pLeft.rank.CompareTo(pRight.rank);
         if (result != 0) return result;
-        return pLeft.order.CompareTo(pRight.order);
+        result = pLeft.order.CompareTo(pRight.order);
+        if (result != 0) return result;
+        // 同一件事的数据行排在叙事行之后；两条数据行之间按写入序，不按字段重排。
+        return pLeft.detail.CompareTo(pRight.detail);
     }
 
     // ── 统计与文本 ────────────────────────────────────────────────
@@ -1404,7 +1564,9 @@ internal static class ChronicleExport
         {
             ReignRecord record = pRecords[i];
             if (record == null || !record.statsKnown) continue;
-            return "城 " + record.endCities + " 座，民 " + record.endPopulation + " 口";
+            string text = ReignStatsText.Snapshot(record.endCities, record.endLand,
+                record.endPopulation, record.endTroops, record.endCapital);
+            return text.Length > 0 ? text : "疆域失载";
         }
         return "疆域失载";
     }
@@ -1425,8 +1587,14 @@ internal static class ChronicleExport
     private static string TerritoryText(ReignRecord pRecord)
     {
         if (!pRecord.statsKnown) return "失载（旧档无载）";
-        return "城由 " + pRecord.reignCities + " 至 " + pRecord.endCities
-               + "，民由 " + pRecord.reignPopulation + " 至 " + pRecord.endPopulation;
+        // 本纪的「疆域」行是给一个人读的，用箭头读法：即位值 → 卸任值（增减）。
+        // 时间线里的数据行则只写实况、不带箭头，两处口径不同是因为读者不同（CHRONICLE_STYLE §8）。
+        return ReignStatsText.Cities(pRecord.reignCities, pRecord.endCities)
+               + " · " + ReignStatsText.Land(pRecord.reignLand, pRecord.endLand)
+               + " · " + ReignStatsText.Population(pRecord.reignPopulation, pRecord.endPopulation)
+               + " · " + ReignStatsText.Troops(pRecord.reignTroops, pRecord.endTroops)
+               + " · " + ReignStatsText.Capital(string.IsNullOrEmpty(pRecord.endCapital)
+                   ? pRecord.reignCapital : pRecord.endCapital);
     }
 
     private static string WarText(ReignRecord pRecord)

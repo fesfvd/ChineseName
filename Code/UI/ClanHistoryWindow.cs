@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using Chinese_Name.lineage;
 using Chinese_Name.ui.kit;
+using Chinese_Name.utils;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -132,7 +134,7 @@ namespace Chinese_Name.ui
                 UiPalette.ReaderMuted, null);
 
             writer.Footer(L("cn_clan_history_tree", "世系图"),
-                L("cn_clan_history_lineage_hint", "整屏画布 · 全族后代"),
+                LineageEntryHint(),
                 UiPalette.ReaderText, OpenLineage);
 
             writer.Footer(L("cn_clan_tree_tab", "大宗小宗"),
@@ -220,6 +222,20 @@ namespace Chinese_Name.ui
         {
             if (_window == null || _window.Content == null || _clan == null) return;
             ClanLineageWindow.Open(_clan, _window.Content, ClanHistoryTab.OpenActor, -1L);
+        }
+
+        /// <summary>
+        /// 入口副标题必须与图里的起手态一致：单系族开进去就是父系图，双系族（精灵等平权）
+        /// 开进去是全血缘图。两处都读 ClanChiefTable.TryResolveDescent 与 DefaultAgnaticView，
+        /// 不在这里另猜一套。
+        /// </summary>
+        private string LineageEntryHint()
+        {
+            DescentLaw law;
+            bool has_law = ClanChiefTable.TryResolveDescent(_clan, out law);
+            return LineageRuleCore.DefaultAgnaticView(has_law, law)
+                ? L("cn_clan_history_lineage_hint", "整屏画布 · 默认父系")
+                : L("cn_clan_history_lineage_hint_all", "整屏画布 · 双系全族");
         }
 
         private void OpenTree()

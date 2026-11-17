@@ -65,6 +65,7 @@ internal struct ReignMetrics
 internal sealed class ReignVerdict
 {
     public ReignMetrics metrics;
+    public TitlingAxes.Facts facts;   // 与 metrics 同源：庙号判据（祖以功、宗以德）直接读它
     public float merit;        // 功德分 0..100
     public int grade;          // 2 上谥 / 1 中谥 / 0 下谥
     public int family;         // 1 武功 / 2 文治 / 3 守成 / 4 失德
@@ -719,6 +720,7 @@ internal static class ReignScore
         verdict.merit = decision.merit;
         m.merit = decision.merit;
         verdict.metrics = m;
+        verdict.facts = facts;
         verdict.trait = Strongest(m);
         verdict.conduct = decision.vice;
         verdict.viceTier = decision.viceTier;
@@ -863,6 +865,18 @@ internal static class ReignScore
         facts.hotheaded = TraitMask.Has(traits, TraitMask.Hotheaded);
         facts.stupid = TraitMask.Has(traits, TraitMask.Stupid);
         facts.ambitious = TraitMask.Has(traits, TraitMask.Ambitious);
+
+        // 模组禀性与德行：只落事实，Merit/Vice 不看它们（分则 T7.3）。
+        facts.prodigy = TraitMask.Has(traits, TraitMask.Prodigy);
+        facts.saint = TraitMask.Has(traits, TraitMask.Saint);
+        facts.phoenix = TraitMask.Has(traits, TraitMask.Phoenix);
+        facts.sunFace = TraitMask.Has(traits, TraitMask.SunFace);
+        facts.fierce = TraitMask.Has(traits, TraitMask.Fierce);
+        facts.suspicious = TraitMask.Has(traits, TraitMask.Suspicious);
+        facts.filial = TraitMask.Has(traits, TraitMask.Filial);
+        facts.thrifty = TraitMask.Has(traits, TraitMask.Thrifty);
+        facts.rebel = TraitMask.Has(traits, TraitMask.Rebel);
+        facts.strategist = TraitMask.Has(traits, TraitMask.Strategist);
 
         // m.building / m.diplomacy 存的是密度不是次数；C 只问「有没有做过」，密度 >0 等价于至少一次。
         facts.buildCount = m.building > 0f ? 1 : 0;

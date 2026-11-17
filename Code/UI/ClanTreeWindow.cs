@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
+using Chinese_Name.diagnostics;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using UnityEngine;
@@ -271,6 +272,19 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     /// <summary>重新采集数据、生成布局与卡片。pResetZoom 为 true 时把镜头复位到「本宗居中」。</summary>
     private void Render(bool pResetZoom)
     {
+        long render_stamp = YearlyPerfDump.Stamp();
+        try
+        {
+            RenderCore(pResetZoom);
+        }
+        finally
+        {
+            YearlyPerfDump.NoteUiClanTree(render_stamp);
+        }
+    }
+
+    private void RenderCore(bool pResetZoom)
+    {
         if (_nodeHost == null || _viewport == null) return;
 
         ClanPanelUi.Clear(_nodeHost);
@@ -290,7 +304,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             _focusId = -1L;
         }
 
-        _layout = ClanTreeRadialLayout.Build(component, _focusId);
+        _layout = ClanTreeRadialLayout.Build(component, _focusId,
+            CardWidth, CardHeight, FocusCardWidth, FocusCardHeight);
         if (_layout.centerId >= 0L) _focusId = _layout.centerId;
 
         Dictionary<long, ClanTreeEntry> by_id = new Dictionary<long, ClanTreeEntry>();
@@ -487,7 +502,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         line_two.verticalOverflow = VerticalWrapMode.Truncate;
 
         // 已灭氏族没有原版氏族页可开，图钉不画，省一次注定落空的点击。
-        if (!pEntry.Ended) MakePin(go.transform, pFocus ? 24f : 20f, pEntry.Id);
+        // 已灭的族也要有去处：原版氏族页已经不在了，图钉落到「往昔氏族」的档案窗。
+        MakePin(go.transform, pFocus ? 24f : 20f, pEntry.Id, pEntry.Ended);
 
         ClanTreeCard card = new ClanTreeCard();
         card.Id = pEntry.Id;
@@ -545,7 +561,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         return text;
     }
 
-    private void MakePin(Transform pParent, float pSize, long pClanId)
+    private void MakePin(Transform pParent, float pSize, long pClanId, bool pEnded)
     {
         GameObject button_object = new GameObject("cn_clan_tree_pin",
             typeof(RectTransform), typeof(Image), typeof(Button));
@@ -584,7 +600,11 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         icon_rect.offsetMax = Vector2.zero;
 
         Image icon = icon_object.GetComponent<Image>();
-        icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconGPS");
+        // 已灭的族用「往昔之国」那颗图标：同一个「这族已经不在了」的语义，玩家在往昔目录里见过。
+        icon.sprite = pEnded
+            ? SpriteTextureLoader.getSprite("ui/Icons/iconDeadKingdom")
+            : SpriteTextureLoader.getSprite("ui/Icons/iconGPS");
+        if (icon.sprite == null) icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconGPS");
         if (icon.sprite == null) icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconCitySelect");
         if (icon.sprite == null) icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconArrowDestination");
         icon.raycastTarget = false;
@@ -759,16 +779,29 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         return pCenter + delta * Mathf.Min(tx, ty);
     }
 
-    /// <summary>图钉打开卡片所属氏族的原版氏族页，而不是宗子的人物页。</summary>
+    /// <summary>
+    /// 图钉打开卡片所属氏族的原版氏族页，而不是宗子的人物页。
+    ///
+    /// 已灭的族没有原版氏族页（World.clans 里已经没有它），旧版在这里直接 return，
+    /// 于是上宗/下宗一灭，那颗图钉就成了死键。现在改落「往昔氏族」的档案窗：
+    /// 账本里还有它的立族、终年、峰值与族际关系，档案窗的「返回」再进往昔目录。
+    /// </summary>
     private void OpenClanPage(long pClanId)
     {
         if (World.world == null || World.world.clans == null) return;
         Clan target = World.world.clans.get(pClanId);
-        if (target == null || target.data == null) return;
+        if (target != null && target.data != null)
+        {
+            Close();
+            SelectedMetas.selected_clan = target;
+            ScrollWindow.showWindow("clan");
+            return;
+        }
 
+        if (LineageLedger.FindClan(pClanId) == null) return;
+        // 先开后关：档案窗拿本窗的视口当锚点定尺寸，把它销毁之前必须先建出来。
+        ClanArchiveWindow.Open(pClanId, _viewport);
         Close();
-        SelectedMetas.selected_clan = target;
-        ScrollWindow.showWindow("clan");
     }
 
     private void Update()

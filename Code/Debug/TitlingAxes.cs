@@ -96,6 +96,19 @@ internal static class TitlingAxes
         public bool evil;
         public bool psychopath;
 
+        // 模组禀性与德行（分则 T3/T4，TraitMask bit16–25）。
+        // 本批只落事实：不参与 Merit/Vice 计分，评语与谥表另开文风批再消费。
+        public bool prodigy;
+        public bool saint;
+        public bool phoenix;
+        public bool sunFace;
+        public bool fierce;
+        public bool suspicious;
+        public bool filial;
+        public bool thrifty;
+        public bool rebel;
+        public bool strategist;
+
         // 旧恶字门（P2 收编）还在用的两项：性格 + 战败次数
         public bool hotheaded;
         public bool stupid;
@@ -126,29 +139,62 @@ internal static class TitlingAxes
         public int route;
     }
 
+    // ── 功德权重（唯一一处；MeritGong / MeritDe / Merit 三者都由它们算出）──────────
+    // 宪法 10.8.19 说「祖有功而宗有德」，于是同一个功德分要能按项拆成两份：
+    // 功 = 开疆、战功、战损比；德 = 养民、守成、法统、久任、建设、外交、文教、仁政，减去内乱与灾异。
+    // 拆法不是另造评分：两份相加再减去底分，逐值等于定谥用的 merit（plan §3.0 的恒等式）。
+    internal const float BaseMerit = 50f;
+    internal const float WRealm = 18f;      // 功：疆域（城数）
+    internal const float WWar = 14f;        // 功：战功
+    internal const float WCasualty = 5f;    // 功：战损比
+    internal const float WPeople = 16f;     // 德：养民
+    internal const float WPeace = 4f;       // 德：罢兵
+    internal const float WLegitimacy = 6f;  // 德：法统
+    internal const float WTenure = 4f;      // 德：久任
+    internal const float WBuilding = 3f;    // 德：建设
+    internal const float WDiplomacy = 3f;   // 德：外交
+    internal const float WLetters = 4f;     // 德：文教
+    internal const float WBenevolence = 3f; // 德：仁政
+    internal const float WUnrest = 14f;     // 失德后果：内乱
+    internal const float WCalamity = 10f;   // 失德后果：灾异
+
     /// <summary>
     /// 治绩 A：只有事功与治下后果，没有一项私德。
     /// 与旧 `ReignScore` 的 merit 相比，移出了 atrocity / excess / deceit / chaos 四项，
     /// personalKills 完全不计（亲征击杀是军事作为，不是暴行）。
+    /// 庙号「祖以功」读的就是 MeritGong，「宗以德」读的是 MeritDe。
     /// </summary>
     internal static float Merit(Facts pFacts)
     {
         if (!pFacts.known) return 0f;
-        float value = 50f
-            + 18f * pFacts.realm
-            + 16f * pFacts.people
-            + 14f * pFacts.war
-            + 5f * pFacts.casualty
-            + 4f * pFacts.peace
-            + 6f * pFacts.legitimacy
-            + 4f * pFacts.tenure
-            + 3f * pFacts.building
-            + 3f * pFacts.diplomacy
-            + 4f * pFacts.letters
-            + 3f * pFacts.benevolence
-            - 14f * pFacts.unrest
-            - 10f * pFacts.calamity;
-        return Clamp01To100(value);
+        return Clamp01To100(MeritGong(pFacts) + MeritDe(pFacts) - BaseMerit);
+    }
+
+    /// <summary>功分：开疆、战功、战损比三项。功是事件与结果，不看私德。</summary>
+    internal static float MeritGong(Facts pFacts)
+    {
+        if (!pFacts.known) return 0f;
+        return BaseMerit
+            + WRealm * pFacts.realm
+            + WWar * pFacts.war
+            + WCasualty * pFacts.casualty;
+    }
+
+    /// <summary>德分：养民守成诸项减去内乱灾异。德是治下后果与仁政，不掺开疆战功。</summary>
+    internal static float MeritDe(Facts pFacts)
+    {
+        if (!pFacts.known) return 0f;
+        return BaseMerit
+            + WPeople * pFacts.people
+            + WPeace * pFacts.peace
+            + WLegitimacy * pFacts.legitimacy
+            + WTenure * pFacts.tenure
+            + WBuilding * pFacts.building
+            + WDiplomacy * pFacts.diplomacy
+            + WLetters * pFacts.letters
+            + WBenevolence * pFacts.benevolence
+            - WUnrest * pFacts.unrest
+            - WCalamity * pFacts.calamity;
     }
 
     /// <summary>

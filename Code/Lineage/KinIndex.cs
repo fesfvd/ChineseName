@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Diagnostics;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.lineage
@@ -150,6 +151,26 @@ namespace Chinese_Name.lineage
 
         // ------------------------------------------------------------ 取用
 
+        /// <summary>诊断用：自上次 TakeRebuilds() 以来的索引重建次数（按图版本失效时重建）。</summary>
+        internal static int RebuildCount;
+
+        /// <summary>诊断用：自上次 TakeRebuildMillis() 以来的重建总耗时（毫秒）。</summary>
+        internal static double RebuildMs;
+
+        internal static int TakeRebuilds()
+        {
+            int count = RebuildCount;
+            RebuildCount = 0;
+            return count;
+        }
+
+        internal static double TakeRebuildMillis()
+        {
+            double ms = RebuildMs;
+            RebuildMs = 0.0;
+            return ms;
+        }
+
         /// <summary>按图版本取索引；同一版本返回同一实例。</summary>
         public static KinIndex For(KinGraph pGraph)
         {
@@ -159,7 +180,10 @@ namespace Chinese_Name.lineage
             int revision = graph.Revision;
             if (cache.Index != null && cache.Revision == revision) return cache.Index;
 
+            RebuildCount++;
+            long rebuild_stamp = Stopwatch.GetTimestamp();
             cache.Index = new KinIndex(graph, revision, cache.Index);
+            RebuildMs += (Stopwatch.GetTimestamp() - rebuild_stamp) * 1000.0 / Stopwatch.Frequency;
             cache.Revision = revision;
             return cache.Index;
         }

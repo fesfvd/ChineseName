@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.lineage;
 
 namespace Chinese_Name.utils;
 
@@ -64,6 +65,20 @@ public enum SuccessionKind
 /// </summary>
 public static class LineageRuleCore
 {
+    /// <summary>
+    /// 世系图起手用哪张图：父系族按父系轴，「只看父系」默认开；双系族（精灵等平权）
+    /// 与母系旧档按全血缘起手，默认关——否则图上的裁剪方向与同页世次列
+    /// （双系世次会把女儿的后代算进来）互相打架，现任宗子甚至可能不在默认图里。
+    ///
+    /// 无族法证据时沿用旧默认（父系）：视图总得给一张，而世次可以留空说「未记录」，
+    /// 两者对无证据的处理本来就不同。
+    /// </summary>
+    public static bool DefaultAgnaticView(bool pHasLaw, DescentLaw pDescent)
+    {
+        if (!pHasLaw) return true;
+        return pDescent == DescentLaw.Patrilineal;
+    }
+
     [System.Obsolete("宗法宪法（D26）已接管继承判定；此方法只为旧推演用例保留，生产路径禁止调用。")]
     public static long PickId(IReadOnlyList<HeirCandidate> pEligible,
                               IReadOnlyList<HeirCandidate> pClan,

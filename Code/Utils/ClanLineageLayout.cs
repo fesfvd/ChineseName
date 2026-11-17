@@ -18,17 +18,32 @@ public sealed class ClanLineageLayout
     public float width;
     public float height;
 
+    /// <summary>每条边界的横线计划（仅 pAdaptiveGaps 时产出）；画布按它落轨道，不自己再算一遍。</summary>
+    public ClanLineageTrackPlan tracks;
+
+    /// <summary>每层节点中心 y；层间距随该层轨道数变化，所以逐层记录。</summary>
+    public float[] layerY = new float[0];
+
+    /// <summary>每层到下一层的步长；最后一层为「本层高度」。</summary>
+    public float[] layerStep = new float[0];
+
     public static ClanLineageLayout Build(ClanLineageGraph pGraph, float pNodeWidth = 64f,
-                                          float pLayerGap = 86f, float pSiblingGap = 14f)
+                                          float pLayerGap = 86f, float pSiblingGap = 14f,
+                                          float pNodeHeight = 0f, bool pAdaptiveGaps = false)
     {
         if (pGraph == null) return new ClanLineageLayout();
-        return Build(pGraph.nodes.Keys, pGraph.edges, pNodeWidth, pLayerGap, pSiblingGap);
+        return Build(pGraph.nodes.Keys, pGraph.edges, pNodeWidth, pLayerGap, pSiblingGap,
+                     pNodeHeight, pAdaptiveGaps);
     }
 
-    /// <summary>只对给定的节点集合与边集合布局；焦点视野抽取子图后走这一入口。</summary>
+    /// <summary>
+    /// 只对给定的节点集合与边集合布局；焦点视野抽取子图后走这一入口。
+    /// pNodeHeight 默认跟随宽度（旧口径）；pAdaptiveGaps 打开后先量每层要几条轨道，再按轨道数撑开代沟。
+    /// </summary>
     public static ClanLineageLayout Build(ICollection<long> pNodes, IList<ClanLineageEdge> pEdges,
                                           float pNodeWidth = 64f, float pLayerGap = 86f,
-                                          float pSiblingGap = 14f)
+                                          float pSiblingGap = 14f, float pNodeHeight = 0f,
+                                          bool pAdaptiveGaps = false)
     {
         ClanLineageLayout result = new ClanLineageLayout();
         if (pNodes == null || pEdges == null || pNodes.Count == 0) return result;
@@ -74,8 +89,11 @@ public sealed class ClanLineageLayout
         }
 
         float pitch = pNodeWidth + pSiblingGap;
-        float layerStep = Math.Max(pNodeWidth, pLayerGap);
+        float nodeHeight = pNodeHeight > 0f ? pNodeHeight : pNodeWidth;
+        // 旧口径直接用「节点宽」当层高，代沟从 max(节点高, 层距) 里扣掉节点高度。
+        float gapBase = Math.Max(0f, Math.Max(nodeHeight, pLayerGap) - nodeHeight);
         float half = pNodeWidth * 0.5f;
+        float halfHeight = nodeHeight * 0.5f;
         float minX = float.MaxValue;
         float maxX = float.MinValue;
         Dictionary<long, double> centers = new Dictionary<long, double>();
@@ -103,9 +121,10 @@ public sealed class ClanLineageLayout
             foreach (long id in row)
             {
                 double x = Math.Max(centers[id], previousX + pitch);
+                // y 要等轨道计划出来才知道：先只定 x 与层。
                 result.positions.Add(id, new ClanLineagePosition
                 {
-                    id = id, x = (float)x, y = half + layer * layerStep, layer = layer
+                    id = id, x = (float)x, y = 0f, layer = layer
                 });
                 displacement += x - centers[id];
                 previousX = x;
@@ -134,7 +153,39 @@ public sealed class ClanLineageLayout
         }
 
         result.width = maxX - minX + pNodeWidth;
-        result.height = (layers.Count - 1) * layerStep + pNodeWidth;
+        result.layerY = new float[layers.Count];
+        result.layerStep = new float[layers.Count];
+        result.tracks = pAdaptiveGaps ? ClanLineageTracks.Plan(pEdges, result.positions) : null;
+
+        // 两段式的第二段：先按每层轨道数定层高，再把 y 逐层累下去。
+        float y = halfHeight;
+        for (int layer = 0; layer < layers.Count; layer++)
+        {
+            float gap = gapBase;
+            if (result.tracks != null)
+            {
+                int lanes = layer < result.tracks.laneCount.Length ? result.tracks.laneCount[layer] : 0;
+                float needed = ClanLineageTrackPlan.GapFor(lanes);
+                if (needed > gap) gap = needed;
+            }
+
+            result.layerY[layer] = y;
+            result.layerStep[layer] = nodeHeight + gap;
+            y += result.layerStep[layer];
+        }
+
+        for (int layer = 0; layer < layers.Count; layer++)
+        {
+            foreach (long id in layers[layer])
+            {
+                ClanLineagePosition position = result.positions[id];
+                position.y = result.layerY[layer];
+                result.positions[id] = position;
+            }
+        }
+
+        result.height = layers.Count == 0 ? 0f : result.layerY[layers.Count - 1] + halfHeight;
+        if (result.tracks != null) ClanLineageTracks.Assign(result.tracks, result.positions, nodeHeight);
         return result;
     }
 

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Chinese_Name.debug;
+using Chinese_Name.diagnostics;
 using Chinese_Name.ui.kit;
 using UnityEngine;
 using UnityEngine.UI;
@@ -129,6 +130,19 @@ namespace Chinese_Name.ui
         }
 
         private void Render()
+        {
+            long render_stamp = YearlyPerfDump.Stamp();
+            try
+            {
+                RenderCore();
+            }
+            finally
+            {
+                YearlyPerfDump.NoteUiClanIndex(render_stamp);
+            }
+        }
+
+        private void RenderCore()
         {
             if (_window == null || _column == null) return;
 
@@ -341,7 +355,7 @@ namespace Chinese_Name.ui
             long id = pRow.id;
             Color band = pEven ? UiPalette.TableRow : UiPalette.TableRowAlt;
             RectTransform row = NewRow(pWidth, RowHeight, band,
-                delegate { ClanArchiveWindow.Open(id, _window.Content); });
+                delegate { OpenEntry(id); });
 
             AddSurnamePlate(row, pRow.surname);
 
@@ -391,6 +405,34 @@ namespace Chinese_Name.ui
 
             UiKit.Hairline(row, 0f, RowHeight - 1f, Mathf.Max(8f, pWidth - RightPad),
                 UiPalette.RuleDim);
+        }
+
+        /// <summary>
+        /// 点目录条目：还在世界的氏族直接定位到原版氏族页，已亡的才开档案窗。
+        /// 判定与大宗小宗图钉（ClanTreeWindow.OpenClanPage）同源——以 World.clans 里有没有活对象为准，
+        /// 不拿账本的 ended 标记猜，避免刚灭/刚重建时两处结论打架。
+        /// </summary>
+        private void OpenEntry(long pClanId)
+        {
+            if (_window == null || _window.Content == null) return;
+            Clan target = null;
+            if (World.world != null && World.world.clans != null)
+            {
+                target = World.world.clans.get(pClanId);
+                if (target != null && target.data == null) target = null;
+            }
+            if (target != null)
+            {
+                Close();
+                SelectedMetas.selected_clan = target;
+                ScrollWindow.showWindow("clan");
+                return;
+            }
+
+            if (LineageLedger.FindClan(pClanId) == null) return;
+            // 先开后关：档案窗拿本窗内容当锚点定尺寸，销毁前必须先把它建出来。
+            ClanArchiveWindow.Open(pClanId, _window.Content);
+            Close();
         }
 
         /// <summary>

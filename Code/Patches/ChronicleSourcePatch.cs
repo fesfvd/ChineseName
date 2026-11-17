@@ -264,13 +264,17 @@ public class ChronicleSourcePatch : IPatch
     private struct CityTransferState
     {
         public Kingdom oldKingdom;
+        // 易主前是不是旧国都城：换主之后 kingdom.capital 已经指向别处，只能提前记。
+        public bool wasCapital;
     }
 
     private static void before_join_another_kingdom(City __instance, out CityTransferState __state)
     {
+        Kingdom old = __instance == null ? null : __instance.kingdom;
         __state = new CityTransferState
         {
-            oldKingdom = __instance == null ? null : __instance.kingdom
+            oldKingdom = old,
+            wasCapital = old != null && __instance != null && old.capital == __instance
         };
     }
 
@@ -294,6 +298,10 @@ public class ChronicleSourcePatch : IPatch
             LineageLedger.RecordCountryCityTransfer(__instance.getID(), city,
                 oldKingdom.getID(), oldKingdom.name, newKingdom.getID(), newKingdom.name,
                 year, pRebellion ? "叛乱易主" : "城陷易主");
+
+            // 陷都并入本役收场句（宪法 10.8.17）；叛乱不是外敌陷都，不挂。
+            if (__state.wasCapital && !pRebellion)
+                LineageLedger.NoteCapitalFall(oldKingdom.getID(), newKingdom.getID(), city);
 
             if (pRebellion)
             {

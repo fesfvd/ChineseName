@@ -72,6 +72,11 @@ internal sealed class ReignRecord
     // 即位时的国力快照，供日后定谥时算得失
     public int reignCities;
     public int reignPopulation;
+    // ── 五项国势（v17，宪法 10.8.18）：即位数与卸任数各自冻结。
+    // 旧档没有这三项，读入即 -1 / 空串，界面写「失载」；不得用 0 冒充事实。
+    public int reignLand = -1;                  // 疆域格数（辖区实地，不含水面）
+    public int reignTroops = -1;                // 在编兵力（actor.army != null 的单位数）
+    public string reignCapital = string.Empty;  // 即位时都城名
 
     // ── 死亡事实（v8）：在 Actor 销毁前冻结。只记「确有其据」的字段，
     // 缺失一律给哨兵（-1 / 空串），绝不用首都当死亡城、不用当年减即位年当享年。
@@ -89,6 +94,10 @@ internal sealed class ReignRecord
     public bool statsKnown;
     public int endCities;
     public int endPopulation;
+    // 卸任时的另三项（v17）；sentinel 同上，缺即失载
+    public int endLand = -1;
+    public int endTroops = -1;
+    public string endCapital = string.Empty;
     public int warWon;
     public int warLost;
     public int warPeace;
@@ -417,6 +426,10 @@ internal sealed class LordshipRecord
     public long actorId = -1L;
     public string actorName = string.Empty;
     public int year = -1;
+
+    /// <summary>就任时所在氏族；门第分档按氏族聚合用（分则 T5）。旧档缺此字段为 -1，
+    /// 聚合时回落到「此刻仍在册就查活人」的只读兜底，不回写档案。</summary>
+    public long clanId = -1L;
 }
 
 /// <summary>
@@ -431,6 +444,8 @@ internal sealed class ReignFact
     public long kingdomId = -1L;
     public long actorId = -1L;
     public int year = -1;
+    /// <summary>即位时所在氏族；门第分档按氏族聚合用（分则 T5）。旧档缺此字段为 -1。</summary>
+    public long clanId = -1L;
 }
 
 /// <summary>
@@ -563,6 +578,27 @@ internal sealed class WarRecord
     public List<long> attackerIds = new List<long>();
     public List<long> defenderIds = new List<long>();
     public List<WarParticipantRecord> participants = new List<WarParticipantRecord>();
+
+    // ── 两侧国势（v17，宪法 10.8.17）：开战与结案各采一次，按阵营合计。
+    // 兵力记人、城记座、疆记格；-1 = 失载（旧档、或该侧有国已亡读不到），绝不写 0 冒充。
+    // 结案只用来算增减（末值 − 初值），成文不重复实况值。
+    public int attackerStartCities = -1;
+    public int attackerStartLand = -1;
+    public int attackerStartTroops = -1;
+    public int defenderStartCities = -1;
+    public int defenderStartLand = -1;
+    public int defenderStartTroops = -1;
+    public int attackerEndCities = -1;
+    public int attackerEndLand = -1;
+    public int attackerEndTroops = -1;
+    public int defenderEndCities = -1;
+    public int defenderEndLand = -1;
+    public int defenderEndTroops = -1;
+
+    // ── 陷都（v17，宪法 10.8.17）：本役中该方都城被对方攻取，记都名。
+    // 事句里点名「都城X陷」，不带数字、不另起一条；空串 = 本役没有陷都。
+    public string attackerCapitalLost = string.Empty;
+    public string defenderCapitalLost = string.Empty;
 }
 
 internal sealed class WarParticipantRecord
@@ -631,6 +667,9 @@ internal sealed class LedgerFileDto
     // v8：ReignRecord 增加死亡事实与定谥冻结（deathActorId/deathYear/deathAge/deathCity/
     // deathCause/deathNarrative/posthumousFinalized）。v7 旧档缺这些字段时按字段初始化值读入，
     // 也就是「没有死亡记录、没冻结过谥号」，不会把旧档误判成「已定谥」。
+    // v17：ReignRecord 增国势五项（reignLand/reignTroops/reignCapital 与 end*），
+    //      WarRecord 增两侧国势（attackerStart*/defenderStart*/…End*）。
+    //      旧档缺这些字段时按字段初始化值读入（-1 / 空串 = 失载），不按 0 补。
     public int version = LineageLedger.FILE_VERSION;
     public long nextReignId = 1L;
     public Dictionary<long, KinNodeDto> nodes = new Dictionary<long, KinNodeDto>();
@@ -698,7 +737,7 @@ internal static class LineageLedger
     ///      KingdomLedger.nextSeq 让任次序号写入即定值、裁剪不重排。旧档按空表读入后补种一次，
     ///      更早已被裁掉的任期补不回来（下限口径，见宪法 11.35）。
     /// </summary>
-    public const int FILE_VERSION = 16;
+    public const int FILE_VERSION = 17;
 
     /// <summary>
     /// 每个王国最多保留多少条继位记录。2026-11-13 由 400 提到 800（D161）：玩家明确要求
@@ -822,6 +861,15 @@ internal static class LineageLedger
 
     /// <summary>心跳文件的最小间隔：拖动/加速时每帧都可能触发播报，没必要每次都写。</summary>
     private const int STATUS_HEARTBEAT_INTERVAL_MS = 500;
+
+    /// <summary>
+    /// 自动诊断快照总开关：**默认关**。整份快照（长局 6.5MB）序列化 + 写盘实测 150–550ms，
+    /// 是纯观测产物，也没有任何自动化消费方（反馈收集只收存档槽里的 cn_lineage_ledger.json），
+    /// 开着等于白付约 5% 的帧时间与每年数百 MB 的磁盘写入。排障要看活账本时把它置 true 再重启游戏；
+    /// 显式 Flush()（用例、手工导出）不受此开关影响。Reset 不复位：读档不该关掉排障开关。
+    /// 用字段而不是 const：const false 会让 FlushPending 的后半段被编译器判成 CS0162（不可达）。
+    /// </summary>
+    internal static bool AutoDiagnosticSnapshot;
 
     private static int _lastChronicleFlush;
     private static bool _chroniclePending;
@@ -1236,8 +1284,10 @@ internal static class LineageLedger
     }
 
     /// <summary>
-    /// 每次交接/编年窗口后立即落盘。**只写诊断快照**（persistentDataPath 下独立目录），
-    /// 不碰存档目录：存档槽里的 cn_lineage_ledger.json 只由存档动作写。被压住的编年也写进快照。
+    /// 落盘诊断快照。**只写诊断快照**（persistentDataPath 下独立目录），不碰存档目录：
+    /// 存档槽里的 cn_lineage_ledger.json 只由存档动作写。被压住的编年也写进快照。
+    /// 代价是整份 JSON 序列化 + 写盘（大档实测百毫秒级），所以**不在事件里直接调**：
+    /// 事件只调 RequestChronicleFlush 标脏，真正的写由帧边界上的 FlushPending 做（D183）。
     /// </summary>
     public static void Flush()
     {
@@ -1248,21 +1298,37 @@ internal static class LineageLedger
     }
 
     /// <summary>
-    /// 编年层挂上事件后请求立即写诊断快照。账本生命周期由本文件独占（守门脚本只放行本文件与
-    /// GenealogyArchive 调 Reset/Load/Save/Flush），所以外部一律走这个入口，不直接调 Flush。
+    /// 编年层挂上事件（分宗、即位、空悬、裂国）后请求落盘。这里**只标脏 + 写心跳**，
+    /// 不写整份快照：写盘要几百毫秒，叠在分宗/即位这种玩家看得见的时刻上就是一次顿挫。
+    /// 账本生命周期由本文件独占（守门脚本只放行本文件与 GenealogyArchive 调 Reset/Load/Save/Flush），
+    /// 所以外部一律走这个入口或其门面 GenealogyArchive.RequestFlush。
     /// </summary>
     internal static void FlushChronicle()
     {
-        int now = Environment.TickCount;
-        if (unchecked(now - _lastChronicleFlush) >= _diagnostic_interval_ms)
-        {
-            Flush();
-            return;
-        }
-        // 窗口内：只标脏。等到下一次 Flush（诊断快照）/ Save（正式档）或窗口过期后的下一条事件再写。
-        // 心跳照写：它只有几十字节，却是「主循环还在跑」的唯一低成本证据。
+        RequestChronicleFlush();
+    }
+
+    /// <summary>标脏：下一次帧边界或存档时写诊断快照。心跳照写（几十字节，主循环还活着的证据）。</summary>
+    internal static void RequestChronicleFlush()
+    {
         _chroniclePending = true;
         WriteStatus();
+    }
+
+    /// <summary>
+    /// 帧边界上的延迟落盘：只有开关打开、已标脏、世界就绪、且过了自适应节流窗口才真写整份快照。
+    /// 由 GenealogyArchive.FlushIfPending 从 MapBox.Update 前缀调用，没有该写的批时只做几次判断。
+    /// </summary>
+    internal static void FlushPending()
+    {
+        if (!_chroniclePending) return;
+        // 自动快照默认关（见 AutoDiagnosticSnapshot）：关着就没有「待写的一批」，清标志直接走人。
+        if (!AutoDiagnosticSnapshot) { _chroniclePending = false; return; }
+        if (!WorldReady) return;
+        int now = Environment.TickCount;
+        // 窗口内不写：节流口径与旧版一致，只是把「谁来触发」从事件换成帧边界。
+        if (unchecked(now - _lastChronicleFlush) < _diagnostic_interval_ms) return;
+        Flush();
     }
 
     /// <summary>是否还有被合并、尚未落盘的编年（测试与诊断用）。</summary>
@@ -1373,6 +1439,8 @@ internal static class LineageLedger
         long elapsed = Stopwatch.GetTimestamp() - pStartedTimestamp;
         _diagnostic_cost_ms = (int)(elapsed * 1000L / Stopwatch.Frequency);
         _diagnostic_interval_ms = NextDiagnosticInterval(_diagnostic_cost_ms);
+        _diagnostic_ms_accum += elapsed * 1000.0 / Stopwatch.Frequency;
+        _diagnostic_writes++;
     }
 
     /// <summary>
@@ -2060,10 +2128,10 @@ internal static class LineageLedger
                 record.posthumousReason = reason;
                 _titleUsage = null;
             }
-            // 死亡定谥后重算庙号：恶谥/殇伤/草头王/亡国会在这里被清空；
-            // 先把本任的暂定庙号移出 used 表，避免它挡住自己的正式位子。
-            record.temple = string.Empty;
-            record.temple = ReignTitling.Temple(ledger, record, ReignTitling.UsedTemples(ledger, record));
+            // 死亡定谥后定庙号：庙号一律身后定（祖以功、宗以德），恶谥/殇伤/草头王/亡国在这里被挡下。
+            // 旧档已落盘的非空庙号不改写，只补空号。
+            if (string.IsNullOrEmpty(record.temple))
+                record.temple = ReignTitling.Temple(ledger, record, ReignTitling.UsedTemples(ledger, record));
             record.posthumousFinalized = true;
         }
         CountryRecord country;
@@ -2090,12 +2158,15 @@ internal static class LineageLedger
         record.endSource = source;
         if (kingdom != null)
         {
-            bool citiesKnown, populationKnown;
-            int cities = SafeCityCount(kingdom, out citiesKnown);
-            int population = SafePopulation(kingdom, out populationKnown);
-            if (citiesKnown) record.endCities = cities;
-            if (populationKnown) record.endPopulation = population;
-            record.statsKnown &= citiesKnown && populationKnown;
+            int cities, land, population, troops;
+            string capital;
+            ReadRealmStats(kingdom, out cities, out land, out population, out troops, out capital);
+            if (cities >= 0) record.endCities = cities;
+            if (population >= 0) record.endPopulation = population;
+            if (land >= 0) record.endLand = land;
+            if (troops >= 0) record.endTroops = troops;
+            record.endCapital = capital ?? string.Empty;
+            record.statsKnown &= cities >= 0 && population >= 0;
         }
         else record.statsKnown = false;
         record.endSnapshotFinalized = true;
@@ -2836,6 +2907,80 @@ internal static class LineageLedger
         return _reignsByActor.TryGetValue(pActorId, out count) ? count : 0;
     }
 
+    /// <summary>
+    /// 门第分档的只读聚合（分则 T5.5）：把历代人王与太守按**就任时所在氏族**计数。
+    /// 只读、不落盘、不改任何档案——档位由调用方按计数现算，账本里不多存一份事实。
+    /// 旧档事实层缺 clanId（-1）时回落成「此刻仍在册就查活人」，查不到就跳过：
+    /// 宁可少算，也不按族名或今属反猜古属（与 D23 反猜同一条纪律）。
+    /// </summary>
+    /// <summary>性能采样用：事实层当前条数（只读，不参与任何规则判断）。</summary>
+    internal static int ReignFactCount => _reignFacts.Count;
+
+    /// <summary>性能采样用：太守任职记录当前条数（只读）。</summary>
+    internal static int LordshipFactCount => _lordships.Count;
+
+    /// <summary>性能采样用：族际关系当前条数（只读）。</summary>
+    internal static int ClanTieCount => _clanTies.Count;
+
+    /// <summary>
+    /// 性能采样用：把「诊断快照写盘」的累计耗时与次数取走并清零（只读采集，不参与任何规则）。
+    /// 放在这里而不是让账本直接调探针，是因为账本被 ledger-sim 直链，不能依赖 Unity 侧诊断类。
+    /// </summary>
+    internal static double TakeDiagnosticMillis(out int pWrites)
+    {
+        double total = _diagnostic_ms_accum;
+        pWrites = _diagnostic_writes;
+        _diagnostic_ms_accum = 0.0;
+        _diagnostic_writes = 0;
+        return total;
+    }
+
+    private static double _diagnostic_ms_accum;
+    private static int _diagnostic_writes;
+
+    internal static void CountClanFacts(Dictionary<long, int> pReigns, Dictionary<long, int> pLordships)
+    {
+        if (pReigns != null)
+        {
+            for (int i = 0; i < _reignFacts.Count; i++)
+            {
+                long clan_id = ResolveClanId(_reignFacts[i].clanId, _reignFacts[i].actorId);
+                if (clan_id < 0L) continue;
+                int count;
+                pReigns.TryGetValue(clan_id, out count);
+                pReigns[clan_id] = count + 1;
+            }
+        }
+
+        if (pLordships != null)
+        {
+            for (int i = 0; i < _lordships.Count; i++)
+            {
+                long clan_id = ResolveClanId(_lordships[i].clanId, _lordships[i].actorId);
+                if (clan_id < 0L) continue;
+                int count;
+                pLordships.TryGetValue(clan_id, out count);
+                pLordships[clan_id] = count + 1;
+            }
+        }
+    }
+
+    private static long ResolveClanId(long pRecorded, long pActorId)
+    {
+        if (pRecorded >= 0L) return pRecorded;
+        return ClanIdOf(pActorId);
+    }
+
+    /// <summary>活人此刻的氏族 id；人已不在册或本无族返回 -1。只读，不写任何状态。</summary>
+    private static long ClanIdOf(long pActorId)
+    {
+        if (pActorId < 0L) return -1L;
+        if (World.world == null || World.world.units == null) return -1L;
+        Actor actor = World.world.units.get(pActorId);
+        if (actor == null || actor.clan == null) return -1L;
+        return actor.clan.getID();
+    }
+
     /// <summary>某国全部任期记录（只读视图）。无档案返回空表。供往昔之国峰值聚合等只读查询。</summary>
     internal static IReadOnlyList<ReignRecord> ReignRecordsOf(long pKingdomId)
     {
@@ -3199,7 +3344,8 @@ internal static class LineageLedger
             reignId = pRecord.reignId,
             kingdomId = pKingdomId,
             actorId = pRecord.toId,
-            year = pRecord.year
+            year = pRecord.year,
+            clanId = ClanIdOf(pRecord.toId)
         });
     }
 
@@ -3277,7 +3423,8 @@ internal static class LineageLedger
             kingdomId = pKingdomId,
             actorId = pActorId,
             actorName = pActorName ?? string.Empty,
-            year = pYear
+            year = pYear,
+            clanId = ClanIdOf(pActorId)
         });
     }
 
@@ -3717,10 +3864,11 @@ internal static class LineageLedger
             : RealmName.Derive(pKingdom.name);
 
         // 即位时的国力快照：读不到就标失载，不把 0 当事实（界面写「无可考」）。
-        bool snapCitiesKnown;
-        bool snapPopulationKnown;
-        int snapCities = SafeCityCount(pKingdom, out snapCitiesKnown);
-        int snapPopulation = SafePopulation(pKingdom, out snapPopulationKnown);
+        int snapCities, snapLand, snapPopulation, snapTroops;
+        string snapCapital;
+        ReadRealmStats(pKingdom, out snapCities, out snapLand, out snapPopulation, out snapTroops, out snapCapital);
+        bool snapCitiesKnown = snapCities >= 0;
+        bool snapPopulationKnown = snapPopulation >= 0;
 
         // 任次是绝对序号（v16）：写入时定值，裁剪不重排（旧档 seq 归一在 MigrateReigns）。
         int next_seq = ledger.nextSeq > 0 ? ledger.nextSeq : ledger.records.Count + 1;
@@ -3751,12 +3899,18 @@ internal static class LineageLedger
             generationKnown = generation_known,
             realm = realm,
             restored = HasReigned(ledger, new_id),
-            reignCities = snapCities,
-            reignPopulation = snapPopulation,
+            reignCities = snapCities < 0 ? 0 : snapCities,
+            reignPopulation = snapPopulation < 0 ? 0 : snapPopulation,
+            reignLand = snapLand,
+            reignTroops = snapTroops,
+            reignCapital = snapCapital ?? string.Empty,
             // 终止快照先按即位值填：这一任还在位时，「城由 X 至 Y」不能把 Y 读成 int 默认 0，
             // 否则在位王会被写成丢了整个国家。交接与死亡时再覆盖成真正的末值。
-            endCities = snapCities,
-            endPopulation = snapPopulation,
+            endCities = snapCities < 0 ? 0 : snapCities,
+            endPopulation = snapPopulation < 0 ? 0 : snapPopulation,
+            endLand = snapLand,
+            endTroops = snapTroops,
+            endCapital = snapCapital ?? string.Empty,
             statsKnown = snapCitiesKnown && snapPopulationKnown
         };
 
@@ -3822,7 +3976,8 @@ internal static class LineageLedger
         }
 
         Trim(ledger);
-        Flush();
+        // D183：即位/改朝这一帧里不写整份快照（大档百毫秒级），只标脏，由帧边界写。
+        RequestChronicleFlush();
     }
 
     /// <summary>
@@ -3892,6 +4047,8 @@ internal static class LineageLedger
         MergeWarIdentity(record, pAttacker, pDefender, pWar);
         foreach (long participantId in record.attackerIds) CaptureWarParticipant(record, participantId, true, "WarStart");
         foreach (long participantId in record.defenderIds) CaptureWarParticipant(record, participantId, false, "WarStart");
+        CaptureWarSideStats(record, true, false);
+        CaptureWarSideStats(record, false, false);
         return record;
     }
 
@@ -3922,7 +4079,44 @@ internal static class LineageLedger
         WarFact("deadDefenders", () => { record.deadDefenders = pWar.getDeadDefenders(); });
         WarFact("allAttackers", () => { MergeWarIds(record.attackerIds, pWar.getAllAttackers()); });
         WarFact("allDefenders", () => { MergeWarIds(record.defenderIds, pWar.getAllDefenders()); });
+        CaptureWarSideStats(record, true, true);
+        CaptureWarSideStats(record, false, true);
         return record;
+    }
+
+    /// <summary>
+    /// 都城易主：把都名挂到当事双方正在进行的那场战事上（阵地易主后由城陷钩子调用）。
+    /// 找不到双方共在的未结战事就什么也不写——陷都不是独立事件，没战事就没有可挂的句子。
+    /// 同一役只记第一次陷都，之后夺回再陷不覆盖。
+    /// </summary>
+    public static void NoteCapitalFall(long pLoserId, long pWinnerId, string pCityName)
+    {
+        if (!_world_ready || pLoserId < 0L || pWinnerId < 0L) return;
+        string city = (pCityName ?? string.Empty).Trim();
+        if (city.Length == 0) return;
+
+        for (int i = _wars.Count - 1; i >= 0; i--)
+        {
+            WarRecord war = _wars[i];
+            if (war == null || war.ended) continue;
+            bool loserAttacker = ContainsId(war.attackerIds, pLoserId);
+            bool loserDefender = ContainsId(war.defenderIds, pLoserId);
+            if (!loserAttacker && !loserDefender) continue;
+            bool winnerOpposite = loserAttacker
+                ? ContainsId(war.defenderIds, pWinnerId)
+                : ContainsId(war.attackerIds, pWinnerId);
+            if (!winnerOpposite) continue;
+
+            if (loserAttacker)
+            {
+                if (war.attackerCapitalLost.Length == 0) war.attackerCapitalLost = city;
+            }
+            else if (war.defenderCapitalLost.Length == 0)
+            {
+                war.defenderCapitalLost = city;
+            }
+            return;
+        }
     }
 
     /// <summary>全部逐战事实（只读）。导出中心做战事表时用，不按国过滤。</summary>
@@ -4093,7 +4287,7 @@ internal static class LineageLedger
         if (participant == null)
             participant = CaptureWarParticipant(war, pKingdom.getID(), ContainsId(war.attackerIds, pKingdom.getID()), "LateUnknown");
         SettleParticipant(war, participant, pWar, pOutcome);
-        Flush();
+        RequestChronicleFlush();
         return war;
     }
 
@@ -4141,7 +4335,7 @@ internal static class LineageLedger
                 : war.winner == WAR_WINNER_MERGED || war.winner == WAR_WINNER_UNKNOWN ? -1 : WAR_PEACE;
             SettleParticipant(war, participant, pWar, outcome);
         }
-        Flush();
+        RequestChronicleFlush();
     }
 
     private static void SettleParticipant(WarRecord war, WarParticipantRecord participant, War raw, int outcome)
@@ -4289,6 +4483,139 @@ internal static class LineageLedger
         {
             pKnown = false;
             return 0;
+        }
+    }
+
+    /// <summary>疆域格数：辖区实地累加（按 zone 的 tiles_with_ground 计，水面不算）。
+    /// 读不到时 pKnown=false、返回 0；调用方必须把 0 当「不可考」，不得当事实。</summary>
+    private static int SafeLand(Kingdom pKingdom, out bool pKnown)
+    {
+        try
+        {
+            pKnown = true;
+            if (pKingdom == null || World.world == null || World.world.zone_calculator == null)
+            {
+                pKnown = false;
+                return 0;
+            }
+            List<TileZone> zones = World.world.zone_calculator.zones;
+            if (zones == null)
+            {
+                pKnown = false;
+                return 0;
+            }
+            int total = 0;
+            for (int i = 0; i < zones.Count; i++)
+            {
+                TileZone zone = zones[i];
+                if (zone == null || zone.city == null || zone.city.kingdom != pKingdom) continue;
+                total += zone.tiles_with_ground;
+            }
+            return total;
+        }
+        catch
+        {
+            pKnown = false;
+            return 0;
+        }
+    }
+
+    /// <summary>在编兵力：本国单位里已入编（actor.army != null）的人数，不折算成年男丁（宪法 10.8.18）。
+    /// 读不到时 pKnown=false、返回 0。</summary>
+    private static int SafeTroops(Kingdom pKingdom, out bool pKnown)
+    {
+        try
+        {
+            pKnown = true;
+            if (pKingdom == null) return 0;
+            int total = 0;
+            foreach (Actor actor in pKingdom.getUnits())
+            {
+                if (actor == null || actor.army == null) continue;
+                total++;
+            }
+            return total;
+        }
+        catch
+        {
+            pKnown = false;
+            return 0;
+        }
+    }
+
+    /// <summary>都城名。没有都城（或刚被攻破）时返回空串，不猜。</summary>
+    private static string SafeCapital(Kingdom pKingdom)
+    {
+        try
+        {
+            City capital = pKingdom == null ? null : pKingdom.capital;
+            if (capital == null) return string.Empty;
+            return capital.name ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>国势五项一次读齐（宪法 10.8.18：城、疆、民、兵、都）。读不到的项给 -1 / 空串。</summary>
+    private static void ReadRealmStats(Kingdom pKingdom, out int pCities, out int pLand,
+        out int pPopulation, out int pTroops, out string pCapital)
+    {
+        pCities = -1;
+        pLand = -1;
+        pPopulation = -1;
+        pTroops = -1;
+        pCapital = string.Empty;
+        if (pKingdom == null) return;
+
+        bool known;
+        int cities = SafeCityCount(pKingdom, out known);
+        if (known) pCities = cities;
+        int population = SafePopulation(pKingdom, out known);
+        if (known) pPopulation = population;
+        int land = SafeLand(pKingdom, out known);
+        if (known) pLand = land;
+        int troops = SafeTroops(pKingdom, out known);
+        if (known) pTroops = troops;
+        pCapital = SafeCapital(pKingdom);
+    }
+
+    /// <summary>一方合计（攻/守）：该阵营参与国的城、疆、兵相加。任一读不到就整项失载，
+    /// 不拿部分和当全数（宪法 10.8.17）。</summary>
+    private static void CaptureWarSideStats(WarRecord pWar, bool pAttacker, bool pAtEnd)
+    {
+        if (pWar == null) return;
+        List<long> ids = pAttacker ? pWar.attackerIds : pWar.defenderIds;
+        bool known = ids != null && ids.Count > 0;
+        int cities = 0, land = 0, troops = 0;
+        if (ids != null)
+        {
+            for (int i = 0; i < ids.Count; i++)
+            {
+                Kingdom kingdom = World.world == null || World.world.kingdoms == null
+                    ? null : World.world.kingdoms.get(ids[i]);
+                if (kingdom == null)
+                {
+                    known = false;
+                    continue;
+                }
+                bool itemKnown;
+                cities += SafeCityCount(kingdom, out itemKnown); known &= itemKnown;
+                land += SafeLand(kingdom, out itemKnown); known &= itemKnown;
+                troops += SafeTroops(kingdom, out itemKnown); known &= itemKnown;
+            }
+        }
+        if (!known) { cities = -1; land = -1; troops = -1; }
+        if (pAttacker)
+        {
+            if (pAtEnd) { pWar.attackerEndCities = cities; pWar.attackerEndLand = land; pWar.attackerEndTroops = troops; }
+            else { pWar.attackerStartCities = cities; pWar.attackerStartLand = land; pWar.attackerStartTroops = troops; }
+        }
+        else
+        {
+            if (pAtEnd) { pWar.defenderEndCities = cities; pWar.defenderEndLand = land; pWar.defenderEndTroops = troops; }
+            else { pWar.defenderStartCities = cities; pWar.defenderStartLand = land; pWar.defenderStartTroops = troops; }
         }
     }
 

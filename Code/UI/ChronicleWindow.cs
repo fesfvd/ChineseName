@@ -339,15 +339,10 @@ namespace Chinese_Name.ui
 
         private void Export()
         {
+            // 「导出本纪」导出的必须是本纪（ChronicleExport：卷首/庙号/编年），不是传承核查表。
+            // 活国也走账本同一份本纪，与世界历史「全部导出」里的本纪同源；账本无记录才失败。
             string path;
-            if (_history)
-            {
-                if (!ChronicleExport.TryWrite(_kingdomId, false, out path)) path = null;
-            }
-            else
-            {
-                path = LineageReport.Export(_kingdom, _scope);
-            }
+            if (!ChronicleExport.TryWrite(_kingdomId, false, out path)) path = null;
 
             if (string.IsNullOrEmpty(path))
             {

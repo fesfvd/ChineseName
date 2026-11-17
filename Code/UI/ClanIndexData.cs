@@ -58,6 +58,8 @@ namespace Chinese_Name.ui
             public bool marriage;
             public long peerId;
             public string peerName;
+            /// <summary>对族是否已亡。活氏族页里点得进对族，已亡只留记录（无原版氏族页可开）。</summary>
+            public bool peerEnded;
             public int year = -1;
             public string text;
         }
@@ -148,6 +150,8 @@ namespace Chinese_Name.ui
                 relation.marriage = tie.kind == ClanTieKind.Marriage;
                 relation.peerId = peer;
                 relation.peerName = PeerName(peer);
+                ClanRecord peerRecord = LineageLedger.FindClan(peer);
+                relation.peerEnded = peerRecord != null && peerRecord.ended;
                 relation.year = tie.year;
                 relation.text = (relation.marriage
                                     ? L("cn_clan_index_peer_marriage", "通婚")
@@ -255,8 +259,11 @@ namespace Chinese_Name.ui
         }
 
         /// <summary>
-        /// 起讫：立族年可考就写「350 年」/「350–420 年」；不可考只写「始见 350 年」，
-        /// 不把首见年冒充立族年。两者都没有才写「年份未载」。
+        /// 起讫：立族年可考就写「第 350 年起」（存续）/「350–420 年」（已亡）；
+        /// 不可考只写「始见 350 年」，不把首见年冒充立族年。两者都没有才写「年份未载」。
+        ///
+        /// 存续族不能只写一个裸年份：列头是「起讫」，一行「1 年」会被读成「只存续了一年」，
+        /// 实际含义是「立族于第 1 年、至今仍在」。与国家目录的「第 X 年起」保持同一口径。
         ///
         /// 年份哨兵是 -1（不可考），第 0 年是合法年份，所以判据一律 `>= 0`。
         /// 目录行与独立档案窗共用这一处（代码原则 2）。
@@ -281,7 +288,7 @@ namespace Chinese_Name.ui
             {
                 return closed
                     ? string.Format(L("cn_clan_index_span_range", "{0}–{1} 年"), pFoundedYear, pEndedYear)
-                    : string.Format(L("cn_clan_index_years", "{0} 年"), pFoundedYear);
+                    : string.Format(L("cn_clan_index_span_from", "第 {0} 年起"), pFoundedYear);
             }
 
             if (pFirstSeenYear >= 0)

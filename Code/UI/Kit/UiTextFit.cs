@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Text;
 
 namespace Chinese_Name.ui.kit
 {
@@ -85,6 +87,73 @@ namespace Chinese_Name.ui.kit
             // 截断保留的最小字数可能仍超出剩余宽度：宁可不显示姓名，也不越过列宽。
             if (Estimate(cut, pFontSize) > pWidth - body_width) return prefix;
             return body + cut;
+        }
+
+        /// <summary>
+        /// 多行折行：按估算宽度贪心断行，最多 pMaxLines 行；剩下的字把最后一行改成「留头 + 省略号」。
+        /// 两行都保证 ≤ pWidth，所以既不会横向溢出，也不会出现「第三行被 UGUI 竖排截断吃掉却不给省略号」。
+        /// 返回带 '\n' 的文本；整个放得下时原样返回（不带换行）。
+        /// </summary>
+        internal static string Wrap(string pText, float pWidth, float pFontSize, int pMaxLines)
+        {
+            if (string.IsNullOrEmpty(pText)) return string.Empty;
+            if (pWidth <= 0f || pFontSize <= 0f || pMaxLines <= 1)
+                return Truncate(pText, pWidth, pFontSize);
+            if (Estimate(pText, pFontSize) <= pWidth) return pText;
+
+            List<int> starts = new List<int>();
+            starts.Add(0);
+            float lineWidth = 0f;
+            for (int i = 0; i < pText.Length; i++)
+            {
+                int length = char.IsSurrogatePair(pText, i) ? 2 : 1;
+                float width = Estimate(pText.Substring(i, length), pFontSize);
+                if (lineWidth + width > pWidth && i > starts[starts.Count - 1])
+                {
+                    starts.Add(i);
+                    lineWidth = 0f;
+                    if (starts.Count > pMaxLines)
+                    {
+                        // 第 pMaxLines 行已经装不下后面：保住前面几行，最后一行按剩余整串截断。
+                        StringBuilder over = new StringBuilder(pText.Length + starts.Count);
+                        for (int k = 0; k < pMaxLines - 1; k++)
+                        {
+                            over.Append(pText, starts[k], starts[k + 1] - starts[k]);
+                            over.Append('\n');
+                        }
+
+                        over.Append(Truncate(pText.Substring(starts[pMaxLines - 1]), pWidth, pFontSize));
+                        return over.ToString();
+                    }
+                }
+
+                lineWidth += width;
+                i += length - 1;
+            }
+
+            // 末行只剩一个字时（「…莉亚」被拆成「…莉」+「亚」），从上一行借一个字过去，别让孤字成行。
+            if (starts.Count >= 2)
+            {
+                int last = starts.Count - 1;
+                int tailLength = pText.Length - starts[last];
+                int headLength = starts[last] - starts[last - 1];
+                if (tailLength == 1 && headLength >= 3)
+                {
+                    int move = char.IsLowSurrogate(pText[starts[last] - 1]) ? 2 : 1;
+                    if (headLength - move >= 2) starts[last] -= move;
+                }
+            }
+
+            StringBuilder builder = new StringBuilder(pText.Length + starts.Count);
+            for (int k = 0; k < starts.Count; k++)
+            {
+                if (k > 0) builder.Append('\n');
+                int from = starts[k];
+                int to = k + 1 < starts.Count ? starts[k + 1] : pText.Length;
+                builder.Append(pText, from, to - from);
+            }
+
+            return builder.ToString();
         }
 
         /// <summary>按估算宽度留头截断，末尾补省略号；至少保留一个字。</summary>

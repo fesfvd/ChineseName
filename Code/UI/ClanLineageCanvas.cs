@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using NeoModLoader.General.UI.Prefabs;
@@ -17,13 +18,29 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler, IPointerClickHandler
 {
     internal const float NodeWidth = 80f;
-    // 76 → 88：多挤出一行「生卒年」。卡片仿 FamilyTree 那种信息密度（姓名／生卒／身份），
-    // 但只加这一行——再加就变成小作文，一屏反而看不清谁是谁。
+    // 76 → 88 → 104：多挤出生卒年与身份两行。卡片仿 FamilyTree 那种信息密度
+    // （姓名／生卒／身份），但只加这两行——再加就变成小作文，一屏反而看不清谁是谁。
     internal const float NodeHeight = 104f;
-    // 层间距 = 相邻两代卡片中心的距离。88 高的卡片配 158 的步长，代与代之间留出 70 的空档，
-    // 才够画「父 → 横线 → 子」的三段肘线；早先 108 只剩 20，所有横线挤在同一条缝里。
+    // 最小代沟：相邻两代卡片中心的距离下限。104 高的卡片配 172 的步长，代与代之间留 68 空档。
+    // 这是下限不是定值——同代父组多到一条轨道排不下时，布局按轨道数把代沟撑开（见 ClanLineageTracks）。
     private const float LayerGap = 172f;
+    // 同代留白：18 太挤，「父 → 横线 → 子」的竖线几乎贴着邻家卡片；24 才让两组线各走各的。
+    private const float SiblingBase = 24f;
     private const float DetailZoom = 0.65f;
+    // 卡片文字两级：姓名 10、生卒与身份 8。姓名以前开 bestFit 缩到 5pt 硬塞长名（西名动辄十几个字母），
+    // 5pt 比 8pt 的生卒行还小，读者先看见生卒、后看见人。现在 10pt 折两行，两行仍放不下才截断补省略号。
+    internal const float NameSize = 10f;
+    internal const float StateSize = 8f;
+    // 姓名行距倍率。Unity 的动态字体按字体 hhea 量行高：思源宋体 1151/-286 = 1.437em，
+    // 即 10pt 一行 14.4、两行 28.7，而姓名框只有 26 高（37–63）。超出的那行会被 VerticalWrapMode.Truncate
+    // 整行吃掉、连省略号都没有——症状是长名只显示前七个字、后半截凭空消失（2026-11-16 实机截图）。
+    // 压到 0.86 后两行 24.7，落进 26；行距比 0.86 × 1.437 = 1.24，正是中文正文的常见行距，不是硬挤。
+    // 若换用行高更大的字体（游戏自带黑体 1.448em），两行 24.9，仍在框内。
+    internal const float NameLineSpacing = 0.86f;
+    // 焦点链的金线与普通血统线（1.2px）拉开：半宽 1.3 = 2.6px，压在 1.2px 的线上是「叠一层内芯」。
+    private const float TraceHalfWidth = 1.3f;
+    private static readonly Color TraceColor = new Color(1f, 0.88f, 0.55f, 0.95f);
+    internal static readonly Color SelectColor = new Color(0.98f, 0.97f, 0.93f, 0.95f);
 
     /// <summary>
     /// 视口左侧留给层栏标签的宽度（屏幕像素）。层标签画在整层卡片的外侧左缘之外（Q19/Q30），
@@ -72,9 +89,21 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private LineageIdentityIndex _identities;
     private KinGraph _archive;
     private ClanLineageGraph _graph;
+    // 未裁剪的完整后代闭包。开关只切换 _graph 指向这张图还是它的父系视图，不重建。
+    private ClanLineageGraph _fullGraph;
     private ClanLineageLayout _layout;
     private bool _missingFounder;
     private long _selected = -1L;
+    // 焦点链：选中（或悬停）那个人往上的祖先、往下的全部后代。链上的线另画一层加粗亮金。
+    // 链外不压暗——用户 2026-11-15 裁定：这张图本来就是看旁支之间什么关系的，压暗旁人就只剩一条线可读。
+    private HashSet<long> _chain = new HashSet<long>();
+    private readonly List<LineSegment> _trace = new List<LineSegment>();
+    private Dictionary<long, long> _parentOf = new Dictionary<long, long>();
+    private long _hoverId = -1L;
+    // 上一次建链用的锚点：选中换了人（或清空）时 Update 里补建一次，免得每个赋值点都记得调。
+    private long _traceAnchor = -1L;
+    private readonly List<int> _hoverHits = new List<int>();
+    private Rect _hoverRect = new Rect(0f, 0f, 2f, 2f);
     // 「只看此支」「兄弟姐妹」两个开关。前者把视野收到某人的后代加回始祖的那条路径，
     // 后者把同父或同母的同胞并进视野并描藕荷边；两个都在 scope 建好之后立刻裁剪，
     // 于是折叠仍然作用在「已经筛过的这一群人」上，而不是先折叠再筛。
@@ -92,10 +121,22 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     // 配偶开关：打开后把每个人的历任配偶作为卫星卡片挂在本人右侧。
     // 卡片不进入 scope/collapse（他们不是宗亲），只参与索引与绘制。
     private bool _spousesOn;
+    // 是否按父系裁剪视图。内部布尔语义不变：true=父系图、false=全血缘网。
+    // 女儿本人留着（她仍是某人的女儿），她与婿所生的后代整支不画——那支在宗法上算婿家的世次。
+    // 按钮对外叫「显示外系」，选中态取反（见 StyleToggles）：按钮亮 = 正在显示外系，
+    // 默认父系图时按钮灭，点一下才展开全血缘网。
+    // 与「只看此支」正交：那个按某个人的后代裁剪，这个按血脉方向裁剪，两者可叠加。
+    // 起手态按族法算：父系族 true，双系族（精灵等平权）false，见 ShowGraph 里的 DefaultAgnaticView。
+    private bool _agnaticOnly = true;
+    // 本族法度：只用于定起手视图与状态行口径，裁剪方向仍是「沿父边」（开关的字面义）。
+    private DescentLaw _clanLaw;
+    private bool _hasClanLaw;
     private Button _spouseButton;
+    private Button _agnaticButton;
     private string _branchText = string.Empty;
     private string _siblingText = string.Empty;
     private string _spouseText = string.Empty;
+    private string _agnaticText = string.Empty;
     // 主图节点的完整子女表（含折叠/视野外的后代）。称谓与排行必须按真实关系算，
     // 不能按当前可见的那一小块算，否则同一人在不同焦点下会一会儿「长子」一会儿「旁支」。
     private readonly Dictionary<long, List<long>> _allChildrenOf = new Dictionary<long, List<long>>();
@@ -162,7 +203,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     }
 
 
-    /// <summary>工具栏总高：搜索行 / 五个按钮 / 三个按钮 / 焦点行，四行各 20 + 4 间距。</summary>
+    /// <summary>工具栏总高：搜索行 / 五个按钮 / 代际行 / 五个开关，四行各 20 + 4 间距。</summary>
     // 四行工具栏：搜索 / 导航 / 代际 / 亲属与开关。原 92 是三行的高度。
     internal const float ChromeHeight = 116f;
 
@@ -238,8 +279,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             L("cn_lineage_legend_home", "本宗"), L("cn_lineage_legend_royal", "君统"),
             L("cn_lineage_legend_major", "大宗"), L("cn_lineage_legend_minor", "小宗"),
             L("cn_lineage_legend_fold", "折叠"),
-            L("cn_lineage_legend_king", "国王"), L("cn_lineage_legend_chief", "宗子"),
-            L("cn_lineage_legend_lord", "领主")
+            L("cn_lineage_legend_king", "国君"), L("cn_lineage_legend_chief", "宗子"),
+            L("cn_lineage_legend_lord", "太守")
         };
 
         float x = 6f;
@@ -322,22 +363,28 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         // 第四行：视图开关。父母跳转已去掉——世系图本来就把上下代排出来了，
         // 再放两个只服务当前选中者的按钮，等于把「图」又变回「一次看一个人」。
         // 配偶改为开关：打开后整张图里每个人的历任配偶都挂出来，而不是只查当前一人的现任。
-        int relation_columns = pWindowButton ? 5 : 4;
+        // 「只看父系」紧挨「只看此支」：两个都是按血脉裁剪，一个按人、一个按方向。
+        int relation_columns = pWindowButton ? 6 : 5;
         float r = (pWidth - 4f * (relation_columns - 1)) / relation_columns;
         _spouseText = L("cn_kin_spouse", "配偶");
         _spouseButton = ClanPanelUi.Plate(pHost, "cn_lineage_spouses", _spouseText,
             0f, 72f, r, 20f, ToggleSpouses, ClanPanelUi.TextColor);
         MakeButton(pHost, L("cn_lineage_locate_selected", "定位所选"), r + 4f, 72f, r,
             LocateSelected);
-        // 三个开关都要能改配色与标记（开着实心点、关着空心点），所以走 ClanPanelUi.Plate 拿回 Button。
+        // 四个开关都要能改配色与标记（开着实心点、关着空心点），所以走 ClanPanelUi.Plate 拿回 Button。
         _branchText = L("cn_lineage_branch", "只看此支");
         _branchButton = ClanPanelUi.Plate(pHost, "cn_lineage_branch", _branchText,
             (r + 4f) * 2f, 72f, r, 20f, ToggleBranch, ClanPanelUi.TextColor);
+        // 按钮说「显示外系」：亮=正在显示外系（全血缘网），灭=只看父系。
+        // key 沿用 cn_lineage_agnatic，改值不改键，省得动两套 Locales 的键名。
+        _agnaticText = L("cn_lineage_agnatic", "显示外系");
+        _agnaticButton = ClanPanelUi.Plate(pHost, "cn_lineage_agnatic", _agnaticText,
+            (r + 4f) * 3f, 72f, r, 20f, ToggleAgnatic, ClanPanelUi.TextColor);
         _siblingText = L("cn_lineage_siblings", "兄弟姐妹");
         _siblingButton = ClanPanelUi.Plate(pHost, "cn_lineage_siblings", _siblingText,
-            (r + 4f) * 3f, 72f, r, 20f, ToggleSiblings, ClanPanelUi.TextColor);
+            (r + 4f) * 4f, 72f, r, 20f, ToggleSiblings, ClanPanelUi.TextColor);
         if (pWindowButton)
-            MakeButton(pHost, L("cn_lineage_large", "放大"), (r + 4f) * 4f, 72f, r,
+            MakeButton(pHost, L("cn_lineage_large", "放大"), (r + 4f) * 5f, 72f, r,
                 delegate { if (_openWindow != null) _openWindow(); });
 
         // 焦点说明只留一行，长的部分截断；它本来就只是「我现在看的是谁」的提示。
@@ -414,9 +461,11 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             pair.Value.SetIdentity(_identities.Resolve(pair.Key, Live(pair.Key)));
         _archive = pArchive ?? LineageLedger.Graph;
         _missingFounder = pMissingFounder;
-        _graph = pFounderOverride.HasValue
+        // 完整闭包只建一次，父系视图从它派生；换族后 _graph 的指向在下面开关归位之后重算。
+        _fullGraph = pFounderOverride.HasValue
             ? ClanLineageGraph.Build(_archive, pFounder, pFounderOverride.Value)
             : ClanLineageGraph.Build(_archive, pFounder);
+        _graph = _fullGraph;
 
         // 焦点：同一氏族重开保留当前焦点；换族/换入口时用指定焦点，没有就用始祖。
         bool focusValid = _focusId >= 0L && _graph.nodes.ContainsKey(_focusId);
@@ -434,12 +483,24 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         _scope = null;
         if (!pSame)
         {
-            // 换族时两个开关都归位：上一族的「单支」根在新族里根本不存在。
+            // 换族时开关都归位：上一族的「单支」根在新族里根本不存在。
             _branchOnly = false;
             _branchRoot = -1L;
             _siblingsOn = false;
             _spousesOn = false;
+            // 父系开关归位到本族法度的起手态：单系族开、双系族关，不继承上一族的临时态。
+            _hasClanLaw = ClanChiefTable.TryResolveDescent(pClan, out _clanLaw);
+            _agnaticOnly = LineageRuleCore.DefaultAgnaticView(_hasClanLaw, _clanLaw);
             _siblingIds.Clear();
+        }
+        // 开关归位之后再定视图；同一氏族重开时父系开关照旧生效。
+        _graph = ViewOf(_fullGraph);
+        // 父系视图里没有焦点这个人（他在女儿那一支上）：退回始祖，否则图会退成全图、焦点却还挂在看不见的人身上。
+        if (_focusId >= 0L && !_graph.nodes.ContainsKey(_focusId)) _focusId = pFounder;
+        if (_branchOnly && (_branchRoot < 0L || !_graph.nodes.ContainsKey(_branchRoot)))
+        {
+            _branchOnly = false;
+            _branchRoot = -1L;
         }
         _searchIds.Clear();
         _names.Clear();
@@ -465,11 +526,43 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             _matches.Clear();
             _matchIndex = -1;
             _resultLabel.text = string.Empty;
-            _details.text = L("cn_lineage_gestures", "拖动画布平移 · 滚轮/双指缩放 · 单击换焦点 · 双击查看");
+            // 初始态文案跟默认开关一致：父系开着就说明裁掉了谁，别让玩家以为谱面丢了人。
+            _details.text = _agnaticOnly
+                ? L("cn_lineage_agnatic_hint", "父系视图：女儿的后代不画，点「显示外系」展开")
+                : L("cn_lineage_gestures", "拖动画布平移 · 滚轮/双指缩放 · 单击换焦点 · 双击查看");
             _fitPending = true;
         }
         else if (!string.IsNullOrWhiteSpace(_search.text)) Search(false);
         _dirty = true;
+    }
+
+    /// <summary>
+    /// 当前视图：开关关着就是原图；开着只留从始祖沿父边可达的人与两端都在的人之间边。
+    ///
+    /// 为什么是「父边可达」而不是「族内有父亲的人」：父边可达是一个连通闭包，能保证留下来的图
+    /// 仍然从始祖连下来、不会出现浮空的孤点。女儿本身经父边可达，所以留；她与婿所生的子女
+    /// 只经母边可达，所以整支不画——正是「不看始祖女儿们的后代」。
+    ///
+    /// 节点对象不复制，只筛 id：KinNode 仍指向账本里的同一份，改了不会有两份状态。
+    /// </summary>
+    private ClanLineageGraph ViewOf(ClanLineageGraph pGraph)
+    {
+        if (!_agnaticOnly || pGraph == null) return pGraph;
+
+        Dictionary<long, int> ranks = pGraph.BuildGenerationRanks(DescentLaw.Patrilineal);
+        ClanLineageGraph view = new ClanLineageGraph
+        {
+            founderId = pGraph.founderId,
+            rejectedEdgeCount = pGraph.rejectedEdgeCount
+        };
+        foreach (KeyValuePair<long, KinNode> pair in pGraph.nodes)
+            if (ranks.ContainsKey(pair.Key)) view.nodes.Add(pair.Key, pair.Value);
+        for (int i = 0; i < pGraph.edges.Count; i++)
+        {
+            ClanLineageEdge edge = pGraph.edges[i];
+            if (ranks.ContainsKey(edge.parentId) && ranks.ContainsKey(edge.childId)) view.edges.Add(edge);
+        }
+        return view;
     }
 
     /// <summary>图里有没有确定的始祖；本纪与家谱的快照入口据此提示「始祖身份缺失」。</summary>
@@ -587,6 +680,9 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     /// </summary>
     private string LocateMissText(long pId)
     {
+        // 谱里有这个人，只是被「只看父系」裁掉了：不说清楚会被当成史料缺失。
+        if (_agnaticOnly && _fullGraph != null && _fullGraph.nodes.ContainsKey(pId))
+            return L("cn_lineage_agnatic_hidden", "谱中有他 · 父系视图不画");
         Actor live = Live(pId);
         if (live != null && live.clan != null && _clan != null && live.clan != _clan)
             return string.Format(L("cn_lineage_other_clan", "属「{0}」· 不在本谱"), live.clan.name);
@@ -835,11 +931,11 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             _scope = null;
             _collapse = null;
             _edges = _graph.edges;
-            _layout = ClanLineageLayout.Build(_graph, NodeWidth, LayerGap, 18f);
+            _layout = BuildLayout(_graph.nodes.Keys, _graph.edges, SiblingBase);
             PrepareSpouses();
             // 配偶占的是兄弟之间的横向槽位：先按普通间距排出可见集合，再按最大配偶数加宽重排。
             if (_spousesOn && _spouseSlotCount > 0)
-                _layout = ClanLineageLayout.Build(_graph, NodeWidth, LayerGap, SiblingGap());
+                _layout = BuildLayout(_graph.nodes.Keys, _graph.edges, SiblingGap());
         }
         else
         {
@@ -851,24 +947,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                 _scope = BranchFilter.Filter(_scope, BranchFilter.Branch(_graph, _branchRoot, _graph.founderId));
             // 先排一次拿到「谁在第几层、x 在哪」，再按层裁掉距离焦点最远的人，
             // 最后用裁剪后的集合重排——「…」标记因此落在被折叠那群人的位置上。
-            _layout = ClanLineageLayout.Build(_scope.nodes, _scope.edges, NodeWidth, LayerGap, 18f);
+            _layout = BuildLayout(_scope.nodes, _scope.edges, SiblingBase);
             _collapse = ClanLineageCollapse.Apply(_graph, _scope, _layout,
                 ClanLineageCollapse.DefaultCap, _layerExtra);
             _edges = _collapse.edges;
-            _layout = ClanLineageLayout.Build(_collapse.nodes, _edges, NodeWidth, LayerGap, 18f);
+            _layout = BuildLayout(_collapse.nodes, _edges, SiblingBase);
             PrepareSpouses();
             if (_spousesOn && _spouseSlotCount > 0)
-                _layout = ClanLineageLayout.Build(_collapse.nodes, _edges, NodeWidth, LayerGap, SiblingGap());
+                _layout = BuildLayout(_collapse.nodes, _edges, SiblingGap());
         }
-        // 布局用节点宽度计算包围盒；头像卡片更高，补足上下边距以免焦点与末代被遮罩裁掉。
-        float extraHeight = NodeHeight - NodeWidth;
-        foreach (long id in new List<long>(_layout.positions.Keys))
-        {
-            ClanLineagePosition position = _layout.positions[id];
-            position.y += extraHeight * 0.5f;
-            _layout.positions[id] = position;
-        }
-        if (_layout.positions.Count > 0) _layout.height += extraHeight;
         BuildSpousePositions();
         RebuildSiblingIds();
         BuildIndexes();
@@ -882,10 +969,17 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         else _fitPending = true;
     }
 
+    /// <summary>布局统一入口：按真实卡片高度排、按轨道数自适应代沟，画布不再事后补差。</summary>
+    private static ClanLineageLayout BuildLayout(ICollection<long> pNodes, IList<ClanLineageEdge> pEdges,
+                                                 float pSiblingGap)
+    {
+        return ClanLineageLayout.Build(pNodes, pEdges, NodeWidth, LayerGap, pSiblingGap, NodeHeight, true);
+    }
+
     private float SiblingGap()
     {
-        // 每多一位配偶就多占一个「卡片宽 + 8」的横槽，再留原来的 18 间隔。
-        return 18f + _spouseSlotCount * (NodeWidth + 8f);
+        // 每多一位配偶就多占一个「卡片宽 + 8」的横槽，再留基础同代留白。
+        return SiblingBase + _spouseSlotCount * (NodeWidth + 8f);
     }
 
     /// <summary>状态行右端：焦点所在世代 + 本视野总人数。</summary>
@@ -1183,6 +1277,39 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         else ApplyFocus(true);
     }
 
+    /// <summary>
+    /// 显示外系开关：关着是父系图（只留从始祖沿父边下来的人，女儿本人的卡片还在，她那一支的后代不画）；
+    /// 点开恢复完整血缘闭包，外嫁女的夫家各支都进来。与「只看此支」不同，它不依赖焦点，是图级裁剪。
+    /// 按钮文字与选中态都在说自己「显示外系」，内部仍用 _agnaticOnly 记裁剪方向，取反即可。
+    /// </summary>
+    private void ToggleAgnatic()
+    {
+        if (_fullGraph == null) return;
+        _agnaticOnly = !_agnaticOnly;
+        _graph = ViewOf(_fullGraph);
+        _scope = null;
+        _collapse = null;
+        // 焦点落在被裁掉的那一支上时，这张图里已经没有他：退回始祖，并清掉按旧视野记的历史。
+        if (_focusId >= 0L && !_graph.nodes.ContainsKey(_focusId))
+        {
+            _focusId = _graph.founderId;
+            // 选中跟着焦点走，否则详情写着「谱中有他」，画面上却既无选中环也无选中人。
+            _selected = _focusId;
+            _history.Clear();
+            _layerExtra.Clear();
+        }
+        if (_branchOnly && (_branchRoot < 0L || !_graph.nodes.ContainsKey(_branchRoot)))
+        {
+            _branchOnly = false;
+            _branchRoot = -1L;
+        }
+        // 状态行写清楚「少了谁」，免得玩家以为谱面丢了人。
+        _details.text = _agnaticOnly
+            ? L("cn_lineage_agnatic_hint", "父系视图：女儿的后代不画，点「显示外系」展开")
+            : L("cn_lineage_gestures", "拖动画布平移 · 滚轮/双指缩放 · 单击换焦点 · 双击查看");
+        ApplyFocus(true);
+    }
+
     /// <summary>兄弟姐妹开关。关掉就回原视野，窗口不重建。</summary>
     private void ToggleSiblings()
     {
@@ -1211,6 +1338,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     {
         StyleToggle(_overviewButton, _overview, _overviewText);
         StyleToggle(_branchButton, _branchOnly, _branchText);
+        // 按钮叫「显示外系」：_agnaticOnly=true（父系图）时按钮灭，false（全血缘网）时亮。
+        StyleToggle(_agnaticButton, !_agnaticOnly, _agnaticText);
         StyleToggle(_siblingButton, _siblingsOn, _siblingText);
         StyleToggle(_spouseButton, _spousesOn, _spouseText);
     }
@@ -1271,18 +1400,34 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         _dirty = true;
     }
 
+    /// <summary>
+    /// 状态行的总人数。裁过的图必须同时写「父系几人 / 全族几人」：
+    /// 只给一个数，117 会被读成「这族只剩 117 人」；这也正是父系开关默认打开后
+    /// 最容易误读的一处。
+    /// </summary>
+    private string ViewCountText()
+    {
+        if (!_agnaticOnly || _fullGraph == null)
+            return string.Format(L("cn_lineage_count_all", "全族 {0} 人"), _graph.nodes.Count);
+        return string.Format(L("cn_lineage_count_agnatic", "父系 {0} / 全族 {1} 人"),
+            _graph.nodes.Count, _fullGraph.nodes.Count);
+    }
+
     private void UpdateFocusLabel()
     {
         if (_rootLabel == null || _graph == null) return;
         if (_overview || _scope == null)
         {
-            _rootLabel.text = L("cn_lineage_overview", "全图") + " · " + _graph.nodes.Count +
-                L("cn_lineage_people", " 人") + " · " + L("cn_lineage_overview_hint", "单击节点以该人为中心");
+            _rootLabel.text = L("cn_lineage_overview", "全图") + " · " + ViewCountText() +
+                " · " + L("cn_lineage_overview_hint", "单击节点以该人为中心");
             return;
         }
         string text = string.Format(
             L("cn_lineage_focus_line", "以 {0} 为中心 · 上 {1} 代 / 下 {2} 代 · 显示 {3} / {4} 人"),
             Name(_scope.focusId), _scope.up, _scope.down, _layout.positions.Count, _graph.nodes.Count);
+        // 裁过的图必须点明口径：分母是视图人数，不是全族人数。
+        if (_agnaticOnly && _fullGraph != null)
+            text += " · " + string.Format(L("cn_lineage_view_agnatic", "父系视图（全族 {0} 人）"), _fullGraph.nodes.Count);
         int hiddenParent = _scope.HiddenParentCount(_scope.focusId);
         int hiddenChild = _scope.HiddenChildCount(_scope.focusId);
         if (hiddenParent > 0)
@@ -1440,6 +1585,9 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             else FocusOn(pending);
         }
         if (_fitPending && _viewport.rect.width > 1f && _viewport.rect.height > 1f) Fit();
+        UpdateHover();
+        // 选中换人（或清空）时补建一次链：赋值点有七八处，统一在这里兜，不在每个点击分支里各写一遍。
+        if ((_selected >= 0L ? _selected : _hoverId) != _traceAnchor) RebuildTrace();
         if (_dirty) { _dirty = false; RenderVisible(); }
     }
 
@@ -1519,23 +1667,10 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
         // 一个孩子只画一条血统线：父系优先，父不明才退母系。
         // 父母两条边都画，等于给同一个孩子画两套肘线，叠起来就是一团乱麻。
-        Dictionary<long, long> parentOf = new Dictionary<long, long>();
-        Dictionary<long, int> bestRank = new Dictionary<long, int>();
-        foreach (ClanLineageEdge edge in _edges ?? _graph.edges)
-        {
-            if (!_layout.positions.ContainsKey(edge.parentId) || !_layout.positions.ContainsKey(edge.childId)) continue;
-            int rank = KindRank(edge.kind);
-            int existing;
-            if (!bestRank.TryGetValue(edge.childId, out existing) || rank < existing)
-            {
-                bestRank[edge.childId] = rank;
-                parentOf[edge.childId] = edge.parentId;
-            }
-        }
+        Dictionary<long, long> parentOf = ClanLineageTracks.ParentOf(_edges ?? _graph.edges, _layout.positions);
+        _parentOf = parentOf;
 
         // 按父级归组：同父母的兄弟共用一个横线口，堂亲各有各的横线口。
-        // 以前是逐边在「父母底边到孩子顶边」的正中间拉一条横线，整层所有边都在同一个 y 上，
-        // 于是堂亲看起来也接在一根总线上。
         Dictionary<long, List<long>> groups = new Dictionary<long, List<long>>();
         foreach (KeyValuePair<long, long> pair in parentOf)
         {
@@ -1548,58 +1683,24 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             list.Add(pair.Key);
         }
 
-        // 父级按 x 排序。横线不再用「i % 3」的三级台阶——第 4 组起必然并线。
-        // 先给每个多子父组算一个 desideratum（跨多宽、想离孩子多近），
-        // 交 LaneAllocator 统一分轨道：x 区间不重叠的可以共用一条，重叠的必须错开，
-        // 间距恒 6，于是堂亲的横线再也不会压在伯父家的横线上。
+        // 横线高度不再由画布自己排：布局期已按每层的轨道数把代沟撑开，并把每条横线落到具体 y。
+        // 画布只查表——同一份「x 区间不重叠即可共用轨道」的判定只存在 ClanLineageTracks 一处。
         _branchSlots.Clear();
         List<long> parents = new List<long>(groups.Keys);
-        parents.Sort((a, b) => _layout.positions[a].x.CompareTo(_layout.positions[b].x));
+        parents.Sort((a, b) =>
+        {
+            int order = _layout.positions[a].x.CompareTo(_layout.positions[b].x);
+            return order != 0 ? order : a.CompareTo(b);
+        });
 
-        List<LaneSpan> spans = new List<LaneSpan>();
-        Dictionary<long, int> spanOf = new Dictionary<long, int>();
-        float laneTop = float.MinValue;
-        float laneBottom = float.MaxValue;
+        ClanLineageTrackPlan tracks = _layout.tracks;
         foreach (long parentId in parents)
         {
             List<long> children = groups[parentId];
-            if (children.Count < 2) continue;
-            ClanLineagePosition parent = _layout.positions[parentId];
-            float top = float.MaxValue;
-            float minX = parent.x;
-            float maxX = parent.x;
-            foreach (long id in children)
-            {
-                ClanLineagePosition child = _layout.positions[id];
-                top = Mathf.Min(top, child.y - NodeHeight * 0.5f);
-                minX = Mathf.Min(minX, child.x);
-                maxX = Mathf.Max(maxX, child.x);
-            }
-            float low = Mathf.Max(parent.y + NodeHeight * 0.5f + 6f, 0f);
-            float high = Mathf.Max(low, top - 4f);
-            laneTop = Mathf.Max(laneTop, low);
-            laneBottom = Mathf.Min(laneBottom, high);
-            spanOf[parentId] = spans.Count;
-            spans.Add(new LaneSpan { minX = minX, maxX = maxX, preferredY = top - 14f });
-        }
-        if (laneBottom < laneTop) laneBottom = laneTop;
-        float[] lanes = LaneAllocator.Allocate(spans, laneTop, laneBottom, LaneAllocator.DefaultGap);
-        for (int i = 0; i < parents.Count; i++)
-        {
-            int span;
-            float bus;
-            if (!spanOf.TryGetValue(parents[i], out span)) { bus = 0f; }
-            else
-            {
-                // 轨道是全局排的，落到单个父组时还要夹回「自家父母底边与孩子顶边之间」，
-                // 否则一家的线可能跑到别家的代沟里去。
-                List<long> children = groups[parents[i]];
-                ClanLineagePosition parent = _layout.positions[parents[i]];
-                float top = float.MaxValue;
-                foreach (long id in children) top = Mathf.Min(top, _layout.positions[id].y - NodeHeight * 0.5f);
-                bus = Mathf.Clamp(lanes[span], parent.y + NodeHeight * 0.5f + 6f, top - 4f);
-            }
-            DrawSiblingGroup(groups[parents[i]], parents[i], bus);
+            float bus = 0f;
+            ClanLineageTrack track;
+            if (children.Count > 1 && tracks != null && tracks.TryGet(parentId, out track)) bus = track.y;
+            DrawSiblingGroup(children, parentId, bus);
         }
 
         // 婚姻线最后画：从本人右缘到配偶左缘的一条短横线，用暖红与血统线分开。
@@ -1613,13 +1714,11 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                 new Vector2(spouse.x - NodeWidth * 0.5f, spouse.y), SpouseLineColor);
         }
 
+        // 焦点链随重排一起重建：卡片位置变了，链上那几段也得跟着挪，不能留上一版的坐标。
+        RebuildTrace();
+
         _nodeIndex = new SpatialIndex(_nodes);
         _lineIndex = new SpatialIndex(_lines);
-    }
-
-    private static int KindRank(LineageParentKind pKind)
-    {
-        return pKind == LineageParentKind.Father ? 0 : pKind == LineageParentKind.Mother ? 1 : 2;
     }
 
     /// <summary>
@@ -1678,7 +1777,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             maxX = Mathf.Max(maxX, child.x);
         }
 
-        // 横线高度由 LaneAllocator 统一给定（pBus），这里只兜一次底：
+        // 横线高度由布局的轨道计划给定（pBus），这里只兜一次底：
         // 保证既不穿卡片，也不贴到父母卡上。独子分支不走到这里，pBus 传 0 无影响。
         float bus = Mathf.Clamp(pBus, parentBottom + 6f, top - 4f);
         AddSegment(new Vector2(parent.x, parentBottom), new Vector2(parent.x, bus), color);
@@ -1690,7 +1789,100 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         }
     }
 
-    private void AddSegment(Vector2 pA, Vector2 pB, Color pColor)
+    /// <summary>
+    /// 焦点链：从选中的人（没人选中就看悬停的人）出发，向上沿主父边收到始祖、向下收全部后代，
+    /// 只把「这个人身上那条血脉」的线再画一遍加粗亮金。
+    /// 链外的线与卡片一律不动：这张图的价值在于旁支之间也看得见，压暗旁支反而没得读。
+    /// </summary>
+    private void RebuildTrace()
+    {
+        _trace.Clear();
+        long anchor = _selected >= 0L ? _selected : _hoverId;
+        _traceAnchor = anchor;
+        ClanLineagePosition start;
+        if (anchor < 0L || _layout == null || !_layout.positions.TryGetValue(anchor, out start))
+        {
+            _chain = new HashSet<long>();
+            return;
+        }
+        _chain = ClanLineageChain.Build(_parentOf, anchor);
+
+        // 链上每条父子边重画三段：父卡底 → 横线口、横线口 → 子卡 x、子卡顶。
+        // 横线口直接问布局的轨道计划要（ClanLineageTracks）；独子没有轨道，就走原肘线的中点。
+        ClanLineageTrackPlan tracks = _layout.tracks;
+        foreach (KeyValuePair<long, long> pair in _parentOf)
+        {
+            if (!_chain.Contains(pair.Key) || !_chain.Contains(pair.Value)) continue;
+            ClanLineagePosition parent;
+            ClanLineagePosition child;
+            if (!_layout.positions.TryGetValue(pair.Value, out parent)) continue;
+            if (!_layout.positions.TryGetValue(pair.Key, out child)) continue;
+            float parentBottom = parent.y + NodeHeight * 0.5f;
+            float childTop = child.y - NodeHeight * 0.5f;
+            if (childTop <= parentBottom) continue;
+            ClanLineageTrack track;
+            float bus;
+            if (tracks != null && tracks.TryGet(pair.Value, out track))
+                bus = Mathf.Clamp(track.y, parentBottom + 2f, childTop - 2f);
+            else
+                bus = Mathf.Clamp(parentBottom + (childTop - parentBottom) * 0.5f, parentBottom + 4f, childTop - 4f);
+            AddTrace(new Vector2(parent.x, parentBottom), new Vector2(parent.x, bus));
+            if (Mathf.Abs(parent.x - child.x) > 0.5f)
+                AddTrace(new Vector2(parent.x, bus), new Vector2(child.x, bus));
+            AddTrace(new Vector2(child.x, bus), new Vector2(child.x, childTop));
+        }
+    }
+
+    private void AddTrace(Vector2 pA, Vector2 pB)
+    {
+        if ((pB - pA).sqrMagnitude < 0.001f) return;
+        _trace.Add(new LineSegment { a = pA, b = pB, color = TraceColor, weight = TraceHalfWidth });
+    }
+
+    /// <summary>换悬停的人：只重建链，不重建整张图（索引与卡片位置都没变）。</summary>
+    private void SetHover(long pId)
+    {
+        _hoverId = pId;
+        RebuildTrace();
+        _dirty = true;
+    }
+
+    /// <summary>
+    /// 悬停追溯不用 EventTrigger/TipButton 的回调：它们挂在卡片命中层上，先到先得，
+    /// 再挂一个 IPointerEnterHandler 只会和 TipButton 抢同一个物体（Q42 那套坑）。
+    /// 这里每帧按指针位置查一次空间索引，只在换人时重建链。
+    /// </summary>
+    private void UpdateHover()
+    {
+        if (!Input.mousePresent || _dragging || _pinching || _layout == null || _nodeIndex == null || _zoom <= 0f)
+        {
+            if (_hoverId >= 0L) SetHover(-1L);
+            return;
+        }
+        Camera camera = EventCamera();
+        if (!RectTransformUtility.RectangleContainsScreenPoint(_viewport, Input.mousePosition, camera))
+        {
+            if (_hoverId >= 0L) SetHover(-1L);
+            return;
+        }
+        Vector2 local;
+        if (!LocalPoint(Input.mousePosition, camera, out local)) return;
+        Vector2 world = (local - _pan) / _zoom;
+        _hoverRect = new Rect(world.x - 1f, world.y - 1f, 2f, 2f);
+        _hoverHits.Clear();
+        _nodeIndex.Query(_hoverRect, _hoverHits);
+        long hit = -1L;
+        for (int i = 0; i < _hoverHits.Count; i++)
+        {
+            long id = _nodes[_hoverHits[i]].id;
+            if (id <= -1000000L) continue;  // 「…」折叠片只是入口，不做焦点
+            hit = id;
+            break;
+        }
+        if (hit != _hoverId) SetHover(hit);
+    }
+
+    private void AddSegment(Vector2 pA, Vector2 pB, Color pColor, float pWeight = 0f)
     {
         if ((pB - pA).sqrMagnitude < 0.001f) return;
         _lines.Add(new IndexedRect
@@ -1699,7 +1891,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             bounds = Rect.MinMaxRect(Mathf.Min(pA.x, pB.x) - 1f, Mathf.Min(pA.y, pB.y) - 1f,
                 Mathf.Max(pA.x, pB.x) + 1f, Mathf.Max(pA.y, pB.y) + 1f)
         });
-        _segments.Add(new LineSegment { a = pA, b = pB, color = pColor });
+        _segments.Add(new LineSegment { a = pA, b = pB, color = pColor, weight = pWeight });
     }
 
     private void RenderVisible()
@@ -1772,7 +1964,19 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                 graphic.Begin();
             }
             LineSegment line = _segments[index];
-            graphic.Line(_pan + line.a * _zoom, _pan + line.b * _zoom, line.color);
+            graphic.Line(_pan + line.a * _zoom, _pan + line.b * _zoom, line.color, line.weight);
+        }
+        // 焦点链最后画：压在普通血统线之上，链外的线一根不动。
+        // 不把链外压暗——压暗了旁支之间还剩什么关系也看不出来（用户 2026-11-15）。
+        foreach (LineSegment trace in _trace)
+        {
+            if (graphic.Count == ClanLineageGeometry.BatchSize)
+            {
+                graphic.Commit();
+                graphic = GetGeometry(++batch);
+                graphic.Begin();
+            }
+            graphic.Line(_pan + trace.a * _zoom, _pan + trace.b * _zoom, trace.color, trace.weight);
         }
         if (_zoom < DetailZoom)
             foreach (int index in _visibleNodes)
@@ -1786,7 +1990,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                 IndexedRect node = _nodes[index];
                 Vector2 center = _pan + node.bounds.center * _zoom;
                 graphic.Node(center, Mathf.Max(2f, NodeWidth * _zoom), Mathf.Max(2f, NodeHeight * _zoom),
-                    node.id == _selected ? ClanPanelUi.GoldColor : ClanPanelUi.MutedColor);
+                    node.id == _selected ? SelectColor : ClanPanelUi.MutedColor);
             }
         graphic.Commit();
         for (int i = batch + 1; i < _geometry.Count; i++) _geometry[i].gameObject.SetActive(false);
@@ -1976,7 +2180,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     }
 
     private struct IndexedRect { public long id; public Rect bounds; }
-    private struct LineSegment { public Vector2 a; public Vector2 b; public Color color; }
+    private struct LineSegment { public Vector2 a; public Vector2 b; public Color color; public float weight; }
     private struct SpouseLink { public long mainId; public long spouseId; }
 
     /// <summary>按包围盒分割的静态空间索引；长横线不会漏出视口查询，数据无固定上限。</summary>
@@ -2099,9 +2303,10 @@ internal sealed class ClanLineageGeometry : MaskableGraphic
     internal void Begin() { _quads.Clear(); }
     internal void Commit() { SetVerticesDirty(); }
 
-    internal void Line(Vector2 a, Vector2 b, Color color)
+    /// <summary>血统线：默认半宽 0.6（1.2px）；焦点链另传 1.3 加粗一层。</summary>
+    internal void Line(Vector2 a, Vector2 b, Color color, float pHalfWidth = 0f)
     {
-        Vector2 normal = new Vector2(-(b.y - a.y), b.x - a.x).normalized * 0.6f;
+        Vector2 normal = new Vector2(-(b.y - a.y), b.x - a.x).normalized * (pHalfWidth > 0f ? pHalfWidth : 0.6f);
         _quads.Add(new Quad { a = a - normal, b = a + normal, c = b + normal, d = b - normal, color = color });
     }
 
@@ -2170,6 +2375,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
     private Image _selectBottom;
     private Image _selectLeft;
     private Image _selectRight;
+    // 选中环与卡片之间的 1px 暗缝：没有它，身份发丝框会和白环粘成一道双描边。
+    private GameObject _selectInner;
 
     // 曾任身份与提示文案：Bind 时清零、SetIdentity 时写入，Position 只读，不每帧算。
     private LineageIdentity _identity;
@@ -2217,22 +2424,38 @@ internal sealed class ClanLineageNode : MonoBehaviour
         Line(go.transform, "cn_lineage_portrait_frame_l", 24f, 4f, 1f, 32f);
         Line(go.transform, "cn_lineage_portrait_frame_r", 55f, 4f, 1f, 32f);
 
-        // 选中环：在卡片外侧再画一圈，和身份色（王金/宗子紫/领主银）叠着看也不打架。
-        Color select = new Color(0.96f, 0.94f, 0.86f, 0.95f);
-        node._selectTop = Line(go.transform, "cn_lineage_select_t", -2f, -2f, ClanLineageCanvas.NodeWidth + 4f, 1f);
-        node._selectBottom = Line(go.transform, "cn_lineage_select_b", -2f, ClanLineageCanvas.NodeHeight + 1f,
-            ClanLineageCanvas.NodeWidth + 4f, 1f);
-        node._selectLeft = Line(go.transform, "cn_lineage_select_l", -2f, -2f, 1f, ClanLineageCanvas.NodeHeight + 4f);
-        node._selectRight = Line(go.transform, "cn_lineage_select_r", ClanLineageCanvas.NodeWidth + 1f, -2f, 1f,
-            ClanLineageCanvas.NodeHeight + 4f);
-        node._selectTop.color = select;
-        node._selectBottom.color = select;
-        node._selectLeft.color = select;
-        node._selectRight.color = select;
+        // 选中环：卡片外 2.5px 亮白环，紧贴卡缘再压一道 1px 近黑暗缝。
+        // 旧版是四根 1px 白线：0.8 倍缩放下只剩 0.8px，亮度 0.94 对国王金 0.80 只有 1.17 倍，
+        // 选中一个国王族人等于没选中（用户 2026-11-15 第二次提这件事）。
+        node._selectTop = Line(go.transform, "cn_lineage_select_t", -6f, -6f, ClanLineageCanvas.NodeWidth + 12f, 2.5f);
+        node._selectBottom = Line(go.transform, "cn_lineage_select_b", -6f, ClanLineageCanvas.NodeHeight + 3.5f,
+            ClanLineageCanvas.NodeWidth + 12f, 2.5f);
+        node._selectLeft = Line(go.transform, "cn_lineage_select_l", -6f, -6f, 2.5f, ClanLineageCanvas.NodeHeight + 12f);
+        node._selectRight = Line(go.transform, "cn_lineage_select_r", ClanLineageCanvas.NodeWidth + 3.5f, -6f, 2.5f,
+            ClanLineageCanvas.NodeHeight + 12f);
+        node._selectTop.color = ClanLineageCanvas.SelectColor;
+        node._selectBottom.color = ClanLineageCanvas.SelectColor;
+        node._selectLeft.color = ClanLineageCanvas.SelectColor;
+        node._selectRight.color = ClanLineageCanvas.SelectColor;
+
+        // 暗缝做成一个容器：开关只动容器，不必记住四条线的引用。
+        GameObject seam = ClanLineageCanvas.Box("cn_lineage_select_inner", go.transform,
+            ClanLineageCanvas.NodeWidth + 2f, ClanLineageCanvas.NodeHeight + 2f);
+        ClanLineageCanvas.Place(seam.transform as RectTransform, -1f, -1f, ClanLineageCanvas.NodeWidth + 2f,
+            ClanLineageCanvas.NodeHeight + 2f);
+        Color seamColor = new Color(0.05f, 0.05f, 0.04f, 0.9f);
+        Line(seam.transform, "cn_lineage_seam_t", 0f, 0f, ClanLineageCanvas.NodeWidth + 2f, 1f).color = seamColor;
+        Line(seam.transform, "cn_lineage_seam_b", 0f, ClanLineageCanvas.NodeHeight + 1f,
+            ClanLineageCanvas.NodeWidth + 2f, 1f).color = seamColor;
+        Line(seam.transform, "cn_lineage_seam_l", 0f, 0f, 1f, ClanLineageCanvas.NodeHeight + 2f).color = seamColor;
+        Line(seam.transform, "cn_lineage_seam_r", ClanLineageCanvas.NodeWidth + 1f, 0f, 1f,
+            ClanLineageCanvas.NodeHeight + 2f).color = seamColor;
+        node._selectInner = seam;
         node._selectTop.gameObject.SetActive(false);
         node._selectBottom.gameObject.SetActive(false);
         node._selectLeft.gameObject.SetActive(false);
         node._selectRight.gameObject.SetActive(false);
+        seam.SetActive(false);
 
         GameObject placeholder = ClanLineageCanvas.Box("cn_lineage_no_portrait", go.transform, 30f, 30f);
         ClanLineageCanvas.Place(placeholder.transform as RectTransform, 25f, 5f, 30f, 30f);
@@ -2261,37 +2484,35 @@ internal sealed class ClanLineageNode : MonoBehaviour
             foreach (TipButton tip in node._avatar.GetComponentsInChildren<TipButton>(true)) tip.enabled = false;
         }
 
-        // 右上角性别：直接写「男／女」（Q31）。原先用男女小图标，读者只能看出「像谁」，
-        // 关系词（父／母／子／女）又冒充不了性别，所以这里落成汉字。
-        node._sex = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 63f, 40f, 16f, 13f);
+        // 性别挪到卡右上角（头像右侧那块空位）：姓名要独占整行 76 宽，挤在同一行会白白提前截断。
+        // 仍然写「男／女」汉字（Q31）——男女小图标只能看出「像谁」，关系词（父／母）又冒充不了性别。
+        node._sex = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 58f, 13f, 21f, 12f);
         node._sex.alignment = TextAnchor.MiddleRight;
         node._sex.raycastTarget = false;
 
-        // 三行行距 27 / 44 / 57，各留 1 单位缝：早先 29 / 45 / 57，姓名的第二行会压进生卒行。
-        // 姓名开 bestfit：族名动辄五六个字，64 宽的卡片放不下就缩到 5pt，不换行、不折成两截。
-        node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 11, 2f, 40f, 76f, 17f);
+        // 四段高度：头像 0–36、姓名 37–63（两行）、生卒 63–75、身份 75–101。
+        // 姓名最多两行 10pt（西方名带中缀一行只放得下 7 字），两行仍放不下才按估算宽度截断补省略号；
+        // 全名在悬停提示里。不再开 bestFit：缩到 5pt 比 8pt 的生卒行还小；卡片也没有 Mask，
+        // Overflow 会把字直接画到邻卡上（UiTextFit.Wrap 保证每行都 ≤ 宽度）。
+        // 26 高装不下 10pt 的默认两行（1.437 × 10 × 2 = 28.7），必须先压行距，见 NameLineSpacing。
+        node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 10, 2f, 37f, 76f, 26f);
         node._name.alignment = TextAnchor.MiddleCenter;
-        node._name.horizontalOverflow = HorizontalWrapMode.Overflow;
+        node._name.horizontalOverflow = HorizontalWrapMode.Wrap;
         node._name.verticalOverflow = VerticalWrapMode.Truncate;
-        node._name.resizeTextForBestFit = true;
-        node._name.resizeTextMinSize = 5;
-        node._name.resizeTextMaxSize = 11;
+        node._name.lineSpacing = ClanLineageCanvas.NameLineSpacing;
 
-        node._years = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 58f, 76f, 13f);
+        node._years = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 63f, 76f, 12f);
         node._years.alignment = TextAnchor.MiddleCenter;
         node._years.color = ClanPanelUi.MutedColor;
 
-        // 跨族时这里要放两行（称谓 / 跨族 · 氏族名），高度给到 28（73 + 28 = 101，卡高 104）。
+        // 跨族时这里要放两行（称谓 / 跨族 · 氏族名），高度给到 26（75 + 26 = 101，卡高 104）。
         // 非跨族仍是一行，MiddleCenter 不吃高度差。
-        // 氏族名动辄七八字，76 宽放不下就缩字，不再靠 Overflow 顶出卡片去压邻卡。
-        node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 73f, 76f, 28f);
+        // 氏族名动辄七八字：逐行按估算宽度截断（FitLines），不缩字、也不靠 Overflow 顶出卡片去压邻卡。
+        node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 75f, 76f, 26f);
         node._state.alignment = TextAnchor.MiddleCenter;
         node._state.color = ClanPanelUi.MutedColor;
-        node._state.horizontalOverflow = HorizontalWrapMode.Overflow;
+        node._state.horizontalOverflow = HorizontalWrapMode.Wrap;
         node._state.verticalOverflow = VerticalWrapMode.Truncate;
-        node._state.resizeTextForBestFit = true;
-        node._state.resizeTextMinSize = 5;
-        node._state.resizeTextMaxSize = 8;
 
         // 命中区盖住整张卡片：头像自己是要露出来的，所以按钮放在最上层、近乎透明的图上。
         GameObject hit = ClanLineageCanvas.Box("cn_lineage_hit", go.transform, ClanLineageCanvas.NodeWidth,
@@ -2347,11 +2568,12 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _sex.gameObject.SetActive(true);
         _sex.text = pFemale ? ClanLineageCanvas.L("cn_sex_female", "女") : ClanLineageCanvas.L("cn_sex_male", "男");
         _sex.color = pFemale ? new Color(0.87f, 0.62f, 0.70f, 0.95f) : new Color(0.55f, 0.73f, 0.86f, 0.95f);
-        // 折叠标记把字号撑到 16，复用回普通卡片时要还原，否则姓名会溢出版心。
-        _name.fontSize = 10;
-        _name.text = pName;
+        // 折叠标记把字号撑到 14，复用回普通卡片时要还原。姓名与身份都在这里一次截断，
+        // Position 每帧只挪位置、不再碰文字，截断只算一次。
+        _name.fontSize = (int)ClanLineageCanvas.NameSize;
+        _name.text = UiTextFit.Wrap(pName, ClanLineageCanvas.NodeWidth - 6f, ClanLineageCanvas.NameSize, 2);
         _years.text = pYears;
-        _state.text = pState;
+        _state.text = FitLines(pState, ClanLineageCanvas.NodeWidth - 6f, ClanLineageCanvas.StateSize);
         _state.color = ClanPanelUi.MutedColor;
         _name.color = pActor == null ? ClanPanelUi.MutedColor : ClanPanelUi.TextColor;
         _placeholder.gameObject.SetActive(pActor == null || _avatar == null);
@@ -2410,7 +2632,9 @@ internal sealed class ClanLineageNode : MonoBehaviour
 
         _outline.effectColor = accent;
         _band.color = new Color(accent.r, accent.g, accent.b, Mathf.Max(0.18f, accent.a * 0.85f));
-        Color hair = new Color(accent.r, accent.g, accent.b, Mathf.Max(0.12f, accent.a * 0.45f));
+        // 选中时把身份发丝框压到几乎看不见：金框紧贴亮白环会读成「双描边」，身份仍由顶色条与头像框说明。
+        Color hair = new Color(accent.r, accent.g, accent.b,
+            Mathf.Max(0.12f, accent.a * 0.45f) * (pSelected ? 0.2f : 1f));
         _frameTop.color = hair;
         _frameBottom.color = hair;
         _frameLeft.color = hair;
@@ -2422,5 +2646,15 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _selectBottom.gameObject.SetActive(pSelected);
         _selectLeft.gameObject.SetActive(pSelected);
         _selectRight.gameObject.SetActive(pSelected);
+        if (_selectInner != null) _selectInner.SetActive(pSelected);
+    }
+
+    /// <summary>身份行可能是两行（称谓 / 跨族 · 氏族名）：逐行截断，各留各的省略号，不合成一截。</summary>
+    private static string FitLines(string pText, float pWidth, float pFontSize)
+    {
+        if (string.IsNullOrEmpty(pText)) return string.Empty;
+        string[] lines = pText.Split('\n');
+        for (int i = 0; i < lines.Length; i++) lines[i] = UiTextFit.Truncate(lines[i], pWidth, pFontSize);
+        return string.Join("\n", lines);
     }
 }

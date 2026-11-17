@@ -22,12 +22,23 @@ public static class CultureLawCore
     public const string CONSCRIPTION_FEMALE_ONLY = "conscription_female_only";
 
     /// <summary>
+    /// 必须剥离的文化特质清单（2.6.4）：生产侧按这份清单逐个摘，测试侧按 ShouldStrip 判。
+    /// 要加一种，只改这里——两边同时生效，测试不会与线上分叉。
+    /// </summary>
+    public static readonly string[] StrippableTraitIds = { MATRIARCHY };
+
+    /// <summary>
     /// 这个文化特质是否必须在新建、读档与年度巡检时移除（2.6.4）。
     /// 只认 matriarchy；patriarchy 与其余六项原版风味特质一律保留。
     /// </summary>
     public static bool ShouldStrip(string pTraitId)
     {
-        return pTraitId != null && pTraitId == MATRIARCHY;
+        if (string.IsNullOrEmpty(pTraitId)) return false;
+        for (int i = 0; i < StrippableTraitIds.Length; i++)
+        {
+            if (StrippableTraitIds[i] == pTraitId) return true;
+        }
+        return false;
     }
 
     /// <summary>

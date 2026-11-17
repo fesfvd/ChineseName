@@ -178,8 +178,17 @@ public class KingdomWindowLedgerPatch : IPatch
         }
         else
         {
-            kingdom.data.get(DataS.regent_reason, out string reason, string.Empty);
-            value = reason ?? string.Empty;
+            // 辅政记录是即位那一刻的快照，不是现况：王已长成、或辅政人已不在，这行就过时了。
+            // 2026-11-15 实机：四十九岁的国王仍挂着「幼主在位，母后辅政」。按现任国王现算，
+            // 不采信持久化的旧值（键留着不动，下一次即位时 ApplyRegentRecord 会重写）。
+            Actor king = kingdom.king;
+            if (king != null && !king.isAdult())
+            {
+                kingdom.data.get(DataS.regent_reason, out string reason, string.Empty);
+                value = reason ?? string.Empty;
+                kingdom.data.get(DataS.regent_id, out long regentId, -1L);
+                if (regentId > 0L && !IsAliveRegent(regentId)) value = "幼主在位";
+            }
         }
 
         if (string.IsNullOrEmpty(value)) return false;
@@ -203,6 +212,14 @@ public class KingdomWindowLedgerPatch : IPatch
 
         row.transform.SetSiblingIndex(2);
         return true;
+    }
+
+    /// <summary>辅政人此刻是否还在册且活着。查不到就当他已不在，退成「幼主在位」。</summary>
+    private static bool IsAliveRegent(long pActorId)
+    {
+        if (World.world == null || World.world.units == null) return false;
+        Actor actor = World.world.units.get(pActorId);
+        return actor != null && actor.data != null && actor.isAlive() && !actor.isRekt();
     }
 
     /// <summary>

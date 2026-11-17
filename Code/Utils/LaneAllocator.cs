@@ -30,7 +30,6 @@ public static class LaneAllocator
         if (pGap <= 0f) pGap = DefaultGap;
         if (pBottom < pTop) { float swap = pTop; pTop = pBottom; pBottom = swap; }
 
-        float[] output = new float[pSpans.Count];
         // 先按偏好 y 排，其次按左缘，最后按原序号——三条都定死，输入顺序变了结果也不变。
         List<int> order = new List<int>();
         for (int i = 0; i < pSpans.Count; i++) order.Add(i);
@@ -42,33 +41,70 @@ public static class LaneAllocator
             return cmp != 0 ? cmp : a.CompareTo(b);
         });
 
-        List<List<LaneSpan>> lanes = new List<List<LaneSpan>>();
-        foreach (int index in order)
+        List<LaneSpan> ordered = new List<LaneSpan>(pSpans.Count);
+        foreach (int index in order) ordered.Add(pSpans[index]);
+        int laneCount;
+        int[] lanes = AssignLanes(ordered, out laneCount);
+
+        float[] output = new float[pSpans.Count];
+        for (int i = 0; i < order.Count; i++)
+        {
+            float y = pTop + lanes[i] * pGap;
+            output[order[i]] = y > pBottom ? pBottom : y;
+        }
+        return output;
+    }
+
+    /// <summary>
+    /// 只回答「谁和谁共用一条轨道」：按调用方给的顺序贪心，x 区间不重叠就塞进已有轨道。
+    /// 顺序是调用方的责任——本类 Allocate 按偏好 y 排，布局则按左缘排，两者共用这一份判定。
+    /// 返回与 pSpans 一一对应的轨道号（0 起）；pLaneCount 是实际用掉的轨道数。
+    /// </summary>
+    public static int[] AssignLanes(IList<LaneSpan> pSpans, out int pLaneCount)
+    {
+        pLaneCount = 0;
+        if (pSpans == null || pSpans.Count == 0) return new int[0];
+
+        int[] lanes = new int[pSpans.Count];
+        List<List<int>> taken = new List<List<int>>();
+        for (int index = 0; index < pSpans.Count; index++)
         {
             LaneSpan span = pSpans[index];
             float low = Math.Min(span.minX, span.maxX);
             float high = Math.Max(span.minX, span.maxX);
             int lane = -1;
-            for (int i = 0; i < lanes.Count; i++)
+            for (int i = 0; i < taken.Count; i++)
             {
                 bool free = true;
-                foreach (LaneSpan taken in lanes[i])
-                    if (low < Math.Max(taken.minX, taken.maxX) && high > Math.Min(taken.minX, taken.maxX))
+                foreach (int other in taken[i])
+                {
+                    float otherLow = Math.Min(pSpans[other].minX, pSpans[other].maxX);
+                    float otherHigh = Math.Max(pSpans[other].minX, pSpans[other].maxX);
+                    if (low < otherHigh && high > otherLow)
                     {
                         free = false;
                         break;
                     }
-                if (free) { lane = i; break; }
+                }
+
+                if (free)
+                {
+                    lane = i;
+                    break;
+                }
             }
+
             if (lane < 0)
             {
-                lanes.Add(new List<LaneSpan>());
-                lane = lanes.Count - 1;
+                taken.Add(new List<int>());
+                lane = taken.Count - 1;
             }
-            lanes[lane].Add(span);
-            float y = pTop + lane * pGap;
-            output[index] = y > pBottom ? pBottom : y;
+
+            taken[lane].Add(index);
+            lanes[index] = lane;
         }
-        return output;
+
+        pLaneCount = taken.Count;
+        return lanes;
     }
 }

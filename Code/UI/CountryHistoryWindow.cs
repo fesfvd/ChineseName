@@ -111,7 +111,8 @@ namespace Chinese_Name.ui
         {
             if (_column == null || _window == null) return;
             UiKit.ApplyFont(_window.Content);
-            string sourceText = ChronicleExport.BuildCountryHistory(_kingdomId, false, _polityIndex);
+            int[] details;
+            string sourceText = ChronicleExport.BuildCountryHistory(_kingdomId, false, _polityIndex, out details);
             string[] lines = sourceText.Split('\n');
             _sections.Clear();
             foreach (string raw in lines)
@@ -143,7 +144,7 @@ namespace Chinese_Name.ui
                 string line = lines[i].TrimEnd('\r');
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 bool section = ChronicleSections.IsSection(line.Trim());
-                AddParagraph(line, width, section);
+                AddParagraph(line, width, section, details != null && i < details.Length ? details[i] : 0);
             }
             if (_sections.Count > 0)
             {
@@ -241,17 +242,37 @@ namespace Chinese_Name.ui
             _scroll.SetSource(_window.Content, y + 12f);
         }
 
-        private void AddParagraph(string pText, float pWidth, bool pSection)
+        /// <summary>去掉数据行前导的全角空格：缩进只给纯文本导出看，窗口按结构排版。</summary>
+        private static string TrimDetailIndent(string pText)
         {
+            int i = 0;
+            while (i < pText.Length && pText[i] == '　') i++;
+            return i == 0 ? pText : pText.Substring(i);
+        }
+
+        /// <summary>
+        /// pDetail 来自导出器（0 纪事 / 2 任期数据 / 3 战事数据），不靠数空格猜内容。
+        /// 任期数据是编年里的一条记事，与正文同号同色；战事数据是那条战事的注，小一号、压灰一档。
+        /// </summary>
+        private void AddParagraph(string pText, float pWidth, bool pSection, int pDetail)
+        {
+            bool data = !pSection && pDetail > 0;
+            bool note = !pSection && pDetail >= 3;
+            if (data) pText = TrimDetailIndent(pText);
             float inset = 18f;
+            float top = pSection ? 14f : data ? 2f : 4f;
             RectTransform row = NewRow(pWidth);
-            Text text = UiKit.TextAt(row, pText, pSection ? UiPalette.ReaderTitleSize - 4 : UiPalette.ReaderBodySize,
-                TextAnchor.UpperLeft, pSection ? UiPalette.ReaderGold : UiPalette.ReaderText,
-                inset, pSection ? 14f : 4f, pWidth - inset * 2f, 1f,
+            Text text = UiKit.TextAt(row, pText,
+                pSection ? UiPalette.ReaderTitleSize - 4
+                    : note ? UiPalette.ReaderDetailSize : UiPalette.ReaderBodySize,
+                TextAnchor.UpperLeft,
+                pSection ? UiPalette.ReaderGold : note ? UiPalette.ReaderMuted : UiPalette.ReaderText,
+                inset, top, pWidth - inset * 2f, 1f,
                 pSection ? UiFontRole.Title : UiFontRole.Body);
-            text.name = pSection ? "cn_country_section_title" : "cn_country_text";
-            float height = PlaceParagraph(text, inset, pSection ? 14f : 4f, pWidth - inset * 2f);
-            float rowHeight = height + (pSection ? 28f : 14f);
+            text.name = pSection ? "cn_country_section_title"
+                : note ? "cn_country_note" : data ? "cn_country_data" : "cn_country_text";
+            float height = PlaceParagraph(text, inset, top, pWidth - inset * 2f);
+            float rowHeight = height + (pSection ? 28f : note ? 6f : data ? 8f : 14f);
             UiKit.TopLeft(row, 0f, 0f, pWidth, rowHeight);
             LayoutElement layout = row.GetComponent<LayoutElement>();
             layout.preferredHeight = layout.minHeight = rowHeight;

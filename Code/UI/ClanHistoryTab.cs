@@ -70,6 +70,7 @@ internal static class ClanHistoryTab
     private static Button _list_button;
     private static Button _tree_button;
     private static Button _clan_tree_button;
+    private static Button _relation_button;
 
     // 宗谱卡「已记录 N 人 · 传 M 世」的口径：按账本谱系算，不读 clan.units 脏缓存
     // （setClan 只置脏标记，刚建族/刚收族时名单是旧的，Q1）。构图与世系图同源，
@@ -88,6 +89,9 @@ internal static class ClanHistoryTab
     private static int _stat_lords;
 
     private static bool _show_tree;
+    // 「姻亲」视图：与历代宗子共用同一块滚动列表，只是把行换成族际关系。
+    // 谱系之外最有用的就是「这一族和谁通过婚」，原先只在往昔氏族的档案窗里能看到。
+    private static bool _show_relations;
     private static bool _retrying;
     private static float _panel_width = PanelWidth;
     private static ClanLineageCanvas _lineage_canvas;
@@ -257,9 +261,11 @@ internal static class ClanHistoryTab
         Transform list_button = switches == null ? null : switches.Find("cn_history_list_button");
         Transform tree_button = switches == null ? null : switches.Find("cn_history_tree_button");
         Transform clan_tree_button = switches == null ? null : switches.Find("cn_clan_tree_button");
+        Transform relation_button = switches == null ? null : switches.Find("cn_history_relation_button");
         _list_button = list_button == null ? null : list_button.GetComponent<Button>();
         _tree_button = tree_button == null ? null : tree_button.GetComponent<Button>();
         _clan_tree_button = clan_tree_button == null ? null : clan_tree_button.GetComponent<Button>();
+        _relation_button = relation_button == null ? null : relation_button.GetComponent<Button>();
         _lineage_canvas = _tree_column == null ? null
             : _tree_column.GetComponentInChildren<ClanLineageCanvas>(true);
         RectTransform rect = _content.transform as RectTransform;
@@ -300,13 +306,21 @@ internal static class ClanHistoryTab
         // 子物体会保留 100×100 的默认尺寸，两颗页签会被撑成两块大板，字与金线全看不见（D35）。
         RectTransform switch_row = UiTabs.CreateRow(root.transform, "cn_switch_row", _panel_width);
 
+        // 四块等宽：66×4 + 6×3 = 282 会顶出 268 的栏宽，按栏宽均分，窄窗也不会把第四块挤到框外。
+        float tab_width = Mathf.Floor((_panel_width - UiPalette.TabGap * 3f) / 4f);
         // 按钮名保留旧名：BindExisting 靠它把热重载后的旧按钮接回来。
         _list_button = UiTabs.Add(switch_row, "cn_history_list_button",
-            ClanLineageCanvas.L("cn_clan_history_chiefs", "历代宗子"), 0, delegate { SetView(false); });
+            ClanLineageCanvas.L("cn_clan_history_chiefs", "历代宗子"), 0, delegate { SetView(ListView); },
+            tab_width, UiPalette.TabHeight, UiPalette.BodySize);
         _tree_button = UiTabs.Add(switch_row, "cn_history_tree_button",
-            ClanLineageCanvas.L("cn_clan_history_tree", "世系图"), 1, delegate { SetView(true); });
+            ClanLineageCanvas.L("cn_clan_history_tree", "世系图"), 1, delegate { SetView(TreeView); },
+            tab_width, UiPalette.TabHeight, UiPalette.BodySize);
         _clan_tree_button = UiTabs.Add(switch_row, "cn_clan_tree_button",
-            ClanLineageCanvas.L("cn_clan_tree_tab", "大宗小宗"), 2, delegate { OpenClanTreeWindow(); });
+            ClanLineageCanvas.L("cn_clan_tree_tab", "大宗小宗"), 2, delegate { OpenClanTreeWindow(); },
+            tab_width, UiPalette.TabHeight, UiPalette.BodySize);
+        _relation_button = UiTabs.Add(switch_row, "cn_history_relation_button",
+            ClanLineageCanvas.L("cn_clan_history_relations", "姻亲"), 3, delegate { SetView(RelationView); },
+            tab_width, UiPalette.TabHeight, UiPalette.BodySize);
 
         // 列表自己带滚动：原版窗口撑不开内容区，行多了会画到窗口外面且拖不动。
         _list_scroll = ClanScrollList.Create(root.transform, pWindowViewport, _panel_width,
@@ -462,25 +476,23 @@ internal static class ClanHistoryTab
             case 2: return ClanLineageCanvas.L("cn_clan_stat_generations", "传世");
             case 3: return ClanLineageCanvas.L("cn_clan_stat_total", "历史族人总计");
             case 4: return ClanLineageCanvas.L("cn_clan_stat_living", "现存族人");
-            case 5: return ClanLineageCanvas.L("cn_clan_stat_kings", "出过国王");
-            default: return ClanLineageCanvas.L("cn_clan_stat_lords", "出过领主");
+            case 5: return ClanLineageCanvas.L("cn_clan_stat_kings", "历代国君");
+            default: return ClanLineageCanvas.L("cn_clan_stat_lords", "历代太守");
         }
     }
 
-    private static void SetView(bool pTree)
+    private const int ListView = 0;
+    private const int TreeView = 1;
+    private const int RelationView = 2;
+
+    private static void SetView(int pView)
     {
-        _show_tree = pTree;
-
-        UiTabs.ApplyLook(_list_button, !pTree);
-        UiTabs.ApplyLook(_tree_button, pTree);
-        UiTabs.ApplyLook(_clan_tree_button, false);
-
-        if (_list_scroll != null) _list_scroll.gameObject.SetActive(!pTree);
-        if (_tree_column != null) _tree_column.gameObject.SetActive(pTree);
+        _show_tree = pView == TreeView;
+        _show_relations = pView == RelationView;
         Refresh();
-        // 点「世系图」就是要看那张图：直接弹整屏窗口，而不是让人先看见一栏缩略。
-        // 「历代宗子」不再另开窗：宗谱卡 + 页签 + 列表就在这一栏里排（D60）。
-        if (pTree && !ClanLineageWindow.IsOpen) OpenTreeWindow(-1L);
+        // 这一栏现在同时是宗谱与统计：切到「世系图」只停在本页，不再直接弹整屏窗口。
+        // 进图走宗谱卡的点击（BuildChronicleCard），把「看统计」和「开大图」分成两步。
+        // 「历代宗子」同样不另开窗：宗谱卡 + 页签 + 列表就在这一栏里排（D60）。
     }
 
     // ------------------------------------------------------------ 数据
@@ -492,18 +504,27 @@ internal static class ClanHistoryTab
         if (_content == null) return;
 
         // 页签的字体/配色每次刷新都对一遍：面板建得早，字体可能后到。
-        UiTabs.ApplyLook(_list_button, !_show_tree);
-        UiTabs.ApplyLook(_tree_button, _show_tree);
-        UiTabs.ApplyLook(_clan_tree_button, false);
+        ApplyTabs();
         ApplyTabFontSize(_list_button);
         ApplyTabFontSize(_tree_button);
         ApplyTabFontSize(_clan_tree_button);
+        ApplyTabFontSize(_relation_button);
 
         if (_list_scroll != null) _list_scroll.gameObject.SetActive(!_show_tree);
         if (_tree_column != null) _tree_column.gameObject.SetActive(_show_tree);
 
         if (_show_tree) RenderTree(clan);
+        else if (_show_relations) RenderRelations(clan);
         else RenderList(clan);
+    }
+
+    /// <summary>四块页签的选中态：任一张开，另两张都归位。</summary>
+    private static void ApplyTabs()
+    {
+        UiTabs.ApplyLook(_list_button, !_show_tree && !_show_relations);
+        UiTabs.ApplyLook(_tree_button, _show_tree);
+        UiTabs.ApplyLook(_clan_tree_button, false);
+        UiTabs.ApplyLook(_relation_button, _show_relations);
     }
 
     private static void RenderList(Clan pClan)
@@ -545,6 +566,140 @@ internal static class ClanHistoryTab
     {
         float width = _list_scroll != null ? _list_scroll.ListWidth : _panel_width;
         return Mathf.Max(80f, width);
+    }
+
+    // ------------------------------------------------------------ 姻亲
+
+    private const float RelationRowHeight = 18f;
+    private const float RelationKindWidth = 30f;
+    private const float RelationYearWidth = 48f;
+
+    /// <summary>
+    /// 「姻亲」视图：本族的族际关系（通婚、分家），与往昔氏族的档案窗读同一份账本数据
+    /// （<see cref="ClanIndexData.Relations"/>）。此前这些记录只有族灭了、进「往昔氏族」才看得到，
+    /// 活着的族反而查不到自己跟谁结过亲。
+    /// </summary>
+    private static void RenderRelations(Clan pClan)
+    {
+        float width = ListWidth();
+        ClanPanelUi.Clear(_list_column);
+
+        List<ClanIndexData.Relation> relations = ClanIndexData.Relations(pClan.id);
+        if (relations.Count == 0)
+        {
+            ClanPanelUi.Label(_list_column,
+                ClanLineageCanvas.L("cn_clan_index_no_relations", "账本里没有这一族的通婚或分家记录"),
+                UiPalette.DetailSize, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 18f);
+        }
+        else
+        {
+            RelationHeader(width);
+            for (int i = 0; i < relations.Count; i++) RelationRow(width, i, relations[i]);
+            ClanPanelUi.Label(_list_column,
+                ClanLineageCanvas.L("cn_clan_history_relations_hint", "† 已亡的对族只留记录 · 点族名切到该族"),
+                UiPalette.NoteSize, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 16f);
+        }
+
+        if (_list_scroll != null) _list_scroll.ResetToTop();
+        RectTransform list_rect = _list_column as RectTransform;
+        if (list_rect != null)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(list_rect);
+            Canvas.ForceUpdateCanvases();
+        }
+    }
+
+    private static void RelationHeader(float pWidth)
+    {
+        RectTransform rect = NewRelationRow(pWidth, 14f, UiPalette.Transparent, null).transform as RectTransform;
+        ClanPanelUi.AnchoredText(rect, ClanLineageCanvas.L("cn_clan_history_relation_kind", "关系"), 8,
+            TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, 6f, -1f, RelationKindWidth, 12f);
+        ClanPanelUi.AnchoredText(rect, ClanLineageCanvas.L("cn_clan_history_relation_peer", "氏族"), 8,
+            TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, RelationKindWidth + 4f, -1f,
+            Mathf.Max(30f, pWidth - RelationKindWidth - RelationYearWidth - 12f), 12f);
+        ClanPanelUi.AnchoredText(rect, ClanLineageCanvas.L("cn_clan_history_relation_year", "年份"), 8,
+            TextAnchor.MiddleRight, ClanPanelUi.MutedColor,
+            pWidth - RelationYearWidth - 6f, -1f, RelationYearWidth, 12f);
+    }
+
+    private static void RelationRow(float pWidth, int pIndex, ClanIndexData.Relation pRelation)
+    {
+        Clan peer = LiveClan(pRelation.peerId);
+        bool openable = !pRelation.peerEnded && peer != null;
+        Color band = pIndex % 2 == 0 ? UiPalette.Row : UiPalette.RowAlt;
+        long peer_id = pRelation.peerId;
+        UnityAction click = openable ? new UnityAction(delegate { OpenPeerClan(peer_id); }) : null;
+        RectTransform rect = NewRelationRow(pWidth, RelationRowHeight, band, click).transform as RectTransform;
+
+        float text_height = RelationRowHeight - 2f;
+        ClanPanelUi.AnchoredText(rect,
+            pRelation.marriage
+                ? ClanLineageCanvas.L("cn_clan_index_peer_marriage", "通婚")
+                : ClanLineageCanvas.L("cn_clan_index_peer_branch", "分家"),
+            8, TextAnchor.MiddleLeft,
+            pRelation.marriage ? UiPalette.Gold : ClanPanelUi.MutedColor,
+            6f, -1f, RelationKindWidth, text_height);
+
+        float name_width = Mathf.Max(30f, pWidth - RelationKindWidth - RelationYearWidth - 12f);
+        string name = (pRelation.peerEnded ? "† " : string.Empty) + pRelation.peerName;
+        ClanPanelUi.AnchoredText(rect, UiTextFit.Fit(name, name, name_width, 8), 8,
+            TextAnchor.MiddleLeft, pRelation.peerEnded ? ClanPanelUi.MutedColor : ClanPanelUi.TextColor,
+            RelationKindWidth + 4f, -1f, name_width, text_height);
+
+        if (pRelation.year > 0)
+        {
+            ClanPanelUi.AnchoredText(rect,
+                string.Format(ClanLineageCanvas.L("cn_clan_index_years", "{0} 年"), pRelation.year), 8,
+                TextAnchor.MiddleRight, ClanPanelUi.MutedColor,
+                pWidth - RelationYearWidth - 6f, -1f, RelationYearWidth, text_height);
+        }
+    }
+
+    /// <summary>关系行的外壳：行底色 + 可选整行点击，与宗子表同一套行式（带 LayoutElement 由滚动列表排）。</summary>
+    private static GameObject NewRelationRow(float pWidth, float pHeight, Color pColor, UnityAction pOnClick)
+    {
+        GameObject row = new GameObject("cn_relation_row", typeof(RectTransform), typeof(Image),
+            typeof(LayoutElement));
+        row.transform.SetParent(_list_column, false);
+
+        RectTransform rect = row.transform as RectTransform;
+        UiKit.AnchorTopLeft(rect);
+        rect.sizeDelta = new Vector2(pWidth, pHeight);
+
+        Image background = row.GetComponent<Image>();
+        background.color = pColor;
+        background.raycastTarget = pOnClick != null;
+        if (pOnClick != null)
+        {
+            UiHover.Attach(background, pColor);
+            Button button = row.AddComponent<Button>();
+            button.targetGraphic = background;
+            button.transition = Selectable.Transition.None;
+            button.onClick.AddListener(pOnClick);
+        }
+
+        LayoutElement layout = row.GetComponent<LayoutElement>();
+        layout.preferredWidth = pWidth;
+        layout.preferredHeight = pHeight;
+        layout.minHeight = pHeight;
+        return row;
+    }
+
+    private static Clan LiveClan(long pClanId)
+    {
+        if (World.world == null || World.world.clans == null) return null;
+        Clan clan = World.world.clans.get(pClanId);
+        return clan == null || clan.data == null ? null : clan;
+    }
+
+    /// <summary>点对族的名字切过去：与大宗小宗图的图钉同一路径（设选中 → 重开氏族页）。</summary>
+    private static void OpenPeerClan(long pClanId)
+    {
+        Clan target = LiveClan(pClanId);
+        if (target == null) return;
+        SelectedMetas.selected_clan = target;
+        ScrollWindow.showWindow("clan");
+        Refresh();
     }
 
     /// <summary>本页三个切换页签统一到 8 号，和宗子行正文同档。</summary>
@@ -678,8 +833,8 @@ internal static class ClanHistoryTab
         if (scroll == null || scroll.tabs == null) return false;
         scroll.tabs.showTab(_tab);
         _show_tree = true;
-        UiTabs.ApplyLook(_list_button, false);
-        UiTabs.ApplyLook(_tree_button, true);
+        _show_relations = false;
+        ApplyTabs();
         if (_list_scroll != null) _list_scroll.gameObject.SetActive(false);
         if (_tree_column != null) _tree_column.gameObject.SetActive(true);
         RenderTree(clan);

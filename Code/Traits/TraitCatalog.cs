@@ -1,0 +1,684 @@
+using System.Collections.Generic;
+using Chinese_Name.constants;
+using UnityEngine;
+
+namespace Chinese_Name.traits;
+
+/// <summary>
+/// 本模组特质的资产构建（分则 T1/T2/T3/T4/T6）。
+///
+/// 为什么不在 ActorTraitLibrary.init 的 postfix 里注册：AssetManager.initLibs 先 init
+/// traits（:127）再 init trait_groups（:128），traits.init 的时刻 AssetManager.trait_groups
+/// 还是 null，分组挂不上去；而 post_init/linkAssets 之后再加的资产不会自动跑
+/// autoSetRarity/checkIcons，所以 rarity 与 path_icon 一律显式给。
+///
+/// 入口只有 Ensure()：模组晚于资源初始化加载时由 TraitAssetsPatch.Initialize 调，
+/// 早于时由 AssetManager.init 的 postfix 调；两处都按 id 幂等。
+/// </summary>
+internal static class TraitCatalog
+{
+    // 原版数值键。分则 T1.6：只用原版真实键，不另造 stats。
+    private const string StatDiplomacy = "diplomacy";
+    private const string StatWarfare = "warfare";
+    private const string StatStewardship = "stewardship";
+    private const string StatIntelligence = "intelligence";
+    private const string StatAggression = "personality_aggression";
+    private const string StatRationality = "personality_rationality";
+    private const string StatBirthRate = "birth_rate";
+    private const string StatOffspring = "multiplier_offspring";
+    // 子嗣硬上限本体（Actor.getMaxOffspring 读它，人类基准 5）。
+    // 与 StatOffspring（倍率）不同：倍率乘出来仍受上限式衰减影响，长局会撞顶。
+    private const string StatOffspringCap = "offspring";
+    private const string StatLifespan = "lifespan";
+    private const string StatCritical = "critical_chance";
+    private const string StatMultiplierHealth = "multiplier_health";
+
+    private static readonly string[] AllActorTraitIds =
+    {
+        TraitIds.SOVEREIGN, TraitIds.HEIR, TraitIds.CLAN_HEAD, TraitIds.GOVERNOR,
+        TraitIds.SUN_FACE, TraitIds.PRODIGY, TraitIds.SAINT,
+        TraitIds.PHOENIX, TraitIds.FIERCE, TraitIds.SUSPICIOUS,
+        TraitIds.FILIAL, TraitIds.THRIFTY, TraitIds.REBEL, TraitIds.STRATEGIST
+    };
+
+    private static readonly string[] AllClanTraitIds =
+    {
+        TraitIds.TIER_HUMBLE, TraitIds.TIER_NOTED, TraitIds.TIER_MINISTER,
+        TraitIds.TIER_ROYAL, TraitIds.FRUITFUL
+    };
+
+    private static readonly string[] AllActorGroupIds =
+    {
+        TraitIds.GROUP_IDENTITY, TraitIds.GROUP_NATURE, TraitIds.GROUP_VIRTUE
+    };
+
+    private static readonly string[] AllClanGroupIds =
+    {
+        TraitIds.GROUP_PEDIGREE, TraitIds.GROUP_BOUNTY
+    };
+
+    private static readonly string[] AllGroupNames =
+    {
+        "trait_group_" + TraitIds.GROUP_IDENTITY,
+        "trait_group_" + TraitIds.GROUP_NATURE,
+        "trait_group_" + TraitIds.GROUP_VIRTUE,
+        "trait_group_" + TraitIds.GROUP_PEDIGREE,
+        "trait_group_" + TraitIds.GROUP_BOUNTY
+    };
+
+    private static bool _validated;
+    private static bool _groupBlockLogged;
+
+    /// <summary>资产库齐了才能建特质：AssetManager.init 之前四个库都是 null。</summary>
+    internal static bool IsReady
+    {
+        get
+        {
+            return AssetManager.traits != null && AssetManager.trait_groups != null &&
+                   AssetManager.clan_traits != null && AssetManager.clan_trait_groups != null;
+        }
+    }
+
+    internal static ActorTrait GetActor(string pId)
+    {
+        ActorTraitLibrary library = AssetManager.traits;
+        return library == null || string.IsNullOrEmpty(pId) ? null : library.get(pId);
+    }
+
+    internal static ClanTrait GetClan(string pId)
+    {
+        ClanTraitLibrary library = AssetManager.clan_traits;
+        return library == null || string.IsNullOrEmpty(pId) ? null : library.get(pId);
+    }
+
+    /// <summary>幂等建资产：分组 → 人物特质 → 氏族特质 → 成年池。</summary>
+    internal static void Ensure()
+    {
+        if (!IsReady) return;
+
+        EnsureActorGroups();
+        EnsureClanGroups();
+        EnsureActorTraits();
+        EnsureClanTraits();
+        ResolveOpposites();
+        EnsurePools();
+    }
+
+    /// <summary>
+    /// 互斥对的 opposite_traits 定妆。原版只在 linkAssets 里跑一次
+    /// BaseTraitLibrary.fillOppositeHashsetsWithAssets，本模组的特质是在那之后才加的，
+    /// 不补这一步 opposite_traits 恒为 null，addTrait 的「先得者胜」门（TraitTools.hasOppositeTrait）
+    /// 就永远放行（分则 T1.4 / T3.5 / T4.3）。幂等：每次重建只覆盖本模组自己的特质。
+    /// </summary>
+    private static void ResolveOpposites()
+    {
+        ActorTraitLibrary library = AssetManager.traits;
+        if (library == null) return;
+
+        List<ActorTrait> all = library.list;
+        for (int i = 0; i < all.Count; i++)
+        {
+            ActorTrait trait = all[i];
+            if (trait == null || !IsMine(trait.id)) continue;
+            if (trait.opposite_list == null || trait.opposite_list.Count == 0) continue;
+
+            HashSet<ActorTrait> set = new HashSet<ActorTrait>();
+            for (int n = 0; n < trait.opposite_list.Count; n++)
+            {
+                ActorTrait opposite = library.get(trait.opposite_list[n]);
+                if (opposite != null) set.Add(opposite);
+            }
+            trait.opposite_traits = set;
+        }
+    }
+
+    private static bool GroupsReady<T>(AssetLibrary<T> pLibrary, string[] pIds, string pWhat)
+        where T : BaseCategoryAsset
+    {
+        if (pLibrary == null) return false;
+        for (int i = 0; i < pIds.Length; i++)
+        {
+            if (pLibrary.get(pIds[i]) != null) continue;
+            if (!_groupBlockLogged)
+            {
+                _groupBlockLogged = true;
+                Debug.LogWarning("[CN_Lineage] " + pWhat + "特质分组未就绪，本批特质暂不建：" + pIds[i]);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static bool IsMine(string pId)
+    {
+        return TraitIds.IsIdentity(pId) || TraitIds.IsNature(pId) || TraitIds.IsVirtue(pId);
+    }
+
+    private static void EnsureActorGroups()
+    {
+        ActorTraitGroupLibrary library = AssetManager.trait_groups;
+        AddActorGroup(library, TraitIds.GROUP_IDENTITY, "#C9A227");
+        AddActorGroup(library, TraitIds.GROUP_NATURE, "#6E8B74");
+        AddActorGroup(library, TraitIds.GROUP_VIRTUE, "#B08D4F");
+    }
+
+    private static void EnsureClanGroups()
+    {
+        ClanTraitGroupLibrary library = AssetManager.clan_trait_groups;
+        AddClanGroup(library, TraitIds.GROUP_PEDIGREE, "#A63B2A");
+        AddClanGroup(library, TraitIds.GROUP_BOUNTY, "#7C8F4A");
+    }
+
+    private static void AddActorGroup(ActorTraitGroupLibrary pLibrary, string pId, string pColor)
+    {
+        if (pLibrary == null || pLibrary.get(pId) != null) return;
+        ActorTraitGroupAsset group = new ActorTraitGroupAsset();
+        // id 必须显式写：AssetLibrary.add 用 pAsset.id 建 dict，id 为 null 时 dict.Add 抛异常，
+        // 而 list.Add 已经执行过 —— 分组表里会留下一个 id=null 的幽灵组。编辑器
+        // AugmentationsEditor.groupsBuilder 按分组建表时 dict_groups.Add(null, ...) 直接抛，
+        // 整窗按钮一个都建不出来：所有原版与本模组特质一起消失（2026-11-15 实机事故）。
+        group.id = pId;
+        // BaseCategoryAsset.getLocaleID 直接返回 name，所以 name 必须写本地化键。
+        group.name = "trait_group_" + pId;
+        group.color = pColor;
+        RegisterGroup(pLibrary, group, pId);
+    }
+
+    private static void AddClanGroup(ClanTraitGroupLibrary pLibrary, string pId, string pColor)
+    {
+        if (pLibrary == null || pLibrary.get(pId) != null) return;
+        ClanTraitGroupAsset group = new ClanTraitGroupAsset();
+        group.id = pId;
+        group.name = "trait_group_" + pId;
+        group.color = pColor;
+        RegisterGroup(pLibrary, group, pId);
+    }
+
+    /// <summary>分组入库后自检：进不了 dict 就把刚塞进 list 的那条摘掉，绝不留幽灵组。</summary>
+    private static void RegisterGroup<T>(AssetLibrary<T> pLibrary, T pGroup, string pId) where T : Asset
+    {
+        pLibrary.add(pGroup);
+        if (pLibrary.get(pId) != null) return;
+        pLibrary.list.Remove(pGroup);
+        Debug.LogWarning("[CN_Lineage] 特质分组注册失败，已回退：" + pId);
+    }
+
+    private static void EnsureActorTraits()
+    {
+        ActorTraitLibrary library = AssetManager.traits;
+        if (library == null) return;
+
+        // 兜底闸：分组没进库就先不建特质。否则特质带着查不到的 group_id 进表，
+        // 编辑器建按钮时 dict_groups[group_id] 抛 KeyNotFound，整窗特质全空（2026-11-15 事故）。
+        if (!GroupsReady(AssetManager.trait_groups, AllActorGroupIds, "人物")) return;
+
+        // ── 身份四特质（分则 T2）：随职位自动授予与摘除；玩家也可在特质编辑页
+        //    手动给出或收回（沙盒需求，2026-11-15 用户裁决）。手动改错不影响正轨：
+        //    年度对账按职位重算应有集合，多出的摘掉、缺的补上（T2.6）。
+        if (library.get(TraitIds.SOVEREIGN) == null)
+        {
+            AddActor(library, TraitIds.SOVEREIGN, TraitIds.GROUP_IDENTITY, TraitIds.ICON_SOVEREIGN,
+                Rarity.R3_Legendary, TraitType.Other);
+            AddStat(TraitIds.SOVEREIGN, StatStewardship, 2f);
+            AddStat(TraitIds.SOVEREIGN, StatDiplomacy, 2f);
+            // 国君与储君互斥（分则 T2.3）：登基的人不该同时是储君。
+            AddOpposite(TraitIds.SOVEREIGN, TraitIds.HEIR);
+        }
+
+        if (library.get(TraitIds.HEIR) == null)
+        {
+            AddActor(library, TraitIds.HEIR, TraitIds.GROUP_IDENTITY, TraitIds.ICON_HEIR,
+                Rarity.R2_Epic, TraitType.Other);
+            AddStat(TraitIds.HEIR, StatDiplomacy, 2f);
+            AddStat(TraitIds.HEIR, StatIntelligence, 1f);
+            AddOpposite(TraitIds.HEIR, TraitIds.SOVEREIGN);
+        }
+
+        if (library.get(TraitIds.CLAN_HEAD) == null)
+        {
+            AddActor(library, TraitIds.CLAN_HEAD, TraitIds.GROUP_IDENTITY, TraitIds.ICON_CLAN_HEAD,
+                Rarity.R2_Epic, TraitType.Other);
+            AddStat(TraitIds.CLAN_HEAD, StatStewardship, 2f);
+        }
+
+        if (library.get(TraitIds.GOVERNOR) == null)
+        {
+            AddActor(library, TraitIds.GOVERNOR, TraitIds.GROUP_IDENTITY, TraitIds.ICON_GOVERNOR,
+                Rarity.R2_Epic, TraitType.Other);
+            AddStat(TraitIds.GOVERNOR, StatStewardship, 2f);
+            AddStat(TraitIds.GOVERNOR, StatWarfare, 2f);
+        }
+
+        // ── 天生禀性六条（分则 T3）：出生掷骰，不进随机出生池，靠 rate_inherit 遗传 ──
+        AddNature(TraitIds.SUN_FACE, TraitIds.ICON_SUN_FACE, Rarity.R3_Legendary);
+        if (library.get(TraitIds.SUN_FACE) != null)
+        {
+            // 四维各 +10（用户 2026-11-15 定）：原版 genius 是 智力 10 / 外交 5 /
+            // 战力 5 / 管理 7，合计 27；天日之表 40 点是「帝王之相」这一个上限档。
+            AddStat(TraitIds.SUN_FACE, StatDiplomacy, 10f);
+            AddStat(TraitIds.SUN_FACE, StatWarfare, 10f);
+            AddStat(TraitIds.SUN_FACE, StatStewardship, 10f);
+            AddStat(TraitIds.SUN_FACE, StatIntelligence, 10f);
+            // 帝王广嗣：宗法制最重子嗣绵延，给档位里最稀的一条加生育（少量）
+            AddStat(TraitIds.SUN_FACE, StatBirthRate, 1f);
+            AddStat(TraitIds.SUN_FACE, StatOffspring, 0.25f);
+        }
+
+        // 天纵之才：生而知之。原版 genius 合计 27（智力 10 / 管理 7 / 外交 5 / 战力 5），
+        // 本档 28 点，压 genius 一头；战力为 0——才具不在兵事。
+        AddNature(TraitIds.PRODIGY, TraitIds.ICON_PRODIGY, Rarity.R3_Legendary);
+        if (library.get(TraitIds.PRODIGY) != null)
+        {
+            AddStat(TraitIds.PRODIGY, StatIntelligence, 15f);
+            AddStat(TraitIds.PRODIGY, StatStewardship, 8f);
+            AddStat(TraitIds.PRODIGY, StatDiplomacy, 5f);
+        }
+
+        AddNature(TraitIds.SAINT, TraitIds.ICON_SAINT, Rarity.R2_Epic);
+        if (library.get(TraitIds.SAINT) != null)
+        {
+            AddStat(TraitIds.SAINT, StatDiplomacy, 7f);
+            AddStat(TraitIds.SAINT, StatIntelligence, 5f);
+            // 大德必得其寿（《中庸》）
+            AddStat(TraitIds.SAINT, StatLifespan, 5f);
+            // 互斥对（分则 T3.5）：圣质是德性，与一切恶性不相容——沉猜、刚戾、悖逆。
+            // 先得者胜由此门保证，不传 addTrait(t, true)；反向声明在对方那条里。
+            AddOpposite(TraitIds.SAINT, TraitIds.SUSPICIOUS);
+            AddOpposite(TraitIds.SAINT, TraitIds.FIERCE);
+            AddOpposite(TraitIds.SAINT, TraitIds.REBEL);
+        }
+
+        // 龙凤之姿：25 点总预算，侧重容止（外交 12）与才识（智力 7），略及仪度（管理 4），
+        // 不及兵事（战力 2）。
+        AddNature(TraitIds.PHOENIX, TraitIds.ICON_PHOENIX, Rarity.R3_Legendary);
+        if (library.get(TraitIds.PHOENIX) != null)
+        {
+            AddStat(TraitIds.PHOENIX, StatDiplomacy, 12f);
+            AddStat(TraitIds.PHOENIX, StatIntelligence, 7f);
+            AddStat(TraitIds.PHOENIX, StatStewardship, 4f);
+            AddStat(TraitIds.PHOENIX, StatWarfare, 2f);
+        }
+
+        AddNature(TraitIds.FIERCE, TraitIds.ICON_FIERCE, Rarity.R1_Rare);
+        if (library.get(TraitIds.FIERCE) != null)
+        {
+            AddStat(TraitIds.FIERCE, StatAggression, 2f * LineageRules.TRAIT_PERSONALITY_STEP);
+            AddStat(TraitIds.FIERCE, StatDiplomacy, -1f);
+            // 狠戾者出手不容情：少量暴击，作恶性的对冲
+            AddStat(TraitIds.FIERCE, StatCritical, 0.05f);
+            // 刚戾与圣质互斥（分则 T3.5）：德性不放纵暴戾
+            AddOpposite(TraitIds.FIERCE, TraitIds.SAINT);
+        }
+
+        AddNature(TraitIds.SUSPICIOUS, TraitIds.ICON_SUSPICIOUS, Rarity.R1_Rare);
+        if (library.get(TraitIds.SUSPICIOUS) != null)
+        {
+            AddStat(TraitIds.SUSPICIOUS, StatRationality, -2f * LineageRules.TRAIT_PERSONALITY_STEP);
+            AddStat(TraitIds.SUSPICIOUS, StatDiplomacy, -1f);
+            AddOpposite(TraitIds.SUSPICIOUS, TraitIds.SAINT);
+        }
+
+        // ── 后天德行四条（分则 T4）：走原版成年突变池 ──
+        AddVirtue(library, TraitIds.FILIAL, TraitIds.ICON_FILIAL, Rarity.R1_Rare,
+            LineageRules.TRAIT_RATE_FILIAL, TraitType.Positive);
+        if (library.get(TraitIds.FILIAL) != null)
+        {
+            AddStat(TraitIds.FILIAL, StatDiplomacy, 2f);
+            // 「不孝有三，无后为大」：着意嗣续
+            AddStat(TraitIds.FILIAL, StatOffspring, 0.2f);
+            AddStat(TraitIds.FILIAL, StatAggression, -1f * LineageRules.TRAIT_PERSONALITY_STEP);
+            AddOpposite(TraitIds.FILIAL, TraitIds.REBEL);
+        }
+
+        AddVirtue(library, TraitIds.THRIFTY, TraitIds.ICON_THRIFTY, Rarity.R1_Rare,
+            LineageRules.TRAIT_RATE_THRIFTY, TraitType.Positive);
+        if (library.get(TraitIds.THRIFTY) != null)
+        {
+            AddStat(TraitIds.THRIFTY, StatStewardship, 2f);
+            // 起居有节，不伤其身
+            AddStat(TraitIds.THRIFTY, StatLifespan, 3f);
+        }
+
+        AddVirtue(library, TraitIds.REBEL, TraitIds.ICON_REBEL, Rarity.R1_Rare,
+            LineageRules.TRAIT_RATE_REBEL, TraitType.Negative);
+        if (library.get(TraitIds.REBEL) != null)
+        {
+            AddStat(TraitIds.REBEL, StatAggression, 2f * LineageRules.TRAIT_PERSONALITY_STEP);
+            AddStat(TraitIds.REBEL, StatDiplomacy, -2f);
+            AddOpposite(TraitIds.REBEL, TraitIds.FILIAL);
+            // 悖逆与圣质互斥（分则 T3.5）
+            AddOpposite(TraitIds.REBEL, TraitIds.SAINT);
+        }
+
+        // 雄才大略：侧重军事（战力 10），兼及军资调度（管理 5）与庙算（智力 3）。
+        AddVirtue(library, TraitIds.STRATEGIST, TraitIds.ICON_STRATEGIST, Rarity.R3_Legendary,
+            LineageRules.TRAIT_RATE_STRATEGIST, TraitType.Positive);
+        if (library.get(TraitIds.STRATEGIST) != null)
+        {
+            AddStat(TraitIds.STRATEGIST, StatWarfare, 10f);
+            AddStat(TraitIds.STRATEGIST, StatStewardship, 5f);
+            AddStat(TraitIds.STRATEGIST, StatIntelligence, 3f);
+            // 临阵决机，一击制胜
+            AddStat(TraitIds.STRATEGIST, StatCritical, 0.05f);
+        }
+    }
+
+    private static void EnsureClanTraits()
+    {
+        ClanTraitLibrary library = AssetManager.clan_traits;
+        if (library == null) return;
+
+        if (!GroupsReady(AssetManager.clan_trait_groups, AllClanGroupIds, "氏族")) return;
+
+        // 门第四档（分则 T5）。增益只加「身体」类：门第是荫庇（吃得饱、看得起、少劳役），
+        // 不改才具——2026-11-15 用户裁决「氏族特质尽量少给四维，给身体类」。
+        // priority 显式给：编辑器按 priority 降序排，四档因此永远是天潢 → 卿 → 望 → 微（T5.7）。
+        AddTier(library, TraitIds.TIER_HUMBLE, TraitIds.ICON_TIER_HUMBLE, Rarity.R0_Normal, 10);
+        AddTier(library, TraitIds.TIER_NOTED, TraitIds.ICON_TIER_NOTED, Rarity.R1_Rare, 20);
+        if (library.get(TraitIds.TIER_NOTED) != null)
+        {
+            AddClanStat(TraitIds.TIER_NOTED, StatLifespan, 3f);
+        }
+
+        AddTier(library, TraitIds.TIER_MINISTER, TraitIds.ICON_TIER_MINISTER, Rarity.R2_Epic, 30);
+        if (library.get(TraitIds.TIER_MINISTER) != null)
+        {
+            AddClanStat(TraitIds.TIER_MINISTER, StatLifespan, 5f);
+            AddClanStat(TraitIds.TIER_MINISTER, StatMultiplierHealth, 0.1f);
+        }
+
+        AddTier(library, TraitIds.TIER_ROYAL, TraitIds.ICON_TIER_ROYAL, Rarity.R3_Legendary, 40);
+        if (library.get(TraitIds.TIER_ROYAL) != null)
+        {
+            AddClanStat(TraitIds.TIER_ROYAL, StatLifespan, 7f);
+            AddClanStat(TraitIds.TIER_ROYAL, StatMultiplierHealth, 0.2f);
+        }
+
+        // 瓜瓞绵绵（分则 T6）：手动授予、可收回、不进随机池。
+        if (library.get(TraitIds.FRUITFUL) == null)
+        {
+            ClanTrait fruitful = new ClanTrait();
+            fruitful.id = TraitIds.FRUITFUL;
+            fruitful.path_icon = TraitIds.ICON_FRUITFUL;
+            fruitful.group_id = TraitIds.GROUP_BOUNTY;
+            fruitful.rarity = Rarity.R2_Epic;
+            fruitful.needs_to_be_explored = false;
+            fruitful.show_for_unlockables_ui = false;
+            fruitful.show_in_knowledge_window = false;
+            fruitful.spawn_random_trait_allowed = false;
+            fruitful.can_be_given = true;
+            fruitful.can_be_removed = true;
+            ClanTrait added = library.add(fruitful);
+            AddClanStat(added, StatBirthRate, LineageRules.TRAIT_FRUITFUL_BIRTH_RATE);
+            AddClanStat(added, StatOffspringCap, LineageRules.TRAIT_FRUITFUL_OFFSPRING_CAP);
+            AddClanStat(added, StatMultiplierHealth, LineageRules.TRAIT_FRUITFUL_HEALTH);
+        }
+    }
+
+    /// <summary>成年德行池：按 rate_acquire_grow_up 重建成精确倍数，重复 linkAssets 也不会翻倍。</summary>
+    private static void EnsurePools()
+    {
+        ActorTraitLibrary library = AssetManager.traits;
+        if (library == null) return;
+
+        List<ActorTrait> grow_up = library.pot_traits_growup;
+        if (grow_up != null)
+        {
+            grow_up.RemoveAll(IsVirtueTrait);
+            List<ActorTrait> all = library.list;
+            for (int i = 0; i < all.Count; i++)
+            {
+                ActorTrait trait = all[i];
+                if (trait == null || !TraitIds.IsVirtue(trait.id)) continue;
+                for (int n = 0; n < trait.rate_acquire_grow_up; n++) grow_up.Add(trait);
+            }
+        }
+
+        // 禀性与身份不靠原版出生池（分则 T3.4）：原版 pot_traits_birth 在文明种族里
+        // 被 mutation=0 闸死，禀性改由 TraitLifecycle.RollBirthTraits 自掷；这里清干净，
+        // 防止将来有人给禀性填了 rate_birth 又回到「永远不出现」的旧路上。
+        List<ActorTrait> birth = library.pot_traits_birth;
+        if (birth != null) birth.RemoveAll(IsNotBirthPoolTrait);
+    }
+
+    private static bool IsVirtueTrait(ActorTrait pTrait)
+    {
+        return pTrait != null && TraitIds.IsVirtue(pTrait.id);
+    }
+
+    private static bool IsNotBirthPoolTrait(ActorTrait pTrait)
+    {
+        if (pTrait == null) return false;
+        return TraitIds.IsNature(pTrait.id) || TraitIds.IsIdentity(pTrait.id) || TraitIds.IsVirtue(pTrait.id);
+    }
+
+    private static void AddNature(string pId, string pIcon, Rarity pRarity)
+    {
+        ActorTraitLibrary library = AssetManager.traits;
+        if (library == null || library.get(pId) != null) return;
+
+        ActorTrait trait = NewActor(pId, TraitIds.GROUP_NATURE, pIcon, pRarity,
+            pId == TraitIds.FIERCE || pId == TraitIds.SUSPICIOUS ? TraitType.Negative : TraitType.Positive);
+        // 遗传沿用原版：父母携带时按 rate_inherit 权重进子女抽签（BabyHelper）。
+        trait.rate_inherit = LineageRules.TRAIT_INHERIT_RATE;
+        library.add(trait);
+    }
+
+    private static void AddVirtue(ActorTraitLibrary pLibrary, string pId, string pIcon, Rarity pRarity,
+        int pRate, TraitType pType)
+    {
+        if (pLibrary.get(pId) != null) return;
+
+        ActorTrait trait = NewActor(pId, TraitIds.GROUP_VIRTUE, pIcon, pRarity, pType);
+        trait.rate_acquire_grow_up = pRate;
+        // 原版成年突变对 sapient 之外的生物也开（random.acquire_grow_up_sapient_only 可关），
+        // 德行只给人（分则 T1.5）。
+        trait.acquire_grow_up_sapient_only = true;
+        pLibrary.add(trait);
+    }
+
+    private static ActorTrait NewActor(string pId, string pGroup, string pIcon, Rarity pRarity,
+        TraitType pType)
+    {
+        return NewActorLibraryEntry(pId, pGroup, pIcon, pRarity, pType);
+    }
+
+    /// <summary>身份四特质：与禀性德行同一套构造，差别只在分组与互斥。</summary>
+    private static ActorTrait AddActor(ActorTraitLibrary pLibrary, string pId, string pGroup,
+        string pIcon, Rarity pRarity, TraitType pType)
+    {
+        ActorTrait trait = NewActorLibraryEntry(pId, pGroup, pIcon, pRarity, pType);
+        return pLibrary.add(trait);
+    }
+
+    private static ActorTrait NewActorLibraryEntry(string pId, string pGroup, string pIcon,
+        Rarity pRarity, TraitType pType)
+    {
+        ActorTrait trait = new ActorTrait();
+        trait.id = pId;
+        trait.path_icon = pIcon;
+        trait.group_id = pGroup;
+        trait.rarity = pRarity;
+        trait.type = pType;
+        // 在 post_init 之后加入的资产不会自动跑 autoSetRarity：显式关掉「待探索」，
+        // 否则特质栏会把它当未发现内容藏起来。
+        trait.needs_to_be_explored = false;
+        trait.show_for_unlockables_ui = false;
+        trait.show_in_knowledge_window = false;
+        trait.spawn_random_trait_allowed = false;
+        // 玩家可在特质编辑页手动增删（分则 T1.9）：编辑器只看 can_be_given，
+        // 为 false 时点击直接 return，特质等于玩家碰不到。自动授予走同一批资产，
+        // 玩家改错由年度对账自愈。
+        trait.can_be_given = true;
+        trait.can_be_removed = true;
+        return trait;
+    }
+
+    private static void AddTier(ClanTraitLibrary pLibrary, string pId, string pIcon, Rarity pRarity,
+        int pPriority)
+    {
+        if (pLibrary.get(pId) != null) return;
+
+        ClanTrait trait = new ClanTrait();
+        trait.id = pId;
+        trait.path_icon = pIcon;
+        trait.group_id = TraitIds.GROUP_PEDIGREE;
+        trait.rarity = pRarity;
+        // 编辑器 getOrderedAugmentationsList 先比 priority（降序）再比 id 序数，
+        // 不写 priority 的话四档按 id 字母序排（微、卿、望、天潢），档位高下看不出来。
+        trait.priority = pPriority;
+        trait.needs_to_be_explored = false;
+        trait.show_for_unlockables_ui = false;
+        trait.show_in_knowledge_window = false;
+        trait.spawn_random_trait_allowed = false;
+        // 门第也一样可手动授予与收回（沙盒）；次年对账按账本重算，改错自愈。
+        trait.can_be_given = true;
+        trait.can_be_removed = true;
+        pLibrary.add(trait);
+    }
+
+    private static void AddStat(string pTraitId, string pKey, float pValue)
+    {
+        ActorTrait trait = GetActor(pTraitId);
+        if (trait == null || trait.base_stats == null) return;
+        trait.base_stats[pKey] = pValue;
+    }
+
+    private static void AddClanStat(string pTraitId, string pKey, float pValue)
+    {
+        ClanTrait trait = GetClan(pTraitId);
+        if (trait == null) return;
+        AddClanStat(trait, pKey, pValue);
+    }
+
+    /// <summary>
+    /// 氏族特质数值写**不带性别**的 base_stats（分则 T1.6）。
+    /// Clan.recalcBaseStats 里 base（合并各特质的 base_stats）先算，再并 male/female 两份；
+    /// Actor.recalcBaseStats 先吃 clan.base_stats 再按性别吃 gendered 那份，两性都生效。
+    /// 写 male/female 两份会让 TooltipLibrary.showClanTrait 把两条都当额外行渲染，出现双倍显示。
+    /// </summary>
+    private static void AddClanStat(ClanTrait pTrait, string pKey, float pValue)
+    {
+        if (pTrait == null) return;
+        if (pTrait.base_stats == null) pTrait.base_stats = new BaseStats();
+        pTrait.base_stats[pKey] = pValue;
+    }
+
+    private static void AddOpposite(string pTraitId, string pOppositeId)
+    {
+        ActorTrait trait = GetActor(pTraitId);
+        if (trait == null) return;
+        // BaseTrait.addOpposite 只做 list.Add，不去重；Ensure 每个年度巡检都会再走一遍，
+        // 不在这里挡一道，相反表会随年数线性增长（圣质每年 +3），还跟着存档一起变大（T2.6）。
+        if (trait.opposite_list != null && trait.opposite_list.Contains(pOppositeId)) return;
+        trait.addOpposite(pOppositeId);
+    }
+
+    /// <summary>
+    /// 启动自检（分则 T7.4）：缺资产、缺图标、缺文案都在日志里点名。
+    /// 由 TraitLifecycle.ReconcileAll 在第一次年度巡检时调：那时世界与文案都已就位，
+    /// 不会误报；_validated 保证只跑一次，热重载不刷屏。
+    /// </summary>
+    internal static void ValidateOnce()
+    {
+        if (_validated) return;
+        _validated = true;
+
+        for (int i = 0; i < AllActorTraitIds.Length; i++)
+        {
+            ActorTrait trait = GetActor(AllActorTraitIds[i]);
+            if (trait == null)
+            {
+                Debug.LogWarning("[CN_Lineage] 特质资产缺失：" + AllActorTraitIds[i]);
+                continue;
+            }
+            CheckIcon(trait.path_icon);
+            CheckLocale("trait_" + trait.id);
+            CheckLocale("trait_" + trait.id + "_info");
+            // 第三段（T7.4a）：has_description_2 默认为真，tooltip 会读 _info_2，缺了就是空白一段。
+            CheckLocale("trait_" + trait.id + "_info_2");
+            // 分组查不到 = 编辑器建按钮时 dict_groups[group_id] 抛 KeyNotFound，整个特质栏空白。
+            if (trait.getGroup() == null)
+            {
+                Debug.LogWarning("[CN_Lineage] 特质分组未注册：" + trait.id + " → " + trait.group_id);
+            }
+        }
+
+        CheckGroupRegistry(AssetManager.trait_groups, AllActorGroupIds, "人物");
+        CheckGroupRegistry(AssetManager.clan_trait_groups, AllClanGroupIds, "氏族");
+
+        for (int i = 0; i < AllClanTraitIds.Length; i++)
+        {
+            ClanTrait trait = GetClan(AllClanTraitIds[i]);
+            if (trait == null)
+            {
+                Debug.LogWarning("[CN_Lineage] 氏族特质资产缺失：" + AllClanTraitIds[i]);
+                continue;
+            }
+            CheckIcon(trait.path_icon);
+            CheckLocale("clan_trait_" + trait.id);
+            CheckLocale("clan_trait_" + trait.id + "_info");
+            CheckLocale("clan_trait_" + trait.id + "_info_2");
+        }
+
+        for (int i = 0; i < AllGroupNames.Length; i++) CheckLocale(AllGroupNames[i]);
+    }
+
+    /// <summary>分组自检：id 能查到、表里没有 id 为空的幽灵项（幽灵项会让整个特质编辑器崩掉）。</summary>
+    private static void CheckGroupRegistry<T>(AssetLibrary<T> pLibrary, string[] pIds, string pWhat)
+        where T : BaseCategoryAsset
+    {
+        if (pLibrary == null)
+        {
+            Debug.LogWarning("[CN_Lineage] " + pWhat + "特质分组库为空");
+            return;
+        }
+
+        for (int i = 0; i < pIds.Length; i++)
+        {
+            if (pLibrary.get(pIds[i]) == null)
+            {
+                Debug.LogWarning("[CN_Lineage] " + pWhat + "特质分组缺失：" + pIds[i]);
+            }
+        }
+
+        for (int i = 0; i < pLibrary.list.Count; i++)
+        {
+            T group = pLibrary.list[i];
+            if (group == null || string.IsNullOrEmpty(group.id))
+            {
+                Debug.LogWarning("[CN_Lineage] " + pWhat + "特质分组表里有空 id 项（编辑器会整窗失败）");
+                break;
+            }
+        }
+    }
+
+    private static void CheckIcon(string pPath)
+    {
+        if (string.IsNullOrEmpty(pPath))
+        {
+            Debug.LogWarning("[CN_Lineage] 特质图标未配置（TraitButton 没有纯文字回退）");
+            return;
+        }
+
+        try
+        {
+            if (SpriteTextureLoader.getSprite(pPath) == null)
+            {
+                Debug.LogWarning("[CN_Lineage] 特质图标缺失：" + pPath);
+            }
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[CN_Lineage] 特质图标读取失败：" + pPath + " / " + e.Message);
+        }
+    }
+
+    private static void CheckLocale(string pKey)
+    {
+        if (!LocalizedTextManager.stringExists(pKey))
+        {
+            Debug.LogWarning("[CN_Lineage] 特质文案缺失：" + pKey);
+        }
+    }
+}

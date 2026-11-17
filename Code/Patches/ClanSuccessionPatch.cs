@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.lineage;
+using Chinese_Name.traits;
 using Chinese_Name.utils;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
@@ -80,6 +81,8 @@ public class ClanSuccessionPatch : IPatch
                            || __instance.data.past_chiefs.Count <= 1;
 
         __instance.data.set(DataS.last_chief_id, pActor.data.id);
+        // 身份特质：判据（last_chief_id）刚落袋，幂等对齐本人；摄理不走这条分支（分则 T2.4）。
+        TraitLifecycle.SyncChief(__instance, pActor);
         LineageLedger.RecordClanEvent(__instance, "ChiefAccession", previous_id, pActor.data.id,
             "合法宗子");
         int chief_year = Date.getCurrentYear();

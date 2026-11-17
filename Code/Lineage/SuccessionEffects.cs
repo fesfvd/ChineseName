@@ -399,7 +399,8 @@ namespace Chinese_Name.lineage
             {
                 WorldLog.logFracturedKingdom(old);
                 LineageLedger.RecordSchism(old, previous, cityIds, kingdomIds, wars, (int)cause);
-                GenealogyArchive.Flush();
+                // 只标脏：整份诊断快照的写盘交给帧边界（D183），别叠在裂国这一刻。
+                GenealogyArchive.RequestFlush();
             }
             UnityEngine.Debug.Log("[CN_Lineage] rebellion kingdom=" + old.getID() + " cause=" + cause +
                 " seeds=" + founded.Count + "/" + plan.Seeds.Count + " warParticipants=" + wars);
@@ -493,7 +494,7 @@ namespace Chinese_Name.lineage
             ChronicleEvents.RegisterToLastRecord(pKingdom, year,
                 ReignEvent.LAW, ChronicleEvents.InterregnumText(
                     ChronicleEvents.Seed(pKingdom, year, "interregnum")));
-            GenealogyArchive.Flush();
+            GenealogyArchive.RequestFlush();
 
             string detail = pDecision.Detail == null || pDecision.Detail.Length == 0
                 ? string.Empty

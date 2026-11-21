@@ -87,11 +87,26 @@ internal static class KinUtils
         return id;
     }
 
-    public static long GetEvidencedPrimaryPartnerId(Actor pActor)
+    /// <summary>嫡妻/嫡夫；未确立过为 -1。</summary>
+    public static long GetConsortId(Actor pActor)
     {
         if (pActor == null || pActor.data == null) return -1L;
-        pActor.data.get(DataS.primary_partner_evidence_version, out int version, 0);
-        return version > 0 ? GetPrimaryPartnerId(pActor) : -1L;
+        pActor.data.get(DataS.consort_id, out long id, -1L);
+        return id;
+    }
+
+    /// <summary>
+    /// 嫡妻/嫡夫只落一次（宪法 4.3.1）：首次生育时定，此后换偶不覆盖。
+    /// 未生育的伴侣从不占位，所以「首位伴侣无子」不会让后来所生全成庶出。
+    /// </summary>
+    public static long EnsureConsortId(Actor pParent, Actor pOther)
+    {
+        if (pParent == null || pParent.data == null) return -1L;
+        long existing = GetConsortId(pParent);
+        long other = pOther != null && pOther.data != null ? pOther.data.id : -1L;
+        long resolved = KinshipRules.ResolveConsort(existing, other);
+        if (resolved > 0L && resolved != existing) pParent.data.set(DataS.consort_id, resolved);
+        return resolved;
     }
 
     /// <summary>makeBaby 返回时 countMakeChild 已记数；原版 births 含已死子女并统一两性。</summary>
@@ -319,7 +334,8 @@ internal static class KinUtils
         pClan.data.name = branch_name;
     }
 
-    private static Clan FindRootClan(Clan pClan)
+    /// <summary>沿 parent_clan_id 上溯到根宗（clan_tier=1）；带环检测，64 层封顶。入继（6.6）与命名共用。</summary>
+    public static Clan FindRootClan(Clan pClan)
     {
         if (pClan == null || pClan.data == null) return null;
 

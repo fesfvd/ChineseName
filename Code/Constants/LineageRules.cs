@@ -67,6 +67,21 @@ public static class LineageRules
     public static readonly bool ADULT_FIRST = true;
 
     /// <summary>
+    /// 强藩争立的忠诚门槛：城的忠诚低于此值才算离心、才参与分地规划。
+    /// 取值依据原版 LoyaltyLibrary 的 29 项实测量级（非拍脑袋）：
+    ///   负值主力是 leader_diplomacy（−60）、distance（地图对角 −45，无封顶）、
+    ///   connected_to_capital（−35）、population（封顶 −30）、culture/language/religion
+    ///   （−25/−20/−30）、species（−50）、clan（−20）、loyalty_baby_king（−50）、cities（超数×25）；
+    ///   正值主力是首都 +1000、新征服 +300 递减、king_diplomacy（+60）、king_rule（+40 封顶）、
+    ///   同文三项 +15。
+    /// 一次改朝会让全城净跌 60–80（king_rule 归零 −40、王室换姓 clan −20、新君外交差额），
+    /// 所以 0 与 -10 都等于「改朝即全境可叛」。−50 对应「跌穿一半、确实重伤」的城，
+    /// 强藩大城（人口超首都 + 远 + 异氏，约 −100）仍会起兵。
+    /// 只影响「哪些城够格当种子/归附」，不改规划算法与宪法 11.18 的分档。
+    /// </summary>
+    public static int REBELLION_LOYALTY_FLOOR = -50;
+
+    /// <summary>
     /// 是否废除兽人的「破碎王冠」（继位时按氏族分封裂国）。
     /// 宗法追求的是王朝延续，继位即裂国与之直接冲突，默认废除。
     /// </summary>
@@ -172,6 +187,20 @@ public static class LineageRules
     /// <summary>每个巡检周期（每族）最多分出几支，防止一次炸出十几个小族。</summary>
     public static readonly int MAX_BRANCH_SPLIT_PER_CHIEF = 1;
 
+    // ── 承嗣候补保护与小宗入继（宪法 8.5.14 / 6.6，v1.41）────────
+
+    /// <summary>
+    /// 承嗣候补保护开关（宪法 8.5.14）。开启：现任宗子同房（大宗承重房）与宗祧下一辈旁亲
+    /// 也不分出小宗；到硬保险丝时整体失效。关闭即回到 v1.40「只护宗子直系」。
+    /// </summary>
+    public static readonly bool ENABLE_HEIR_PRESUMPTION_PROTECTION = true;
+
+    /// <summary>
+    /// 小宗入继开关（宪法 6.6 / 9.1.7）。开启：宗祧或君统无合法候选人时，先按 6.6.3
+    /// 从同宗小宗入继一人，再谈摄理/临时执政。关闭即回到 v1.40（直接摄理）。
+    /// </summary>
+    public static readonly bool ENABLE_CLAN_ADOPTION = true;
+
     // ── 婚姻禁限（宪法 8.7）─────────────────────────────────────
 
     /// <summary>
@@ -253,14 +282,37 @@ public static class LineageRules
     public static readonly int TRAIT_RATE_STRATEGIST = 2; // 雄才大略
 
     // 瓜瓞绵绵（氏族特质，手动授予）。原版 fertile 是 birth_rate 4 + multiplier_offspring 0.8。
-    // 2026-11-15 实机对照（三族授此特质，人口不见涨）后改口径：birth_rate 只决定同一次分娩的
-    // 多胞胎数（BabyMaker.cs:136 只读母方），每对夫妇的子女总数被 offspring 硬上限卡住
-    // （Actor.hasReachedOffspringLimit ← getMaxOffspring ← stats["offspring"]，人类基准 5，
-    // 且按年龄比衰减），所以只乘倍率在长局里会被上限吃掉。
-    // 现在直接抬上限本体 5 → 10，再配同胞概率与婴儿成活。
-    public static readonly float TRAIT_FRUITFUL_BIRTH_RATE = 2f;
-    public static readonly float TRAIT_FRUITFUL_OFFSPRING_CAP = 5f;
-    public static readonly float TRAIT_FRUITFUL_HEALTH = 0.2f;
+    // 2026-11-20 定稿（用户裁决「成活优先」）：删 birth_rate（它只决定同胎多胞胎数，
+    // BabyMaker.cs:136 只读母方），上限 +2（人类基准 5 → 7），成活与少量寿命加码。
+    // save2 实测三族无生育优势的根因是住房：全存档床位缺 673，普通族人撞不到 offspring 上限，
+    // 已由 HousingSlotsPatch 抬床位数解决；本特质只负责「抬高个人上限 + 少死婴」。
+    public static readonly float TRAIT_FRUITFUL_OFFSPRING_CAP = 2f;
+    public static readonly float TRAIT_FRUITFUL_HEALTH = 0.3f;
+    public static readonly float TRAIT_FRUITFUL_LIFESPAN = 3f;
+
+    // ── 真实寿命（2026-11-20 用户裁决）────────────────────────────
+    // 开：一切人形亚种的 lifespan 夹到 [MIN, MAX]，上帝造种族时不再掷出 5 / 150 这类跳变；
+    // 关：完全恢复原版随机。配置项是 SWITCH（default_config.json 的「寿命与人口」组）。
+    public static bool REALISTIC_LIFESPAN = true;
+    public static readonly float REALISTIC_LIFESPAN_MIN = 70f;
+    public static readonly float REALISTIC_LIFESPAN_MAX = 85f;
+
+    // ── 老死窗口（2026-11-20 用户裁决：基准人类约八十岁寿终）────────
+    // 过了 lifespan 不再按原版 sigmoid 慢慢爬（save2 实死均值 1.36 × 寿命 ≈ 一百岁），
+    // 而是在 [lifespan, lifespan × (1+GRACE)] 内按幂曲线加速，到硬上限必死。
+    // 人类 lifespan 75 → 窗口 75–81；精灵 150 → 150–162（按比例，不写死 80）。
+    public static readonly float OLD_AGE_GRACE = 0.08f;
+    public static readonly float OLD_AGE_CURVE_POWER = 3f;
+
+    // ── 婚姻身份特质（分则 T5.8 / T5.9，2026-11-20 用户裁决）────────
+    // 命妇两档寿命统一 +5，国夫人 +8；子女上限保底按档：命妇 3、命妇（上）4、国夫人 5，
+    // 只在 CONSORT_FLOOR_MAX_AGE 岁前生效（之后任其按原版年龄衰减）。
+    public static readonly float CONSORT_LIFESPAN = 5f;
+    public static readonly float CONSORT_QUEEN_LIFESPAN = 8f;
+    public static readonly int CONSORT_FLOOR_LOW = 3;
+    public static readonly int CONSORT_FLOOR_HIGH = 4;
+    public static readonly int CONSORT_FLOOR_QUEEN = 5;
+    public static readonly int CONSORT_FLOOR_MAX_AGE = 45;
 
     // 门第分档阈值（分则 T5，批 2 使用）。累计口径含现任。
     public static readonly int PEDIGREE_LORDSHIPS_HUMBLE = 1;   // 微：累计太守 ≥1

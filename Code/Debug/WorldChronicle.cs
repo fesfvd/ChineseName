@@ -199,6 +199,14 @@ internal static class WorldChronicle
                 Add(pEntries, pEvent.year, RankDynasty, DynastyText(pEvent));
                 return;
 
+            case CountryEventKind.Usurped:
+                Add(pEntries, pEvent.year, RankDynasty, UsurpedText(pEvent));
+                return;
+
+            case CountryEventKind.Annexed:
+                Add(pEntries, pEvent.year, RankEnded, AnnexedText(pEvent));
+                return;
+
             case CountryEventKind.Ended:
                 // 只有国除才是「亡国」；DynastyFall 是前朝之亡、国家不亡，且与 DynastyChanged 重复。
                 CountryRecord ended;
@@ -278,6 +286,28 @@ internal static class WorldChronicle
             ? "改朝换代。"
             : "改国号为" + ChronicleText.Quoted(realm) + "。";
         return subject + "无嗣可继，异姓承统，" + tail;
+    }
+
+    /// <summary>篡位：同国换王室，国号不动（宪法 10.8.10 的 Usurped：只亡本朝）。</summary>
+    private static string UsurpedText(CountryEvent pEvent)
+    {
+        string subject = Trim(pEvent.oldName);
+        if (subject.Length == 0) subject = Trim(pEvent.newName);
+        if (subject.Length == 0) subject = RecordName(pEvent.kingdomId);
+        if (subject.Length == 0) return string.Empty;
+        return subject + "无嗣可继，本国领主入继，以臣夺君，篡位改元，国号仍旧。";
+    }
+
+    /// <summary>和平并入（宪法 5.5.5，v1.35）：无嗣无主，城民并给邻国，本国随之注销。</summary>
+    private static string AnnexedText(CountryEvent pEvent)
+    {
+        string name = EventName(pEvent);
+        if (name.Length == 0) return string.Empty;
+        string to = Trim(pEvent.relatedKingdomName);
+        if (to.Length == 0) to = RecordName(pEvent.relatedKingdomId);
+        return to.Length == 0
+            ? name + "无嗣无主，城民并入邻国。"
+            : name + "无嗣无主，城民并入" + to + "。";
     }
 
     private static string EndedText(CountryEvent pEvent, CountryRecord pRecord)

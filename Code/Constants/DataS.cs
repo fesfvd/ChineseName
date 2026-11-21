@@ -16,6 +16,7 @@ public static class DataS
     public const string name_legacy_assimilation = "name_mode.other_species_assimilation";
     public const string name_legacy_realistic = "name_mode.word_style_realistic";
     public const string chronicle_takeover_config = "chronicle.takeover";
+    public const string realistic_lifespan_config = "realistic.lifespan";
 
     // 宗法：父系亲属谱，用于继承与收族
     public const string father_id = "chinese_father_id";
@@ -24,6 +25,10 @@ public static class DataS
     // 宗法：嫡庶判定。首次确立的伴侣即为发妻/发夫，其后所生为庶出
     public const string primary_partner_id = "chinese_primary_partner_id";
     public const string primary_partner_evidence_version = "chinese_primary_partner_evidence_version";
+
+    // 宗法：嫡妻/嫡夫（宪法 4.3.1）。首个为本人育有子女的伴侣占位，此后换偶不覆盖；
+    // 未生育的伴侣从不占位——「无子的妻子视同不存在」。与发妻键分开：发妻只用于配偶展示与绝嗣寻人。
+    public const string consort_id = "chinese_consort_id";
 
     // 宗法：出生排行。男系记「父之第几子」，母系记「母之第几女」。
     // 按出生当时在世且已登记父系的兄姊数 +1，夭兄不计，序数可能偏小；旧档没有此键。
@@ -41,6 +46,14 @@ public static class DataS
     public const string parent_clan_id = "chinese_parent_clan_id";
     public const string founder_generation = "chinese_founder_generation";
     public const string clan_tier = "chinese_clan_tier";
+
+    // 宗法：入继（宪法 6.6，v1.41）。记「从哪一支入继而来」= 源氏族 id，只作史笔与展示；
+    // 不改 father_id / parent 槽 / founder_actor_id。旧档没有此键 = 未曾入继。
+    public const string adopted_from_clan = "chinese_adopted_from_clan";
+
+    // 宗法：入继者的昭穆世次（1 基，距大宗始祖）。入继只改族籍不改 father_id，
+    // 所以他在世系图里没有父母边，靠这条把他画回「前任宗子的下一世」。
+    public const string adopted_generation = "chinese_adopted_generation";
 
     // 宗法：上一任宗子，用于继承
     public const string last_chief_id = "chinese_last_chief_id";
@@ -114,7 +127,7 @@ public static class DataS
 
     // 宗法（P3/P5）：群雄逐鹿一次门的版本化键，值为「1|国|任期|cause」（宪法 11.18.7）。
     // 每次裂国决策只消费一次；旧档 schism_rolled_for 只读兼容，不再写正数。
-    public const string rebellion_extinction_v1 = "chinese_rebellion_extinction_v1";
+    // 绝嗣那条旧清君侧路径随 v1.38 删除，不再有 Extinction 门键；只剩下面两把。
     public const string rebellion_regency_v1 = "chinese_rebellion_regency_v1";
     public const string rebellion_reform_v1 = "chinese_rebellion_reform_v1";
 

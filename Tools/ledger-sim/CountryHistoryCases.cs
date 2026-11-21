@@ -36,7 +36,8 @@ internal static partial class Program
         yield return ("D103：ledger-only 国家史报告含存续、沿革、关系与终局", CountryHistoryReportFromLedger);
         yield return ("D103：国家史纯文本导出含卷首、纪年与关系", CountryHistoryExportText);
         yield return ("D106：国史纪年把即位、战事与去位并成一条年表", CountryHistoryNarrative);
-        yield return ("D116：国史纪年把战争开结、得失城与即位排成一条年表", CountryTimelineField);
+        yield return ("D116：国史纪年只列即位、去位、开战与收场", CountryTimelineField);
+        yield return ("D197：身后结案的收场条注明先王身后乃结", CountryPosthumousWarNote);
         yield return ("D105：目录行复用国史年祚/末王/可考性口径", CountryIndexLightRules);
     }
 
@@ -832,6 +833,12 @@ internal static partial class Program
     {
         Date.CurrentYear = 700;
         LineageLedger.RecordCountryFounded(840, "宋", 600, "始封");
+        // 纪年只列即位/去位/开战/收场，所以这里先给国家一位开国君主，时间轴才有可读的行。
+        Kingdom kingdom = MakeKingdom(840);
+        kingdom.name = "宋";
+        Actor king = Make(8401L, "商王", age: 40);
+        World.world.units.Add(king);
+        LineageLedger.RecordAccession(kingdom, -1L, string.Empty, king, false);
         LineageLedger.RecordCountryRenamed(840, "宋", "商", 650, "改号");
         LineageLedger.RecordCountrySplit(840, "商", 841, "卫", 660, "分封");
         LineageLedger.RecordCountryCityTransfer(5, "郢", 840, "商", 841, "卫", 670, "拔郢");
@@ -839,7 +846,8 @@ internal static partial class Program
 
         string text = ChronicleExport.BuildCountryHistory(840);
         Check(text.Contains("《商》者"), "title opens the narrative");
-        Check(text.Contains("六百年受封建国"), "founding line");
+        Check(text.Contains("六百年自立建国"), "founding line follows the recorded origin");
+        Check(!text.Contains("受封建国"), "the old feudal wording is gone");
         Check(text.Contains("七百年，亡"), "ending line uses in-world wording");
         Check(!text.Contains("原版移除"), "internal end kind is not shown");
         Check(text.Contains("国号沿革"), "name history section");
@@ -849,10 +857,12 @@ internal static partial class Program
         Check(text.Contains("\n纪年\n"), "succession, wars and events share one timeline section");
         Check(!text.Contains("\n大事\n") && !text.Contains("\n世系\n") && !text.Contains("\n战事\n"),
             "the three old sections are gone");
-        string loss = LineWith(text, "郢");
-        Check(loss != null && loss.StartsWith("六百七十年，", StringComparison.Ordinal)
-            && loss.Contains("卫"), "city loss names the other side on a dated timeline row: " + loss);
-        Check(text.IndexOf("纪年") < text.IndexOf("郢"), "the city loss sits on the timeline");
+        // 纪年只列即位、去位、开战、收场；得失城留在账本，不再逐年进纪年（2026-11-18 用户裁决）。
+        Check(LineWith(text, "郢") == null && !text.Contains("郢"),
+            "the city loss no longer crowds the timeline: " + text);
+        List<CountryEvent> events = CountryEventsOf(840);
+        Check(CountKind(events, CountryEventKind.CityLost) + CountKind(events, CountryEventKind.CityTaken) == 1,
+            "the city loss is still recorded in the ledger");
         Check(text.Contains("末城陷落"), "ending note is kept");
         // 卷首末句是叙述，不是报表：末王并入终结句，城/民带量词（《文风》§四 C3、§五）。
         Check(text.Contains("末王商王，城 1 座，民 30 口"), "ending line folds in the last king with measure words");
@@ -965,8 +975,8 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// D116：国史纪年把一场战争拆成开战年、收场年两条，得失城与即位落在同一条时间轴上；
-    /// 有战录时不再读旧 WAR 事件，同一条史实只写一次（CHRONICLE_STYLE 三、六）。
+    /// D116：国史纪年把一场战争拆成开战年、收场年两条，与即位、去位落在同一条时间轴上；
+    /// 得失城留在账本不再进纪年（2026-11-18 用户裁决）；有战录时不再读旧 WAR 事件，同一条史实只写一次（CHRONICLE_STYLE 三、六）。
     /// </summary>
     private static void CountryTimelineField(string folder)
     {
@@ -1010,26 +1020,90 @@ internal static partial class Program
 
         // 变体句只换措辞：先按事实词定位三行，再断言年份前缀与先后次序。
         string openLine = LineWith(text, "役曰「牧野之战」");
-        string cityLine = LineWith(text, "郢");
-        string endLine = LineWith(text, "我折 10，彼折 20");
+        string endLine = LineWith(text, "克之");
+        string lossLine = LineWith(text, "我折 10，彼折 20");
         Check(openLine != null && openLine.StartsWith("一百年，", StringComparison.Ordinal)
             && openLine.Contains("武丁") && openLine.Contains("周"),
             "the war opens at the founding year, with the launching king: " + openLine);
-        Check(cityLine != null && cityLine.StartsWith("一百零五年，", StringComparison.Ordinal)
-            && cityLine.Contains("周"), "the city loss names the other side and its year: " + cityLine);
+        Check(LineWith(text, "郢") == null && !text.Contains("郢"),
+            "the city loss stays out of the timeline: " + text);
+        Check(CountKind(CountryEventsOf(880), CountryEventKind.CityLost) == 1,
+            "the city loss is still in the ledger");
         Check(endLine != null && endLine.StartsWith("一百零五年，", StringComparison.Ordinal)
             && endLine.Contains("牧野之战"), "the outcome closes the war at its own year: " + endLine);
+        Check(lossLine != null && text.Contains("\n　　　　我折 10，彼折 20"),
+            "losses are a data row under the outcome: " + lossLine);
 
         int accession = text.IndexOf("武丁开国即位");
         int start = openLine == null ? -1 : text.IndexOf(openLine);
-        int city = cityLine == null ? -1 : text.IndexOf(cityLine);
         int end = endLine == null ? -1 : text.IndexOf(endLine);
+        int loss = lossLine == null ? -1 : text.IndexOf(lossLine);
         Check(accession >= 0 && accession < start, "the accession opens the founding year: " + text);
-        Check(start >= 0 && start < city, "the war opens before the city is lost");
-        Check(city >= 0 && city < end, "the loss is dated before the outcome in the same year");
+        Check(start >= 0 && start < end, "the war opens before it closes");
+        Check(end >= 0 && end < loss, "the loss row follows the outcome it explains");
         Check(!text.Contains("一百年至一百零五年"), "a timeline row carries one year, not a span");
         Check(!text.Contains("王伐周"), "the legacy WAR event does not double the war");
         Check(text.Contains("凡战一役"), "the summary still counts one war");
+
+        LineageLedger.Save(folder);
+    }
+
+    /// <summary>
+    /// 身后结案（2026-11-20）：战事按 D114 挂在开战年那一任名下，收场却晚于该任结束年。
+    /// 收场条要补一笔时点（「先王身后乃结」），本纪 EVENT 也不得再写「王伐 X」。
+    /// </summary>
+    private static void CountryPosthumousWarNote(string folder)
+    {
+        Date.CurrentYear = 200;
+        Kingdom kingdom = MakeKingdom(890);
+        kingdom.name = "商";
+        Actor king = Make(8901L, "太甲", age: 40);
+        World.world.units.Add(king);
+        LineageLedger.RecordAccession(kingdom, -1L, string.Empty, king, false);
+        kingdom.data.kingID = 8901L;
+        kingdom.king = king;
+        World.world.kingdoms.Add(kingdom);
+        LineageLedger.RecordCountryFounded(890, "商", 200, "始封");
+
+        Kingdom other = MakeKingdom(891);
+        other.name = "周";
+        World.world.kingdoms.Add(other);
+        LineageLedger.RecordCountryFounded(891, "周", 200, "始封");
+
+        War war = WarFixture(kingdom, other, 9705L, "光复", "太甲");
+        LineageLedger.RecordWarStart(kingdom, other, war);
+
+        // 王崩于 205，战事拖到 220 才收场：收场时他已在位之外。
+        Date.CurrentYear = 205;
+        LineageLedger.EndReign(kingdom, king, "Death");
+        Date.CurrentYear = 206;
+        Actor heir = Make(8902L, "太戊", father: 8901L, parent1: 8901L, age: 20);
+        World.world.units.Add(heir);
+        LineageLedger.RecordAccession(kingdom, 8901L, "太甲", heir, false);
+
+        Date.CurrentYear = 220;
+        war.data.winner = WarWinner.Attackers;
+        war.data.dead_attackers = 10;
+        war.data.dead_defenders = 20;
+        war.Ended = true;
+        LineageLedger.RecordWarClosed(war);
+
+        // 本纪事件：结算落在 190/205 之后，句面改「王崩后」，不得写「王伐」。
+        KingdomLedger ledger;
+        Check(LineageLedger.TryGet(890, out ledger), "posthumous ledger exists");
+        ReignRecord first = ledger.records[0];
+        ReignEvent warEvent = first.events.Find(item => item != null && item.kind == ReignEvent.WAR);
+        Check(warEvent != null, "the settlement is written into the starting reign");
+        Check(warEvent.text.Contains("王崩后，我师伐周"), "the dead king is not the subject: " + warEvent.text);
+        Check(!warEvent.text.Contains("王伐周"), "no expedition is attributed to the dead king: " + warEvent.text);
+        Check(ReignTag.Has(warEvent.tag, ReignTag.AfterDeath), "the event is tagged as settled after death");
+        Equal(220, warEvent.year, "the event keeps the settlement year");
+
+        // 国史纪年：开战条点名先王，收场条注明身后乃结。
+        string text = ChronicleExport.BuildCountryHistory(890);
+        Check(text.Contains("太甲"), "the opening line still names the late king: " + text);
+        Check(text.Contains("先王身后乃结"), "the outcome line marks the posthumous settlement: " + text);
+        Check(text.Contains("先王身后乃结。"), "the note closes the sentence");
 
         LineageLedger.Save(folder);
     }

@@ -204,10 +204,18 @@ public class KingdomFoundingPatch : IPatch
                                                 ref Kingdom __result)
     {
         if (pActor == null || pActor.data == null) return true;
-        if (PatriarchalSystem.CanFoundKingdom(pActor)) return true;
+        if (!PatriarchalSystem.CanFoundKingdom(pActor))
+        {
+            __result = null;
+            return false;
+        }
 
-        __result = null;
-        return false;
+        // 建国来源（v19）：断统/清君侧在我们自己的入口已声明来源，这里只在没有上下文时定性。
+        // pRebellion 是原版叛乱建国（城市反出旧国），其余是城主治下自立。
+        LineageLedger.EnsurePendingOrigin(
+            pRebellion ? CountryOrigins.RebellionFounded : CountryOrigins.Founded,
+            __instance.kingdom != null ? __instance.kingdom.getID() : -1L);
+        return true;
     }
 
     // ------------------------------------------------------------------
@@ -219,8 +227,9 @@ public class KingdomFoundingPatch : IPatch
         if (__result == null || __result.data == null) return;
 
         // 建国事实与开国礼制分开：无王的国家也可以先有档案（D103/g 源头钩子）。
+        // 首朝姓氏在这里一并写入：建国瞬间国王已立，族姓可能还没写成，故取「族姓→本人姓」。
         LineageLedger.RecordCountryFounded(__result.getID(), __result.name,
-            Date.getCurrentYear(), "开国");
+            Date.getCurrentYear(), "开国", LineageLedger.ResolveHouseSurname(__result.king));
 
         if (!__result.hasKing()) return;
 

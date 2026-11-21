@@ -184,14 +184,15 @@ namespace SuccessionSim
         private static void Kernel_忠诚规划接管()
         {
             var request = Request(1);
-            request.RebellionCities = new[] { RCity(2, -1, true, 20) };
-            request.RebellionCheckAllowed = true;
-            Expect("无血亲负忠诚争立", (long)SuccessionKernel.SelectKing(request).Outcome, (long)KingdomOutcome.Schism);
+            // v1.35：绝嗣不在即位 tick 裂国（宪法 5.5.5），无血亲无城主只是空悬，等满 10 年再分地/摄政/并入。
+            Expect("无血亲无城主→空悬", (long)SuccessionKernel.SelectKing(request).Outcome,
+                (long)KingdomOutcome.Pending);
             request.Candidates = new[] { King(80, Child(1, 80), 1, 1, true) };
-            Expect("血亲免争立", (long)SuccessionKernel.SelectKing(request).Outcome, (long)KingdomOutcome.Heir);
-            request.Candidates = null; request.RebellionCheckAllowed = false;
+            Expect("血亲即位", (long)SuccessionKernel.SelectKing(request).Outcome, (long)KingdomOutcome.Heir);
+            request.Candidates = null;
             request.Lords = new[] { Lord(95, 1) };
-            Expect("已消费门继续领主", (long)SuccessionKernel.SelectKing(request).Outcome, (long)KingdomOutcome.LordReform);
+            Expect("无血亲有城主→领主授命", (long)SuccessionKernel.SelectKing(request).Outcome,
+                (long)KingdomOutcome.LordReform);
         }
 
         private static void Kernel_领主按城数再按id()

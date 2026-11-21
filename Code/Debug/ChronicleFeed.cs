@@ -377,7 +377,7 @@ internal static class ChronicleFeed
 
         bool killed = pMessage.asset_id == "king_killed";
 #if !LEDGER_SIM
-        UnityEngine.Debug.LogWarning("[CN_Chronicle] 死亡播报退回朴素句：asset=" + pMessage.asset_id
+        UnityEngine.Debug.Log("[CN_Chronicle] 死亡播报退回朴素句：asset=" + pMessage.asset_id
             + " kingdom=" + pMessage.kingdom_id + " unit=" + pMessage.unit_id
             + " year=" + YearOf(pMessage));
 #endif

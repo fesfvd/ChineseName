@@ -124,5 +124,45 @@ namespace SuccessionSim
                   KinAddress.CompareBirth(graph, 60, 7) > 0 &&
                   KinAddress.CompareBirth(graph, 7, 7) == 0);
         }
+
+        /// <summary>
+        /// 房序与整链嫡庶：长房绝嗣时次房承「长」，但旁支的庶出不会被洗成「嫡」。
+        /// 谱（相对始祖 100）：长房 110 无男嗣；次房 120（嫡）→ 庶子 130 → 嫡孙 140 → 嫡曾孙 150；
+        /// 次房 120 → 嫡子 131 → 嫡孙 141 → 嫡曾孙 151。
+        /// 存档实证（save2 钱幼会氏）：长房 6025 无子，次房庶子 6592 的两个嫡子被写成「嫡长玄孙」。
+        /// </summary>
+        private static void RunKinAddressHouseScenarios()
+        {
+            KinGraph graph = new KinGraph();
+            Seed(graph, 100, -1, -1, 0, false, false, 200);              // 始祖
+            Seed(graph, 101, 100, 80, 2, true, false, 190);              // 长房：只留女儿，男系断
+            SeedEvidence(graph, 110, 100, 80, 20, false, 1, 80, 100);    // 长子（嫡，无男嗣）
+            SeedEvidence(graph, 120, 100, 80, 22, false, 1, 80, 100);    // 次子（嫡）
+            SeedEvidence(graph, 130, 120, 82, 45, false, 1, 81, 120);    // 次房庶子（生母非正配 81）
+            SeedEvidence(graph, 131, 120, 81, 50, false, 1, 81, 120);    // 次房嫡子
+            SeedEvidence(graph, 140, 130, 83, 65, false, 1, 83, 130);    // 庶房之嫡子
+            SeedEvidence(graph, 141, 131, 84, 70, false, 1, 84, 131);    // 嫡房之嫡子
+            SeedEvidence(graph, 150, 140, 85, 85, false, 1, 85, 140);    // 庶房之嫡孙
+            SeedEvidence(graph, 151, 141, 86, 90, false, 1, 86, 141);    // 嫡房之嫡孙
+
+            Check("称谓·长房绝嗣次房承长而嫡庶不洗白",
+                  KinAddress.Of(graph, 130, 120) == "庶长子" &&
+                  KinAddress.Of(graph, 131, 120) == "嫡次子");
+            Check("称谓·庶房整枝仍标庶（曾孙辈）",
+                  KinAddress.Of(graph, 140, 100) == "庶长曾孙" &&
+                  KinAddress.Of(graph, 141, 100) == "嫡次曾孙");
+            Check("称谓·庶房整枝仍标庶（玄孙辈）",
+                  KinAddress.Of(graph, 150, 100) == "庶长玄孙" &&
+                  KinAddress.Of(graph, 151, 100) == "嫡次玄孙");
+
+            // 序次按谱编，不看谁还活着：长兄早卒（无嗣）仍占「长」，在世的次子不许顶成「长子」。
+            KinGraph dead = new KinGraph();
+            Seed(dead, 200, -1, -1, 0, false, false, 210);
+            Seed(dead, 201, 200, 90, 10, false, false, 40);   // 长兄，十岁卒、无嗣
+            Seed(dead, 202, 200, 90, 12, false, true);        // 次子，在世
+            Check("称谓·早卒长兄仍占长序",
+                  KinAddress.Of(dead, 201, 200) == "长子" &&
+                  KinAddress.Of(dead, 202, 200) == "次子");
+        }
     }
 }

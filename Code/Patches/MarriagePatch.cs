@@ -1,6 +1,7 @@
 using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.lineage;
+using Chinese_Name.traits;
 using Chinese_Name.utils;
 using HarmonyLib;
 
@@ -50,6 +51,8 @@ public class MarriagePatch : IPatch
     {
         RecordMarriage(__instance, __0);
         RecordMarriage(__0, __instance);
+        // 成婚即授婚姻身份（分则 T1.8）：新郎的门第 / 国君之位决定新娘是命妇还是国夫人。
+        TraitLifecycle.SyncCouple(__instance, __0);
     }
 
     private static void RecordMarriage(Actor __instance, Actor pActor)

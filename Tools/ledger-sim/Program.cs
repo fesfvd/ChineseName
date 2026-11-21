@@ -38,6 +38,10 @@ internal static partial class Program
         all.AddRange(LineageReportTextCases());
         all.AddRange(ChronicleWordingCases());
         all.AddRange(DynastyEpochCases());
+        all.AddRange(DynastyNameCases());
+        all.AddRange(UsurpationCases());
+        all.AddRange(OriginsCases());
+        all.AddRange(TempleFounderCases());
         all.AddRange(WarRecordCases());
         all.AddRange(WorldChronicleCases());
         all.AddRange(ChronicleVariantCases());
@@ -68,6 +72,7 @@ internal static partial class Program
             return AuditSave(args[2], jsonOut);
         }
         if (args.Length > 2 && args[1] == "--audit-titles") return AuditTitles(args[2]);
+        if (args.Length > 2 && args[1] == "--titling-report") return TitlingReport(args[2]);
 
         var tests = new (string Name, Action<string> Run)[]
         {
@@ -92,12 +97,14 @@ internal static partial class Program
             ("Accession records survive reload; from-load accession adds no duplicate", AccessionRoundTrip),
             ("War outcomes accumulate on the reigning record and close on handover", WarChronicle),
             ("Eras are two characters and unique inside one kingdom", TitlingEraIsUnique),
-            ("Temple names follow generation, restoration and collateral entry", TitlingTempleRules),
+            ("Temple names are judged after death; accession grants none", TitlingTempleRules),
+            ("Temple judgment: ancestors by three deeds, zongs by five gates", TitlingTempleTable),
             ("Posthumous names follow the recorded facts and keep a reason", TitlingPosthumousRules),
             ("Temple and posthumous names never repeat inside one dynasty", TitlingNeverRepeatsInsideDynasty),
             ("Derived double posthumous names stay readable and sourced", TitlingDerivedPairsAreReadable),
             ("Handover defers posthumous name until death", TitlingGrantWritesBackToPrevious),
             ("War outcomes become chronicle events with losses", TitlingWarEventText),
+        ("A war settled after the king's death is not his expedition", TitlingPosthumousWarText),
             ("Realm names cut multi-character kingdom and city names to two characters", RealmNameFromNames),
             ("Realm name follows the dynasty: kept on succession, changed on usurpation", RealmNameFollowsDynasty),
             ("Reset clears graph, kingdoms and folder and restores capture", ResetState)

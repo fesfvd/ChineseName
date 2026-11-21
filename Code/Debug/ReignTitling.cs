@@ -297,7 +297,8 @@ internal static class ReignTitling
         public int deathAge;
         public string endKind;
         public int rank;             // 本朝第几任（0 = 首任）
-        public bool isFounder;       // 本朝首任且确为立朝者（accessionKind == DynastyFounded）
+        public bool isFounder;       // 本朝首任且确为立朝者：国之初代、改朝开国、篡立开朝（v1.36）
+        public bool isUsurper;       // 以臣夺君开的朝：创业池里跳过太祖，自高祖起取（v1.36）
         public bool isRestored;      // 复辟（同一人二次在位）：只进中兴宗池，不发祖号
         public int dynastyYears;
         public bool hasSuccessor;
@@ -327,6 +328,7 @@ internal static class ReignTitling
     private const int MiniDynastyYears = 10;
     private const int MinVirtueYears = 5;
     private const int AdultAge = 20;
+    private const int TempleFoundingKind = 0;   // AncestorPools 下标：创业
 
     /// <summary>
     /// 庙号纯判定：祖按三事（创业、开拓、定乱），宗按五门加德分与德据。
@@ -337,7 +339,7 @@ internal static class ReignTitling
         if (!PassesCommon(pFacts)) return string.Empty;
 
         int ancestor = AncestorKind(pFacts);
-        if (ancestor >= 0) return PickAncestor(ancestor, pUsed);
+        if (ancestor >= 0) return PickAncestor(ancestor, pUsed, pFacts.isUsurper);
 
         if (!PassesVirtue(pFacts)) return string.Empty;
         return PickZong(ZongKind(pFacts), pUsed);
@@ -422,12 +424,16 @@ internal static class ReignTitling
         return ZongKeepingIndex;
     }
 
-    /// <summary>祖字：本类池尽借其他祖字；三池全尽宁缺，不落宗字。</summary>
-    private static string PickAncestor(int pKind, HashSet<string> pUsed)
+    /// <summary>
+    /// 祖字：本类池尽借其他祖字；三池全尽宁缺，不落宗字。
+    /// 篡立（v1.36）：创业池从第二位（高祖）起取，太祖只留给正立之君。
+    /// </summary>
+    private static string PickAncestor(int pKind, HashSet<string> pUsed, bool pUsurper)
     {
-        string name = FirstFree(pUsed, AncestorPools[pKind]);
+        int skip = pKind == TempleFoundingKind && pUsurper ? 1 : 0;
+        string name = FirstFree(pUsed, AncestorPools[pKind], skip);
         for (int i = 0; i < AncestorPools.Length && string.IsNullOrEmpty(name); i++)
-            if (i != pKind) name = FirstFree(pUsed, AncestorPools[i]);
+            if (i != pKind) name = FirstFree(pUsed, AncestorPools[i], 0);
         return name;
     }
 
@@ -441,11 +447,11 @@ internal static class ReignTitling
         return name;
     }
 
-    /// <summary>按偏好序取第一个没被用过的；池尽返回空，不重号。</summary>
-    private static string FirstFree(HashSet<string> pUsed, string[] pPool)
+    /// <summary>按偏好序取第一个没被用过的；池尽返回空，不重号。pSkip 用于篡立跳过太祖。</summary>
+    private static string FirstFree(HashSet<string> pUsed, string[] pPool, int pSkip = 0)
     {
         if (pPool == null || pPool.Length == 0) return string.Empty;
-        for (int i = 0; i < pPool.Length; i++)
+        for (int i = pSkip; i < pPool.Length; i++)
         {
             if (pUsed == null || !pUsed.Contains(pPool[i])) return pPool[i];
         }
@@ -463,10 +469,10 @@ internal static class ReignTitling
         int years = pRecord.Duration(end);
         int index = 0;
         int count = 1;
+        bool hasDynasties = pLedger != null && LineageLedger.PolitiesOf(pLedger.kingdomId).Count > 0;
         DynastyEpoch epoch = pLedger == null ? null : DynastyEpochs.EpochOf(pLedger, pRecord);
         // 有朝表但这条记录没有朝归属：不能当成「第一任」发祖号。
-        if (pLedger != null && pLedger.records != null
-            && LineageLedger.PolitiesOf(pLedger.kingdomId).Count > 0 && epoch == null)
+        if (pLedger != null && pLedger.records != null && hasDynasties && epoch == null)
             return false;
         if (epoch != null && pLedger.records != null)
         {
@@ -501,7 +507,18 @@ internal static class ReignTitling
         pFacts.deathAge = pRecord.deathAge;
         pFacts.endKind = pRecord.endKind ?? string.Empty;
         pFacts.rank = index;
-        pFacts.isFounder = index == 0 && pRecord.accessionKind == AccessionKinds.DynastyFounded;
+        // 创业（v1.36）：本朝首任且立朝——国之初代（1.34 前只认 DynastyFounded，故开国者拿不到祖号）、
+        // 改朝开国、篡立开朝。无朝表的独立旧账本不推断，仍按旧口径。
+        // D193 两条判据：① 首朝首任在账本第 0 条；② 该朝确由此人开。
+        // ②只认「本任即位年＝首朝元年」：founderId 由账本在 previous==null 时自己回填（LineageLedger.RecordAccession），
+        // 与首任恒等，不能当证据。正文按 MAX_RECORDS 裁掉开国记录后，①会落到中段之君，正是②要拦的情况。
+        // 元年不可考（foundedYear <= 0，如中途装档）时维持旧口径——宁可漏发，不凭空认祖。
+        bool firstOfFirstDynasty = hasDynasties && epoch != null && epoch.index == 1 && epoch.start == 0;
+        bool openedByThisReign = epoch != null && epoch.foundedYear > 0 && epoch.foundedYear == pRecord.year;
+        bool countryFirst = firstOfFirstDynasty && (epoch.foundedYear <= 0 || openedByThisReign);
+        pFacts.isFounder = index == 0
+            && (countryFirst || AccessionKinds.StartsDynasty(pRecord.accessionKind));
+        pFacts.isUsurper = pRecord.accessionKind == AccessionKinds.Usurped;
         pFacts.isRestored = pRecord.restored;
         pFacts.dynastyYears = dynastyYears;
         pFacts.hasSuccessor = index + 1 < count;
@@ -711,6 +728,16 @@ internal static class ReignTitling
     internal const int STANCE_ALLY = 2;
     internal const int STANCE_UNKNOWN = 3;
 
+    /// <summary>
+    /// 这一任是否以死亡收场。死亡路径会同时写 endKind=Death 与 deathYear 两处，
+    /// 但旧档与部分收尾路径只落其中一处；两处有其一即按「崩」写，不冒称去位。
+    /// </summary>
+    internal static bool DiedInOffice(ReignRecord pRecord)
+    {
+        if (pRecord == null) return false;
+        return pRecord.endKind == "Death" || pRecord.deathYear > 0;
+    }
+
     /// <summary>在位期间的一次战事收场；不知道攻守时只写「与某战」，不冒充攻方。</summary>
     internal static void AddWarEvent(ReignRecord pRecord, int pYear, int pOutcome, string pOpponent,
                                      int pOurs, int pTheirs)
@@ -727,10 +754,18 @@ internal static class ReignTitling
         if (pRecord == null) return;
 
         string name = string.IsNullOrEmpty(pOpponent) ? "邻国" : pOpponent;
+
+        // 结算落在本任结束年之后（身后结案）：王已崩或已去位，句面不能再写「王伐 X」——
+        // 那是把死人的名义安在战果上。起句先交代时点，主语退成「我师」，机器区分另挂
+        // ReignTag.AfterDeath，渲染层与统计都不必解析中文。
+        bool afterEnd = pRecord.reignEndYear > 0 && pYear > pRecord.reignEndYear;
+        string prefix = afterEnd
+            ? (DiedInOffice(pRecord) ? "王崩后，" : "王去位后，")
+            : string.Empty;
         string text;
         if (pOutcome == LineageLedger.WAR_PEACE)
         {
-            text = "与" + name + "罢兵。";
+            text = prefix + "与" + name + "罢兵。";
         }
         else
         {
@@ -738,23 +773,23 @@ internal static class ReignTitling
             switch (pStance)
             {
                 case STANCE_ATTACKER:
-                    text = "王伐" + name + (won ? "，克之。" : "，败绩。");
+                    text = prefix + (afterEnd ? "我师伐" : "王伐") + name + (won ? "，克之。" : "，败绩。");
                     break;
                 case STANCE_DEFENDER:
-                    text = name + "来伐，王御之" + (won ? "，克。" : "，王师败绩。");
+                    text = prefix + name + "来伐，" + (afterEnd ? "我师御之" : "王御之")
+                        + (won ? "，克。" : "，我师败绩。");
                     break;
                 case STANCE_ALLY:
-                    text = "王与" + name + "战，" + (won ? "克之。" : "败绩。");
-                    break;
                 default:
-                    text = "与" + name + "战，" + (won ? "克之。" : "败绩。");
+                    text = prefix + (afterEnd ? "与" : "王与") + name + "战，" + (won ? "克之。" : "败绩。");
                     break;
             }
         }
 
         if (pOurs > 0 || pTheirs > 0) text += "我折 " + pOurs + "，彼折 " + pTheirs + "。";
 
-        pRecord.events.Add(new ReignEvent(pYear, ReignEvent.WAR, text));
+        pRecord.events.Add(new ReignEvent(pYear, ReignEvent.WAR, text,
+            afterEnd ? ReignTag.AfterDeath : ReignTag.None));
     }
 
     /// <summary>

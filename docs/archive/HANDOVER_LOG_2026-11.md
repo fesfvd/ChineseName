@@ -1055,3 +1055,15 @@ Tools/scripts/run-checks.ps1 -Verbose   # 打印每条用例
 8. 改模组名/署名 → 同步 `mod.json`、工坊页与 README/CREDITS；GUID 不变时配置、存档、下游依赖都不动；取舍记 `docs/DECISIONS.md`（D96）。
 9. 新增文档前先问「是否必须」：规则、现状、理由、工程规矩各只允许一份；能并入现有文档的不新建，同一件事不复制第二份。
 ```
+
+
+## 静态门禁历史（2026-11-15，自 HANDOVER §一 移出）
+
+- T-20261115-009 轮（大宗小宗松弛放射）：build 0 error/0 warning、继承推演 1559 通过 0 失败、账本 258 cases 5353 assertions、naming-sim 7858、naming-runtime-sim 6 cases 52290、name-quality 0 error 27 warning、trait-icons 19/19、vanilla-contract 103 处、architecture 0、doc-budget OK，日志 `_tmp/run-checks-clan-tree-relax.log`（nml-compat 无旧 DLL 参数，SKIP）。
+- T-20261115-010 轮（性能采样复跑）：同上全绿（1559/258/7858/52290），日志 `_tmp/run-checks-perf-probe.log`。
+- T-20261115-011 轮（D182 三批 + D183 写盘外移）：all checks passed，账本改新口径后 258 cases 5360 assertions、图标 19/19、架构 0，日志 `_tmp/run-checks-perf11.log`。
+- T-20261115-012 轮次跑（2026-11-16，姓名改两行折行，D184 第 4 条改写）：继承推演 1590 通过 0 失败（较上跑 +9：姓名折行放得下不换行／断两行／每行不越宽／超两行仍两行／超行补省略号／末行不留孤字／借字后不越宽／只给一行等价截断等），账本 258 cases 5360 assertions、naming-sim 7858、naming-runtime-sim 52290、name-quality 0 error 27 warning、trait-icons 19/19、vanilla-contract 103 处、architecture 0、doc-budget OK，日志 `_tmp/run-checks-lineage3.log`。
+- T-20261115-012 轮（世系图代沟自适应 / 链上提亮 / 焦点环 / 名单行截断，D184）：继承推演 1581 通过 0 失败（上游 1570，新增轨道计划与焦点链 8 条、共用轨道判定 3 条）、账本 258 cases 5360 assertions、naming-sim 7858、naming-runtime-sim 52290、name-quality 0 error 27 warning、trait-icons 19/19、vanilla-contract 103 处、architecture 0、doc-budget OK，日志 `_tmp/run-checks-lineage2.log`。
+- T-20261117-006 轮（纪年补记：账本 v17 战事双方国力/任期五项/陷都；宪法 10.8.17–10.8.18，庙号按功德暂停）：build 0/0、继承推演 1616 通过 0 失败、账本 261 cases 5412 assertions、naming-sim 7858、naming-runtime-sim 52290、name-quality 0 error 27 warning、trait-icons 19/19、vanilla-contract 103 处、architecture 0、doc-budget OK，日志 `_tmp/run-checks-T-20261117-006.log`。
+- 自 HANDOVER §一 移出的 T-20261114-015…T-20261115-004 旧轮摘要：往昔双目录改页签直开宽窗、大宗小宗图并入已灭宗与分出层级、出生性别比 105:100（2.8/D174）、兵役性别随法度（2.9/D176）、历史事实层（11.35/D177：lordships/reignFacts 只增不裁、nextSeq 绝对值、clanTies 去上限）、模组介绍对齐 2.2、六参 AddConfigItem 旧装载器兼容 + check-nml-compat、指引层收口（IDC 权威 + .workbuddy 视图 + SQUADS.md 唯一 formation）。
+

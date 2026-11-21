@@ -85,15 +85,7 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 
 ## 小队表
 
-| 小队 | 主判 | 守卫（按风险） | 证明 | 交付门（不计入） |
-|---|---|---|---|---|
-| 设计小队 | `ui-design` | `code-elegance-review`（改代码时） | `project-verify` | `ingame-audit`（UI/Harmony） |
-| 质量小队 | `code-elegance-review` | — | `project-verify` | `ingame-audit`（动运行时） |
-| 文风小队 | `patriarchal-style` | `code-elegance-review`（改模板/代码时） | `project-verify` | `ingame-audit`（可见文案） |
-| 工程小队 | `rule-change` / `ledger-change` | `code-elegance-review`（跨层时） | `project-verify` | `ingame-audit`（运行时规则） |
-| 架构小队 | `system-architect` | `code-elegance-review`（跨层时） | `project-verify` | `ingame-audit`（运行时规则） |
-| 交接小队 | `session-handoff` | `concurrent-edit`（工作树脏时） | 接手简报/验证报告 | — |
-| 交付小队 | `project-verify` | — | 验证报告 | `ingame-audit` / `release-pack` |
+八张项目小队（设计/质量/文风/工程/架构/计划/交接/交付）的成员、守卫与交付门只在 `SQUADS.md`「Project Squads」注册，本 skill 不复制表；路由时按任务类型到该表组人，交付门规则同表。
 
 ## 任务类型与固定流程
 
@@ -101,7 +93,8 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 |---|---|---|---|---|
 | `ui` | 界面设计/改版 | 意图 → 路由 → 影响契约 → 设计与实现 → 证明 → 关闭 | `ui-design` + `code-elegance-review`（改代码）+ `project-verify` | `ingame-audit`（UI/Harmony） |
 | `style` | 文风/术语/本地化 | 意图 → 影响契约 → 文本统一 → 证明 → 关闭 | `patriarchal-style` + `project-verify` | `ingame-audit`（可见文案） |
-| `arch` | 换判断模型的系统设计 | 意图 → 设计（轴/数据/接缝/阶段）→ 影响契约 → 用户确认 → 交实现 → 证明 → 关闭 | `system-architect` + `code-elegance-review`（跨层）+ `project-verify` | `ingame-audit`（运行时规则） |
+| `arch` | 换判断模型的宏观架构 | 意图 → 宏观设计（轴/数据边界/接缝/合成）→ 影响契约 → 用户确认 → 交计划队 → 证明 → 关闭 | `system-architect` + `code-elegance-review`（跨层）+ `project-verify` | `ingame-audit`（运行时规则） |
+| `plan` | 已确认设计的落地顺序 | 意图 → 读设计与现状 → 步骤表 → 用例/验证/回滚 → 交实现 → 证明 → 关闭 | `impl-plan` + `code-elegance-review`（动契约时）+ `project-verify` | — |
 | `rule` | 规则/宪法/继承 | 意图 → 宪法/决策 → 纯逻辑/内核 → 挂接 → 证明 → 关闭 | `rule-change` + `code-elegance-review`（跨层）+ `project-verify` | `ingame-audit`（运行时规则） |
 | `ledger` | 账本/DTO/存档 | 意图 → 用例 → 影响契约 → 实现 → 证明 → 关闭 | `ledger-change` + `code-elegance-review` + `project-verify` | — |
 | `review` | 审查/重构/性能 | 意图 → 审查 → findings →（改代码时）实现 → 证明 → 关闭 | `code-elegance-review` + `project-verify` | `ingame-audit`（动运行时） |
@@ -116,7 +109,7 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 - UI + 文风：`ui-design → patriarchal-style → project-verify`，交付门 `ingame-audit`。
 - 低风险精确改动（如改一个标签）：单 skill → `project-verify`，不拉整队。
 - 规则-only（只改宪法/决策，不动代码）：`rule-change` 单 skill + 用户确认；不为了凑队拉 `project-verify`。
-- 系统方案：`system-architect` 出设计与计划 → 用户确认轴与阈值 → 再进 `rule`/`ledger` 流程实现；设计未确认前不动代码。
+- 系统方案：`system-architect` 出宏观设计 → 用户确认轴与阈值 → `impl-plan` 出施工图 → 再进 `rule`/`ledger` 流程实现；设计未确认前不动代码。
 - 打包/发布：`project-verify → release-pack`；`release-pack` 是交付门，不在小队内。
 - 纯实机/日志/审计：`ingame-audit` 单 skill，不拉队。
 
@@ -170,7 +163,7 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 - 路由卡里写清本次是否包含提交/发布；含则先问，不先做。
 - 小队不能自行授权；调度也不能替用户授权。
 
-## 6 条路由评估用例
+## 7 条路由评估用例
 
 | # | 用户输入 | 期望小队（≤3） | 期望边界 |
 |---|---|---|---|
@@ -180,6 +173,7 @@ description: 用户说「团队」时触发的项目调度器：先出意图卡�
 | 4 | 团队：账本加个字段，旧档要能读 | `ledger-change` → `code-elegance-review` → `project-verify` | 影响契约必须含旧 fixture；不轻易升版本 |
 | 5 | 团队：把上一轮交接给下一个模型 | `session-handoff` → `concurrent-edit`（若脏） | 产出接手简报/影响契约/验证报告；不改代码 |
 | 6 | 团队：修好并提交/打包发布 | 按任务选工程/设计小队 → `project-verify` | **先问授权**；交付门 `release-pack`；不自动 commit/pack |
+| 7 | 团队：这个设计定了，出个实施计划，先动哪后动哪 | `impl-plan` → `project-verify` | 不重开轴与阈值；每条步骤必须带 `文件:行` |
 
 近例：如果第 1 条只是「把按钮文字改成『本朝』」，不要拉设计小队，走单 skill `ui-design` → `project-verify` 即可。
 

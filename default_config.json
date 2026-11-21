@@ -47,5 +47,16 @@
       "Tooltip": "chronicle.takeover Description",
       "Callback": "Chinese_Name.NameModeSettings:SetChronicleTakeover"
     }
+  ],
+  "寿命与人口": [
+    {
+      "Id": "realistic.lifespan",
+      "Type": "SWITCH",
+      "IconPath": "ui/Icons/iconClock",
+      "BoolVal": true,
+      "TextVal": "realistic.lifespan",
+      "Tooltip": "realistic.lifespan Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetRealisticLifespan"
+    }
   ]
 }

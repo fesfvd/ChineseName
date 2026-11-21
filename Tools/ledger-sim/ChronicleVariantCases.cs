@@ -18,7 +18,7 @@ internal static partial class Program
     {
         yield return ("D119：变体句同种子稳定，seed=0 就是旧句", VariantStableAndLegacyFirst);
         yield return ("D119：每条候选都带着原句的事实", VariantKeepsFacts);
-        yield return ("D119：国史开战/收场/得失城按种子挑句，事实与纪年不变", CountryVariantKeepsFacts);
+        yield return ("D119：国史开战/收场按种子挑句，事实与纪年不变", CountryVariantKeepsFacts);
         yield return ("D119：群雄逐鹿的账本口径不写内部计数", SchismNoteKeepsHistorianVoice);
     }
 
@@ -160,15 +160,18 @@ internal static partial class Program
                 && openLine.Contains("王" + i) && openLine.Contains(other.name),
                 "war opening keeps year, king and opponent: " + openLine);
 
-            string cityLine = LineWith(text, cityName);
-            Check(cityLine != null && cityLine.StartsWith("一百零五年，", StringComparison.Ordinal)
-                && cityLine.Contains(other.name), "city loss keeps year and opponent: " + cityLine);
+            // 得失城留在账本，不进纪年（2026-11-18 用户裁决）。
+            Check(LineWith(text, cityName) == null && !text.Contains(cityName),
+                "the city loss stays out of the timeline: " + text);
+            Check(CountKind(CountryEventsOf(id), CountryEventKind.CityLost) == 1,
+                "the city loss is still recorded in the ledger");
 
-            string closeLine = LineWith(text, "我折 10，彼折 20");
+            string closeLine = LineWith(text, "克之");
             Check(closeLine != null && closeLine.StartsWith("一百零五年，", StringComparison.Ordinal)
-                && closeLine.Contains(warName), "war closing keeps year, name and losses: " + closeLine);
+                && closeLine.Contains(warName), "war closing keeps year and name: " + closeLine);
             Check(closeLine.Contains("「" + warName + "」") && !closeLine.Contains(warName + "之役"),
                 "war closing quotes the same bare war name without a suffix: " + closeLine);
+            Check(LineWith(text, "我折 10，彼折 20") != null, "war losses are a data row: " + text);
         }
     }
 

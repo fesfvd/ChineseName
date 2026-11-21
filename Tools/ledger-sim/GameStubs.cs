@@ -23,6 +23,13 @@ internal sealed class ActorData
     public int loot { get; set; }
     public int level { get; set; } = 1;
     public List<string> saved_traits { get; set; } = new List<string>();
+    // 生产代码用 WorldBox 的 data.get 读自定义键；替身按字典存。
+    private readonly Dictionary<string, string> _custom = new Dictionary<string, string>();
+    public void get(string pKey, out string pValue, string pDefault = "")
+    {
+        pValue = _custom.TryGetValue(pKey, out string value) ? value : pDefault;
+    }
+    public void set(string pKey, string pValue) { _custom[pKey] = pValue; }
 }
 
 internal sealed class ActorTrait
@@ -30,9 +37,15 @@ internal sealed class ActorTrait
     public string id = string.Empty;
 }
 
+// 在编与否只看有没有军队：生产代码只判 actor.army != null（宪法 10.8.18）。
+internal sealed class Army
+{
+}
+
 internal sealed class Actor
 {
     public ActorData data { get; set; } = new ActorData();
+    public Army army { get; set; }
     public Actor lover { get; set; }
     public Clan clan { get; set; }
     public City city { get; set; }
@@ -68,6 +81,12 @@ internal sealed class ClanData
     public string name { get; set; } = string.Empty;
     public long founder_actor_id { get; set; } = -1L;
     public string founder_actor_name { get; set; } = string.Empty;
+    private readonly Dictionary<string, string> _custom = new Dictionary<string, string>();
+    public void get(string pKey, out string pValue, string pDefault = "")
+    {
+        pValue = _custom.TryGetValue(pKey, out string value) ? value : pDefault;
+    }
+    public void set(string pKey, string pValue) { _custom[pKey] = pValue; }
 }
 
 internal sealed class Clan
@@ -204,6 +223,19 @@ internal sealed class War
     }
 }
 
+// 疆域格数按辖区累加：生产代码走 World.world.zone_calculator.zones，
+// 只读 zone.city（归属）与 zone.tiles_with_ground（实地格数），水面不计。
+internal sealed class TileZone
+{
+    public City city { get; set; }
+    public int tiles_with_ground { get; set; }
+}
+
+internal sealed class ZoneCalculator
+{
+    public List<TileZone> zones { get; set; } = new List<TileZone>();
+}
+
 internal sealed class Kingdom
 {
     public KingdomData data { get; set; } = new KingdomData();
@@ -220,6 +252,9 @@ internal sealed class Kingdom
     public bool hasKing() { return king != null; }
     public int countCities() { return Cities; }
     public int getPopulationPeople() { return Population; }
+    // 在编兵力分母：本国单位集合（生产代码按 actor.army 过滤）。
+    public List<Actor> Units { get; set; } = new List<Actor>();
+    public IEnumerable<Actor> getUnits() { return Units; }
     public IEnumerable<War> getWars(bool pRandom = false) { return Wars; }
 }
 
@@ -267,6 +302,7 @@ internal sealed class World
     public KingdomCollection kingdoms { get; set; } = new KingdomCollection();
     public List<City> cities { get; set; } = new List<City>();
     public ClanCollection clans { get; set; } = new ClanCollection();
+    public ZoneCalculator zone_calculator { get; set; } = new ZoneCalculator();
 }
 
 internal static class Date

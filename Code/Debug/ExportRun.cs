@@ -76,7 +76,10 @@ internal static class ExportRun
                 for (int k = 0; k < polities.Count; k++)
                 {
                     PolityView polity = polities[k];
-                    string name = string.IsNullOrEmpty(polity.name) ? country : polity.name;
+                    // 有王室姓可考写朝代名（刘氏汉国）；旧档没有就退回国号，与升级前一致。
+                    string name = !string.IsNullOrEmpty(polity.dynastyName)
+                        ? polity.dynastyName
+                        : (string.IsNullOrEmpty(polity.name) ? country : polity.name);
                     // 一国多朝时文件名带朝次：同国两朝的国史不能互相覆盖。
                     string title = polities.Count > 1 ? name + "（第" + polity.index + "朝）" : name;
 

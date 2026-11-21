@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Chinese_Name.constants;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
@@ -24,12 +25,16 @@ internal static class ExportTables
         int alive = 0;
         int dead = 0;
         int polities = 0;
+        int usurped = 0;
         int reigns = 0;
+        var origins = new Dictionary<string, int>();
         for (int i = 0; i < countries.Count; i++)
         {
             CountryRecord record = countries[i];
             List<PolityView> list = LineageLedger.PolitiesOf(record.kingdomId);
             polities += list.Count;
+            for (int k = 0; k < list.Count; k++)
+                if (list[k] != null && list[k].endKind == CountryEndKind.Usurped) usurped++;
 
             bool ended = list.Count > 0 && list[list.Count - 1].endedKnown;
             if (ended) dead++;
@@ -38,6 +43,12 @@ internal static class ExportTables
             KingdomLedger ledger;
             if (LineageLedger.TryGet(record.kingdomId, out ledger) && ledger != null && ledger.records != null)
                 reigns += ledger.records.Count;
+
+            // 立国来源（v19）：只统计，不改别处口径；旧档空串归「来源失载」。
+            string origin = string.IsNullOrEmpty(record.origin) ? string.Empty : record.origin;
+            int slot;
+            if (!origins.TryGetValue(origin, out slot)) { origins[origin] = 1; }
+            else { origins[origin] = slot + 1; }
         }
 
         IReadOnlyList<WarRecord> wars = LineageLedger.Wars();
@@ -51,14 +62,34 @@ internal static class ExportTables
         text.Append("纪年：第 ").Append(pYear).Append(" 年\n");
         text.Append("国家：共 ").Append(countries.Count)
             .Append("（存续 ").Append(alive).Append("，已亡 ").Append(dead).Append("）\n");
-        text.Append("政体：").Append(polities).Append('\n');
+        text.Append("政体：").Append(polities).Append("（被篡 ").Append(usurped).Append('）').Append('\n');
         text.Append("君主人次：").Append(reigns).Append('\n');
         text.Append("战事：").Append(wars.Count).Append("（未结 ").Append(ongoing).Append("）\n");
-        text.Append("体例：国祚按政体算，改朝另起元年；「之王」是账本最后记到的那位君主。\n");
+        text.Append("立国来源：").Append(OriginSummary(origins)).Append('\n');
+        text.Append("体例：国祚按政体算，改朝另起元年，国号不随朝代改；「之王」是账本最后记到的那位君主。\n");
 
         AppendAlive(text, countries, pYear);
         AppendDead(text, countries, pYear);
         return text.ToString();
+    }
+
+    /// <summary>立国来源计数（v19）：按固定顺序列，未出现的不写，空串记「来源失载」。</summary>
+    private static string OriginSummary(Dictionary<string, int> pOrigins)
+    {
+        var order = new[]
+        {
+            CountryOrigins.DivinePlaced, CountryOrigins.Founded, CountryOrigins.RebellionFounded,
+            CountryOrigins.Seceded, CountryOrigins.Restored, string.Empty
+        };
+        var text = new StringBuilder(128);
+        for (int i = 0; i < order.Length; i++)
+        {
+            int count;
+            if (!pOrigins.TryGetValue(order[i], out count) || count <= 0) continue;
+            if (text.Length > 0) text.Append('，');
+            text.Append(CountryOrigins.Text(order[i])).Append(' ').Append(count);
+        }
+        return text.Length == 0 ? "来源失载" : text.ToString();
     }
 
     private static void AppendAlive(StringBuilder pText, List<CountryRecord> pCountries, int pYear)
@@ -323,6 +354,7 @@ internal static class ExportTables
     {
         if (pKind == CountryEndKind.Removed) return "国除";
         if (pKind == CountryEndKind.DynastyFall) return "改朝";
+        if (pKind == CountryEndKind.Usurped) return "被篡";
         return string.IsNullOrEmpty(pKind) ? "失载" : pKind;
     }
 

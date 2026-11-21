@@ -39,7 +39,11 @@ internal sealed class LedgerRow
     public bool dynastyFirst;
     public bool dynastyCurrent;
     public string dynastyRealm = string.Empty;
+    public string dynastyName = string.Empty;   // 朝代名（10.8.7）：郭氏太原国；旧档无姓时等于国号
     public int dynastyStartYear = -1;
+
+    /// <summary>朝标题用：有王室姓写朝代名，旧档无姓退回国号（10.8.7）。</summary>
+    public string DynastyLabel { get { return string.IsNullOrEmpty(dynastyName) ? dynastyRealm : dynastyName; } }
 
     public bool restored;       // 同一人第二次在位
     public string accessionKind = string.Empty;   // P5：LawfulAccession / DynastyFounded
@@ -65,6 +69,14 @@ internal sealed class LedgerRow
     public int startPopulation;
     public int endCities;
     public int endPopulation;
+    /// <summary>疆格与在编兵力：v17 才有，旧档 -1 = 失载。</summary>
+    public int startLand = -1;
+    public int endLand = -1;
+    public int startTroops = -1;
+    public int endTroops = -1;
+    /// <summary>首都：旧档空串 = 失载。</summary>
+    public string startCapital = string.Empty;
+    public string endCapital = string.Empty;
     public int warsWon;
     public int warsLost;
     public int warsPeace;
@@ -93,6 +105,8 @@ internal sealed class LedgerRow
         get
         {
             if (!recorded) return "补录";
+            if (accessionKind == AccessionKinds.Provisional) return "摄政";
+            if (accessionKind == AccessionKinds.Usurped) return "篡位";
             if (accessionKind == AccessionKinds.DynastyFounded) return "改朝";
             if (regentId > 0L || regentKind == RegentKinds.RecordedCounsel) return "幼主";
             if (isFirst) return "开国";
@@ -169,7 +183,7 @@ internal sealed class LedgerRow
         get
         {
             return ChronicleText.RelationLabel(relation, degree, sameClan, recorded, isFirst,
-                restored, accessionKind == AccessionKinds.DynastyFounded);
+                restored, AccessionKinds.StartsDynasty(accessionKind));
         }
     }
 }
@@ -347,7 +361,7 @@ internal static class LineageReport
         bool first_is_reform = has_ledger && ledger.records.Count > 0
             && ledger.records[0] != null
             && ledger.records[0].fromId >= 0L
-            && ledger.records[0].accessionKind == AccessionKinds.DynastyFounded;
+            && AccessionKinds.StartsDynasty(ledger.records[0].accessionKind);
         bool show_past = pScope == DynastyScope.All || (epochs.Count <= 1 && !first_is_reform);
 
         // 原版 past_rulers 只留最近 30 任，够补出「本模组装上之前的王朝」。
@@ -437,6 +451,12 @@ internal static class LineageReport
                     startPopulation = record.reignPopulation,
                     endCities = record.endCities,
                     endPopulation = record.endPopulation,
+                    startLand = record.reignLand,
+                    endLand = record.endLand,
+                    startTroops = record.reignTroops,
+                    endTroops = record.endTroops,
+                    startCapital = record.reignCapital ?? string.Empty,
+                    endCapital = record.endCapital ?? string.Empty,
                     warsWon = record.warWon,
                     warsLost = record.warLost,
                     warsPeace = record.warPeace,
@@ -447,6 +467,7 @@ internal static class LineageReport
                     dynastyFirst = epoch != null && i == epoch.start,
                     dynastyCurrent = epoch != null && epoch.current,
                     dynastyRealm = epoch == null ? string.Empty : epoch.realm,
+                    dynastyName = epoch == null ? string.Empty : epoch.dynastyName,
                     dynastyStartYear = epoch == null ? -1 : epoch.startYear
                 });
             }
@@ -477,15 +498,16 @@ internal static class LineageReport
             if (!row.reigning || !row.hasReignStats) continue;
             if (pLiveKingdom == null) continue;
 
-            try
-            {
-                row.endCities = pLiveKingdom.countCities();
-                row.endPopulation = pLiveKingdom.getPopulationPeople();
-            }
-            catch
-            {
-                // 世界正在销毁时读不到，保留账本里的卸任快照
-            }
+            int cities, land, population, troops;
+            string capital;
+            // 五项一处分叉就会「城里涨了、疆里没动」，所以整组只走账本的读取函数。
+            LineageLedger.ReadRealmStats(pLiveKingdom, out cities, out land, out population,
+                out troops, out capital);
+            if (cities >= 0) row.endCities = cities;
+            if (land >= 0) row.endLand = land;
+            if (population >= 0) row.endPopulation = population;
+            if (troops >= 0) row.endTroops = troops;
+            if (!string.IsNullOrEmpty(capital)) row.endCapital = capital;
 
             row.warsOngoing = CountOngoingWars(pLiveKingdom);
         }
@@ -652,7 +674,9 @@ internal static class LineageReport
         return ChronicleText.SuccessionNarrative(true, pRecord.fromId < 0L, pRecord.restored,
             pRecord.accessionKind == AccessionKinds.DynastyFounded, (KinDegree)pRecord.degree, pRecord.sameClan,
             pRecord.relation, pRecord.lcaName, pRecord.fromDistance, pRecord.toDistance,
-            pRecord.fromPath, pRecord.toPath, pRecord.pathVersion);
+            pRecord.fromPath, pRecord.toPath, pRecord.pathVersion,
+            pRecord.accessionKind == AccessionKinds.Usurped,
+            pRecord.accessionKind == AccessionKinds.Provisional);
     }
 
     /// <summary>
@@ -722,7 +746,7 @@ internal static class LineageReport
                 {
                     text.AppendLine();
                     text.AppendLine("【" + (row.dynastyCurrent ? "本朝" : "前朝") + " · "
-                        + row.dynastyRealm
+                        + row.DynastyLabel
                         + (row.dynastyStartYear > 0 ? "（第 " + row.dynastyStartYear + " 年起）" : string.Empty)
                         + "】");
                     last_dynasty = row.dynastyIndex;
@@ -816,7 +840,7 @@ internal static class LineageReport
                 {
                     if (row.dynastyFirst)
                     {
-                        text.AppendLine("── 第 " + row.dynastyIndex + " 朝 · " + row.dynastyRealm + " ──");
+                        text.AppendLine("── 第 " + row.dynastyIndex + " 朝 · " + row.DynastyLabel + " ──");
                         text.AppendLine();
                     }
 
@@ -916,6 +940,8 @@ internal static class LineageReport
         switch (pKind)
         {
             case AccessionKinds.LawfulAccession: return "正常继位";
+            case AccessionKinds.Provisional: return "摄政";
+            case AccessionKinds.Usurped: return "篡位";
             case AccessionKinds.DynastyFounded: return "改朝";
             case "DynastyEnded": return "旧朝结束";
             case "DynasticSchism": return "群雄逐鹿";

@@ -20,6 +20,13 @@ public static class TraitIds
     public const string CLAN_HEAD = "cn_clan_head";
     public const string GOVERNOR = "cn_governor";
 
+    // ── 婚姻身份（分则 T1.8 / T5.8 / T5.9，2026-11-20）：随配偶的身份授予 ──
+    // 命妇两档按夫家门第分：望之妻为 cn_consort，卿/天潢之妻为 cn_consort_high；
+    // 国君之妻为国夫人 cn_consort_queen。三者互斥，国夫人优先。
+    public const string CONSORT = "cn_consort";
+    public const string CONSORT_HIGH = "cn_consort_high";
+    public const string CONSORT_QUEEN = "cn_consort_queen";
+
     // ── 天生禀性（分则 T3，出生掷骰，终身体）─────────────────────
     public const string SUN_FACE = "cn_sun_face";
     public const string PRODIGY = "cn_prodigy";
@@ -62,6 +69,15 @@ public static class TraitIds
     public const string ICON_TIER_MINISTER = IconDir + "iconTierMinister";
     public const string ICON_TIER_ROYAL = IconDir + "iconTierRoyal";
     public const string ICON_FRUITFUL = IconDir + "iconFruitful";
+    // 命妇两档同属一阶，共用一支花钗图标；国夫人用凤首步摇（docs/art/trait-icons-prompts.md §20/§21）。
+    public const string ICON_CONSORT = IconDir + "iconConsort";
+    public const string ICON_CONSORT_QUEEN = IconDir + "iconConsortQueen";
+
+    /// <summary>婚姻身份：由配偶的职位/门第决定，成婚即授、失位或丧偶即摘（分则 T1.8、T5.8、T5.9）。</summary>
+    public static bool IsConsort(string pId)
+    {
+        return pId == CONSORT || pId == CONSORT_HIGH || pId == CONSORT_QUEEN;
+    }
 
     /// <summary>身份特质：由职位决定授予与摘除；玩家也可手动增删（分则 T1.9、T2.1，对账次年自愈）。</summary>
     public static bool IsIdentity(string pId)

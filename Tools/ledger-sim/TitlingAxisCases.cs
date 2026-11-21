@@ -25,6 +25,11 @@ internal static partial class Program
         yield return ("P3: 有功有乱落美恶合谥（武灵）", P3MixedPair);
         yield return ("P3: 贪财特质 + 聚敛行为仍到 2 档", P3GreedTier);
         yield return ("P3: 近并列按全图稀有度取字", P3GlobalRarity);
+        yield return ("P4: 疆域按任内峰值取功，失地只记过", P3PeakRealm);
+        yield return ("P4: 旧档无峰值快照时按即位规模兜底", P3LegacyNoPeak);
+        yield return ("P4: 五城小国功再高也不给双谥", P3PairVolumeGate);
+        yield return ("P4: 全图同一双谥满两次就换字", P3PairGlobalCap);
+        yield return ("P4: 峰值不低于卸任城数", P3PeakNeverBelowEnd);
     }
 
     /// <summary>③ 傀儡：在位四十年，无战、无作、无外交，户口不增。</summary>
@@ -110,7 +115,10 @@ internal static partial class Program
             "the fallback stays inside the dark words: " + reused);
     }
 
-    /// <summary>① 截图那一任：功德到线、猜忌致乱 —— 给美字，不给「幽」。</summary>
+    /// <summary>
+    /// ① 截图那一任：功到上档、任内五次内乱 —— v1.41 起功力按峰值算（疆 1.0），
+    /// 内乱只入过档：功上过重降一档，功不被抹掉，给「武 + 贬字」的美恶合谥，仍不给纯恶字。
+    /// </summary>
     private static void P3PraiseBeatsVice(string folder)
     {
         ReignRecord record = Known(cities: 10, endCities: 40, pop: 100, endPop: 500,
@@ -121,11 +129,14 @@ internal static partial class Program
         for (int i = 0; i < 5; i++)
             record.events.Add(new ReignEvent(110 + i * 5, ReignEvent.REVOLT, "国中裂。", ReignTag.CivilWar));
         ReignVerdict v = ReignScore.Evaluate(record, 161);
-        Equal(TitlingAxes.RoutePraise, v.route, "high merit outranks the vice route");
-        Equal(ReignScore.Upper, v.grade, "high merit is an upper posthumous");
-        string word = ReignTitling.Posthumous(record, 161, out _);
-        Check(word != "幽" && word != "荒" && word != "灵", "merit 97 is not a dark posthumous: " + word);
-        Check(ReignScore.IsBadForTemple(word) == false, "the praise word is temple-safe: " + word);
+        Equal(TitlingAxes.RouteMiddle, v.route, "功上而过重：降档走中谥路线，不走恶字");
+        Equal(ReignScore.Middle, v.grade, "功上过重降一档到中");
+        Equal(2, v.fault, "五次内乱记过二档");
+        string word = ReignTitling.Posthumous(record, 161, out string reason);
+        Check(word.Length == 2 && "武文成景宣".IndexOf(word[0], StringComparison.Ordinal) >= 0,
+            "功过各记一笔，给美恶合谥: " + word);
+        Check(word != "幽" && word != "荒", "a demoted reign is never a pure blame word: " + word);
+        Check(reason.Contains("过 2 档"), "reason spells out the fault tier: " + reason);
     }
 
     /// <summary>④ 亲征名将：亲杀四十，无毁庙无背盟 —— 是武功，不是暴行。</summary>
@@ -192,6 +203,103 @@ internal static partial class Program
         usage[plain] = 99;
         string rarer = ReignTitling.Posthumous(record, 120, null, usage, out _);
         Check(rarer != plain, "the most-used word gives way to a rarer one: " + plain + " -> " + rarer);
+    }
+
+    /// <summary>
+    /// P4 截图那一任（白弃玄）：171 年 10 城即位，180 年打到 17 城，190 年死时只剩 10 城。
+    /// 功按峰值 17 城算（疆 1.0、战 1.0、民 1.0），过按任内丢 41% 记 2 档 ——
+    /// 功劳不被结局抹掉，失地也不被峰值抹掉，两条轴各记各的。
+    /// </summary>
+    private static void P3PeakRealm(string folder)
+    {
+        ReignRecord record = Known(cities: 10, endCities: 10, pop: 100, endPop: 500,
+            won: 6, lost: 0, peace: 2, startYear: 171);
+        record.reignEndYear = 190;
+        record.deathAge = 87;
+        record.peakCities = 17;
+        for (int i = 0; i < 2; i++)
+            record.events.Add(new ReignEvent(185 + i * 4, ReignEvent.REVOLT, "国中裂。", ReignTag.CivilWar));
+        ReignVerdict v = ReignScore.Evaluate(record, 190);
+        Equal(17, v.metrics.peakCities, "peak snapshot is the one v20 records");
+        Check(Math.Abs(v.metrics.realm - 1f) < 0.001f, "realm is measured from the peak, not from the last day: " + v.metrics.realm);
+        Check(Math.Abs(v.metrics.loss - 7f / 17f) < 0.001f, "loss keeps the 41% given back: " + v.metrics.loss);
+        Equal(2, v.fault, "losing 41% of the peak is a second-tier fault");
+        Equal(ReignScore.Middle, v.grade, "high merit demoted once for the fault");
+        string word = ReignTitling.Posthumous(record, 190, out string reason);
+        Check(word.Length == 2 && ReignScore.IsBadForTemple(word),
+            "merit and fault each get a word: " + word);
+        Check(reason.Contains("失地"), "reason states the land given back: " + reason);
+    }
+
+    /// <summary>
+    /// 旧档没有逐年快照（peakCities = -1）：峰值取「即位规模」与「末值」的较大者。
+    /// 10 城即位、3 城终局 —— 疆域一项记 0（不是「寸土未拓」的负分），丢的七成走另一轴。
+    /// </summary>
+    private static void P3LegacyNoPeak(string folder)
+    {
+        ReignRecord record = Known(cities: 10, endCities: 3, pop: 100, endPop: 100,
+            won: 0, lost: 2, peace: 0, startYear: 100);
+        record.reignEndYear = 120;
+        record.deathAge = 45;
+        ReignVerdict v = ReignScore.Evaluate(record, 120);
+        Equal(10, v.metrics.peakCities, "a legacy record never peaks below its accession size");
+        Check(Math.Abs(v.metrics.realm) < 0.001f, "no yearly history means no territorial credit: " + v.metrics.realm);
+        Check(Math.Abs(v.metrics.loss - 0.7f) < 0.001f, "the 70% lost is still on record: " + v.metrics.loss);
+        Equal(2, v.fault, "losing 70% is at least a second-tier fault");
+        Equal(ReignScore.Lower, v.grade, "a middling merit demoted to the lower grade");
+        Equal(TitlingAxes.RouteLow, v.route, "the lower grade routes to a one-word blame title");
+        Check(ReignTitling.Posthumous(record, 120, out _).Length == 1, "lower grade stays a single word");
+    }
+
+    /// <summary>
+    /// 卸任当年落的城赶不上年度快照：峰值记 4、末值 5。峰值必须抬到 5，
+    /// 否则疆域记成负分（4 − 4）、失地记成 0 甚至倒挂。
+    /// </summary>
+    private static void P3PeakNeverBelowEnd(string folder)
+    {
+        ReignRecord record = Known(cities: 4, endCities: 5, pop: 100, endPop: 200,
+            won: 0, lost: 0, peace: 0, startYear: 100);
+        record.reignEndYear = 120;
+        record.deathAge = 45;
+        record.peakCities = 4;
+        ReignVerdict v = ReignScore.Evaluate(record, 120);
+        Equal(5, v.metrics.peakCities, "the peak never ends below the last day");
+        Check(v.metrics.loss <= 0f, "no land is counted lost when the peak is the last day: " + v.metrics.loss);
+        Check(v.metrics.realm >= 0f, "one city gained is not a negative realm: " + v.metrics.realm);
+    }
+
+    /// <summary>P4 体量门：五城小国即使功到上档也不给双谥；十二城才有双谥的资格。</summary>
+    private static void P3PairVolumeGate(string folder)
+    {
+        ReignRecord small = Known(cities: 3, endCities: 5, pop: 100, endPop: 400,
+            won: 8, lost: 0, peace: 0, startYear: 100);
+        small.reignEndYear = 140;
+        small.deathAge = 65;
+        Equal(ReignScore.Upper, ReignScore.Evaluate(small, 140).grade, "the small realm still earns the upper grade");
+        string smallWord = ReignTitling.Posthumous(small, 140, out _);
+        Equal(1, smallWord.Length, "five cities is below the pair threshold: " + smallWord);
+
+        ReignRecord large = Known(cities: 8, endCities: 12, pop: 100, endPop: 400,
+            won: 8, lost: 0, peace: 0, startYear: 100);
+        large.reignEndYear = 140;
+        large.deathAge = 65;
+        string largeWord = ReignTitling.Posthumous(large, 140, out _);
+        Equal(2, largeWord.Length, "twelve cities is worth two words: " + largeWord);
+    }
+
+    /// <summary>P4 全图上限：同一个双谥全图已用两次，第三任必须换字（不与他国重号）。</summary>
+    private static void P3PairGlobalCap(string folder)
+    {
+        ReignRecord record = Known(cities: 8, endCities: 12, pop: 100, endPop: 400,
+            won: 8, lost: 0, peace: 0, startYear: 100);
+        record.reignEndYear = 140;
+        record.deathAge = 65;
+        string first = ReignTitling.Posthumous(record, 140, out _);
+        Equal(2, first.Length, "baseline pick is a pair: " + first);
+        Dictionary<string, int> usage = new Dictionary<string, int>();
+        usage[first] = 2;
+        string third = ReignTitling.Posthumous(record, 140, null, usage, out _);
+        Check(third != first, "a pair already used twice gives way: " + first + " -> " + third);
     }
 }
 #endif

@@ -36,7 +36,7 @@ namespace Chinese_Name.lineage
         // ── 王位 ────────────────────────────────────────────────────
 
         /// <summary>
-        /// 选王。顺序：血亲 1–7 档 → 群雄逐鹿 → 本国领主改朝 → 举国择贤改朝 → Pending。
+        /// 选王。顺序：血亲 1–7 档 → 断统分地 → 本国领主改朝 → 举国择贤改朝 → Pending。
         /// 女性在 MaleOnly/FemaleOnly 下不进正常档；平权法度男女同池。
         /// 改朝（领主/择贤，宪法 11.21）任何法度都只出男性：女性可承接既有法统，不得为太祖。
         /// </summary>
@@ -83,15 +83,6 @@ namespace Chinese_Name.lineage
                 heir.NextPolity = HeirPolity(pRequest.Polity, best.Id);
                 heir.FounderId = heir.NextPolity.DynastyFounderId;
                 return heir;
-            }
-
-            if (CanSchism(pRequest))
-            {
-                KingdomDecision schism = KingdomDecision.Of(KingdomOutcome.Schism, "SCHISM");
-                schism.Tier = 0;
-                schism.NextPolity = pRequest.Polity;
-                schism.FounderId = pRequest.Polity.DynastyFounderId;
-                return schism;
             }
 
             LordCandidate lord = PickLord(pRequest);
@@ -147,8 +138,6 @@ namespace Chinese_Name.lineage
         private static string DescribePools(KingdomSuccessionRequest pRequest, int pEligibleHeirs,
             bool pSagesChecked)
         {
-            int seeds = pRequest.RebellionPlan == null ? 0 : pRequest.RebellionPlan.Seeds.Count;
-
             int lords = 0;
             int lord_reigned = 0;
             int lord_female = 0;
@@ -166,8 +155,7 @@ namespace Chinese_Name.lineage
                 }
             }
 
-            string text = "血亲 " + pEligibleHeirs + " · 裂国种子 " + seeds +
-                " · 城主 " + lords + "（女 " + lord_female + " · 幼 " + lord_minor +
+            string text = "血亲 " + pEligibleHeirs + " · 城主 " + lords + "（女 " + lord_female + " · 幼 " + lord_minor +
                 " · 已即位 " + lord_reigned + "）";
 
             if (!pSagesChecked)
@@ -212,6 +200,13 @@ namespace Chinese_Name.lineage
             {
                 if (pDecision.KingId <= 0L) return pCurrent;
                 return PolityState.Dynastic(pDecision.KingId);
+            }
+
+            // 摄政不是开朝：太祖仍是旧朝那位，只把行政权交给临时执政（宪法 5.4.2）。
+            if (pDecision.Outcome == KingdomOutcome.Regency)
+            {
+                if (pDecision.KingId <= 0L) return pCurrent;
+                return PolityState.Provisional(pDecision.KingId, pCurrent.DynastyFounderId);
             }
 
             return pCurrent;
@@ -576,17 +571,6 @@ namespace Chinese_Name.lineage
         }
 
         // ── 改朝阶梯 ────────────────────────────────────────────────
-
-        /// <summary>
-        /// 群雄逐鹿门槛（宪法 11.18）：血亲为空由调用点保证；这里只判本 tick 是否已查过，
-        /// 再让 RebellionPlanner 按城池/兵力/忠诚做确定性规划（不掷全国骰，也没有 roll）。
-        /// </summary>
-        private static bool CanSchism(KingdomSuccessionRequest pRequest)
-        {
-            if (!pRequest.RebellionCheckAllowed) return false;
-            pRequest.RebellionPlan = RebellionPlanner.Build(pRequest.RebellionCities);
-            return pRequest.RebellionPlan.Seeds.Count > 0;
-        }
 
         /// <summary>领主排序：真实战士数降序 → 城市 id 升序 → id 升序（宪法 11.18.4，确定性，不掷骰）。</summary>
         private static LordCandidate PickLord(KingdomSuccessionRequest pRequest)

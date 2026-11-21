@@ -19,3 +19,5 @@
 | `SAVE_AUDIT.md` | 存档审计脚本口径 | 脚本仍在 `Tools/scripts/audit-save.py` |
 | `PLAN_ISSUES_PHASES.md` | P0–P5 问题分阶段计划 | 已完成 |
 | `superpowers/plans/` | 各轮实施计划 | 已实施，代码与 DECISIONS 为准 |
+| `2026-11-08-handoff-d106.md` | D106 编年文风实施交接单 | 一次性交接稿，对应 T-20261108-002/003 已 implemented |
+| `POSTHUMOUS_MOD_COMPARISON.md` | 与 TemplePosthumous 模组逐项对比调研 | 一次性调研，结论未采纳为规则，留档备查 |

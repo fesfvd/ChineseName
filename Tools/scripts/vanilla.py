@@ -52,6 +52,11 @@ MODS = r"(?:public|private|protected|internal|static|virtual|override|sealed|abs
 DECL_RE = re.compile(
     r"(?m)^\s*(?:\[[^\]]*\]\s*)*(?:" + MODS + r"\s+)+[^;{}\n]*?\b([A-Za-z_]\w*)\s*(?:[\(<;={])"
 )
+# 带初始化器的字段：类型可能本身就是泛型（List<T> name = ...），DECL_RE 会先撞上 List< 而记成 List，
+# 所以再用「名字紧跟 = 或 ;」补一遍，保证 AccessTools.Field 的契约校验能认到这些字段。
+FIELD_RE = re.compile(
+    r"(?m)^\s*(?:\[[^\]]*\]\s*)*(?:" + MODS + r"\s+)+[^;{}\n=]*?\b([A-Za-z_]\w*)\s*(?:=(?![=>])|;)"
+)
 AT_RE = re.compile(
     r"(?:AccessTools\.(Method|Property|Field)|RequireMethod)\s*\(\s*typeof\s*\(\s*([\w\.]+)\s*\)\s*,\s*"
     r"(?:\"([^\"]*)\"|nameof\s*\(\s*([\w\.]+)\s*\))"
@@ -390,6 +395,15 @@ def parse_types(body, text, body_offset):
                 inner = line[paren + 1:close]
                 arity = 0 if not inner.strip() else split_top(inner).__len__()
         out.setdefault(name, []).append((line_of(text, pos), line, arity))
+    for m in FIELD_RE.finditer(body):
+        name = m.group(1)
+        if name in ("get", "set", "if", "for", "while", "switch", "return", "new", "var"):
+            continue
+        if name in out:
+            continue
+        pos = body_offset + m.start()
+        line = text[pos:text.find("\n", pos)].strip()
+        out.setdefault(name, []).append((line_of(text, pos), line, None))
     return out
 
 

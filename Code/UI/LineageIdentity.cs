@@ -7,13 +7,14 @@ using UnityEngine;
 
 namespace Chinese_Name.ui;
 
-/// <summary>谱面身份档。颜色优先级：国王 &gt; 宗子 &gt; 领主。</summary>
+/// <summary>谱面身份档。颜色优先级：国王 &gt; 宗子 &gt; 摄理 &gt; 领主。</summary>
 internal enum LineageIdentityTier
 {
     None = 0,
     Lord = 1,
-    Chief = 2,
-    King = 3
+    Acting = 2,
+    Chief = 3,
+    King = 4
 }
 
 /// <summary>
@@ -27,7 +28,7 @@ internal sealed class LineageIdentity
 
     internal bool Has { get { return tier != LineageIdentityTier.None && lines.Count > 0; } }
 
-    /// <summary>描边色。国王用 UiPalette.Gold，宗子紫、领主银。</summary>
+    /// <summary>描边色。国王用 UiPalette.Gold，宗子紫、摄理灰青、领主银。</summary>
     internal Color Accent
     {
         get
@@ -36,6 +37,7 @@ internal sealed class LineageIdentity
             {
                 case LineageIdentityTier.King: return UiPalette.Gold;
                 case LineageIdentityTier.Chief: return UiPalette.IdentityChief;
+                case LineageIdentityTier.Acting: return UiPalette.IdentityActing;
                 case LineageIdentityTier.Lord: return UiPalette.IdentityLord;
                 default: return UiPalette.Line;
             }
@@ -110,6 +112,7 @@ internal sealed class LineageIdentityIndex
         LineageIdentity info = new LineageIdentity();
         bool king = false;
         bool chief = false;
+        bool acting = false;
         bool lord = false;
 
         // 王：账本里的历任任期（含追尊与复辟），按即位年排序去重。
@@ -137,6 +140,14 @@ internal sealed class LineageIdentityIndex
                 : ClanLineageCanvas.L("cn_lineage_tip_chief_unknown", "宗子"));
         }
 
+        // 摄理：代行宗主权，不是宗子（宪法 6.4、D58）。谱面上必须与宗子分开标，
+        // 否则一个没有承祀资格的摄政会被读成「这一支有人继承了」。
+        if (!chief && IsActingOnce(clan, pId, pActor))
+        {
+            acting = true;
+            info.lines.Add(ClanLineageCanvas.L("cn_lineage_tip_acting", "摄理"));
+        }
+
         List<string> cities;
         if (_lords.TryGetValue(pId, out cities) && cities.Count > 0)
         {
@@ -147,11 +158,25 @@ internal sealed class LineageIdentityIndex
 
         info.tier = king ? LineageIdentityTier.King
             : chief ? LineageIdentityTier.Chief
+            : acting ? LineageIdentityTier.Acting
             : lord ? LineageIdentityTier.Lord
             : LineageIdentityTier.None;
 
         _cache[pId] = info;
         return info;
+    }
+
+    /// <summary>
+    /// 是否摄理过宗主权：现任直接问 PatriarchalSystem，历任看 ActingChiefs 流水（id@起始年）。
+    /// 与 IsLawfulChief 同一份数据，只是回答相反的问题。
+    /// </summary>
+    private static bool IsActingOnce(Clan pClan, long pId, Actor pActor)
+    {
+        if (pClan == null || pClan.data == null || pId <= 0L) return false;
+        if (pActor != null && pActor.data != null && PatriarchalSystem.IsActingChief(pClan, pActor)) return true;
+
+        pClan.data.get(DataS.acting_chiefs, out string acting_raw, string.Empty);
+        return ActingChiefs.Contains(acting_raw, pId, -1);
     }
 
     /// <summary>是否做过合法宗子；pRank 是相对本族始祖的「第 N 代」（1 起，0 表示查不到）。</summary>

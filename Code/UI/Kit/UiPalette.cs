@@ -35,8 +35,20 @@ internal static class UiPalette
     /// <summary>身份描边：曾任宗子（紫）。只用于谱面身份，不拿它当普通强调色。</summary>
     internal static readonly Color IdentityChief = new Color(0.72f, 0.55f, 0.95f, 1f);
 
+    /// <summary>
+    /// 身份描边：曾任摄理（灰青）。摄理不是宗子（宪法 6.4），色相必须与宗子紫分开，
+    /// 又不能压过宗子——它只表示「代行过宗主权」。
+    /// </summary>
+    internal static readonly Color IdentityActing = new Color(0.62f, 0.72f, 0.78f, 1f);
+
     /// <summary>身份描边：曾任领主（银）。</summary>
     internal static readonly Color IdentityLord = new Color(0.82f, 0.85f, 0.90f, 1f);
+
+    /// <summary>
+    /// 入继卡片的描边（竹绿）。入继不是身份而是承嗣来源（宪法 6.6）：他确实做了本族宗子，
+    /// 但谱上无父母边，色相必须与「宗子紫」区分，不能让人误读成世系内的正常一房。
+    /// </summary>
+    internal static readonly Color Adopted = new Color(0.62f, 0.78f, 0.62f, 1f);
 
     /// <summary>普通分隔线。</summary>
     internal static readonly Color Line = new Color(1f, 1f, 1f, 0.20f);

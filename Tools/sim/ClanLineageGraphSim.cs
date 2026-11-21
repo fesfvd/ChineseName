@@ -72,6 +72,9 @@ namespace SuccessionSim
             Check("占位始祖不修改原账本", !orphanArchive.Contains(404));
             Scenario_ClanLineageCycles();
             Scenario_ClanLineageLayout();
+            Scenario_AdoptedLayerHints();
+            Scenario_ClanLineageTracks();
+            Scenario_ClanLineageChain();
         }
 
         private static void Scenario_ClanLineageCycles()
@@ -173,6 +176,57 @@ namespace SuccessionSim
             Check("对称双亲后代居中", System.Math.Abs(centerLayout.positions[30].x -
                   (centerLayout.positions[10].x + centerLayout.positions[20].x) * 0.5f) < 0.001f);
             Check("父母中心排序后仍保留兄弟间距", ValidLineageLayout(centerGraph, centerLayout, 64f, 14f));
+        }
+
+        /// <summary>
+        /// 入继占位按昭穆世次落层（宪法 6.6 / 8.5.14）：他在谱上没有父母边，拓扑分层只会给
+        /// 第 0 层，必须由 pLayerHints 把他放回本世；空出的中间层保留（缺的那几世），
+        /// 末尾的空层去掉，提示里多出来的陌生 id 一律忽略。
+        /// </summary>
+        private static void Scenario_AdoptedLayerHints()
+        {
+            KinGraph archive = new KinGraph();
+            SetNode(archive, 1, -1, -1, "Root", true);
+            SetNode(archive, 2, 1, -1, "Gen 2", true);
+            SetNode(archive, 3, 2, -1, "Gen 3", true);
+            ClanLineageGraph graph = ClanLineageGraph.Build(archive, 1);
+            // 画布侧同样是手工补节点：入继者不在始祖的后代闭包内，但确实在册。
+            graph.nodes[99] = Node(99, -1, -1, "Adopted", true);
+            Dictionary<long, int> hints = new Dictionary<long, int> { { 99, 2 } };
+            ClanLineageLayout layout = ClanLineageLayout.Build(graph.nodes.Keys, graph.edges,
+                64f, 86f, 14f, 0f, true, hints);
+            Check("入继占位落在昭穆本世", layout.positions.ContainsKey(99) && layout.positions[99].layer == 2 &&
+                  layout.positions[3].layer == 2 && layout.positions[99].y == layout.positions[3].y);
+            Check("入继占位不打乱别人世次", layout.positions[1].layer == 0 && layout.positions[2].layer == 1);
+            Check("入继占位与本世并排不重叠", ValidLineageLayout(graph, layout, 64f, 14f));
+
+            // 世次深于世系：中间空层是「确实缺的那几世」，保留；末尾空层不画。
+            hints[99] = 5;
+            ClanLineageLayout deep = ClanLineageLayout.Build(graph.nodes.Keys, graph.edges,
+                64f, 86f, 14f, 0f, true, hints);
+            Check("入继世次深于世系时仍落本世", deep.positions[99].layer == 5 &&
+                  deep.positions[3].layer == 2 && deep.positions[99].y > deep.positions[3].y);
+            Check("缺的中间世次留空层", deep.layerY.Length == 6);
+
+            // 提示不得把父节点搬到子节点之下：搬完再扫一遍边，子节点顺延。
+            KinGraph chain = new KinGraph();
+            SetNode(chain, 1, -1, -1, "Root", true);
+            SetNode(chain, 7, 1, -1, "Moved", true);
+            SetNode(chain, 8, 7, -1, "Child", true);
+            ClanLineageGraph chainGraph = ClanLineageGraph.Build(chain, 1);
+            ClanLineageLayout moved = ClanLineageLayout.Build(chainGraph.nodes.Keys, chainGraph.edges,
+                64f, 86f, 14f, 0f, true, new Dictionary<long, int> { { 7, 3 } });
+            Check("提示搬层后子节点仍在父下", moved.positions[7].layer == 3 && moved.positions[8].layer == 4);
+
+            // 提示里带图上没有的 id（切了视野、族已更替）：忽略，不抛不补节点。
+            Dictionary<long, int> strangers = new Dictionary<long, int> { { 99, 2 }, { 12345, 4 } };
+            ClanLineageLayout ignored = ClanLineageLayout.Build(graph.nodes.Keys, graph.edges,
+                64f, 86f, 14f, 0f, true, strangers);
+            Check("陌生入继 id 不补节点", ignored.positions.Count == graph.nodes.Count &&
+                  !ignored.positions.ContainsKey(12345));
+            Check("空提示与不传提示一致", ClanLineageLayout.Build(graph.nodes.Keys, graph.edges).positions.Count ==
+                  ClanLineageLayout.Build(graph.nodes.Keys, graph.edges, 64f, 86f, 14f, 0f, true,
+                      new Dictionary<long, int>()).positions.Count);
         }
 
         private static bool ValidLineageLayout(ClanLineageGraph pGraph, ClanLineageLayout pLayout,

@@ -59,6 +59,7 @@ namespace Chinese_Name.ui
         private Transform _column;
         private bool _expand_all;
         private bool _annotate;
+        private bool _showData;
         private readonly HashSet<string> _open = new HashSet<string>();
 
         internal static void Open(Kingdom pKingdom, Transform pAnchor)
@@ -183,6 +184,7 @@ namespace Chinese_Name.ui
             Tool("lineage", L("cn_chronicle_lineage", "宗谱"), OpenLineageOverview, UiPalette.Text);
             Tool("expand", L("cn_chronicle_expand", "展开全卷"), ExpandAll, UiPalette.Text);
             Tool("collapse", L("cn_chronicle_collapse", "收起"), CollapseAll, UiPalette.Text);
+            Tool("data", L("cn_chronicle_data", "数据"), ToggleData, UiPalette.Text);
             Tool("annotate", L("cn_chronicle_annotate", "标注"), ToggleAnnotate, UiPalette.Text);
             Tool("export", L("cn_chronicle_export", "导出本纪"), Export, UiPalette.Gold);
             UiKit.Hairline(_window.Content, PageInset, 0f, width, UiPalette.Rule).name = "cn_chronicle_rule";
@@ -209,7 +211,7 @@ namespace Chinese_Name.ui
             y += PlaceParagraph(pStats, PageInset, y, width) + 2f;
             y += PlaceParagraph(pExtent, PageInset, y, width) + 12f;
             float x = 0f;
-            string[] names = { "scope", "lineage", "expand", "collapse", "annotate", "export" };
+            string[] names = { "scope", "lineage", "expand", "collapse", "data", "annotate", "export" };
             foreach (string name in names)
             {
                 RectTransform tool = _window.Content.Find("cn_chronicle_" + name) as RectTransform;
@@ -311,6 +313,13 @@ namespace Chinese_Name.ui
         {
             _annotate = !_annotate;
             // 标注只是每卷多/少几行，玩家通常正在看某一卷，不能把位置抖掉。
+            Render(false);
+        }
+
+        private void ToggleData()
+        {
+            _showData = !_showData;
+            // 数据开关只增删每卷的两行数字，与卷展开无关；玩家多半正盯着某卷，保留滚动位置。
             Render(false);
         }
 
@@ -458,7 +467,7 @@ namespace Chinese_Name.ui
             UiKit.Hairline(row, 2f, SectionHeight - 1f, pWidth - 4f, UiPalette.RuleDim);
         }
 
-        /// <summary>全史视图的朝标题：本朝/前朝 + 国号 + 起年，卷次随后每朝重起。</summary>
+        /// <summary>全史视图的朝标题：本朝/前朝 + 朝代名（姓＋国号，10.8.7）+ 起年，卷次随后每朝重起。</summary>
         private void AddDynastySection(Transform pParent, float pWidth, LedgerRow pRow)
         {
             RectTransform row = Row(pParent, pWidth, SectionHeight, UiPalette.RowFaint, null);
@@ -466,7 +475,7 @@ namespace Chinese_Name.ui
                 ? L(_ended ? "cn_chronicle_dynasty_last" : "cn_chronicle_dynasty_current",
                     _ended ? "末朝" : "本朝")
                 : L("cn_chronicle_dynasty_past", "前朝");
-            string label = state + " · " + pRow.dynastyRealm;
+            string label = state + " · " + pRow.DynastyLabel;
             if (pRow.dynastyStartYear > 0) label += "（第 " + pRow.dynastyStartYear + " 年起）";
 
             float height = Paragraph(row, "cn_chronicle_dynasty", label, UiPalette.ReaderNoteSize,
@@ -513,6 +522,29 @@ namespace Chinese_Name.ui
             y += Paragraph(row, "cn_chronicle_metadata", metadata, UiPalette.ReaderDetailSize,
                 RelationColor(pRow), kingX, y, bodyWidth) + ParagraphGap;
             y = Mathf.Max(y, 10f + chapterHeight);
+
+            // 在位国力与战事：与导出同一套文案（ReignStatsText / ChronicleExport），不在这里另拼。
+            // 默认折叠：只有「数据」开关打开才画；开关只管窗口，导出仍是完整数据行。
+            // 补录行没有账本快照，整段不出；旧档有任无人王数据，写失载而不是空着。
+            if (pRow.recorded && _showData)
+            {
+                string realm = ReignStatsText.ReignTerritory(pRow.hasReignStats,
+                    pRow.startCities, pRow.endCities, pRow.startLand, pRow.endLand,
+                    pRow.startPopulation, pRow.endPopulation, pRow.startTroops, pRow.endTroops,
+                    string.IsNullOrEmpty(pRow.endCapital) ? pRow.startCapital : pRow.endCapital);
+                y += Paragraph(row, "cn_chronicle_realm",
+                    L("cn_chronicle_realm", "疆域") + "：" + realm,
+                    UiPalette.ReaderDetailSize, UiPalette.Text, kingX, y, bodyWidth) + ParagraphGap;
+
+                string wars = pRow.hasReignStats
+                    ? ChronicleExport.WarText(pRow.warsWon, pRow.warsLost, pRow.warsPeace,
+                        pRow.deadOurs, pRow.deadTheirs)
+                    : ReignStatsText.MissingStats;
+                y += Paragraph(row, "cn_chronicle_war",
+                    L("cn_chronicle_war", "战事") + "：" + wars,
+                    UiPalette.ReaderDetailSize, UiPalette.Muted, kingX, y, bodyWidth) + ParagraphGap;
+            }
+
             foreach (string note in DetailLines(pRow))
                 y += Paragraph(row, "cn_chronicle_note", note, UiPalette.ReaderDetailSize,
                     UiPalette.Muted, kingX, y, bodyWidth) + ParagraphGap;

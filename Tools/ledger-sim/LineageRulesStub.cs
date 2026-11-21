@@ -12,6 +12,14 @@ namespace Chinese_Name.constants
 
         /// <summary>性能汇总日志开关（真实文件里是 readonly false，运行时改常量重启才生效）。</summary>
         public static bool PERF_LOG = false;
+
+        // 门第分档阈值（分则 T5）：PedigreeTierCore.Compute 要读；数值必须与真实
+        // Code/Constants/LineageRules.cs 保持一致，改真实阈值时同步这里。
+        public static readonly int PEDIGREE_LORDSHIPS_HUMBLE = 1;
+        public static readonly int PEDIGREE_LORDSHIPS_NOTED = 3;
+        public static readonly int PEDIGREE_REIGNS_NOTED = 1;
+        public static readonly int PEDIGREE_REIGNS_MINISTER = 2;
+        public static readonly int PEDIGREE_REIGNS_ROYAL = 2;
     }
 }
 #endif

@@ -31,3 +31,7 @@ __pycache__/
 # 字体 AssetBundle：Unity 构建产物（约 25MB），换机器用 Tools/scripts/build-font-bundle.ps1 重打；
 # 许可全文（LICENSES/）是纯文本，必须进版本库并随包分发。
 AssetBundles/fonts
+
+# DrawAI 视频工程（约 900MB：成片 mp4、字体、remotion/puppeteer 缓存与 .out 产物），不进版本库。
+# 源画布 _video/mod-intro.drawai 与成片仍留在本地；交付走 导出/ 或 E:\Game\输出mod\。
+_video/

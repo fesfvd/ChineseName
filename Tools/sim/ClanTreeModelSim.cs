@@ -145,6 +145,17 @@ namespace SuccessionSim
             Check("族树·已灭标记保留",
                 ClanById(mixed, 3).Ended && !ClanById(mixed, 4).Ended);
 
+            // 大宗只有一个判据（宪法 8.5.6 / 8.5.14）：非已灭且 clan_tier < 2。
+            // 概览、卡片标题、卡框颜色、卡片人数行四处都必须转调它，旧档缺键被纠正成 tier=2 的支系
+            // 也不能因为「是根」就冒充大宗。
+            Check("族树·大宗判据只认 tier<2",
+                ClanTreeModel.IsMajor(Clan(1, -1, "大宗", 1, 1)) && ClanTreeModel.IsMajor(Clan(2, 1, "零阶", 0, 2)));
+            Check("族树·小宗不是大宗", !ClanTreeModel.IsMajor(Clan(3, 1, "小宗", 2, 2)));
+            ClanTreeEntry ended = Clan(4, 1, "已灭大宗", 1, 2);
+            ended.Ended = true;
+            Check("族树·已灭大宗不算大宗", !ClanTreeModel.IsMajor(ended));
+            Check("族树·空条目不是大宗", !ClanTreeModel.IsMajor(null));
+
             Check("族树·空表", ClanTreeModel.Build(new List<ClanTreeEntry>(), -1).Count == 0);
         }
 

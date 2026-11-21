@@ -123,19 +123,34 @@ namespace Chinese_Name.ui
                 string.IsNullOrEmpty(record.founderName) ? unrecorded : record.founderName);
             Stat(width, 1, L("cn_clan_stat_founded", "立族"),
                 record.foundedKnown ? Year(record.foundedYear) : unrecorded);
-            Stat(width, 2, L("cn_clan_index_first_seen", "始见"),
-                record.firstSeenYear > 0 ? Year(record.firstSeenYear) : unrecorded);
-            // 终局已在副标题写全（终年 · 终局），这里只补年份，不重复同一句话。
-            Stat(width, 3, L("cn_clan_index_end_year", "终年"),
-                record.ended ? Year(record.endedYear) : L("cn_clan_index_live", "存续"));
-            Stat(width, 4, L("cn_clan_index_peak", "峰值"),
-                record.peakSize > 0 ? People(record.peakSize) : unrecorded);
+            Stat(width, 2, L("cn_clan_stat_duration", "存续时间"), ClanIndexData.Duration(record));
+            int deepest = ClanIndexData.DeepestGeneration(record);
+            Stat(width, 3, L("cn_clan_stat_generations", "传世"),
+                deepest > 0 ? string.Format(L("cn_clan_stat_generations_value", "传 {0} 世"), deepest) : unrecorded);
+            int total = ClanIndexData.TotalMembers(record);
+            Stat(width, 4, L("cn_clan_stat_total", "历史族人总计"),
+                total < 0 ? unrecorded : People(total));
             // 已终族的现存族人是 0，不是「没有这一项」：显示 0 人，与存续族同口径。
             Stat(width, 5, L("cn_clan_index_living", "现存"),
                 record.ended ? People(0) : People(ClanIndexData.LivingMembers(record.clanId)));
-            int total = ClanIndexData.TotalMembers(record);
-            Stat(width, 6, L("cn_clan_stat_total", "历史族人总计"),
-                total < 0 ? unrecorded : People(total));
+            int kings;
+            int lords;
+            bool offices = ClanIndexData.OfficeCounts(record, out kings, out lords);
+            Stat(width, 6, L("cn_clan_stat_kings", "历代国君"),
+                offices ? string.Format(L("cn_clan_stat_kings_value", "{0} 任"), kings) : unrecorded);
+            Stat(width, 7, L("cn_clan_stat_lords", "历代太守"),
+                offices ? string.Format(L("cn_clan_stat_lords_value", "{0} 位"), lords) : unrecorded);
+            Stat(width, 8, L("cn_clan_stat_pedigree", "门第最高"), ClanIndexData.PedigreePeakText(_clanId));
+            Stat(width, 9, L("cn_clan_index_first_seen", "始见"),
+                record.firstSeenYear > 0 ? Year(record.firstSeenYear) : unrecorded);
+            // 终局已在副标题写全（终年 · 终局），这里只补年份，不重复同一句话。
+            Stat(width, 10, L("cn_clan_index_end_year", "终年"),
+                record.ended ? Year(record.endedYear) : L("cn_clan_index_live", "存续"));
+            Stat(width, 11, L("cn_clan_index_peak", "峰值"),
+                record.peakSize > 0 ? People(record.peakSize) : unrecorded);
+            // 口径小注与现存族页签同一句：闭包外的人不计，旧档只补到存档里尚存的首领与任期。
+            Line(width, L("cn_clan_stat_reign_bound", "图外族人不计；旧档只含存档里尚存的首领与任期"),
+                UiPalette.ReaderMuted);
 
             List<ClanIndexData.Relation> relations = ClanIndexData.Relations(_clanId);
             Section(width, string.Format(L("cn_clan_index_relations", "关系 · {0}"), relations.Count));

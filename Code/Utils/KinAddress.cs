@@ -190,15 +190,8 @@ public sealed class KinAddressIndex
         int order;
         string ordinal = _orders.TryGetValue(pTarget.id, out order) ? KinTermText.Ordinal(order) : string.Empty;
         // 外亲不数嫡庶：外孙、外曾孙只按房序与年齿排，不挂「嫡/庶」（宪法 3.5.4）。
-        string consort = pStep.maternal ? string.Empty : ConsortPrefix(pStep.consort);
+        string consort = pStep.maternal ? string.Empty : KinshipRules.ConsortLabel(pStep.consort);
         return consort + ordinal + baseTerm;
-    }
-
-    private static string ConsortPrefix(int pConsortClass)
-    {
-        if (pConsortClass == KinshipRules.ConsortPrimary) return "嫡";
-        if (pConsortClass == KinshipRules.ConsortSecondary) return "庶";
-        return string.Empty;
     }
 
     /// <summary>从焦点往下逐层收集后代，记下每一步的父/母（嫡庶要相对它算）。</summary>

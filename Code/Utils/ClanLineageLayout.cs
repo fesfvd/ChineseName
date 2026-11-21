@@ -29,11 +29,12 @@ public sealed class ClanLineageLayout
 
     public static ClanLineageLayout Build(ClanLineageGraph pGraph, float pNodeWidth = 64f,
                                           float pLayerGap = 86f, float pSiblingGap = 14f,
-                                          float pNodeHeight = 0f, bool pAdaptiveGaps = false)
+                                          float pNodeHeight = 0f, bool pAdaptiveGaps = false,
+                                          IReadOnlyDictionary<long, int> pLayerHints = null)
     {
         if (pGraph == null) return new ClanLineageLayout();
         return Build(pGraph.nodes.Keys, pGraph.edges, pNodeWidth, pLayerGap, pSiblingGap,
-                     pNodeHeight, pAdaptiveGaps);
+                     pNodeHeight, pAdaptiveGaps, pLayerHints);
     }
 
     /// <summary>
@@ -43,7 +44,8 @@ public sealed class ClanLineageLayout
     public static ClanLineageLayout Build(ICollection<long> pNodes, IList<ClanLineageEdge> pEdges,
                                           float pNodeWidth = 64f, float pLayerGap = 86f,
                                           float pSiblingGap = 14f, float pNodeHeight = 0f,
-                                          bool pAdaptiveGaps = false)
+                                          bool pAdaptiveGaps = false,
+                                          IReadOnlyDictionary<long, int> pLayerHints = null)
     {
         ClanLineageLayout result = new ClanLineageLayout();
         if (pNodes == null || pEdges == null || pNodes.Count == 0) return result;
@@ -87,6 +89,9 @@ public sealed class ClanLineageLayout
                 if (--remaining[child] == 0) ready.Add(child);
             }
         }
+
+        // 入继占位没有父母边，最长路只能把他们都丢在第 0 层；按昭穆世次抬回本世（6.6/8.5.14）。
+        ApplyLayerHints(pLayerHints, layers, pEdges);
 
         float pitch = pNodeWidth + pSiblingGap;
         float nodeHeight = pNodeHeight > 0f ? pNodeHeight : pNodeWidth;
@@ -187,6 +192,66 @@ public sealed class ClanLineageLayout
         result.height = layers.Count == 0 ? 0f : result.layerY[layers.Count - 1] + halfHeight;
         if (result.tracks != null) ClanLineageTracks.Assign(result.tracks, result.positions, nodeHeight);
         return result;
+    }
+
+    /// <summary>
+    /// 按世次提示把指定的人搬回本世。只有「谱上没有父母边、却确知是第几世」的人才需要它
+    /// （入继者：宪法 6.6 只改族籍，不改 father_id，所以他在谱里是个孤点）。
+    /// 搬完再按边把子节点推回父节点下一层，保证父上子下不变；留下的空层就是缺的那几世。
+    /// </summary>
+    private static void ApplyLayerHints(IReadOnlyDictionary<long, int> pLayerHints,
+                                        List<List<long>> pLayers, IList<ClanLineageEdge> pEdges)
+    {
+        if (pLayerHints == null || pLayerHints.Count == 0 || pLayers == null || pLayers.Count == 0) return;
+
+        Dictionary<long, int> depth = new Dictionary<long, int>();
+        for (int layer = 0; layer < pLayers.Count; layer++)
+            foreach (long id in pLayers[layer]) depth[id] = layer;
+
+        List<long> moved = new List<long>();
+        foreach (KeyValuePair<long, int> pair in pLayerHints)
+        {
+            int from;
+            if (!depth.TryGetValue(pair.Key, out from)) continue;
+            int to = pair.Value < 0 ? 0 : pair.Value;
+            if (from == to) continue;
+
+            pLayers[from].Remove(pair.Key);
+            while (pLayers.Count <= to) pLayers.Add(new List<long>());
+            pLayers[to].Add(pair.Key);
+            depth[pair.Key] = to;
+            moved.Add(pair.Key);
+        }
+        if (moved.Count == 0) return;
+
+        if (pEdges != null)
+        {
+            // 搬深了可能压到自己的后代：扫到不动为止（轮数以层数为上限，绝不死循环）。
+            for (int pass = 0; pass <= pLayers.Count; pass++)
+            {
+                bool shifted = false;
+                foreach (ClanLineageEdge edge in pEdges)
+                {
+                    int parentLayer;
+                    int childLayer;
+                    if (!depth.TryGetValue(edge.parentId, out parentLayer)) continue;
+                    if (!depth.TryGetValue(edge.childId, out childLayer)) continue;
+                    if (childLayer > parentLayer) continue;
+
+                    int to = parentLayer + 1;
+                    pLayers[childLayer].Remove(edge.childId);
+                    while (pLayers.Count <= to) pLayers.Add(new List<long>());
+                    pLayers[to].Add(edge.childId);
+                    depth[edge.childId] = to;
+                    shifted = true;
+                }
+                if (!shifted) break;
+            }
+        }
+
+        // 末尾的空层会让画布多出一整排空白，去掉；中间的空层是确实缺的那几世，保留。
+        while (pLayers.Count > 0 && pLayers[pLayers.Count - 1].Count == 0)
+            pLayers.RemoveAt(pLayers.Count - 1);
     }
 
     private static void AddLink(Dictionary<long, List<long>> pLinks, long pFrom, long pTo)

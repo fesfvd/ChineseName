@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.lineage;
 using Chinese_Name.ui.kit;
@@ -91,10 +92,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private ClanLineageGraph _graph;
     // 未裁剪的完整后代闭包。开关只切换 _graph 指向这张图还是它的父系视图，不重建。
     private ClanLineageGraph _fullGraph;
+    // 入继者 → 布局层号（= 昭穆世次 - 1）。宪法 6.6 只改族籍、不改 father_id，
+    // 所以入继者在本族谱上是一个没有父母边的孤点，层号只能靠入继时写下的世次给。
+    private readonly Dictionary<long, int> _adoptedLayer = new Dictionary<long, int>();
     private ClanLineageLayout _layout;
     private bool _missingFounder;
     private long _selected = -1L;
-    // 焦点链：选中（或悬停）那个人往上的祖先、往下的全部后代。链上的线另画一层加粗亮金。
+    // 焦点链：悬停那个人往上的祖先与向下的全部后代（2026-11-21 裁定恢复全部后代——
+    // 金线显示这一支在整体中的占比；2026-11-20 裁定移开全暗，选中只留卡片描边与详情）。
+    // 链上的线另画一层加粗亮金。
     // 链外不压暗——用户 2026-11-15 裁定：这张图本来就是看旁支之间什么关系的，压暗旁人就只剩一条线可读。
     private HashSet<long> _chain = new HashSet<long>();
     private readonly List<LineSegment> _trace = new List<LineSegment>();
@@ -260,7 +266,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     /// </summary>
     private void BuildLegend(Transform pHost, float pWidth, float pHeight)
     {
-        if (pWidth < 420f) return;
+        // 十个图例项：420 宽只够前八项，多出的两项会顶出条外，窄窗干脆不画（本来就要占位）。
+        if (pWidth < 500f) return;
 
         GameObject strip = Box("cn_lineage_legend", pHost, pWidth, LegendHeight);
         Place(strip.transform as RectTransform, 0f, ChromeHeight + pHeight, pWidth, LegendHeight);
@@ -272,7 +279,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         {
             ClanTierColor.Home, ClanTierColor.Royal, ClanTierColor.Major, ClanTierColor.Minor,
             new Color(0.55f, 0.45f, 0.2f, 0.9f),
-            UiPalette.Gold, UiPalette.IdentityChief, UiPalette.IdentityLord
+            UiPalette.Gold, UiPalette.IdentityChief, UiPalette.IdentityActing, UiPalette.IdentityLord,
+            UiPalette.Adopted
         };
         string[] labels =
         {
@@ -280,7 +288,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             L("cn_lineage_legend_major", "大宗"), L("cn_lineage_legend_minor", "小宗"),
             L("cn_lineage_legend_fold", "折叠"),
             L("cn_lineage_legend_king", "国君"), L("cn_lineage_legend_chief", "宗子"),
-            L("cn_lineage_legend_lord", "太守")
+            L("cn_lineage_legend_acting", "摄理"), L("cn_lineage_legend_lord", "太守"),
+            L("cn_lineage_legend_adopted", "入继")
         };
 
         float x = 6f;
@@ -466,6 +475,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             ? ClanLineageGraph.Build(_archive, pFounder, pFounderOverride.Value)
             : ClanLineageGraph.Build(_archive, pFounder);
         _graph = _fullGraph;
+        AddAdoptedPlaceholders(pClan);
 
         // 焦点：同一氏族重开保留当前焦点；换族/换入口时用指定焦点，没有就用始祖。
         bool focusValid = _focusId >= 0L && _graph.nodes.ContainsKey(_focusId);
@@ -557,12 +567,61 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         };
         foreach (KeyValuePair<long, KinNode> pair in pGraph.nodes)
             if (ranks.ContainsKey(pair.Key)) view.nodes.Add(pair.Key, pair.Value);
+        // 入继占位没有父母边，父系可达闭包里必然被剪掉；他们在册、有确定的昭穆世次，
+        // 属于「本族的人」，不能因为谱上连不上就消失（否则父系视图一开就查无此人）。
+        foreach (KeyValuePair<long, int> pair in _adoptedLayer)
+        {
+            KinNode node;
+            if (!view.nodes.ContainsKey(pair.Key) && pGraph.nodes.TryGetValue(pair.Key, out node))
+                view.nodes.Add(pair.Key, node);
+        }
         for (int i = 0; i < pGraph.edges.Count; i++)
         {
             ClanLineageEdge edge = pGraph.edges[i];
             if (ranks.ContainsKey(edge.parentId) && ranks.ContainsKey(edge.childId)) view.edges.Add(edge);
         }
         return view;
+    }
+
+    /// <summary>
+    /// 入继者的占位（宪法 6.6 / 8.5.14）：只改族籍、不改 father_id，所以他在本族谱上永远是
+    /// 个孤点——既不是始祖的后代闭包成员，也没有第二个人能连到他。这里按入继时写下的
+    /// 昭穆世次（DataS.adopted_generation，1 基）把人补进图，层号交给布局的 pLayerHints。
+    ///
+    /// 只补「图上确实没有」的人：已经落在始祖世系里的人照旧按真实父母边画，
+    /// 不给他伪造父母，也不把他从原位挪走。世次缺失（旧档、王位入继前的老记录）就不补。
+    /// </summary>
+    private void AddAdoptedPlaceholders(Clan pClan)
+    {
+        _adoptedLayer.Clear();
+        if (pClan == null || pClan.units == null || _fullGraph == null) return;
+
+        foreach (Actor actor in pClan.units)
+        {
+            if (actor == null || actor.data == null) continue;
+            long id = actor.data.id;
+            int generation;
+            actor.data.get(DataS.adopted_generation, out generation, 0);
+            if (generation <= 0) continue;
+            if (_fullGraph.nodes.ContainsKey(id)) continue;
+
+            KinNode node;
+            if (_archive == null || !_archive.TryGet(id, out node))
+            {
+                // 账本里也没有他：只画卡片需要的几项，父母四槽留 -1（不伪造承嗣关系）。
+                node = new KinNode
+                {
+                    id = id,
+                    name = actor.getName(),
+                    female = actor.data.sex == ActorSex.Female,
+                    alive = actor.isAlive(),
+                    birth = KinNode.UNKNOWN_BIRTH,
+                    deathYear = KinNode.UNKNOWN_BIRTH
+                };
+            }
+            _fullGraph.nodes[id] = node;
+            _adoptedLayer[id] = generation - 1;
+        }
     }
 
     /// <summary>图里有没有确定的始祖；本纪与家谱的快照入口据此提示「始祖身份缺失」。</summary>
@@ -707,11 +766,20 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     {
         if (_missingFounder && pId == _graph.founderId)
             return L("cn_lineage_missing_founder", "始祖·资料缺失");
+        // 入继者（宪法 6.6）：谱上没有父母边，世次只能取入继时写下的昭穆位次，
+        // 不拿布局层号或生物代深猜——那两样恰是这张图刻意不用的口径。
+        if (_adoptedLayer.TryGetValue(pId, out int adopted_layer))
+            return L("cn_lineage_adopted", "入继") + " · " +
+                   string.Format(L("cn_clan_history_generation", "第 {0} 世"), adopted_layer + 1);
 
         // 称谓在前、身份在后：本人 / 父 / 母 / 嫡长子 / 庶次女 / 二兄 / 旁支。
         // 已故的人一样有称谓——旧版在这里对 Live()==null 提前返回，死者卡片永远只剩「卒年」。
         string term = AddressTerm(pId);
         Actor actor = Live(pId);
+        // 摄理只代行宗主权、不是宗子（宪法 6.4.4）：卡片上把称谓直接写成「摄理」，
+        // 别让它继续顶着「旁支」「宗子」这类承嗣称谓。
+        if (actor != null && actor.clan != null && PatriarchalSystem.IsActingChief(actor.clan, actor))
+            term = L("cn_lineage_acting", "摄理");
         string suffix;
         // 跨族信息另起一行：80 宽的卡片放不下「嫡十二孙 · 跨族 · 寿春苗菱理氏」，
         // 挤成一行会横向溢出、压到左右邻卡（用户 m00337）。上行只留相对称谓。
@@ -925,7 +993,9 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         _addresses = KinAddress.Index(_archive, _focusId);
         RebuildAllChildren();
 
-        bool overview = _overview || _focusId < 0L || !_graph.nodes.ContainsKey(_focusId);
+        // 入继占位没有父母子女边，以他为焦点只会剩他一个孤点：直接给全图（单击仍可看到他）。
+        bool overview = _overview || _focusId < 0L || !_graph.nodes.ContainsKey(_focusId) ||
+                        _adoptedLayer.ContainsKey(_focusId);
         if (overview)
         {
             _scope = null;
@@ -969,11 +1039,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         else _fitPending = true;
     }
 
-    /// <summary>布局统一入口：按真实卡片高度排、按轨道数自适应代沟，画布不再事后补差。</summary>
-    private static ClanLineageLayout BuildLayout(ICollection<long> pNodes, IList<ClanLineageEdge> pEdges,
-                                                 float pSiblingGap)
+    /// <summary>
+    /// 布局统一入口：按真实卡片高度排、按轨道数自适应代沟，画布不再事后补差。
+    /// 入继占位按昭穆世次落层（pLayerHints），其余人仍由拓扑最长路分层。
+    /// </summary>
+    private ClanLineageLayout BuildLayout(ICollection<long> pNodes, IList<ClanLineageEdge> pEdges,
+                                          float pSiblingGap)
     {
-        return ClanLineageLayout.Build(pNodes, pEdges, NodeWidth, LayerGap, pSiblingGap, NodeHeight, true);
+        return ClanLineageLayout.Build(pNodes, pEdges, NodeWidth, LayerGap, pSiblingGap, NodeHeight, true,
+                                       _adoptedLayer);
     }
 
     private float SiblingGap()
@@ -999,9 +1073,13 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         GenerationLookup state = _focusId >= 0L
             ? ClanChiefTable.LookupGeneration(_clan, _focusId, out rank)
             : GenerationLookup.NoEvidence;
-        string people = _layout.positions.Count + L("cn_lineage_people", " 人");
+        // 折叠标记（「…+N」）不是人：状态行的人数与提示都说「折叠不计」，这里就只数真人。
+        int count = 0;
+        foreach (long id in _layout.positions.Keys)
+            if (_collapse == null || !_collapse.IsMarker(id)) count++;
+        string people = count + L("cn_lineage_people", " 人");
         _countLabel.text = state == GenerationLookup.Known
-            ? string.Format(L("cn_lineage_count", "第 {0} 世 · 共 {1} 人"), rank, _layout.positions.Count)
+            ? string.Format(L("cn_lineage_count", "第 {0} 世 · 共 {1} 人"), rank, count)
             : ClanChiefTable.GenerationFallbackText(state) + " · " + people;
         AttachCountTip(state);
     }
@@ -1587,7 +1665,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         if (_fitPending && _viewport.rect.width > 1f && _viewport.rect.height > 1f) Fit();
         UpdateHover();
         // 选中换人（或清空）时补建一次链：赋值点有七八处，统一在这里兜，不在每个点击分支里各写一遍。
-        if ((_selected >= 0L ? _selected : _hoverId) != _traceAnchor) RebuildTrace();
+        if (_hoverId != _traceAnchor) RebuildTrace();
         if (_dirty) { _dirty = false; RenderVisible(); }
     }
 
@@ -1790,14 +1868,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     }
 
     /// <summary>
-    /// 焦点链：从选中的人（没人选中就看悬停的人）出发，向上沿主父边收到始祖、向下收全部后代，
-    /// 只把「这个人身上那条血脉」的线再画一遍加粗亮金。
+    /// 焦点链：只认悬停的人（2026-11-20 裁定：移开全暗，选中不再画金线），
+    /// 向上沿主父边收到始祖、向下收全部后代（2026-11-21 裁定恢复——直观显示这一支的占比），
+    /// 把链上的线再画一遍加粗亮金。
     /// 链外的线与卡片一律不动：这张图的价值在于旁支之间也看得见，压暗旁支反而没得读。
     /// </summary>
     private void RebuildTrace()
     {
         _trace.Clear();
-        long anchor = _selected >= 0L ? _selected : _hoverId;
+        long anchor = _hoverId;
         _traceAnchor = anchor;
         ClanLineagePosition start;
         if (anchor < 0L || _layout == null || !_layout.positions.TryGetValue(anchor, out start))
@@ -1938,7 +2017,8 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
                         // 称谓已含同胞说法（兄/弟/姊/妹、庶二兄），不再另拼前缀。
                         string state = NodeState(id, snapshot);
                         node.Bind(id, actor, Name(id), Years(id, snapshot), state,
-                            Female(id, snapshot), NodeClick, _siblingIds.Contains(id));
+                            Female(id, snapshot), NodeClick, _siblingIds.Contains(id), false,
+                            _adoptedLayer.ContainsKey(id));
                     }
                     else
                         node.Bind(id, actor, Name(id), string.Empty, string.Empty, Female(id, new KinNode()), NodeClick,
@@ -2360,6 +2440,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
     private bool _sibling;
     // 配偶卫星卡用暖红描边，和血亲（金/藕荷/灰）一眼分开。
     private bool _spouse;
+    // 入继者的占位卡：世系里连不上，靠昭穆世次落层，描边用竹绿（宪法 6.6）。
+    private bool _adopted;
 
     // 卷面语言（D49）：卡片不是一块半透明黑底，而是「漆底 + 顶色条 + 一圈 1px 金线」。
     // 顶色条说明身份（君统金 / 同胞藕荷 / 常人淡线），细线把卡片从背景里拓出来。
@@ -2556,13 +2638,14 @@ internal sealed class ClanLineageNode : MonoBehaviour
     }
 
     internal void Bind(long pId, Actor pActor, string pName, string pYears, string pState, bool pFemale,
-                       Action<long> pClick, bool pSibling = false, bool pSpouse = false)
+                       Action<long> pClick, bool pSibling = false, bool pSpouse = false, bool pAdopted = false)
     {
         _id = pId;
         _actor = pActor;
         _click = pClick;
         _sibling = pSibling;
         _spouse = pSpouse;
+        _adopted = pAdopted;
         _identity = null;
         _personName = pName ?? string.Empty;
         _sex.gameObject.SetActive(true);
@@ -2622,6 +2705,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
         if (_id <= -1000000L) accent = new Color(0.55f, 0.45f, 0.2f, 0.9f);
         // 曾任身份优先于关系色与选中色：国王金 > 宗子紫 > 领主银（用户裁定的优先级）。
         else if (_identity != null) accent = _identity.Accent;
+        // 入继：确实是本族宗子，但谱上接不到任何人，颜色要说出这层区别（宪法 6.6）。
+        else if (_adopted) accent = UiPalette.Adopted;
         else if (_spouse) accent = new Color(0.80f, 0.50f, 0.46f, 0.95f);
         else if (_sibling) accent = new Color(0.87f, 0.62f, 0.70f, 0.95f);
         else if (_actor == null) accent = Color.gray;

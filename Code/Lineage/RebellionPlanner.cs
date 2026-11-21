@@ -28,7 +28,9 @@ namespace Chinese_Name.lineage
     public static class RebellionPlanner
     {
         /// <summary>
-        /// 宪法 11.18：首都与忠诚非负的城留旧国，负忠诚的非首都城才参与规划。
+        /// 宪法 11.18：首都与忠诚未低于门槛的城留旧国，只有明显离心的非首都城才参与规划。
+        /// 门槛由 <see cref="LineageRules.REBELLION_LOYALTY_FLOOR"/> 控制（默认 -10）：
+        /// 旧口径是「任何负忠诚都算」，实测改朝几乎必裂国，故收紧。
         /// 王位空悬到期（5.5.3）也走这一条判据——空悬只免除「血亲为空才可裂」这个前置，
         /// 不是免除忠诚。
         /// </summary>
@@ -41,7 +43,7 @@ namespace Chinese_Name.lineage
             foreach (var city in cities)
             {
                 if (city.Capital) continue;
-                if (city.Loyalty >= 0) continue;
+                if (city.Loyalty >= LineageRules.REBELLION_LOYALTY_FLOOR) continue;
                 eligible.Add(city.Id, city);
                 if (city.CanFound && city.LeaderId > 0) seeds.Add(city);
             }
@@ -78,17 +80,12 @@ namespace Chinese_Name.lineage
         public static bool ShouldRise(RebellionCause cause, bool adult, bool actualRegent,
             string regentKind, string oldSurname, string newSurname)
         {
-            if (cause == RebellionCause.Extinction) return true;
             if (cause == RebellionCause.MinorRegency)
                 return !adult && actualRegent &&
                     (regentKind == RegentKinds.Mother || regentKind == RegentKinds.ClanElder);
             return !string.IsNullOrEmpty(oldSurname) && !string.IsNullOrEmpty(newSurname) &&
                 !string.Equals(oldSurname, newSurname, StringComparison.Ordinal);
         }
-
-        public static bool MayCheckExtinction(bool preview, long previous, long legacyRolledFor,
-            bool consumed)
-        { return !preview && previous > 0 && legacyRolledFor != previous && !consumed; }
 
         public static string Gate(long kingdom, long term, RebellionCause cause)
         {

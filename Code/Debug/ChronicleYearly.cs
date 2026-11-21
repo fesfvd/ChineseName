@@ -51,6 +51,10 @@ internal static class ChronicleYearly
             {
                 Debug.LogWarning("[CN_Chronicle] 年度人口观察失败：" + e.Message);
             }
+
+            // 疆域峰值（v20）：每年取一次，供定谥的「功」按峰值算。
+            try { LineageLedger.ObserveReignCities(kingdom); }
+            catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 年度疆域峰值观察失败：" + e.Message); }
         }
     }
 

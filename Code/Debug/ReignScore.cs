@@ -16,7 +16,10 @@ internal struct ReignMetrics
     public bool known;
     public int years;
     public float merit;        // 与 ReignVerdict.merit 同值，供个人证据门引用
-    public float realm;        // 疆域：相对即位时的增减，饱和到 ±1
+    public float realm;        // 疆域：任内峰值相对即位时的增减，饱和到 ±1（v1.41）
+    public int peakCities;     // 任内最高城数（v20 账本字段；旧档由国事回放补）
+    public int reignCities;    // 即位城数，只用于谥据写「峰值比即位多几城」
+    public float loss;         // 过：从疆域峰值掉下来的比例 (peak-end)/peak
     public float people;       // 户口：同上
     public float war;          // 战功：胜 - 1.25×败，按战事总数归一
     public float casualty;     // 战损：敌方阵亡占比换算，-1 = 全是我方死，+1 = 大捷
@@ -77,6 +80,8 @@ internal sealed class ReignVerdict
     public string evidence;    // forcedWord 的证据链，随判据一起落盘
     public float conduct;      // B 失德总分（判据文案用，P4 接）
     public int viceTier;       // B 的档：0..3
+    public int fault;          // 过档：0..3（v1.41）
+    public bool faultPair;     // 功过合谥：本档仍给「功字 + 贬字」
     public int route;          // TitlingAxes.Route*，调试与推演用
 }
 
@@ -555,8 +560,11 @@ internal static class ReignScore
             case "贞定": return m.peace >= 0.5f;
             case "慎靓": return m.peace >= 0.5f && m.realm <= 0.2f;
             case "考烈": return m.realm >= 0.2f && m.war >= 0.2f;
-            case "顷襄": return m.realm >= 0.2f && m.war <= 0f;
-            case "悼襄": return m.realm >= 0.2f && m.war <= 0f;
+            // 顷襄/悼襄：史实是「曾辟地、终失地」的君主（楚顷襄王失郢、赵悼襄王丧地）。
+            // 除了「无战功而疆域自缩」，也放行「功过型」——开疆之后又大失地（loss 达 1/4）。
+            case "顷襄": return m.realm >= 0.2f && (m.war <= 0.05f || m.loss >= 0.25f);
+            case "悼襄": return m.realm >= 0.2f && (m.war <= 0.05f || m.loss >= 0.25f)
+                                && (m.ageAtDeath <= 0f || m.ageAtDeath <= 45f);
             case "孝平": return m.peace >= 0.4f;
             case "孝哀": return m.disaster >= 0.2f;
             // 本轮补的十三条有典双谥：每条都绑史实，门槛按各自得谥的缘由定。
@@ -643,8 +651,19 @@ internal static class ReignScore
         m.years = years;
         m.tenure = Clamp(years / 25f, 0f, 1f);
 
-        int cityDelta = pRecord.endCities - pRecord.reignCities;
+        // 功按峰值（v1.41）：疆域取任内最高城数，不拿首尾两次快照相减——
+        // 首尾相减会把「打到十七城、晚年丢回十城」读成「一寸未拓」。
+        int peak = pRecord.peakCities >= 0 ? pRecord.peakCities : pRecord.endCities;
+        // 峰值不会低于即位时的规模：旧档缺逐年快照时，不能把「丢了大半疆土」读成「疆域纹丝未动」。
+        if (pRecord.reignCities > peak) peak = pRecord.reignCities;
+        // 也不会低于卸任时的规模：卸任那年落的城赶不上年度快照（save4 有 4 例），
+        // 读成「峰值小于末值」会同时把疆域记成负、把失地记成正。
+        if (pRecord.endCities > peak) peak = pRecord.endCities;
+        m.peakCities = peak;
+        m.reignCities = pRecord.reignCities;
+        int cityDelta = peak - pRecord.reignCities;
         m.realm = Clamp(cityDelta / Math.Max(2f, pRecord.reignCities * 0.5f), -1f, 1f);
+        m.loss = peak > 0 ? Clamp((peak - pRecord.endCities) / (float)peak, 0f, 1f) : 0f;
 
         int popDelta = pRecord.endPopulation - pRecord.reignPopulation;
         m.people = Clamp(popDelta / Math.Max(50f, pRecord.reignPopulation), -1f, 1f);
@@ -774,16 +793,9 @@ internal static class ReignScore
                 break;
 
             case TitlingAxes.RouteLow:
-                {
-                    // 内乱与饥荒的证据比「事功不立」更具体，先让后果门说话。
-                    ApplyUnderlying(verdict, m, decision);
-                    if (verdict.family == FamilyDisorder || verdict.family == FamilyCalamity) break;
-                    verdict.grade = Lower;
-                    verdict.family = 0;
-                    verdict.evidence = "治绩 " + decision.merit.ToString("0", CultureInfo.InvariantCulture)
-                        + "（B 0）：无失德可指，事功不立";
-                    break;
-                }
+                // 功档在下：过重改族（灵/荒），否则落不指罪状的下谥。判据文案在落档处统一写。
+                ApplyUnderlying(verdict, m, decision);
+                break;
 
             case TitlingAxes.RoutePraise:
                 // R2：A 到线就给美字。内乱与灾异已经按 -14/-10 扣在 A 里，
@@ -801,25 +813,64 @@ internal static class ReignScore
     }
 
     /// <summary>
-    /// 治下后果的三个分支：内乱 / 饥荒 / 正常升降。它们只看后果、不看私德，
-    /// 所以留在判字层——A 已经把同一批后果算进分数，进 TitlingAxes 会重复计分。
+    /// 功过两轴的落档（v1.41）：功档已由 TitlingAxes.GradeOf 算好，这里只把「过」落成族与
+    /// 双谥资格——功本下档又逢重过，族改失德（灵/荒）；本档而逢重过，仍记功、给功过合谥；
+    /// 其余按功档落档，饥荒另立灾异族。私德不在这里出场（B 走恶字路线）。
     /// </summary>
+    /// <summary>
+    /// 谥据里的峰值片段：只在任内确实打下过更多城时写，避免把「疆域未动」也标成拓地。
+    /// </summary>
+    private static string PeakNote(ReignMetrics pMetrics)
+    {
+        if (pMetrics.peakCities <= pMetrics.reignCities) return string.Empty;
+        return "（峰值 " + pMetrics.peakCities.ToString(CultureInfo.InvariantCulture)
+            + " 城，即位 " + pMetrics.reignCities.ToString(CultureInfo.InvariantCulture) + " 城）";
+    }
+
     private static void ApplyUnderlying(ReignVerdict pVerdict, ReignMetrics pMetrics, TitlingAxes.Verdict pDecision)
     {
-        if (pMetrics.unrest >= 0.5f)
+        pVerdict.fault = pDecision.fault;
+        int gongGrade = TitlingAxes.GongGrade(pDecision.merit);
+        if (gongGrade == Lower && pDecision.fault >= 2)
         {
+            // 功本在下档又逢重过：族改失德，由 PickSpecial 在灵/荒里按轻重选。
             pVerdict.grade = Middle;
             pVerdict.family = FamilyDisorder;
+            return;
         }
-        else if (pMetrics.famines > 0 && pMetrics.people < -0.2f)
+        if (pDecision.grade == Lower)
+        {
+            // 功中/下而被过降档：仍记「事功不立」，不给美字，也不改指罪状。
+            pVerdict.grade = Lower;
+            pVerdict.family = 0;
+            pVerdict.evidence = "功课 " + pDecision.merit.ToString("0", CultureInfo.InvariantCulture)
+                + PeakNote(pMetrics)
+                + "（" + GradeName(gongGrade) + "档，过 " + pDecision.fault + " 档"
+                + (pMetrics.loss >= 0.01f
+                    ? "，失地 " + (pMetrics.loss * 100f).ToString("0", CultureInfo.InvariantCulture) + "%"
+                    : "，内乱 " + F(pMetrics.unrest))
+                + "）：事功不立";
+            return;
+        }
+
+        pVerdict.grade = pDecision.grade;
+        if (pMetrics.famines > 0 && pMetrics.people < -0.2f)
         {
             pVerdict.grade = Middle;
             pVerdict.family = FamilyCalamity;
+            return;
         }
-        else
+        pVerdict.family = PositiveFamily(pMetrics);
+        if (pDecision.fault >= 2)
         {
-            pVerdict.grade = pDecision.merit >= TitlingAxes.UpFloor ? Upper : Middle;
-            pVerdict.family = PositiveFamily(pMetrics);
+            // 功本在上档、过在任内：降一档仍记功，给「功字 + 贬字」的美恶合谥。
+            pVerdict.faultPair = true;
+            pVerdict.evidence = "功课 " + pDecision.merit.ToString("0", CultureInfo.InvariantCulture)
+                + PeakNote(pMetrics)
+                + "（" + GradeName(TitlingAxes.GongGrade(pDecision.merit)) + "档），过 " + pDecision.fault + " 档"
+                + (pMetrics.loss >= 0.01f
+                    ? "：失地 " + (pMetrics.loss * 100f).ToString("0", CultureInfo.InvariantCulture) + "%"
+                    : "：内乱 " + F(pMetrics.unrest));
         }
     }
 
@@ -834,6 +885,7 @@ internal static class ReignScore
         facts.known = m.known;
         facts.years = m.years;
         facts.realm = m.realm;
+        facts.loss = m.loss;
         facts.people = m.people;
         facts.war = m.war;
         facts.casualty = m.casualty;
@@ -1099,9 +1151,26 @@ internal static class ReignScore
 
         bool premium = IsPremium(pVerdict);
 
+        // 功过合谥（v1.41）：功成而过重、档位已被降下来的君主，仍给「功字 + 贬字」——
+        // 白弃玄这类「拓地十七城、晚年内乱失地」的人，只给灵/荒等于把前半生抹掉。
+        if (pVerdict.faultPair)
+        {
+            string faultPair = PickFaultPair(pVerdict, x, pUsed, pGlobal, out pPhrase, out pSource);
+            if (faultPair != null) return faultPair;
+            // 有典的「美 + 贬」只有武灵一条，本朝先用掉了：退到同族最不溢美的单字
+            // （壮「武而不遂」、毅、果），仍记武功，也不把后半生的乱写成纯美谥。
+            int quiet = PickQuietFault(pVerdict, ranked, pUsed, x);
+            if (quiet >= 0)
+            {
+                pPhrase = Words[quiet].Phrase;
+                pSource = string.Empty;
+                return Words[quiet].Word;
+            }
+        }
+
         if (premium)
         {
-            string doubled = PickDouble(pVerdict, x, ranked, pUsed, out pPhrase, out pSource);
+            string doubled = PickDouble(pVerdict, x, ranked, pUsed, pGlobal, out pPhrase, out pSource);
             if (doubled != null) return doubled;
         }
 
@@ -1115,7 +1184,7 @@ internal static class ReignScore
         // 单字用尽（一朝几十位君主）才升格双谥：宁可加长，也不重号。
         if (!premium)
         {
-            string doubled = PickDouble(pVerdict, x, ranked, pUsed, out pPhrase, out pSource);
+            string doubled = PickDouble(pVerdict, x, ranked, pUsed, pGlobal, out pPhrase, out pSource);
             if (doubled != null) return doubled;
         }
 
@@ -1256,6 +1325,91 @@ internal static class ReignScore
     }
 
     /// <summary>
+    /// 双谥的体量门（v1.41，用户 2026-11-20）：昭襄/孝武/光武是拓地兼大捷的名号，只给峰值 ≥12 城者；
+    /// 庄襄/威烈/武成与其余有典双谥，峰值 6 城起；5 城以下一律单谥。空串即「派生双谥」的默认门。
+    /// </summary>
+    private static int MinPeakForPair(string pText)
+    {
+        switch (pText)
+        {
+            case "昭襄":
+            case "孝武":
+            case "光武":
+                return 12;
+            default:
+                return 6;
+        }
+    }
+
+    /// <summary>
+    /// 过重而合谥已用尽时的退路：在同族同档的未用字里取贴合度**最低**的一个。
+    /// 贴合度最低即最不溢美（壮「武而不遂曰壮」、毅「强而能断」、果「好力致勇」），
+    /// 不挑「烈」「威」这种把内乱与失地一笔勾销的字。
+    /// </summary>
+    private static int PickQuietFault(ReignVerdict pVerdict, int[] pRanked, HashSet<string> pUsed, float[] pVector)
+    {
+        int best = -1;
+        float bestFit = float.PositiveInfinity;
+        for (int r = 0; r < pRanked.Length; r++)
+        {
+            PosthumousWord word = Words[pRanked[r]];
+            if (word.Family != pVerdict.family) continue;
+            if (pUsed != null && pUsed.Contains(word.Word)) continue;
+            float fit = Dot(word.Weights, pVector);
+            if (fit < bestFit - 0.0005f)
+            {
+                bestFit = fit;
+                best = pRanked[r];
+            }
+        }
+        return best;
+    }
+
+    /// <summary>全图同一双谥最多两次（v1.41）：双谥不再只在「本朝」去重。</summary>
+    private static int CountGlobal(Dictionary<string, int> pGlobal, string pText)
+    {
+        if (pGlobal == null || string.IsNullOrEmpty(pText)) return 0;
+        int n;
+        return pGlobal.TryGetValue(pText, out n) ? n : 0;
+    }
+
+    /// <summary>
+    /// 功过合谥（v1.41）：功档被过降了一档，但功业仍立得住，给「功字 + 贬字」的有典双谥（武灵）。
+    /// 只取既有 Pairs，不造新词；贬字本来就写在这条合谥里，不再另判罪名。
+    /// </summary>
+    private static string PickFaultPair(ReignVerdict pVerdict, float[] pVector, HashSet<string> pUsed,
+                                        Dictionary<string, int> pGlobal,
+                                        out string pPhrase, out string pSource)
+    {
+        pPhrase = string.Empty;
+        pSource = string.Empty;
+
+        int best = -1;
+        float bestFit = float.NegativeInfinity;
+        for (int i = 0; i < Pairs.Length; i++)
+        {
+            PosthumousPair pair = Pairs[i];
+            if (pair.Grade != pVerdict.grade) continue;
+            if (!IsFaultPair(pair.Text)) continue;                    // 美+贬 或 贬+美
+            if (pVerdict.family != 0 && !PairFitsFamily(pair, pVerdict.family)) continue;
+            if (pUsed != null && pUsed.Contains(pair.Text)) continue;
+            if (CountGlobal(pGlobal, pair.Text) >= 2) continue;        // 与 PickDouble 同口径：全图同谥最多两次
+            if (!Gate(pair.Text, pVerdict.metrics)) continue;
+
+            float fit = Dot(pair.Weights, pVector);
+            if (fit > bestFit + 0.0005f)
+            {
+                bestFit = fit;
+                best = i;
+            }
+        }
+        if (best < 0) return null;
+        pPhrase = Pairs[best].Phrase;
+        pSource = Pairs[best].Source;
+        return Pairs[best].Text;
+    }
+
+    /// <summary>
     /// R2 例外：美恶合谥。只在 Pairs 里找本来就有的组合（武灵、昭襄这类），按贴合度取最好的，
     /// 并且要求「乱而不损」——内乱过了 0.5 就不算「不损」，那是荒、灵的地界，不给合谥。
     /// </summary>
@@ -1292,11 +1446,16 @@ internal static class ReignScore
     /// 下谥不参与；一路都不成返回 null，交给单谥。
     /// </summary>
     private static string PickDouble(ReignVerdict pVerdict, float[] pVector, int[] pRanked,
-                                     HashSet<string> pUsed, out string pPhrase, out string pSource)
+                                     HashSet<string> pUsed, Dictionary<string, int> pGlobal,
+                                     out string pPhrase, out string pSource)
     {
         pPhrase = string.Empty;
         pSource = string.Empty;
         if (pVerdict.grade == Lower) return null;
+
+        // 体量门（v1.41）：五城以下不给双谥；全图同谥已出两次就不出第三次。
+        int peak = pVerdict.metrics.peakCities;
+        if (peak < MinPeakForPair(string.Empty)) return null;
 
         int bestPair = -1;
         float bestPairFit = float.NegativeInfinity;
@@ -1307,6 +1466,8 @@ internal static class ReignScore
             if (pVerdict.family != 0 && pair.Family != pVerdict.family && HasFamily(pVerdict.grade, pVerdict.family)) continue;
             if (!Gate(pair.Text, pVerdict.metrics)) continue;
             if (pUsed != null && pUsed.Contains(pair.Text)) continue;
+            if (peak < MinPeakForPair(pair.Text)) continue;
+            if (CountGlobal(pGlobal, pair.Text) >= 2) continue;
 
             float fit = Dot(pair.Weights, pVector);
             if (fit > bestPairFit + 0.0005f)
@@ -1340,6 +1501,7 @@ internal static class ReignScore
                     if (prefixes[i] == word.Word) continue;
                     string name = prefixes[i] + word.Word;
                     if (pUsed != null && pUsed.Contains(name)) continue;
+                    if (CountGlobal(pGlobal, name) >= 2) continue;
                     pPhrase = PhraseOf(prefixes[i]) + "；" + word.Phrase;
                     pSource = string.Empty;
                     return name;
@@ -1385,7 +1547,9 @@ internal static class ReignScore
     {
         List<int> indexes = new List<int>();
         List<int> deferred = new List<int>();
-        bool useFamily = pVerdict.family != 0 && HasWordFamily(pVerdict.grade, pVerdict.family);
+        // 族属优先是本条规则的全部意义：不能因为「这一档恰好没这个族的字」就把武功之君
+        // 判成「神」「广」这类文治字。档位缺族时先放宽档（见下），连族都没有才放宽族。
+        bool useFamily = pVerdict.family != 0;
         for (int i = 0; i < Words.Length; i++)
         {
             if (Words[i].Grade != pVerdict.grade) continue;
@@ -1399,12 +1563,23 @@ internal static class ReignScore
             else deferred.Add(i);
         }
 
-        // 该档这一族被门槛清空：放宽族，别让名号空着
+        // 该档这一族被门槛清空：先放宽档（中谥的武功族只有「武灵」一条合谥，没有单字；
+        // 合谥被本朝用掉后，退到同族的上谥单字壮、毅、果，仍写武功，不拿「舒」「神」顶替）；
+        // 连同族字都没有，才放宽族，别让名号空着。
         if (indexes.Count == 0 && deferred.Count == 0 && useFamily)
         {
             for (int i = 0; i < Words.Length; i++)
             {
-                if (Words[i].Grade == pVerdict.grade) indexes.Add(i);
+                if (Words[i].Family != pVerdict.family) continue;
+                if (Words[i].Family >= FamilyMourning) continue;
+                indexes.Add(i);
+            }
+            if (indexes.Count == 0)
+            {
+                for (int i = 0; i < Words.Length; i++)
+                {
+                    if (Words[i].Grade == pVerdict.grade) indexes.Add(i);
+                }
             }
         }
 
@@ -1539,16 +1714,6 @@ internal static class ReignScore
         return false;
     }
 
-    /// <summary>这一档的字库里有没有这一族。有典双谥跨族，不能拿它当「字库支持这一族」的证据。</summary>
-    private static bool HasWordFamily(int pGrade, int pFamily)
-    {
-        for (int i = 0; i < Words.Length; i++)
-        {
-            if (Words[i].Grade == pGrade && Words[i].Family == pFamily) return true;
-        }
-        return false;
-    }
-
     /// <summary>中谥只走汉制「孝某」一种配法，下谥一律单谥，其余按主评字所属族取前缀表。</summary>
     private static string[] PrefixesFor(string pWord, int pGrade)
     {
@@ -1593,6 +1758,34 @@ internal static class ReignScore
         if (string.IsNullOrEmpty(pWord)) return false;
         char last = pWord[pWord.Length - 1];
         return "殇伤冲灵荒糠厉幽炀丑抗缪刺躁戾夸易丁携".IndexOf(last) >= 0;
+    }
+
+    /// <summary>功过合谥的「先衰」字：史书里有典、贬在前的连读谥（顷襄、悼襄、景湣）。</summary>
+    private static readonly string[] FaultHeads = { "顷", "悼", "湣" };
+
+    /// <summary>功过合谥：史书里「有功有过」之君的连读谥，两种次序都算。
+    /// 美+贬（武灵）按末字判；贬+美（顷襄、悼襄）按首字判。</summary>
+    internal static bool IsFaultPair(string pText)
+    {
+        if (string.IsNullOrEmpty(pText) || pText.Length != 2) return false;
+        if (IsBadForTemple(pText)) return true;
+        char head = pText[0];
+        for (int i = 0; i < FaultHeads.Length; i++)
+        {
+            if (FaultHeads[i].Length == 1 && FaultHeads[i][0] == head) return true;
+        }
+        return false;
+    }
+
+    /// <summary>功过合谥按「功字」配族：美+贬取首字（武灵→武，武功），贬+美取末字（顷襄→襄，武功）。
+    /// 表里原有的 Family 是主评字的族，不动它（改标签会让旧朝谥号整批重排）。</summary>
+    private static bool PairFitsFamily(PosthumousPair pPair, int pFamily)
+    {
+        if (pFamily == 0 || pPair.Family == pFamily) return true;
+        string text = pPair.Text;
+        if (string.IsNullOrEmpty(text) || text.Length != 2) return false;
+        char merit = IsBadForTemple(text) ? text[0] : text[1];
+        return FamilyOfWord(merit.ToString()) == pFamily;
     }
 
     /// <summary>可选名号总数：单字 + 有典双谥 + 派生双谥。用例守住「不会很快用完」。</summary>
@@ -1680,6 +1873,13 @@ internal static class ReignScore
     private static string F(float pValue)
     {
         return pValue.ToString("0.00", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>功档的说法只在判据文案里出现；判定一律走 TitlingAxes.GongGrade 的整数。</summary>
+    private static string GradeName(int pGrade)
+    {
+        if (pGrade >= TitlingAxes.GradeUpper) return "上";
+        return pGrade >= TitlingAxes.GradeMiddle ? "中" : "下";
     }
 
     private static float Clamp(float pValue, float pMin, float pMax)

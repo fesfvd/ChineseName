@@ -215,7 +215,8 @@ internal static partial class Program
         LineageLedger.BeginWorldChange(); LineageLedger.RecordBirthEvidence(8321, 999, 999, 9, 9);
         LineageLedger.Save(folder); Reload(folder);
         KinNode node = Node(8321);
-        Equal(1, node.birthEvidenceVersion, "version roundtrip");
+        // v2 起这里存的是「嫡妻/嫡夫」（首个生育的伴侣），不再是首位伴侣（宪法 4.3.1 / D189）。
+        Equal(2, node.birthEvidenceVersion, "version roundtrip (v2 = consort at birth)");
         Equal(8323L, node.fatherPrimaryPartnerAtBirth, "father-side partner frozen");
         Equal(8322L, node.motherPrimaryPartnerAtBirth, "mother-side partner frozen");
         Equal(2, node.fatherBirthOrder, "father-side order frozen"); Equal(3, node.motherBirthOrder, "mother-side order frozen");

@@ -33,7 +33,7 @@ L5 界面 → L4 挂接 → L3 领域服务 → L2 适配 → L1 纯逻辑 → L
 
 | 层 | 内容 | 硬性约束 | 违反的典型症状 |
 |---|---|---|---|
-| L0 | `Constants/{DataS, LineageRules}` | 键只在 `DataS`，开关只在 `LineageRules` | 拼字符串键，全局搜不到，旧档迁移漏项 |
+| L0 | `Constants/{DataS, LineageRules, AccessionKinds, CountryOrigins}` | 键只在 `DataS`，开关只在 `LineageRules`，即位性质只在 `AccessionKinds`，立国来源只在 `CountryOrigins` | 拼字符串键，全局搜不到，旧档迁移漏项 |
 | L1 | `Utils/*`、`Lineage/{纯类}`、`UI/{纯布局}` | 不 `using UnityEngine`，不出现 `Actor`/`Clan`/`Kingdom` | 规则无法推演，只能靠进游戏试 |
 | L2 | `LineageRanker`、`ExtinctionFinder`、`KinUtils` | 只做类型翻译，不新增排序档位 | 出现「第二套继承顺序」，与内核打架 |
 | L3 | `Debug/*`、`PatriarchalSystem`、`SuccessionEffects`、`GenealogyArchive` | 只管已发生的事实，不参与决策 | 账本反推继承，死循环 |
@@ -42,13 +42,13 @@ L5 界面 → L4 挂接 → L3 领域服务 → L2 适配 → L1 纯逻辑 → L
 
 判定线：一个文件如果被 `Tools/sim/SuccessionSim.csproj` 链接，它就是 L1；没被链接却自称纯逻辑，多半已经在偷偷用游戏类型。
 
-**纯逻辑清单（sim 直链，35 个）**
-`Lineage/{PatriarchalTypes, PatriarchalConfig, PatriarchalConstitution, SuccessionKernelTypes, SuccessionKernel, SuccessionBoundary, GenealogyRepository, LineageCulturePolicy, PolityStateMachine, DynasticAnchor, LineageExtinctionSearch, BranchNaming, ClanBranchPlanner, KinIndex}`
+**纯逻辑清单（sim 直链，37 个）**
+`Lineage/{PatriarchalTypes, PatriarchalConfig, PatriarchalConstitution, SuccessionKernelTypes, SuccessionKernel, SuccessionBoundary, GenealogyRepository, LineageCulturePolicy, PolityStateMachine, DynasticAnchor, LineageExtinctionSearch, BranchNaming, ClanBranchPlanner, KinIndex, RebellionPlanner, VacancyPartitionPlanner}`
 `Utils/{LineageRuleCore, KinshipCore, ClanLineageGraph, ClanLineageLayout, ClanLineageScope, ClanLineageCollapse, BranchFilter, LaneAllocator, SiblingSet, KinRelations, KinFocus, LineageTerms, ChronicleText, KinTermText, KingTitles, ReignStatsText, ClanSweepCore}`
 `UI/{ClanTreeModel, ClanTreeRadialLayout}`、`UI/Kit/ScrollThumbMath`、`Constants/LineageRules`
 
 **账本回归清单（ledger-sim 直链，28 个 Code 文件 + 本工程 `*.cs`；以 `Tools/ledger-sim/LedgerSim.csproj` 为准）**
-`Debug/{LineageLedger, ReignEvent, DynastyEpochs, CountryHistoryReport, ReignTitling, ReignScore, LineageReport, RealmName, ChronicleEvents, ChronicleFeed, ChronicleDeath, ChronicleExport, ExportCenter, ExportTables, ExportRun, ChronicleSections}`
+`Debug/{LineageLedger, ReignEvent, DynastyEpochs, DynastyName, CountryHistoryReport, ReignTitling, ReignScore, LineageReport, RealmName, ChronicleEvents, ChronicleFeed, ChronicleDeath, ChronicleExport, ExportCenter, ExportTables, ExportRun, ChronicleSections}`
 `Constants/{DataS, AccessionKinds}`、`Lineage/{PatriarchalTypes, LineageCulturePolicy}`、`Utils/{KinshipCore, KinTermText, ChronicleText, DeathFact, KingTitles, ClanLineageGraph, ReignStatsText}`、`UI/Kit/UiTextFit`
 本工程自有 `*.cs`：`Program`、`GameStubs`、`OwnedSandbox`、`TextDump`、`AuditSave`（`--audit-save` 审计核心 + CLI）与各 `*Cases` 用例文件。
 
@@ -135,13 +135,14 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
   灾异 / 宣战 / 同盟 / 城陷 / 营建 → ChronicleSourcePatch
   MapBox.updateObjectAge → LineageYearlyPatch → ChronicleYearly：人口增减、饥疫阈值
 
-账本 LineageLedger（DTO v16，历史三层的第一层已落）：
+账本 LineageLedger（DTO v19，历史三层的第一层已落）：
   事实层 lordships / reignFacts 只增不裁，任次用 nextSeq 绝对值；正文 records 仍留 800 任窗口，clanTies 自 v16 不设上限
   ReignTitling / ReignScore 年号、庙号、谥号、事功向量
   朝表固定实体身份与王任所属朝/稳定王任 id；任期结束、死亡和逐国战争结局独立记录
   LineageReport 传承核查行、本纪数据
   ChronicleExport / ExportTables 本纪、国史、CSV只读消费
   CountryHistoryReport 国史六节（卷首/国号沿革/朝代/纪年/邦国关系/国势；D116 起战事与大事并入「纪年」一条时间轴）
+  D191 起政体标题用 DynastyName（姓＋氏＋国号＋国），国号不随朝代改；篡位是独立即位性质（10.8.5）
 
 界面：
   KingdomLineageTab 传承核查 · ChronicleWindow 本纪
@@ -227,6 +228,8 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 |---|---|
 | `DataS.cs` | 全部自定义数据键（当前 47 个 `public const string`），禁止别处硬编码 |
 | `LineageRules.cs` | 规则开关、规模、五服阈值（纯数据，被 sim 直链） |
+| `AccessionKinds.cs` | 即位性质常量（`LawfulAccession`／`DynastyFounded`／`Usurped`／`Provisional`）与 `StartsDynasty` 判据 |
+| `CountryOrigins.cs` | 立国来源常量（`Founded`／`RebellionFounded`／`Seceded`／`DivinePlaced`／`Restored`）与中文名 |
 
 ### `Lineage/` — 宗法内核
 
@@ -236,7 +239,7 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `PatriarchalConfig.cs` | 纯 | 规则不可变快照，启动取一次，测试可注入 |
 | `PatriarchalConstitution.cs` | 纯 | 新内核的继承档位排序：嫡子→庶子→承重孙→兄弟→侄→堂亲（旧路仍走 `LineageRuleCore`） |
 | `SuccessionKernelTypes.cs` | 纯 | 请求/决定结构（`KingdomSuccessionRequest` 等） |
-| `SuccessionKernel.cs` | 纯 | 王位候选与决策：血亲 → 按 §5.7 确定性规划群雄逐鹿（`RebellionPlanner`，无骰）→ 男性领主改朝 → 择贤（仅无城主时，男性）→ Pending（有城主但均不合格 = `LORDS_NOT_ELIGIBLE`） |
+| `SuccessionKernel.cs` | 纯 | 王位候选与决策：血亲（`Heir`）→ 男性领主继统即篡位（`LordReform`）→ 择贤改朝（`SageReform`，仅无城主时，男性）→ Pending（有城主但均不合格 = `LORDS_NOT_ELIGIBLE`）；断统分地不在这里，由空悬到期在 `PatriarchalSystem` 调 `VacancyPartitionPlanner` |
 | `SuccessionBoundary.cs` | 纯 | `reigned_ids` 流水（一生一次即位）；群雄逐鹿一次门已移至 `RebellionPlanner` 的版本化键 |
 | `GenealogyRepository.cs` | 纯 | 谱系证明：路径、亲等、合法单线（只认 father/mother 槽） |
 | `GenealogyPathFacts.cs` | 纯 | 从证明路径和版本化出生事实提取父母侧房秩，处理上行/下行边方向 |
@@ -251,7 +254,9 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `PatriarchalContextResolver.cs` | 适配 | 出生固化法理上下文；旧档无证据走保守分支 |
 | `PolityStateStore.cs` | 适配 | 法统状态读写到 DataS |
 | `GenealogyArchive.cs` | 适配 | 运行时谱系档案唯一入口：生命周期、采集、证明、上下文 |
-| `SuccessionEffects.cs` | 事务 | 立君/改朝/裂国/Pending/皇家氏族策略/幼主辅政/账本事件 |
+| `SuccessionEffects.cs` | 事务 | 立君/改朝（篡位与择贤都只换代、不改国号）/裂国/Pending/皇家氏族策略/幼主辅政/空悬摄政（`InstallRegency`，Provisional）/和平并入（`PerformAnnex`）/账本事件/断统分地执行（`PerformPartition`） |
+| `RebellionPlanner.cs` | 纯 | 清君侧规划：只取负忠诚非首都城，2/3/4 名强藩，一次门键 `1\|kingdom\|term\|cause` |
+| `VacancyPartitionPlanner.cs` | 纯 | 断统分地（宪法 5.7.4–5.7.7）：全境含首都、参与者仅境内 `CanFound` 城主、按兵力轮转取相邻城、两席宣称（据首都者→最强者）各掷一次、首都随法统走 |
 
 ### `Utils/`
 
@@ -263,6 +268,8 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `ClanSweepCore.cs` | 纯 | 族规模与分宗节拍：硬线换算、入族三态（Join/JoinAndQueue/Refuse）、巡检周期与每期配额、全量复算判据、立族路由（D147） |
 | `ClanLineageScope.cs` / `ClanLineageCollapse.cs` / `BranchFilter.cs` | 纯 | 焦点诱导子图、过载折叠、单支视野 |
 | `LaneAllocator.cs` | 纯 | 连线泳道分配 |
+| `ClanLineageTracks.cs` | 纯 | 兄弟组横线的轨道计划：按 x 量宽定轨道数、按层撑代沟，y 定下后落槽 |
+| `ClanLineageChain.cs` | 纯 | 焦点链：锚点 + 全部祖先 + 全部后代（D201/D202），供悬停追溯加粗 |
 | `SiblingSet.cs` / `KinRelations.cs` | 纯 | 同胞集合、家谱人物结构 |
 | `KinFocus.cs` | 纯 | 家谱焦点跟随规则 |
 | `LineageTerms.cs` / `KinTermText.cs` | 纯 | 九族称谓与排行文案 |
@@ -270,7 +277,7 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 | `DeathFact.cs` | 纯 | 一次死亡的现场事实结构，含类型、施害者、战名、地点、年份与年龄 |
 | `DeathClassification.cs` | 纯 | 按攻击类型、施害者类别、国家关系与交战证据分类；未知不推断 |
 | `DeathFacts.cs` | 适配 | 死亡现场取证：把 `Actor`/`War` 翻译成 `DeathFact`，全模组唯一判死因处 |
-| `KingTitles.cs` / `ReignStatsText.cs` | 纯 | 名号拼法、在位纪略文案 |
+| `KingTitles.cs` / `ReignStatsText.cs` | 纯 | 名号拼法、在位纪略文案（含本纪疆域行 `ReignTerritory`，导出与窗口共用） |
 | `LineageRanker.cs` | 适配 | `Actor` ↔ `HeirCandidate`，无第二套顺序 |
 | `ExtinctionFinder.cs` | 适配 | 绝嗣适配：把 Actor 世界翻译成 id 判定 |
 | `KinUtils.cs` | 适配 | 亲属、姓氏、族姓、法理层级、宗支命名 |
@@ -283,7 +290,8 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 
 | 文件 | 职责 |
 |---|---|
-| `LineageLedger.cs` | 谱系节点与出生证据 + 稳定王任及朝外键 + 独立任期/死亡/逐国战争事实 + 国家朝表与事件 + 城主/任期事实层（只增不裁），DTO v16；PolitiesOf为只读视图 |
+| `LineageLedger.cs` | 谱系节点与出生证据 + 稳定王任及朝外键 + 独立任期/死亡/逐国战争事实 + 国家朝表与事件 + 城主/任期事实层（只增不裁），DTO v19（v18 增 `DynastyRecord.houseSurname`、`CountryEndKind.Usurped`、`CountryEventKind.Usurped`、`PolityView.dynastyName`；v19 增 `CountryRecord.origin`／`originKingdomId`、`CountryEventKind.Annexed`）；PolitiesOf 为只读视图 |
+| `DynastyName.cs` | 朝代名唯一生成入口：姓＋氏＋国号＋国（如「刘氏汉国」），旧档无姓只回国号，纯 System |
 | `ReignEvent.cs` | 编年一条（DTO），稳定排序 |
 | `ReignTitling.cs` | 年号、庙号、谥号与判据 |
 | `ReignScore.cs` | 事功向量：八个数落在 [-1,1] |
@@ -308,14 +316,14 @@ City.setLeader / removeLeader     → 城主变化，提前解除 Pending 节流
 
 | 文件 | 职责 |
 |---|---|
-| `ClanHistoryTab.cs` | 氏族面板「世系」页：历代表 + 画布入口 |
+| `ClanHistoryTab.cs` | 氏族面板「世系」页：四块页签——历代宗子 / 世系图入口 / 大宗小宗 / 姻亲（族际关系，与往昔档案窗同源） |
 | `ClanLineageCanvas.cs` | 始祖完整后代图独立视口：手势、搜索、头像池、连线 |
 | `ClanLineageWindow.cs` | 世系图大窗：遮罩、九宫格边框、内嵌画布 |
 | `LineageIdentity.cs` | 曾任身份索引：王 / 宗子 / 领主 → 金 / 紫 / 银描边与悬停提示（D135） |
 | `KinWindow.cs` / `KinPanInput.cs` | 人物家谱：裁剪 viewport + 可平移谱面三层；手柄手势 |
-| `ClanTreeModel.cs` / `ClanTreeRadialLayout.cs` / `ClanTreeWindow.cs` | 大宗小宗：纯数据 → 放射布局 → 整屏思维导图 |
+| `ClanTreeModel.cs` / `ClanTreeRadialLayout.cs` / `ClanTreeWindow.cs` | 大宗小宗：纯数据 → 松弛放射布局（弹簧拉向目标环 + 矩形碰撞分离，同一环长短错落）→ 整屏思维导图；卡片图钉活族开原版氏族页、已灭族落往昔氏族档案窗 |
 | `KingdomLineageTab.cs` | 王国窗「传承」核查表 |
-| `ChronicleWindow.cs` | 本纪整屏：固定表头、卷次、年号纪年 |
+| `ChronicleWindow.cs` | 本纪整屏：固定表头、卷次、年号纪年；每任带「疆域」「战事」两行（文案与导出同源） |
 | `CountryIndexTab.cs` / `ClanIndexTab.cs` | 往昔双目录入口页签：只注入槽位，点击直开对应宽窗（无内容页） |
 | `CountryIndexWindow.cs` / `ClanIndexWindow.cs` | 往昔之国 / 往昔氏族独立宽窗（Reader* 基准，排序/过滤 UiTabs 两行，数据走各自 IndexData） |
 | `CountryIndexData.cs` / `ClanIndexData.cs` | 双目录唯一数据源与文本口径：Sort/Filter 枚举、确定性比较链、峰值聚合 |

@@ -6,8 +6,8 @@ namespace Chinese_Name.utils;
 
 /// <summary>
 /// 国号生成的唯一入口。原版在 newCivKingdom 时起一次国号（KingdomNamePatch 接管）；
-/// P3 改朝（宪法 11.9.1(1)）时由 SuccessionEffects 再调一次，换掉旧朝国号。
-/// 模板与参数取值与建国完全同源，保证改出来的名字像同一个文化的国家。
+/// 宪法 v1.34 起改朝不动国号（10.8.7–10.8.8），SuccessionEffects 不再调用本类；
+/// 国号若要改，走独立的改名事件。模板与参数取值与建国完全同源。
 /// </summary>
 internal static class RealmNamer
 {

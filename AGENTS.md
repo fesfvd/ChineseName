@@ -14,11 +14,11 @@ This project uses Intent-Driven Coding (IDC). You MUST apply these rules to ever
 Use the project root as `--project` when working elsewhere. Read `IDC.md` and its references for details needed by the current task; these entry rules apply before those details are loaded.
 <!-- IDC:END -->
 
-# 工程手册（WorldBox 模组「中文名宗法制」）
+# 工程手册（WorldBox 模组「宗法制」）
 
 > **对话约定**：每次回复开头以「一号」称呼用户。
 > **接手顺序**：可执行请求先按顶部 IDC 段捕获（`idc start`）→ `docs/HANDOVER.md`（现在是什么/哪里没验/下一步）→ 本文（工程规矩）→ 宪法（游戏规则）→ `docs/CODE_MAP.md`（定位代码）→ 要推翻旧取舍才查 `docs/DECISIONS.md`。`IDC.md`/`AI_ENGINEERING_PLAYBOOK.md` 为框架细则，按需查阅。
-> **一条事实只写一处**：规则→宪法，现状→HANDOVER，理由→DECISIONS，工程规矩→本文，文风→`docs/CHRONICLE_STYLE.md`。文档有硬预算（`docs/DOC_BUDGET.md`），超限 `run-checks` 直接失败。
+> **一条事实只写一处**：规则→宪法，现状→HANDOVER，理由→DECISIONS，工程规矩→本文，文风→`docs/CHRONICLE_STYLE.md`。文档体例见 `docs/DOC_BUDGET.md`（只有三条反模式硬门，无字数上限）。
 
 ## 开工流程
 
@@ -83,7 +83,7 @@ name_generators/               命名模板（default 必加载，W_西幻 / 中
 word_libraries/default/        词库，文件名即词库 ID（<id>@<风格>.txt 是风格变体）
 naming/style_catalog.json      四族风格目录
 Tools/{build,sim,ledger-sim,naming-sim,naming-runtime-sim}/  编译校验与规则/图/账本/命名推演（LEDGER_SIM 隔离）
-Tools/scripts/                 校验脚本（run-checks 等）与 vanilla.py；反馈收集与分诊
+Tools/scripts/ 与根 scripts/  校验脚本（run-checks、verify-ledger 等）与 vanilla.py；反馈收集与分诊
 docs/                          宪法、交接、代码地图、决策、文风、验收单；reference/ 资料；archive/ 历史
 ```
 
@@ -92,10 +92,10 @@ docs/                          宪法、交接、代码地图、决策、文风�
 在模组根目录执行：
 
 ```powershell
-Tools/scripts/run-checks.ps1          # 全量：编译 + nml 兼容 + 规则/图推演 + 账本回归 + 资源 + 命名质量 + 原版契约 + 架构 + 文档预算
+Tools/scripts/run-checks.ps1          # 全量：编译 + nml 兼容 + 规则/图推演 + 账本回归 + 资源 + 命名质量 + 原版契约 + 架构 + 文档反模式
 Tools/scripts/run-checks.ps1 -Verbose # 推演时逐条打印
 Tools/scripts/verify-build.ps1        # 只编译
-Tools/scripts/verify-ledger.ps1       # 只跑账本回归
+scripts/verify-ledger.ps1             # 只跑账本回归（位于仓库根 scripts/）
 ```
 
 前置条件（只在本处维护）：需要 **.NET 6 SDK**（全部工具工程编译到 `net6.0`）；模组必须位于 `<游戏根>/Mods/` 下（`ModBuildCheck.csproj` 向上四级推游戏根，11 个游戏 DLL 走相对路径）；非默认布局用 `verify-build.ps1 -GameRoot <游戏根>`。
@@ -106,7 +106,9 @@ Tools/scripts/verify-ledger.ps1       # 只跑账本回归
 
 `Tools/Test-NameQuality.ps1` 是命名质量权威入口（按 `Tools/name_quality_rules.json` 判定，有 error 退出码 1）。
 
-分发：`Tools/scripts/pack-release.ps1` 按白名单收文件与目录（清单以脚本头 `$copyFiles`/`$copyDirs` 为准，`反馈收集器/` 随包），输出到 `E:\Game\输出mod\中文名<版本>（宗法制）-workshop-<时间戳>\`。三条铁律：**输出绝不能放进 `Mods\`**（D46）；只打 run-checks 全绿后的代码；版本号以 `mod.json` 的 `version` 为单一源（当前 2.2）。打包前删各工具工程的 `bin/`、`obj/`。
+分发：`Tools/scripts/pack-release.ps1` 按白名单收文件与目录（清单以脚本头 `$copyFiles`/`$copyDirs` 为准，`反馈收集器/` 随包），输出目录与命名以脚本头为准（现为 `E:\Game\输出mod\` 下按短名＋版本＋时间戳开目录，不在本文件复写）。三条铁律：**输出绝不能放进 `Mods\`**（D46）；只打 run-checks 全绿后的代码；版本号以 `mod.json` 的 `version` 为单一源。打包前删各工具工程的 `bin/`、`obj/`。
+
+git 提交范围（用户 2026-11-17 定）：**提交范围 = 打包白名单**，与上面的分发清单同源，以 `Tools/scripts/pack-release.ps1` 脚本头 `$copyFiles`/`$copyDirs` 为唯一权威清单（改白名单只改脚本）。提交前对照该清单过滤，不按「代码/非代码」即兴划分；别 `git add -A` 全收，已跟踪但命中排除项的改动保持未提交是正常状态。（2026-11-18 学习整理上收，原 MEMORY.md 清单复制因漂移废弃）
 
 ## 四、架构地图
 
@@ -165,20 +167,20 @@ Tools/scripts/verify-ledger.ps1       # 只跑账本回归
 | 模组目录下任何 `.cs` 都会进游戏编译 | NML 编译整棵树（含 `Tools/`、`_tmp/`），缓存/镜像目录**不能**放模组里（`vanilla.py` 镜像已改到 `%LOCALAPPDATA%\ChineseName\vanilla-src`）。本地工具若声明同名游戏类型（`Actor`、`Clan`、`World`、`ModClass`…）会压过引用程序集，必须整体包在 `#if <宏>` 里并在自己 csproj 里 `<DefineConstants>` 定义（`ledger-sim` 用 `LEDGER_SIM`）。 |
 | 旧装载器缺新 API | NML 1.2.0.1 的 `ModConfig.AddConfigItem` 无 `pSkipCallback`，写命名参数旧版整包编译失败、模组不加载；新增 NML 调用只许用旧版已有参数，并跑 `check-nml-compat.ps1`。 |
 
-## 八、文档归属与预算
+## 八、文档归属
 
-权威文档四份，各只做一件事：
+权威文档四份，各做一件事（无字数上限，反模式见 `docs/DOC_BUDGET.md`）：
 
-| 文档 | 唯一职责 | 预算 |
-|---|---|---|
-| `AGENTS.md` | 工程规矩、代码纪律、构建校验、架构与陷阱 | 14000 字 / 260 行 |
-| `docs/PATRIARCHAL_CONSTITUTION.md` | 游戏规则唯一源（条文；修订理由在 `docs/archive/CONSTITUTION_REVISIONS.md`） | 56000 / 1700 |
-| `docs/CHRONICLE_STYLE.md` | 史书文风与句式唯一源（称谓、纪年、句式、去重、禁用） | 14000 / 360 |
-| `docs/HANDOVER.md` | 当前状态、未决项、下一步 | 12000 / 200 |
+| 文档 | 唯一职责 |
+|---|---|
+| `AGENTS.md` | 工程规矩、代码纪律、构建校验、架构与陷阱 |
+| `docs/PATRIARCHAL_CONSTITUTION.md` | 规则唯一源（索引；`docs/constitution/` 分章，理由在 `docs/archive/CONSTITUTION_REVISIONS.md`） |
+| `docs/CHRONICLE_STYLE.md` | 史书文风与句式唯一源（称谓、纪年、句式、去重、禁用） |
+| `docs/HANDOVER.md` | 当前状态、未决项、下一步 |
 
 不是规则源：`docs/DECISIONS.md` 只做索引，原文在 `docs/decisions/`（理由）；`docs/CODE_MAP.md` 只记结构（以代码为准）；`docs/TOOLS.md` 只记入口（以脚本头为准）；`docs/CHECKLIST_INGAME.md` 是当前验收单，历史轮次在 `docs/audit/ingame/`；`docs/archive/` 是历史，**不要据此实现**。
 
-**预算硬门**：`docs/DOC_BUDGET.md` 列预算，`Tools/scripts/check-doc-budget.ps1` 在 `run-checks` 里强制，超限直接失败。要放宽预算必须同时改 DOC_BUDGET 与任务卡，禁止只改脚本。新增内容先判类型：回答「为什么当初这么定」的进 `docs/decisions/`（用 `_TEMPLATE.md`，只写为什么）；回答「现在必须怎么做」的才进规范。HANDOVER 的 §一 只留最近 3 个工作日、单轮 ≤6 行，超出原文移入 `docs/archive/HANDOVER_LOG_2026-11.md` 并留一行指针。
+**文档反模式门**：`Tools/scripts/check-doc-budget.ps1` 在 `run-checks` 里只判三条反模式（长单行、内联状态附录、宪法正文混入修订段），不设字数上限。新增内容先判类型：回答「为什么当初这么定」的进 `docs/decisions/`（用 `_TEMPLATE.md`，只写为什么）；回答「现在必须怎么做」的才进规范。HANDOVER 只写现状（现在是什么/哪里没验/下一步），**不留逐轮流水**；过程记录在 `docs/archive/HANDOVER_LOG_2026-11.md`，逐轮理由在 `docs/decisions/`，现状数字以代码与最近一次 `run-checks` 为准。
 
 ## 九、工具与环境
 
@@ -192,6 +194,7 @@ Tools/scripts/verify-ledger.ps1       # 只跑账本回归
 
 - 氏族规模以 `LineageRules.CLAN_SIZE_*` 为准（软 48/96/192，无特质 96，硬线 ×1.5）；软水位不是入族门槛（D147）。
 - 按 D23 以本族始祖为根收集全部可考后代；跨族后代保留，通婚后代连双亲，同一人物只有一个节点。历代宗子表独立，任职次序不是父母关系；旧档未知祖先不猜，不用现任宗子冒充始祖。
+- 世系图与族人统计有三套口径，不可混用，任何新入口、状态行或档案数字必须先声明用哪一套：**全血缘闭包**（沿父+母+parent 槽取血缘可达者，含姻亲外姓后代，可达数千节点）、**父系单线**（只沿父边，默认视图）、**在册活人**（氏族实际在册，可能只有个位数；峰值另算）。三套数字都是对的，混写就会变成「117 人 vs 6583 人」之类的假矛盾（2026-11-17 存档6 核对：6583 / 117 / 3 / 峰值 16）。
 - 世系图默认只画焦点上下两代（`ClanLineageScope`，上限 6 代），不要一次铺开整棵树（D24）；同代过载用 `ClanLineageCollapse` 折成「…+N」（D28）。
 - 世系大窗是自绘浮层 + 借用 `ScrollWindow._bg_rect` 九宫格 sprite，**不要克隆 `TabbedWindow`**（`Awake` 会注册进 `_all_windows`）。单击换焦点延迟 0.28 秒，双击才开人物面板，改这块三者一起动。
 - 原版风格优先复用 `ScrollWindow`、`UiUnitAvatarElement`、tooltip、字体与按钮；长列表页用 `ClanScrollList` 自带 `ScrollRect`（原版外层 content 高度恒 0，拖不动——D25）。列表行用 `ClanPanelUi.AnchoredText` 定宽两列自绘，行高固定，长名截断不换行。
@@ -199,7 +202,7 @@ Tools/scripts/verify-ledger.ps1       # 只跑账本回归
 
 ## 十一、Skill 与小队
 
-- 项目级 skill 在 `.claude/skills/`。**职责收口**：小队 formation 注册只在 `SQUADS.md`；路由与意图卡只在 `team-dispatch`；难度档位判据只在本文 §开工流程（skill 只做映射）。换会话先 `session-handoff`，按任务类型调对应 skill（`rule-change`、`ledger-change`、`project-verify`、`ingame-audit`、`release-pack`、`ui-design`、`code-elegance-review` 等）。
+- 项目级 skill 在 `.claude/skills/`。**职责收口**：小队 formation 注册只在 `SQUADS.md`；路由与意图卡只在 `team-dispatch`；难度档位判据只在本文 §开工流程（skill 只做映射）。换会话先 `session-handoff`，按任务类型调对应 skill（`rule-change`、`ledger-change`、`impl-plan`、`project-verify`、`ingame-audit`、`release-pack`、`ui-design`、`code-elegance-review` 等）。
 - 用户消息含「团队」时先走 `team-dispatch`（全局 `team` skill 属另一个项目，不要用）。小队上限 3 人：主判 + 守卫（可选）+ 证明；`ingame-audit`/`release-pack` 是交付门，不计入小队。一个队能做完就不拉第二个，拉队要写理由。
 - 纪律：调度只编排不写代码，专家流程在各自 skill 里；没有 `project-verify` 不写「完成」；UI/Harmony 没进游戏写「待实机」；所有小队结果合成**一份**报告。
 - Skill 有生命周期：至少 3 次观察到同类摩擦才新建；每 2–3 个真实任务审计一次，合并或退役没被调用、没有独立判断、只是重复文档的 skill。确定性约束优先做成脚本/测试。

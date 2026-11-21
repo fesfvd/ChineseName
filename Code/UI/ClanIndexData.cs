@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 
@@ -218,27 +219,112 @@ namespace Chinese_Name.ui
         /// </summary>
         internal static int TotalMembers(ClanRecord pRecord)
         {
-            if (pRecord == null || pRecord.founderId < 0L) return -1;
+            ClanLineageGraph graph = Closure(pRecord);
+            return graph == null ? -1 : graph.nodes.Count;
+        }
+
+        /// <summary>
+        /// 始祖闭包图（档案侧共享缓存）：历史族人总计 / 传世 / 历代国君 / 历代太守吃同一棵闭包。
+        /// 键 = 账本图实例 + Revision + 始祖 id，任一变化即重建；单条目就够——
+        /// 档案窗一次渲染只开一族，换族多付一次 DFS，不在内存里囤多份图。
+        /// </summary>
+        private static ClanLineageGraph Closure(ClanRecord pRecord)
+        {
+            if (pRecord == null || pRecord.founderId < 0L) return null;
             KinGraph archive = LineageLedger.Graph;
-            if (archive == null) return -1;
+            if (archive == null) return null;
 
             // 键必须带图实例：Revision 只是单调计数，换世界后可能撞上上一世界的值，
-            // 只比 Revision 会把上一世界的闭包人数套到新世界同名 id 上。
-            if (!ReferenceEquals(_total_graph, archive) || _total_revision != archive.Revision)
+            // 只比 Revision 会把上一世界的闭包套到新世界同名 id 上。
+            if (_closure_graph != null && ReferenceEquals(_closure_source, archive) &&
+                _closure_revision == archive.Revision && _closure_founder == pRecord.founderId)
+                return _closure_graph;
+
+            _closure_graph = ClanLineageGraph.Build(archive, pRecord.founderId);
+            _closure_source = archive;
+            _closure_revision = archive.Revision;
+            _closure_founder = pRecord.founderId;
+            return _closure_graph;
+        }
+
+        /// <summary>
+        /// 传世（档案侧）：法理世次的最大值（始祖 = 1），与现存族 ClanChiefTable.Summary 同一口径。
+        /// 族法从始祖的档案上下文解析（GenealogyArchive.TryGetContext，与 ClanChiefTable 的
+        /// TryResolveDescent 第一分支同源）；解不出族法或闭包为空返回 -1 由调用方写「未载」——
+        /// 不猜族法，也不拿血缘深度冒充法理世次（外嫁/入赘后代不另立世次）。
+        /// </summary>
+        internal static int DeepestGeneration(ClanRecord pRecord)
+        {
+            ClanLineageGraph graph = Closure(pRecord);
+            if (graph == null || graph.nodes.Count == 0) return -1;
+            LineageContext context;
+            if (!GenealogyArchive.TryGetContext(pRecord.founderId, out context) || !context.Valid) return -1;
+            Dictionary<long, int> ranks = graph.BuildGenerationRanks(context.Descent);
+            int deepest = 0;
+            foreach (int rank in ranks.Values) if (rank > deepest) deepest = rank;
+            return deepest > 0 ? deepest : -1;
+        }
+
+        /// <summary>
+        /// 历代国君（任数）与历代太守（人数）：与现存族 RenderTree 同一口径——
+        /// 闭包内成员逐个查账本事实层（ReignCount / HasLordship），不随正文裁剪变小。
+        /// 闭包缺失返回 false（调用方写「未载」）。
+        /// </summary>
+        internal static bool OfficeCounts(ClanRecord pRecord, out int pKings, out int pLords)
+        {
+            ClanLineageGraph graph = Closure(pRecord);
+            if (graph == null) { pKings = 0; pLords = 0; return false; }
+            pKings = 0;
+            pLords = 0;
+            foreach (long id in graph.nodes.Keys)
             {
-                _total_counts.Clear();
-                _total_graph = archive;
-                _total_revision = archive.Revision;
+                pKings += LineageLedger.ReignCount(id);
+                if (LineageLedger.HasLordship(id)) pLords++;
             }
+            return true;
+        }
 
-            int cached;
-            if (_total_counts.TryGetValue(pRecord.founderId, out cached)) return cached;
+        /// <summary>
+        /// 存续时间：立族年可考就按立族年起算（已亡算到终年，存续算到当前年）；
+        /// 立族年不可考退始见年，句面注明「始见起」；两者都没有写「未载」。
+        /// 年份哨兵 -1，第 0 年合法，判据一律 &gt;= 0（与 Span 同一套）。
+        /// </summary>
+        internal static string Duration(ClanRecord pRecord)
+        {
+            if (pRecord == null) return L("cn_clan_index_unrecorded", "未载");
+            bool closed = pRecord.ended && pRecord.endedYear >= 0;
+            int start = pRecord.foundedKnown && pRecord.foundedYear >= 0 ? pRecord.foundedYear
+                : pRecord.firstSeenYear >= 0 ? pRecord.firstSeenYear : -1;
+            if (start < 0) return L("cn_clan_index_unrecorded", "未载");
+            int years = (closed ? pRecord.endedYear : Date.getCurrentYear()) - start;
+            if (years < 0) years = 0;
+            if (!pRecord.foundedKnown) return string.Format(L("cn_clan_index_duration_seen", "始见起 {0} 年"), years);
+            return string.Format(L("cn_clan_index_years", "{0} 年"), years);
+        }
 
-            ClanLineageGraph graph = ClanLineageGraph.Build(archive, pRecord.founderId);
-            int total = graph == null ? -1 : graph.nodes.Count;
-            if (_total_counts.Count > 16) _total_counts.Clear();
-            _total_counts[pRecord.founderId] = total;
-            return total;
+        /// <summary>
+        /// 门第历史最高（档名 · 首次达成年）：档名复用门第特质的语言包词（微族/望族/卿族/天潢贵胄）。
+        /// 查不到任何带年份的任职事实显示「无门第」——档案里没出过仕，不是数据缺失。
+        /// </summary>
+        internal static string PedigreePeakText(long pClanId)
+        {
+            int tier;
+            int year;
+            if (!LineageLedger.PedigreePeak(pClanId, out tier, out year))
+                return L("cn_pedigree_tier_none", "无门第");
+            return string.Format(L("cn_clan_index_pedigree_value", "{0} · 第 {1} 年"), TierName(tier), year);
+        }
+
+        private static string TierName(int pTier)
+        {
+            switch (pTier)
+            {
+                case PedigreeTierCore.Humble: return L("clan_trait_cn_tier_humble", "微族");
+                case PedigreeTierCore.Noted: return L("clan_trait_cn_tier_noted", "望族");
+                case PedigreeTierCore.Minister: return L("clan_trait_cn_tier_minister", "卿族");
+                case PedigreeTierCore.Royal: return L("clan_trait_cn_tier_royal", "天潢贵胄");
+                default: return L("cn_pedigree_tier_none", "无门第");
+            }
         }
 
         internal static string EndKindText(string pEndKind)
@@ -346,10 +432,11 @@ namespace Chinese_Name.ui
             return Compare(pLeft, pRight);
         }
 
-        // 历史族人总计按始祖缓存（切换档案窗不重建同一棵闭包）；换图换代即整表作废。
-        private static readonly Dictionary<long, int> _total_counts = new Dictionary<long, int>();
-        private static KinGraph _total_graph;
-        private static int _total_revision = -1;
+        // 始祖闭包共享缓存（历史族人总计/传世/国君/太守同一棵图）；键含图实例，换图换代即作废。
+        private static ClanLineageGraph _closure_graph;
+        private static KinGraph _closure_source;
+        private static int _closure_revision = -1;
+        private static long _closure_founder = -1L;
 
         private static string L(string pKey, string pFallback)
         {

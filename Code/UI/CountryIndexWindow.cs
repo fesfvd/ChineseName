@@ -69,7 +69,7 @@ namespace Chinese_Name.ui
         private RectTransform _sort_row;
         private RectTransform _filter_row;
         private readonly Button[] _sort_buttons = new Button[3];
-        private readonly Button[] _filter_buttons = new Button[3];
+        private readonly Button[] _filter_buttons = new Button[4];
 
         internal static void Open(Transform pAnchor)
         {
@@ -227,6 +227,9 @@ namespace Chinese_Name.ui
             _filter_buttons[2] = UiTabs.Add(_filter_row, "cn_filter_dynastyfall",
                 L("cn_country_index_filter_dynastyfall", "改朝"), 3,
                 delegate { SwitchFilter(CountryIndexData.CountryIndexFilter.DynastyFallOnly); });
+            _filter_buttons[3] = UiTabs.Add(_filter_row, "cn_filter_usurped",
+                L("cn_country_index_filter_usurped", "篡位"), 4,
+                delegate { SwitchFilter(CountryIndexData.CountryIndexFilter.UsurpedOnly); });
         }
 
         /// <summary>行首小标签：与页签同基线，灰字，不吃点击。</summary>

@@ -198,25 +198,21 @@ namespace Chinese_Name.lineage
                 return decision;
             }
 
-            if (pRequest.GenerationFromFounder < pRequest.Threshold)
-            {
-                decision.Kind = ClanSplitDecisionKind.Keep;
-                decision.Reason = "未满五服";
-                return decision;
-            }
-
-            if (pRequest.MaxSplits <= 0 || pRequest.SplitsUsed >= pRequest.MaxSplits)
-            {
-                decision.Kind = ClanSplitDecisionKind.Keep;
-                decision.Reason = "本次宗子更替分宗名额已满";
-                return decision;
-            }
-
+            // 判定阶梯（8.5.15 / v1.42）：绝对禁（关系、女性、宗子线、君统）→ 操作上限（名额）
+            // → 可计算性（房祖）→ 量（房内世次）→ 承嗣线 → 放行。
+            // 「还差几世」只有房祖算得出时才有意义，所以世次必须排在房祖之后。
             if (pRequest.CandidateRelation != RelationKind.Direct &&
                 pRequest.CandidateRelation != RelationKind.Collateral)
             {
                 decision.Kind = ClanSplitDecisionKind.Keep;
                 decision.Reason = "谱系证明不足";
+                return decision;
+            }
+
+            if (pRequest.CandidateFemale)
+            {
+                decision.Kind = ClanSplitDecisionKind.Keep;
+                decision.Reason = "女性不得为小宗始祖";
                 return decision;
             }
 
@@ -234,10 +230,35 @@ namespace Chinese_Name.lineage
                 return decision;
             }
 
-            if (pRequest.CandidateFemale)
+            if (pRequest.MaxSplits <= 0 || pRequest.SplitsUsed >= pRequest.MaxSplits)
             {
                 decision.Kind = ClanSplitDecisionKind.Keep;
-                decision.Reason = "女性不得为小宗始祖";
+                decision.Reason = "本次宗子更替分宗名额已满";
+                return decision;
+            }
+
+            // 宪法 8.5.15：房祖不可考就不分。算不出世次时按始祖或 Actor.data.generation 兜底
+            // 等于又回到「单房老族永不分宗」的旧 bug。
+            if (!pRequest.HouseKnown)
+            {
+                decision.Kind = ClanSplitDecisionKind.Keep;
+                decision.Reason = "房祖不可考";
+                return decision;
+            }
+
+            if (pRequest.HouseGeneration < pRequest.Threshold)
+            {
+                decision.Kind = ClanSplitDecisionKind.Keep;
+                decision.Reason = "未满五服";
+                return decision;
+            }
+
+            // 宪法 8.5.14（v1.42 收窄）：只护承嗣线 L(r)，不再整房保护。
+            // 整房保护让单房族全族都算承嗣候补，save4 的 101 族 273 年零分宗。
+            if (pRequest.CandidateOnHeirLine)
+            {
+                decision.Kind = ClanSplitDecisionKind.Keep;
+                decision.Reason = "承嗣候补不分（8.5.14）";
                 return decision;
             }
 

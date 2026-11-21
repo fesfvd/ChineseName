@@ -36,6 +36,10 @@ internal static partial class Program
             int total = 0, moral = 0, lower = 0, minorMoral = 0, adultPity = 0;
             int founderMoral = 0, secondMoral = 0, nonFounderZu = 0, multiZu = 0;
             int oneReign = 0, oneReignTemple = 0, oneReignDouble = 0, emptyTemple = 0;
+            int zuFounder = 0, zuExpander = 0, zuQueller = 0, zong = 0, named = 0;
+            int landKnownN = 0, r30 = 0, r50 = 0, r100 = 0, annexN = 0;
+            float landMax = 0f;
+            List<string> byPath = new List<string>();
             int dupTemple = 0, dupPosthumous = 0;
             List<string> examples = new List<string>();
             List<string> dupExamples = new List<string>();
@@ -74,7 +78,7 @@ internal static partial class Program
                         if (i == epoch.start && isMoral && founderTemple) founderMoral++;
                         if (i == epoch.start + 1 && isMoral) secondMoral++;
                         if (string.IsNullOrEmpty(record.temple)) emptyTemple++;
-                        if (record.temple.Length > 0 && "太祖高祖烈祖显祖圣祖成祖".IndexOf(record.temple, StringComparison.Ordinal) >= 0)
+                        if (record.temple.Length > 0 && Array.IndexOf(ReignTitling.AncestorWords(), record.temple) >= 0)
                         {
                             zuCount++;
                             if (i != epoch.start) nonFounderZu++;
@@ -93,6 +97,33 @@ internal static partial class Program
                         }
                         if (count <= 1 && word.Length >= 2) oneReignDouble++;
                         if (record.temple.Length > 0 && !temples.Add(record.temple)) dupTemple++;
+                        if (record.reignLand >= 0 && record.endLand >= 0 && record.reignLand > 0)
+                        {
+                            landKnownN++;
+                            float ratio = (record.endLand - record.reignLand) / (float)record.reignLand;
+                            if (ratio > landMax) landMax = ratio;
+                            if (ratio >= 0.3f) r30++;
+                            if (ratio >= 0.5f) r50++;
+                            if (ratio >= 1f) r100++;
+                        }
+                        int annexed = ReignTitling.AnnexedCount(LineageLedger.Wars(), LineageLedger.Countries(),
+                            ledger.kingdomId, record.year, record.reignEndYear > 0 ? record.reignEndYear : record.year);
+                        if (annexed > 0) annexN++;
+                        string path = ReignTitling.TemplePath(ledger, record);
+                        if (record.temple.Length > 0) named++;
+                        if (path == "创业") zuFounder++;
+                        else if (path == "开拓") zuExpander++;
+                        else if (path == "定乱") zuQueller++;
+                        else if (path == "宗") zong++;
+                        if (record.temple.Length > 0 && byPath.Count < 200)
+                        {
+                            TitlingAxes.Facts axes = ReignScore.Evaluate(record,
+                                record.reignEndYear > 0 ? record.reignEndYear : record.year).facts;
+                            byPath.Add(path + " " + country.Name() + "·" + record.temple + word + " "
+                                + record.year + "-" + record.reignEndYear
+                                + " 功" + (int)Math.Round(TitlingAxes.MeritGong(axes))
+                                + " 德" + (int)Math.Round(TitlingAxes.MeritDe(axes)));
+                        }
                         if (word.Length > 0 && !posts.Add(word))
                         {
                             dupPosthumous++;
@@ -105,7 +136,7 @@ internal static partial class Program
             }
 
             StringBuilder text = new StringBuilder(4096);
-            text.AppendLine("# 名号审计（v14 重算）");
+            text.AppendLine("# 名号审计（账本 v17，身后判号 D187）");
             text.AppendLine();
             text.AppendLine("- 存档：" + pFolder);
             text.AppendLine("- 已终结任数：" + total);
@@ -127,6 +158,18 @@ internal static partial class Program
             text.AppendLine("| 同朝庙号重复 | " + dupTemple + " |");
             text.AppendLine("| 同朝谥号重复 | " + dupPosthumous + " |");
             text.AppendLine();
+            text.AppendLine("| 庙号路径 | 数值 |");
+            text.AppendLine("|---|---:|");
+            text.AppendLine("| 祖·创业 | " + zuFounder + " |");
+            text.AppendLine("| 祖·开拓 | " + zuExpander + " |");
+            text.AppendLine("| 祖·定乱 | " + zuQueller + " |");
+            text.AppendLine("| 宗 | " + zong + " |");
+            text.AppendLine("| 有号合计 | " + named + " |");
+            text.AppendLine("| 无号合计 | " + (total - named) + " |");
+            text.AppendLine();
+            text.AppendLine("## 有号任期（路径·功分·德分）");
+            for (int i = 0; i < byPath.Count && i < 200; i++) text.AppendLine("- " + byPath[i]);
+            text.AppendLine();
             text.AppendLine("## 一任朝有庙号示例");
             for (int i = 0; i < examples.Count && i < 20; i++) text.AppendLine("- " + examples[i]);
             text.AppendLine();
@@ -138,6 +181,10 @@ internal static partial class Program
             string outPath = Path.Combine(outDir, "title_audit.md");
             File.WriteAllText(outPath, text.ToString(), new UTF8Encoding(false));
             Console.WriteLine(outPath);
+            Console.WriteLine("SUMMARY total=" + total + " named=" + named + " founder=" + zuFounder
+                + " expander=" + zuExpander + " queller=" + zuQueller + " zong=" + zong
+                + " landKnown=" + landKnownN + " maxRatio=" + landMax.ToString("0.00")
+                + " r30=" + r30 + " r50=" + r50 + " r100=" + r100 + " annex=" + annexN);
         }
         return 0;
     }

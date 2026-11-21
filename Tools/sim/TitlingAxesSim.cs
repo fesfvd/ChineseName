@@ -68,28 +68,49 @@ namespace SuccessionSim
             TitlingAxes.Facts paranoid = new TitlingAxes.Facts { known = true, paranoid = true, unrest = 1f };
             Check("失德·猜忌致乱满值 2 档", TitlingAxes.Vice(paranoid) == 2f && TitlingAxes.ViceTier(2f) == 2);
 
-            // ── R1 / R2：恶字只给无功者，高功业只进判据 ─────────────────
+            // ── R1 / R2：恶字只给无功者；功上档而不带过才走美字 ──────────
             TitlingAxes.Verdict great = TitlingAxes.Judge(open);
-            Check("R2·功德 72.5 且失德 2 档走美字（" + TitlingAxes.RouteName(great.route) + "）",
-                great.route == TitlingAxes.RoutePraise);
+            Check("R2·功 86.5 仍算高功业，但任内重乱降档走中谥（" + TitlingAxes.RouteName(great.route) + "）",
+                great.route == TitlingAxes.RouteMiddle);
+            Check("R2·降一档后的档位是中（grade " + great.grade + "）", great.grade == TitlingAxes.GradeMiddle);
             Check("R2·同一份证据确实够 2 档（tier " + great.viceTier + "）", great.viceTier == 2);
+
+            TitlingAxes.Facts clean = open;
+            clean.unrest = 0f;
+            clean.paranoid = false;
+            Check("R2·功到上档且任内无过才走美字（" + TitlingAxes.RouteName(TitlingAxes.Judge(clean).route) + "）",
+                TitlingAxes.Judge(clean).route == TitlingAxes.RoutePraise);
 
             TitlingAxes.Facts failed = new TitlingAxes.Facts
             {
                 known = true, years = 61, tenure = 0.2f, paranoid = true, unrest = 1f
             };
-            Check("R1·无功而失德 2 档落恶字（A " + TitlingAxes.Merit(failed) + "）",
+            Check("R1·无功而失德 2 档落恶字（功 " + TitlingAxes.Gong(failed) + "）",
                 TitlingAxes.Judge(failed).route == TitlingAxes.RouteDark);
 
-            TitlingAxes.Facts borderline = failed;
-            borderline.tenure = 8.5f; // 50 + 4*8.5 - 14 = 70，A 恰好 70
-            Check("R2·A 恰好 70 算高功业（A " + TitlingAxes.Merit(borderline) + "）",
-                Near(TitlingAxes.Merit(borderline), 70f) &&
-                TitlingAxes.Judge(borderline).route == TitlingAxes.RoutePraise);
+            // 功档线是 66（上）/ 30（下）；过 0/1 不降、2 降一档、3 降两档。
+            TitlingAxes.Facts borderline = new TitlingAxes.Facts { known = true, years = 61, tenure = 4f };
+            Check("R2·功课恰好 66 算上档（功 " + TitlingAxes.Gong(borderline) + "）",
+                Near(TitlingAxes.Gong(borderline), 66f) &&
+                TitlingAxes.Judge(borderline).grade == TitlingAxes.GradeUpper);
+            TitlingAxes.Facts justBelow = borderline;
+            justBelow.tenure = 3.9f;
+            Check("R6·功课 65.6 落到中档（功 " + TitlingAxes.Gong(justBelow) + "）",
+                TitlingAxes.Judge(justBelow).grade == TitlingAxes.GradeMiddle);
 
-            borderline.tenure = 8.4f; // A = 69.6，略低于 70
-            Check("R1·A 略低于 70 就回到恶字（A " + TitlingAxes.Merit(borderline) + "）",
-                TitlingAxes.Judge(borderline).route == TitlingAxes.RouteDark);
+            TitlingAxes.Facts lightFault = clean;
+            lightFault.unrest = 0.35f;
+            Check("两轴·过一档不降功档（grade " + TitlingAxes.Judge(lightFault).grade + "）",
+                TitlingAxes.Judge(lightFault).grade == TitlingAxes.GradeUpper);
+            TitlingAxes.Facts heavyFault = clean;
+            heavyFault.unrest = 0.8f;
+            Check("两轴·过二档降一档（grade " + TitlingAxes.Judge(heavyFault).grade + "）",
+                TitlingAxes.Judge(heavyFault).grade == TitlingAxes.GradeMiddle);
+            TitlingAxes.Facts fatalFault = clean;
+            fatalFault.unrest = 0.8f;
+            fatalFault.loss = 0.6f;
+            Check("两轴·过三档降到下档（grade " + TitlingAxes.Judge(fatalFault).grade + "）",
+                TitlingAxes.Judge(fatalFault).grade == TitlingAxes.GradeLower);
 
             // ── R4：弱主只判「无为且无成」 ──────────────────────────────
             TitlingAxes.Facts idle = new TitlingAxes.Facts

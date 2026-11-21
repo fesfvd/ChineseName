@@ -22,6 +22,9 @@ internal static partial class Program
         yield return ("D107：逐战事实开局/收场往返，双方都可查", WarRecordRoundTrip);
         yield return ("D107：逐战事实按 War.data.id 幂等", WarRecordIdempotent);
         yield return ("D107：国史逐战写成一段，含战名/发动王/起止/胜负/伤亡", WarRecordCountryHistory);
+        yield return ("v17：开战/收场双方国力与任期五项入库并往返", RealmStatsSnapshotRoundTrip);
+        yield return ("v17：陷都并入本役收场句，不另起一条", CapitalFallFoldedIntoOutcome);
+        yield return ("v17：国势节按首末两任写增减", SummaryTrendAcrossReigns);
         yield return ("D107：后加入的盟友写与战，不冒领发动者", WarRecordSecondaryAttacker);
         yield return ("D114：战事按开战年归因，起兵早于建国归首任", WarRecordAttributionAtStart);
         yield return ("D114：无名收场按参战国名单逐国补记且不重复", WarRecordClosedCreditsBothSides);
@@ -150,6 +153,218 @@ internal static partial class Program
         Equal(205, LineageLedger.GetWarsForKingdom(711)[0].endYear, "end year stays stable");
     }
 
+    /// <summary>
+    /// v17：国势五项（城/疆/民/兵/都）在即位与卸任各采一次；战事按攻/守两方在开打与收场各采一次城/疆/兵。
+    /// 疆域按辖区实地格数累加（水面不计），兵力只数在编的人；这些值必须随存档往返，
+    /// 否则旧档读回来会把「有数」变成「失载」。
+    /// </summary>
+    private static void CapitalFallFoldedIntoOutcome(string folder)
+    {
+        Date.CurrentYear = 100;
+        Kingdom attacker = MakeKingdom(760);
+        attacker.name = "商";
+        Kingdom defender = MakeKingdom(761);
+        defender.name = "周";
+        Actor king = Make(7601, "武丁", age: 40);
+        World.world.units.Add(king);
+        LineageLedger.RecordAccession(attacker, -1L, string.Empty, king, false);
+        attacker.king = king;
+        attacker.data.kingID = king.data.id;
+        World.world.kingdoms.Add(attacker);
+        World.world.kingdoms.Add(defender);
+
+        War war = WarFixture(attacker, defender, 9101L, "营丘之役", "商王");
+        LineageLedger.RecordWarStart(attacker, defender, war);
+
+        Date.CurrentYear = 105;
+        LineageLedger.NoteCapitalFall(760, 761, "亳");
+        war.data.winner = WarWinner.Defenders;
+        war.data.dead_attackers = 40;
+        war.data.dead_defenders = 10;
+        war.Ended = true;
+        LineageLedger.RecordWarClosed(war);
+
+        WarRecord record = LineageLedger.GetWarsForKingdom(760)[0];
+        Equal("亳", record.attackerCapitalLost, "the lost capital is kept on our side");
+        Equal(string.Empty, record.defenderCapitalLost, "the other side lost no capital");
+
+        string text = ChronicleExport.BuildCountryHistory(760);
+        Check(text.Contains("我师败绩，都城亳陷"), "capital fall is named in the outcome sentence");
+        Check(!text.Contains("彼都城"), "no phantom capital fall for the other side");
+    }
+
+    private static void SummaryTrendAcrossReigns(string folder)
+    {
+        Date.CurrentYear = 100;
+        Kingdom kingdom = MakeKingdom(770);
+        kingdom.name = "商";
+        kingdom.Cities = 3;
+        kingdom.Population = 700;
+        City capital = new City { name = "营丘", kingdom = kingdom };
+        kingdom.capital = capital;
+        World.world.cities.Add(capital);
+        World.world.zone_calculator.zones.Add(new TileZone { city = capital, tiles_with_ground = 3200 });
+        for (int i = 0; i < 3; i++)
+        {
+            Actor soldier = Make(77010 + i, "甲士");
+            soldier.army = new Army();
+            World.world.units.Add(soldier);
+            kingdom.Units.Add(soldier);
+        }
+        Actor first = Make(7701, "武丁", age: 40);
+        World.world.units.Add(first);
+        LineageLedger.RecordAccession(kingdom, -1L, string.Empty, first, false);
+        kingdom.king = first;
+        kingdom.data.kingID = first.data.id;
+        World.world.kingdoms.Add(kingdom);
+        LineageLedger.RecordCountryFounded(770, "商", 100, "始封");
+
+        // 在位期间城加两座、疆加一千格、民加二百口、兵加两人。
+        City newCity = new City { name = "相", kingdom = kingdom };
+        World.world.cities.Add(newCity);
+        World.world.zone_calculator.zones.Add(new TileZone { city = newCity, tiles_with_ground = 1000 });
+        kingdom.Cities = 5;
+        kingdom.Population = 900;
+        for (int i = 0; i < 2; i++)
+        {
+            Actor soldier = Make(77020 + i, "甲士");
+            soldier.army = new Army();
+            World.world.units.Add(soldier);
+            kingdom.Units.Add(soldier);
+        }
+
+        Date.CurrentYear = 110;
+        Actor second = Make(7702, "太甲", age: 30);
+        World.world.units.Add(second);
+        LineageLedger.RecordAccession(kingdom, -1L, "武丁", second, false);
+        Date.CurrentYear = 120;
+        Actor third = Make(7703, "小甲", age: 30);
+        World.world.units.Add(third);
+        LineageLedger.RecordAccession(kingdom, -1L, "太甲", third, false);
+
+        string text = ChronicleExport.BuildCountryHistory(770);
+        Check(text.Contains("城由 3 座至 5 座（+2）"), "summary compares first and last reign: " + text);
+        Check(text.Contains("疆由 3200 格至 4200 格（+1000）"), "summary carries the land trend: " + text);
+        Check(text.Contains("民由 700 口至 900 口（+200）"), "summary carries the population trend: " + text);
+        Check(text.Contains("兵由 3 人至 5 人（+2）"), "summary carries the troop trend: " + text);
+        Check(text.Contains("都 营丘"), "summary names the capital: " + text);
+    }
+
+    private static void RealmStatsSnapshotRoundTrip(string folder)
+    {
+        Date.CurrentYear = 100;
+        Kingdom attacker = MakeKingdom(750);
+        attacker.name = "商";
+        attacker.Cities = 6;
+        attacker.Population = 700;
+        City capital = new City { name = "亳", kingdom = attacker };
+        attacker.capital = capital;
+        World.world.cities.Add(capital);
+        World.world.zone_calculator.zones.Add(new TileZone { city = capital, tiles_with_ground = 5000 });
+        for (int i = 0; i < 3; i++)
+        {
+            Actor soldier = Make(75010 + i, "甲士");
+            soldier.army = new Army();
+            World.world.units.Add(soldier);
+            attacker.Units.Add(soldier);
+        }
+        Actor king = Make(7501, "武丁", age: 40);
+        World.world.units.Add(king);
+        LineageLedger.RecordAccession(attacker, -1L, string.Empty, king, false);
+        attacker.king = king;
+        attacker.data.kingID = king.data.id;
+        World.world.kingdoms.Add(attacker);
+
+        Kingdom defender = MakeKingdom(751);
+        defender.name = "周";
+        City theirCapital = new City { name = "丰", kingdom = defender };
+        defender.capital = theirCapital;
+        World.world.cities.Add(theirCapital);
+        World.world.zone_calculator.zones.Add(new TileZone { city = theirCapital, tiles_with_ground = 2400 });
+        World.world.kingdoms.Add(defender);
+
+        War war = WarFixture(attacker, defender, 9801L, "牧野之战", "武丁");
+        LineageLedger.RecordWarStart(attacker, defender, war);
+
+        KingdomLedger ledger;
+        Check(LineageLedger.TryGet(750, out ledger), "ledger exists");
+        ReignRecord reign = ledger.records[ledger.records.Count - 1];
+        Equal(6, reign.reignCities, "accession records cities");
+        Equal(5000, reign.reignLand, "accession records land in ground tiles");
+        Equal(700, reign.reignPopulation, "accession records population");
+        Equal(3, reign.reignTroops, "accession records troops in service");
+        Equal("亳", reign.reignCapital, "accession records the capital");
+
+        WarRecord record = LineageLedger.GetWarsForKingdom(750)[0];
+        Equal(6, record.attackerStartCities, "war start records attacker cities");
+        Equal(5000, record.attackerStartLand, "war start records attacker land");
+        Equal(3, record.attackerStartTroops, "war start records attacker troops");
+        Equal(4, record.defenderStartCities, "war start records defender cities");
+        Equal(2400, record.defenderStartLand, "war start records defender land");
+
+        // 收场前敌我都有变化：城加了两座、兵多了两个，守方没动。
+        City newCity = new City { name = "相", kingdom = attacker };
+        World.world.cities.Add(newCity);
+        World.world.zone_calculator.zones.Add(new TileZone { city = newCity, tiles_with_ground = 2300 });
+        attacker.Cities = 8;
+        for (int i = 0; i < 2; i++)
+        {
+            Actor soldier = Make(75020 + i, "甲士");
+            soldier.army = new Army();
+            World.world.units.Add(soldier);
+            attacker.Units.Add(soldier);
+        }
+        Date.CurrentYear = 105;
+        war.data.winner = WarWinner.Attackers;
+        war.data.dead_attackers = 10;
+        war.data.dead_defenders = 20;
+        war.Ended = true;
+        LineageLedger.RecordWarClosed(war);
+
+        record = LineageLedger.GetWarsForKingdom(750)[0];
+        Equal(8, record.attackerEndCities, "war end records attacker cities");
+        Equal(7300, record.attackerEndLand, "war end records attacker land");
+        Equal(5, record.attackerEndTroops, "war end records attacker troops");
+        Equal(4, record.defenderEndCities, "war end records defender cities");
+
+        int[] details;
+        string text = ChronicleExport.BuildCountryHistory(750, false, 0, out details);
+        string[] rows = text.Split('\n');
+        int reignRow = Array.FindIndex(rows, r => r.Contains("城 6 座、疆 5000 格"));
+        int warRow = Array.FindIndex(rows, r => r.Contains("我兵 3 人"));
+        Check(reignRow >= 0 && details[reignRow] == 2, "the reign data row is marked level 2 (not guessed from indentation)");
+        Check(warRow >= 0 && details[warRow] == 3, "the war data row is marked level 3");
+        Check(text.Contains("\n　　　　城 6 座、疆 5000 格、民 700 口、兵 3 人、都 亳"),
+            "the accession data row carries all five items: " + text);
+        Check(text.Contains("\n　　　　我兵 3 人、城 6 座、疆 5000 格；彼兵 0 人、城 4 座、疆 2400 格"),
+            "the war opening row carries both sides: " + text);
+
+        // 换一位君主：卸任一侧的五项会写进上一条任期记录，也要能原样读回。
+        Actor heir = Make(7502, "太甲", age: 30);
+        World.world.units.Add(heir);
+        Date.CurrentYear = 110;
+        LineageLedger.RecordAccession(attacker, king.data.id, "武丁", heir, false);
+
+        LineageLedger.Save(folder);
+        Reload(folder);
+        record = LineageLedger.GetWarsForKingdom(750)[0];
+        Equal(5000, record.attackerStartLand, "attacker start land survives reload");
+        Equal(7300, record.attackerEndLand, "attacker end land survives reload");
+        Equal(3, record.attackerStartTroops, "attacker start troops survive reload");
+        Equal(5, record.attackerEndTroops, "attacker end troops survive reload");
+        Equal(2400, record.defenderStartLand, "defender start land survives reload");
+
+        Check(LineageLedger.TryGet(750, out ledger), "ledger reloads");
+        Equal(2, ledger.records.Count, "both reigns survive reload");
+        reign = ledger.records[ledger.records.Count - 2];
+        Equal(5000, reign.reignLand, "reign land survives reload");
+        Equal(3, reign.reignTroops, "reign troops survive reload");
+        Equal("亳", reign.reignCapital, "reign capital survives reload");
+        Equal(7300, reign.endLand, "reign end land survives reload");
+        Equal(5, reign.endTroops, "reign end troops survives reload");
+        Equal("亳", reign.endCapital, "reign end capital survives reload");
+    }
+
     private static void WarRecordCountryHistory(string folder)
     {
         Date.CurrentYear = 100;
@@ -184,13 +399,16 @@ internal static partial class Program
             "一百年，武丁伐周，役曰「牧野之战」。",
             "一百年，武丁兴师伐周，役曰「牧野之战」。",
             "一百年，武丁举兵伐周，役曰「牧野之战」。");
-        string closeLine = LineWith(history, "我折 10，彼折 20");
+        // 收场句只管胜负，折损另起一行数据（第五版：结案行只记增减，不写在叙事里）。
+        string closeLine = LineWith(history, "克之");
         OneOf(closeLine, "war closes at its own year",
-            "一百零五年，「牧野之战」罢，克之。我折 10，彼折 20。",
-            "一百零五年，「牧野之战」解，克之。我折 10，彼折 20。",
-            "一百零五年，「牧野之战」息，克之。我折 10，彼折 20。");
+            "一百零五年，「牧野之战」罢，克之。",
+            "一百零五年，「牧野之战」解，克之。",
+            "一百零五年，「牧野之战」息，克之。");
         Check(history.Contains("克之"), "outcome");
-        Check(history.Contains("我折 10，彼折 20"), "per-war losses");
+        string lossLine = LineWith(history, "我折 10，彼折 20");
+        Check(lossLine != null && history.Contains("\n　　　　我折 10，彼折 20"),
+            "per-war losses sit on their own indented data row: " + lossLine);
         Check(!history.Contains("｜"), "no mechanical separator");
         Check(history.Contains("凡战一役"), "country summary counts wars, not event rows");
     }

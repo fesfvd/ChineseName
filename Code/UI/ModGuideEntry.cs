@@ -146,7 +146,7 @@ public sealed class ModGuideEntry : IPatch
     /// <summary>打开失败时的可见反馈：只写日志等于玩家什么都没看见。</summary>
     private static void Explain(Transform anchor, string message)
     {
-        ModClass.LogWarning("模组介绍：" + message.Replace("\n", " "));
+        UnityEngine.Debug.Log("[CN_Guide] 模组介绍：" + message.Replace("\n", " "));
         UiWindow window = UiWindow.OpenCardDesign(anchor,
             UiKit.Localize("cn_mod_guide_title", "模组介绍"), 560f, 190f, null);
         if (window == null) return;

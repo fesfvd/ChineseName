@@ -33,6 +33,12 @@ namespace SuccessionSim
             var legacy = GenealogyPathFacts.Build(repository, repository.Prove(1, 10, DescentLaw.Patrilineal), DescentLaw.Patrilineal);
             Expect("F02·旧版即使有配偶字段也不追认嫡", legacy.ConsortClass, 0);
             Expect("F03·旧版排行不冒充可靠出生序", legacy.BirthOrder, 0);
+
+            // 正室以生育确立（宪法 4.3.1 / D189）：首位无出由先诞者占位，已立正室不被继娶覆盖，
+            // 没有另一方时证据不足、不猜。
+            Expect("F04·首位无出由先诞者占位", Chinese_Name.utils.KinshipRules.ResolveConsort(-1L, 5L), 5L);
+            Expect("F04·继娶不覆盖已立正室", Chinese_Name.utils.KinshipRules.ResolveConsort(5L, 9L), 5L);
+            Expect("F04·没有另一方不猜正室", Chinese_Name.utils.KinshipRules.ResolveConsort(-1L, -1L), -1L);
         }
 
         private static void Index_未知出生不能生成可靠排行()

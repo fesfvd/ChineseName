@@ -41,7 +41,7 @@ internal static partial class Program
         Check(markdown.Contains("凡战五役，胜三，败一，和一"), "preamble sums every war, zeroes omitted");
         Check(!markdown.Contains("零胜") && !markdown.Contains("零败") && !markdown.Contains("零和"),
             "no zero tallies leak into the preamble");
-        Check(markdown.Contains("城 9 座，民 310 口"), "preamble closes on the last snapshot");
+        Check(markdown.Contains("城 9 座、民 310 口"), "preamble closes on the last snapshot");
 
         Equal(3, ExportCount(markdown, "### 第"), "each reign gets its own paragraph");
         Check(markdown.Contains("### 第一任"), "first reign heading");

@@ -184,29 +184,64 @@ namespace SuccessionSim
 
         private static void ClanSplitNeedsProofAndMaleFounder()
         {
-            ClanSplitDecision female = PatriarchalConstitution.DecideClanSplit(new ClanSplitRequest
-            {
-                ChiefId = 1, FounderId = 1, CandidateRootId = 2, GenerationFromFounder = 5,
-                Threshold = 5, SplitsUsed = 0, MaxSplits = 1, CandidateFemale = true,
-                CandidateOnChiefLine = false, CandidateRelation = RelationKind.Direct
-            });
+            ClanSplitDecision female = PatriarchalConstitution.DecideClanSplit(Split(
+                RelationKind.Direct, pHouseKnown: true, pHouseGeneration: 5, pFemale: true));
             Check("女性不得为小宗始祖", female.Kind == ClanSplitDecisionKind.Keep);
 
-            ClanSplitDecision unknown = PatriarchalConstitution.DecideClanSplit(new ClanSplitRequest
-            {
-                ChiefId = 1, FounderId = 1, CandidateRootId = 2, GenerationFromFounder = 5,
-                Threshold = 5, SplitsUsed = 0, MaxSplits = 1,
-                CandidateOnChiefLine = false, CandidateRelation = RelationKind.Unknown
-            });
+            ClanSplitDecision unknown = PatriarchalConstitution.DecideClanSplit(Split(
+                RelationKind.Unknown, pHouseKnown: true, pHouseGeneration: 5));
             Check("Unknown 不得分宗", unknown.Kind == ClanSplitDecisionKind.Keep);
 
-            ClanSplitDecision valid = PatriarchalConstitution.DecideClanSplit(new ClanSplitRequest
-            {
-                ChiefId = 1, FounderId = 1, CandidateRootId = 2, GenerationFromFounder = 5,
-                Threshold = 5, SplitsUsed = 0, MaxSplits = 1,
-                CandidateOnChiefLine = false, CandidateRelation = RelationKind.Direct
-            });
+            ClanSplitDecision valid = PatriarchalConstitution.DecideClanSplit(Split(
+                RelationKind.Direct, pHouseKnown: true, pHouseGeneration: 5));
             Check("合格男性可别族", valid.Kind == ClanSplitDecisionKind.Split);
+
+            // 宪法 8.5.14（v1.42 收窄）：落在承嗣线 L(r) 上，满五服也留在大宗。
+            ClanSplitDecision heir = PatriarchalConstitution.DecideClanSplit(Split(
+                RelationKind.Collateral, pHouseKnown: true, pHouseGeneration: 5, pOnHeirLine: true));
+            Check("承嗣候补不分", heir.Kind == ClanSplitDecisionKind.Keep);
+            Check("承嗣候补留族给明原因", heir.Reason != null && heir.Reason.Contains("8.5.14"));
+
+            // 宪法 8.5.15：房祖算不出就不分，且原因要与「未满五服」分开。
+            ClanSplitDecision no_house = PatriarchalConstitution.DecideClanSplit(Split(
+                RelationKind.Collateral, pHouseKnown: false, pHouseGeneration: 9));
+            Check("房祖不可考即不分", no_house.Kind == ClanSplitDecisionKind.Keep);
+            Check("房祖不可考给明原因", no_house.Reason != null && no_house.Reason.Contains("房祖不可考"));
+
+            // 房内世次边界：4 世留、5 世分。
+            Check("房内四世未满五服", PatriarchalConstitution.DecideClanSplit(Split(
+                RelationKind.Direct, pHouseKnown: true, pHouseGeneration: 4)).Kind ==
+                ClanSplitDecisionKind.Keep);
+            Check("房内五世可别族", PatriarchalConstitution.DecideClanSplit(Split(
+                RelationKind.Direct, pHouseKnown: true, pHouseGeneration: 5)).Kind ==
+                ClanSplitDecisionKind.Split);
+
+            // 顺序回归：绝对禁（宗子一系）先于可计算性；量（世次）先于承嗣线。
+            ClanSplitDecision chief_first = PatriarchalConstitution.DecideClanSplit(Split(
+                RelationKind.Collateral, pHouseKnown: false, pHouseGeneration: 9, pChiefLine: true));
+            Check("宗子一系先于房祖判定", chief_first.Reason == "宗子本人一系不分出");
+
+            ClanSplitDecision female_first = PatriarchalConstitution.DecideClanSplit(Split(
+                RelationKind.Collateral, pHouseKnown: false, pHouseGeneration: 9, pFemale: true));
+            Check("女性先于房祖判定", female_first.Reason == "女性不得为小宗始祖");
+
+            ClanSplitDecision short_first = PatriarchalConstitution.DecideClanSplit(Split(
+                RelationKind.Collateral, pHouseKnown: true, pHouseGeneration: 4, pOnHeirLine: true));
+            Check("未满五服先于承嗣线", short_first.Reason == "未满五服");
+        }
+
+        private static ClanSplitRequest Split(RelationKind pRelation, bool pHouseKnown,
+            int pHouseGeneration, bool pFemale = false, bool pOnHeirLine = false,
+            bool pChiefLine = false)
+        {
+            return new ClanSplitRequest
+            {
+                ChiefId = 1, FounderId = 1, CandidateRootId = 2, GenerationFromFounder = 12,
+                Threshold = 5, SplitsUsed = 0, MaxSplits = 1,
+                CandidateOnChiefLine = pChiefLine, CandidateRelation = pRelation,
+                CandidateFemale = pFemale, HouseKnown = pHouseKnown,
+                HouseGeneration = pHouseGeneration, CandidateOnHeirLine = pOnHeirLine
+            };
         }
 
         private static void ElfQueenChildrenInherit()

@@ -86,11 +86,29 @@ namespace Chinese_Name.lineage
         {
             if (pChild == null || pChild.data == null) return;
             CaptureActor(pChild);
+            // 嫡妻/嫡夫按「第一个为他/她生育的伴侣」确立（宪法 4.3.1），不是「首位伴侣」：
+            // 无子的妻子视同不存在，否则首位无出就会让全族后代一起变庶。
             LineageLedger.RecordBirthEvidence(pChild.data.id,
-                KinUtils.GetEvidencedPrimaryPartnerId(pFather),
-                KinUtils.GetEvidencedPrimaryPartnerId(pMother),
+                ConsortOf(pFather, pMother),
+                ConsortOf(pMother, pFather),
                 KinUtils.GetUnifiedBirthOrder(pChild, pFather),
                 KinUtils.GetUnifiedBirthOrder(pChild, pMother));
+        }
+
+        /// <summary>
+        /// 取该亲长的正室；尚未确立时由本次生育的伴侣占位，并把名下已取证的子女按新正室重判一次。
+        /// </summary>
+        private static long ConsortOf(Actor pParent, Actor pOther)
+        {
+            if (pParent == null || pParent.data == null) return -1L;
+            long existing = KinUtils.GetConsortId(pParent);
+            if (existing > 0L) return existing;
+
+            long consort = KinUtils.EnsureConsortId(pParent, pOther);
+            if (consort > 0L)
+                LineageLedger.ReclassifyConsort(pParent.data.id, consort,
+                    pParent.data.sex == ActorSex.Male);
+            return consort;
         }
 
         public static void CaptureAncestry(Actor pActor)

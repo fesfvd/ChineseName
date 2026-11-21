@@ -1,4 +1,4 @@
-# 中文名宗法制 AI Engineering Playbook
+# 宗法制 AI Engineering Playbook
 
 ## Principles
 
@@ -50,6 +50,14 @@ For non-trivial work, establish:
 
 Skip a written contract for obvious, one-file, low-risk corrections.
 
+Write acceptance as separate checkable statements (`a-001`, `a-002`, ...) instead of one catch-all
+sentence: each names an observable behavior or command and its pass condition. When scope
+legitimately changes, amend the statements; do not let them drift unrecorded.
+
+Attach each evidence item to the acceptance id it proves (`idc add-evidence --acceptance a-001`).
+Evidence without an acceptance id satisfies no gate and will block closure; run `idc show` before
+`idc close` to list the ids still pending.
+
 ## Workflow By Risk
 
 | Risk | Boundary | Workflow |
@@ -76,6 +84,12 @@ Skip a written contract for obvious, one-file, low-risk corrections.
 6. Inspect the diff for unrelated changes and cross-file synchronization requirements.
 7. Run final verification freshly.
 8. Report evidence, omitted checks, residual risk, and gated external actions.
+9. Run `idc learn-check --project . --json` when closing a task group. If it returns `due`, run the
+   learning-curation pass and close it with `idc learn-session`; a checkpoint without a recorded
+   session keeps every learned change deferred. IDC 1.2.0 can still report `due` after a recorded
+   session (`completed_since_review` equal to the total; observed 2026-11-17 after reviewing all 96
+   records): trust `learning-state.json` (`session_count`, `last_review_at`) and do not re-review
+   the same records.
 
 ## Verification Commands
 
@@ -103,7 +117,12 @@ Before claiming completion, report:
 
 - What changed and why.
 - Files, contracts, or interfaces affected.
-- Commands actually run and their results.
+- Commands actually run and their results, with the raw values they printed: paste the command and the number it output (e.g. `git diff --shortstat` → 94 files, 2305 insertions, 4274 deletions), never a hand-copied or rounded figure. Numbers and line references in reviews, decisions and handoff notes carry a symbol anchor (`path/file.cs:123`) so the next reader can re-run and compare; a re-measured value that differs from the write-up is a defect in the write-up. Example drift: `docs/decisions/D193.md:18` kept 5514 after the suite reported 5519.
 - Manual checks actually performed.
 - Known limitations, skipped checks, and residual risks.
 - Any next action that remains permission-gated.
+
+Close as `completed` when the authorized scope is done, including work that still needs in-game
+verification, which must be stated as such. Reserve `unresolved` for an open root cause or a result
+that needs evidence you cannot obtain; do not use it to mean "static checks passed, not yet
+played", or the open-item list stops reflecting reality.

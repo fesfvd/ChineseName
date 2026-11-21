@@ -34,7 +34,8 @@ namespace Chinese_Name.ui
         {
             All = 0,
             RemovedOnly = 1,    // 只看国除
-            DynastyFallOnly = 2 // 只看改朝
+            DynastyFallOnly = 2,// 只看改朝
+            UsurpedOnly = 3     // 只看篡位（朝代被篡，国号与国家不变，宪法 10.8.10）
         }
 
         /// <summary>目录一行：一个政体（前朝一行政体，已亡国的本朝一行）。</summary>
@@ -81,6 +82,8 @@ namespace Chinese_Name.ui
                         !string.Equals(polity.endKind, CountryEndKind.Removed, StringComparison.Ordinal)) continue;
                     if (pFilter == CountryIndexFilter.DynastyFallOnly &&
                         !string.Equals(polity.endKind, CountryEndKind.DynastyFall, StringComparison.Ordinal)) continue;
+                    if (pFilter == CountryIndexFilter.UsurpedOnly &&
+                        !string.Equals(polity.endKind, CountryEndKind.Usurped, StringComparison.Ordinal)) continue;
 
                     if (!peak_done)
                     {
@@ -198,8 +201,13 @@ namespace Chinese_Name.ui
 
         // ------------------------------------------------------------ 文本
 
+        /// <summary>
+        /// 目录一行是「朝代」而不是「国家」：有王室姓可考时写朝代名（刘氏汉国），
+        /// 否则退回国号；旧档无 houseSurname，显示与升级前一致（宪法 10.8.7–10.8.8）。
+        /// </summary>
         internal static string Name(PolityView pPolity)
         {
+            if (!string.IsNullOrEmpty(pPolity.dynastyName)) return pPolity.dynastyName;
             return string.IsNullOrEmpty(pPolity.name)
                 ? L("cn_country_unnamed", "无名之国")
                 : pPolity.name;
@@ -236,7 +244,7 @@ namespace Chinese_Name.ui
             return L("cn_country_dead", "已亡") + " · " + L("cn_country_partial_short", "部分");
         }
 
-        /// <summary>终局：国除（整国被移除）与前朝之亡（改朝）分开写。</summary>
+        /// <summary>终局：国除（整国被移除）与前朝之亡分开写，后者再分「改朝（被取代）」与「被篡」。</summary>
         internal static string EndKind(PolityView pPolity)
         {
             if (!pPolity.endedKnown) return L("cn_country_lost", "失载");
@@ -244,6 +252,8 @@ namespace Chinese_Name.ui
                 return L("cn_country_end_removed", "国除");
             if (string.Equals(pPolity.endKind, CountryEndKind.DynastyFall, StringComparison.Ordinal))
                 return L("cn_country_end_dynastyfall", "改朝");
+            if (string.Equals(pPolity.endKind, CountryEndKind.Usurped, StringComparison.Ordinal))
+                return L("cn_country_end_usurped", "被篡");
             return string.IsNullOrEmpty(pPolity.endKind)
                 ? L("cn_country_lost", "失载")
                 : pPolity.endKind;

@@ -215,8 +215,8 @@ internal static partial class Program
         Date.CurrentYear = 170;
 
         string text = ReadReport(LineageReport.Export(kingdom, DynastyScope.Current));
-        Check(LineWith(text, "城 4 座 → 3 座（-1）") != null, "城池带「座」量词");
-        Check(LineWith(text, "民 9 口 → 6 口（-3）") != null, "人口写成「民 N 口」");
+        Check(LineWith(text, "城 4 座 → 3 座（−1）") != null, "城池带「座」量词");
+        Check(LineWith(text, "民 9 口 → 6 口（−3）") != null, "人口写成「民 N 口」");
         Check(!text.Contains("城 4 → 3"), "old unquantified city wording must be gone");
         Check(!text.Contains("人口 9 → 6"), "old population wording must be gone");
     }

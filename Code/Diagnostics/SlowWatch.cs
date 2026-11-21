@@ -46,7 +46,7 @@ namespace Chinese_Name.diagnostics
             Line.Append("[CN_Lineage] SLOW ").Append(pName).Append(' ')
                 .Append(pMs.ToString("0")).Append("ms");
             AppendChain(Line);
-            UnityEngine.Debug.LogWarning(Line.ToString());
+            UnityEngine.Debug.Log(Line.ToString());
         }
 
         /// <summary>每帧一次（MapBox.Update prefix）。帧间隔过大 = 主线程被占住。</summary>
@@ -61,7 +61,7 @@ namespace Chinese_Name.diagnostics
                     Line.Length = 0;
                     Line.Append("[CN_Lineage] HANG gap=").Append(gap.ToString("0")).Append("ms");
                     AppendChain(Line);
-                    UnityEngine.Debug.LogWarning(Line.ToString());
+                    UnityEngine.Debug.Log(Line.ToString());
                 }
             }
 

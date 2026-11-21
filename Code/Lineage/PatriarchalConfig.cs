@@ -14,6 +14,13 @@ namespace Chinese_Name.lineage
         public readonly bool ExtinctionFallback;
         public readonly bool RoyalChiefIsKing;
         public readonly bool EnableBranchSplit;
+
+        /// <summary>承嗣候补保护（宪法 8.5.14）：宗子同房与下一辈旁亲不分宗。</summary>
+        public readonly bool EnableHeirPresumptionProtection;
+
+        /// <summary>小宗入继（宪法 6.6 / 9.1.7）：空位时先入继、再摄理。</summary>
+        public readonly bool EnableClanAdoption;
+
         public readonly int BranchSplitGeneration;
         public readonly int MaxRecruit;
         public readonly int MaxBranchSplitPerChief;
@@ -60,7 +67,8 @@ namespace Chinese_Name.lineage
 
         public PatriarchalConfig(bool pAdultFirstWithinTier, bool pMaleOnlyFounding,
             bool pFindClanOnNewKingdom, bool pExtinctionFallback, bool pRoyalChiefIsKing,
-            bool pEnableBranchSplit, int pBranchSplitGeneration, int pMaxRecruit,
+            bool pEnableBranchSplit, bool pEnableHeirPresumptionProtection, bool pEnableClanAdoption,
+            int pBranchSplitGeneration, int pMaxRecruit,
             int pMaxBranchSplitPerChief, int pEvidenceVersion, bool pNormalizeSurnameOnClanJoin,
             bool pDisableShatteredCrown, int pClanSizeSmall, int pClanSizeMedium,
             int pClanSizeLarge, int pClanSizeDefault, bool pKernelTakeover,
@@ -85,6 +93,8 @@ namespace Chinese_Name.lineage
             ExtinctionFallback = pExtinctionFallback;
             RoyalChiefIsKing = pRoyalChiefIsKing;
             EnableBranchSplit = pEnableBranchSplit;
+            EnableHeirPresumptionProtection = pEnableHeirPresumptionProtection;
+            EnableClanAdoption = pEnableClanAdoption;
             BranchSplitGeneration = pBranchSplitGeneration;
             MaxRecruit = pMaxRecruit;
             MaxBranchSplitPerChief = pMaxBranchSplitPerChief;
@@ -108,6 +118,8 @@ namespace Chinese_Name.lineage
                 LineageRules.EXTINCTION_FALLBACK,
                 LineageRules.ROYAL_CHIEF_IS_KING,
                 LineageRules.ENABLE_BRANCH_SPLIT,
+                LineageRules.ENABLE_HEIR_PRESUMPTION_PROTECTION,
+                LineageRules.ENABLE_CLAN_ADOPTION,
                 LineageRules.BRANCH_SPLIT_GENERATION,
                 LineageRules.MAX_RECRUIT,
                 LineageRules.MAX_BRANCH_SPLIT_PER_CHIEF,

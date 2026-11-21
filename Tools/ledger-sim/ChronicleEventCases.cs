@@ -146,39 +146,62 @@ internal static partial class Program
 
     /// <summary>
     /// 每条播报都整本重写账本会卡帧（长局账本能到 7MB），所以编年落盘有 1.5 秒合并窗口：
-    /// 窗口内的第一条写诊断快照，随后的只标脏；被压住的条目由下一次 Flush/Save 一并写出，事件不丢。
-    /// 这里用 pending 标志验证窗口本身，再读文件验证「Flush 写诊断快照、正式档只在 Save 时写」。
+    /// 窗口内的一律只标脏，由帧边界的 FlushPending 整批写出，事件不丢。
+    /// D183：写整份快照要上百毫秒，不能叠在分宗/即位这一刻，所以连窗口里的第一条也不当场写。
+    /// 这里验证窗口与帧边界两段，再读文件验证「Flush 写诊断快照、正式档只在 Save 时写」。
     /// </summary>
     private static void ChronicleFlushCoalesced(string folder)
     {
         Kingdom kingdom;
         ReignKingdom(700, 7001, out kingdom);
         LineageLedger.Save(folder);
+        // 自动诊断快照默认关（LineageLedger.AutoDiagnosticSnapshot，D185 的反面）：
+        // 这条用例验的就是自动落盘这条路径，先把它打开。
+        LineageLedger.AutoDiagnosticSnapshot = true;
         LineageLedger.ResetChronicleFlushClock();
+
+        string diagnostic = LineageLedger.DiagnosticSnapshotPath;
+        Check(!string.IsNullOrEmpty(diagnostic), "the diagnostic snapshot path resolves");
+        string path = LedgerPath(folder);
 
         Check(ChronicleEvents.Register(kingdom, 250, ReignEvent.BUILD, ChronicleEvents.BuildPalaceText("章华观")),
             "first entry registers");
-        Check(!LineageLedger.ChronicleFlushPending, "first entry is written immediately");
+        Check(LineageLedger.ChronicleFlushPending, "the first entry waits for the frame boundary");
+        Check(!SnapshotHas(diagnostic, "章华观"), "registering alone writes nothing");
 
         Check(ChronicleEvents.Register(kingdom, 250, ReignEvent.BUILD, ChronicleEvents.BuildPalaceText("姑苏台")),
             "second entry in the same window registers");
-        Check(LineageLedger.ChronicleFlushPending, "second entry is held back inside the window");
-
-        string path = LedgerPath(folder);
+        Check(LineageLedger.ChronicleFlushPending, "the second entry joins the same pending batch");
         Check(!File.ReadAllText(path).Contains("姑苏台"), "held entry is not on disk yet");
+
+        // 窗口已过期（时钟归零）：帧边界一次把整批写出。
+        LineageLedger.FlushPending();
+        Check(!LineageLedger.ChronicleFlushPending, "the frame boundary writes the whole batch");
+        Check(SnapshotHas(diagnostic, "章华观") && SnapshotHas(diagnostic, "姑苏台"),
+            "both held entries land in the diagnostic snapshot together");
+        // Fix1：Flush 只写诊断快照；存档槽里的正式账本必须等存档动作（Save）才更新。
+        Check(!File.ReadAllText(path).Contains("姑苏台"), "the frame boundary never writes the save slot");
+
+        // 窗口内再来一条：帧边界不写，条目继续压着，等窗口过期或存档。
+        Check(ChronicleEvents.Register(kingdom, 250, ReignEvent.DISASTER, ChronicleEvents.DisasterDroughtText()),
+            "a third entry inside the window registers");
+        LineageLedger.FlushPending();
+        Check(LineageLedger.ChronicleFlushPending, "inside the window the frame boundary holds the batch");
+        Check(!SnapshotHas(diagnostic, "大旱"), "nothing is written inside the window");
 
         LineageLedger.Flush();
         Check(!LineageLedger.ChronicleFlushPending, "flush clears the pending flag");
-        // Fix1：Flush 只写诊断快照；存档槽里的正式账本必须等存档动作（Save）才更新。
-        Check(!File.ReadAllText(path).Contains("姑苏台"), "flush never writes the save slot");
-
-        string diagnostic = LineageLedger.DiagnosticSnapshotPath;
-        Check(!string.IsNullOrEmpty(diagnostic) && File.Exists(diagnostic),
-            "flush writes the diagnostic snapshot");
-        Check(File.ReadAllText(diagnostic).Contains("姑苏台"), "the held entry lands in the diagnostic snapshot");
+        Check(SnapshotHas(diagnostic, "大旱"), "flush writes the held entry");
+        Check(!File.ReadAllText(path).Contains("大旱"), "flush never writes the save slot");
 
         LineageLedger.Save(folder);
-        Check(File.ReadAllText(path).Contains("姑苏台"), "Save writes the held entry into the save slot");
+        Check(File.ReadAllText(path).Contains("大旱"), "Save writes the held entry into the save slot");
+    }
+
+    private static bool SnapshotHas(string pDiagnostic, string pNeedle)
+    {
+        return !string.IsNullOrEmpty(pDiagnostic) && File.Exists(pDiagnostic)
+            && File.ReadAllText(pDiagnostic).Contains(pNeedle);
     }
 
     private static void ChronicleHasEventYear(string folder)

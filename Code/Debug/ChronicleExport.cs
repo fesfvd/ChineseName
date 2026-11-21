@@ -159,9 +159,10 @@ internal static class ChronicleExport
                 ? polities.Count
                 : pPolityIndex;
 
-            string name = index > 0 && index <= polities.Count
-                ? polities[index - 1].name
-                : record.Name();
+            PolityView view = index > 0 && index <= polities.Count ? polities[index - 1] : null;
+            string name = view == null
+                ? record.Name()
+                : (string.IsNullOrEmpty(view.dynastyName) ? view.name : view.dynastyName);
             string reign = polities.Count > 1 && index > 0 ? "（第" + index + "朝）" : string.Empty;
 
             string file = ExportCenter.FileName("国史_" + (name ?? string.Empty) + reign,
@@ -213,9 +214,11 @@ internal static class ChronicleExport
             : "初号" + ChronicleText.Quoted(RealmName.Derive(firstName));
         string founding;
         if (pReport.foundedKnown && pReport.foundedYear > 0)
+            // 立国来源（v19，CountryOrigins）：开国那一年就写明怎么来的。旧档没有这个字段，
+            // 写「来源失载」，不拿「受封建国」冒充（原版没有封建，这句话一直是错的）。
             founding = pReport.polityIndex > 1
                 ? ChronicleEvents.YearText(pReport.foundedYear) + "立朝"
-                : ChronicleEvents.YearText(pReport.foundedYear) + "受封建国";
+                : ChronicleEvents.YearText(pReport.foundedYear) + CountryOrigins.Text(pReport.origin);
         else if (pReport.firstSeenYear > 0)
             founding = "始见于" + ChronicleEvents.YearText(pReport.firstSeenYear) + "，建国年失载";
         else
@@ -308,6 +311,7 @@ internal static class ChronicleExport
         // 亡国只有一种说法「亡」（§四 B4）；改朝不是亡国，另算。
         if (pKind == CountryEndKind.Removed) return "亡";
         if (pKind == CountryEndKind.DynastyFall) return "改朝";
+        if (pKind == CountryEndKind.Usurped) return "被篡";
         return string.IsNullOrEmpty(pKind) ? "亡" : pKind;
     }
 
@@ -331,7 +335,11 @@ internal static class ChronicleExport
             string span = polity.foundedYear > 0 ? ChronicleEvents.YearText(polity.foundedYear) + "起" : "起年失载";
             if (polity.endedYear > 0) span += "至" + ChronicleEvents.YearText(polity.endedYear);
 
-            AppendProse(pText, "第" + ChronicleEvents.CountText(polity.index) + "朝，国号" + RealmQuoted(realm) + "，国名" + name + "，" + span + "。");
+            string dynasty = string.IsNullOrEmpty(polity.dynastyName)
+                ? string.Empty
+                : "，朝代名" + polity.dynastyName;
+            AppendProse(pText, "第" + ChronicleEvents.CountText(polity.index) + "朝" + dynasty +
+                "，国号" + RealmQuoted(realm) + "，国名" + name + "，" + span + "。");
         }
         pText.Append('\n');
     }
@@ -347,16 +355,19 @@ internal static class ChronicleExport
             DynastyEpoch epoch = pReport.epochs[i];
             string state = epoch.current ? (pReport.endedKnown ? "末朝" : "本朝") : "前朝";
             string start = epoch.startYear > 0 ? "自" + ChronicleEvents.YearText(epoch.startYear) + "起" : "起年失载";
-            AppendProse(pText, "第" + ChronicleEvents.CountText(epoch.index) + "朝，国号" + RealmQuoted(epoch.realm)
+            string dynasty = string.IsNullOrEmpty(epoch.dynastyName)
+                ? string.Empty
+                : "，朝代名" + epoch.dynastyName;
+            AppendProse(pText, "第" + ChronicleEvents.CountText(epoch.index) + "朝" + dynasty + "，国号" + RealmQuoted(epoch.realm)
                 + "，" + start + "，" + (epoch.Rulers > 0 ? "存录 " + epoch.Rulers + " 主" : "王任失载") + "，" + state + "。");
         }
         pText.Append('\n');
     }
 
     /// <summary>
-    /// 国史纪年：世系、战事、大事落在同一根绝对年时间轴上（CHRONICLE_STYLE 八：行=年）。
-    /// 打了仗才有战损、才有失城、才有去位，拆成三节会把因果读断，所以只铺一条线；
-    /// 卷首讲国祚、国号沿革讲改名、朝代讲朝次，这里只写逐年发生的事。
+    /// 国史纪年：即位、开战、收场、去位落在同一根绝对年时间轴上（CHRONICLE_STYLE 八：行=年）。
+    /// 只列四类时刻；得失城与备注不进纪年（v1.37 用户裁决），所以不再从 CountryEvent 取行。
+    /// 卷首讲国祚、国号沿革讲改名、朝代讲朝次，这里只写逐年发生的四类事。
     /// </summary>
     private static void AppendCountryTimeline(StringBuilder pText, bool pMarkdown,
                                                CountryHistoryReport pReport,
@@ -366,10 +377,11 @@ internal static class ChronicleExport
         int order = 0;
         CollectCountryAccessions(lines, pReport, ref order);
         CollectCountryWars(lines, pReport, ref order);
-        CollectCountryEvents(lines, pReport, ref order);
         CollectCountryAbdications(lines, pReport, ref order);
         if (lines.Count == 0) return;
 
+        // 纪年只列四类时刻：即位（元年）、去位/崩、开战、收场（2026-11-18 用户裁决）。
+        // 得失城与备注不再逐年进纪年——它们与战事那两条讲的是同一件事，逐年列会把时间轴淹掉。
         // 全序交给 CompareChronicle（year→seq→rank→order），不裸按字段排，同键才不会被排乱。
         lines.Sort(CompareChronicle);
 
@@ -408,8 +420,6 @@ internal static class ChronicleExport
     // 不用全局「卒一律在前」：那样遇到「本年即位、本年崩」就写成先崩后立，读起来是人死而复立。
     private const int RANK_ACCESSION = 0;
     private const int RANK_WAR_START = 1;
-    private const int RANK_CITY = 2;
-    private const int RANK_EVENT = 3;
     private const int RANK_WAR_END = 4;
     private const int RANK_ABDICATION = 8;
     private const int RANK_DEATH = 9;
@@ -568,6 +578,7 @@ internal static class ChronicleExport
             : pWar.participants.Find(item => item.kingdomId == pReport.kingdomId);
         string outcome = CountryWarOutcomeText(pWar, pAttacker, pReport.currentYear, pReport.kingdomId);
         int endYear = participant != null && participant.endYear > 0 ? participant.endYear : pWar.endYear;
+        outcome = WithPosthumousWarNote(outcome, PosthumousWarNote(pReport, pWar, endYear));
         if (pWar.startUnknown || pWar.startYear <= 0)
         {
             // 开战年失载：结局条得自带对手，否则孤零零一句「某役罢」不知与谁战。
@@ -582,6 +593,33 @@ internal static class ChronicleExport
             subject + "罢，" + outcome,
             subject + "解，" + outcome,
             subject + "息，" + outcome);
+    }
+
+    /// <summary>
+    /// 身后结案：战事按 D114 挂在开战年那一任名下，收场却落在该任结束年之后。
+    /// 收场条若只写「某役罢，克之」，读者会把它读成收场年在位者的战果；
+    /// 补一笔时点（「先王身后乃结」），与开战条点名的先王对齐。
+    /// 只给同国的开战任加注；开战任失载或仍在位时不注。
+    /// </summary>
+    private static string PosthumousWarNote(CountryHistoryReport pReport, WarRecord pWar, int pEndYear)
+    {
+        if (pReport == null || pWar == null || pWar.participants == null || pEndYear <= 0) return string.Empty;
+        if (pReport.reigns == null) return string.Empty;
+        WarParticipantRecord participant = pWar.participants.Find(item => item != null && item.kingdomId == pReport.kingdomId);
+        if (participant == null || !participant.settled || participant.reignId < 0L) return string.Empty;
+        ReignRecord record = pReport.reigns.Find(item => item != null && item.reignId == participant.reignId);
+        if (record == null || record.reignEndYear <= 0 || pEndYear <= record.reignEndYear) return string.Empty;
+        return ReignTitling.DiedInOffice(record) ? "，先王身后乃结" : "，先王去位后乃结";
+    }
+
+    /// <summary>把身后注插在句号之前；未结的收场句（不带句号）直接接。</summary>
+    private static string WithPosthumousWarNote(string pOutcome, string pNote)
+    {
+        if (string.IsNullOrEmpty(pNote)) return pOutcome;
+        string outcome = pOutcome ?? string.Empty;
+        if (outcome.EndsWith("。", StringComparison.Ordinal))
+            return outcome.Substring(0, outcome.Length - 1) + pNote + "。";
+        return outcome + pNote;
     }
 
     private static string CountryWarOutcomeText(WarRecord pWar, bool pAttacker, int pCurrentYear, long pKingdomId)
@@ -652,24 +690,6 @@ internal static class ChronicleExport
             || pName.EndsWith("征伐", StringComparison.Ordinal)
             || pName.EndsWith("征讨", StringComparison.Ordinal)
             || pName.EndsWith("问罪", StringComparison.Ordinal);
-    }
-
-    private static void CollectCountryEvents(List<ChronicleLine> pLines,
-                                              CountryHistoryReport pReport, ref int pOrder)
-    {
-        for (int i = 0; i < pReport.events.Count; i++)
-        {
-            CountryEvent item = pReport.events[i];
-            if (item == null || item.year <= 0 || !IsCountryDetailEvent(item)) continue;
-            // 开国/改朝由卷首与朝代节讲；得失城只在纪年留一条，不再另开大事节（CHRONICLE_STYLE 六）。
-            bool city = item.kind == CountryEventKind.CityLost || item.kind == CountryEventKind.CityTaken;
-            // 得失城一句只换措辞不换事实：种子取「国 id + 年份 + 事件种类 + 城名」，
-            // 所以同一存档反复打开国史，读到的还是同一句（CHRONICLE_STYLE 变体）。
-            int seed = ChronicleText.StableSeed(pReport.kingdomId, 0L, item.year,
-                item.kind + "|" + (item.cityName ?? string.Empty));
-            AddCountryLine(pLines, item.year, ReignIndexOfYear(pReport.reigns, item.year),
-                city ? RANK_CITY : RANK_EVENT, pOrder++, CountryEventText(item, seed));
-        }
     }
 
     private static void CollectCountryAbdications(List<ChronicleLine> pLines,
@@ -853,6 +873,8 @@ internal static class ChronicleExport
     {
         if (pRecord.fromId < 0L) return "开国即位";
         if (pRecord.restored) return "复国";
+        if (pRecord.accessionKind == AccessionKinds.Provisional) return "摄政";
+        if (pRecord.accessionKind == AccessionKinds.Usurped) return "篡位";
         if (pRecord.accessionKind == AccessionKinds.DynastyFounded) return "改朝";
         if (pRecord.degree == (int)KinDegree.Collateral) return "以旁支入继";
         if (!string.IsNullOrEmpty(pRecord.relation))
@@ -935,71 +957,6 @@ internal static class ChronicleExport
             AppendProse(pText, line + "。");
         }
         pText.Append('\n');
-    }
-
-    /// <summary>细节事件只收未被卷首/国号沿革/朝代/邦国关系收走的那些（开国、改朝、分裂、国除另有专节），避免同一条写两遍。</summary>
-    private static bool IsCountryDetailEvent(CountryEvent pEvent)
-    {
-        return pEvent.kind != CountryEventKind.Founded
-            && pEvent.kind != CountryEventKind.Renamed
-            && pEvent.kind != CountryEventKind.DynastyChanged
-            && pEvent.kind != CountryEventKind.SplitFrom
-            && pEvent.kind != CountryEventKind.SplitOff
-            && pEvent.kind != CountryEventKind.Ended;
-    }
-
-    /// <summary>
-    /// 国史里不能没有主语：「取陈留于明国」是谁取的？
-    /// 主语用「王」不用国号：国号会与他国重名——本国号「明」、对手「明国」，
-    /// 「明国失琅琊城，明取之」读起来像同一家。本纪以王为施事，国史沿用（§四 A6）。
-    /// </summary>
-    private static string CountryEventText(CountryEvent pEvent, int pSeed)
-    {
-        const string self = "王";
-        if (pEvent.kind == CountryEventKind.CityLost)
-        {
-            string city = OrFallback(pEvent.cityName, "某城");
-            if (pEvent.relatedKingdomId < 0L)
-            {
-                // 对手失载：只写城没了，不猜是谁取走的（史笔一戒）。
-                return ChronicleText.Pick(pSeed,
-                    "失" + city,
-                    city + "陷",
-                    city + "没");
-            }
-            string other = string.IsNullOrEmpty(pEvent.relatedKingdomName) ? string.Empty : pEvent.relatedKingdomName.Trim();
-            return ChronicleText.Pick(pSeed,
-                other + "取" + city,
-                other + "克" + city,
-                other + "攻取" + city);
-        }
-
-        if (pEvent.kind == CountryEventKind.CityTaken)
-        {
-            string city = OrFallback(pEvent.cityName, "某城");
-            string other = string.IsNullOrEmpty(pEvent.relatedKingdomName) ? string.Empty : pEvent.relatedKingdomName.Trim();
-            if (pEvent.relatedKingdomId < 0L || other.Length == 0)
-            {
-                return ChronicleText.Pick(pSeed,
-                    self + "取" + city,
-                    self + "克" + city,
-                    city + "来归");
-            }
-            return ChronicleText.Pick(pSeed,
-                self + "取" + city + "于" + other,
-                self + "克" + city,
-                other + "失" + city + "，" + self + "取之");
-        }
-
-        if (pEvent.kind == CountryEventKind.Note)
-            return OrFallback(pEvent.note, "附记失载");
-
-        string detail = pEvent.newName ?? string.Empty;
-        if (!string.IsNullOrEmpty(pEvent.note))
-            detail = detail.Length == 0 ? pEvent.note : detail + "，" + pEvent.note;
-
-        string kind = CountryHistoryReport.KindText(pEvent.kind);
-        return detail.Length == 0 ? kind : kind + "，" + detail;
     }
 
     private static void AppendCountrySummary(StringBuilder pText, bool pMarkdown,
@@ -1294,7 +1251,13 @@ internal static class ChronicleExport
     {
         List<string> marks = new List<string>();
         if (pRecord.restored) marks.Add("复辟");
-        if (pRecord.degree == (int)KinDegree.Ancestor) marks.Add("夺位");
+        if (pRecord.accessionKind == AccessionKinds.Provisional)
+        {
+            // 摄政只是临时执政：既不是篡位也不是改朝（宪法 5.4.2／5.5.5）。
+            marks.Add("摄政");
+        }
+        else if (pRecord.degree == (int)KinDegree.Ancestor) marks.Add("夺位");
+        else if (pRecord.accessionKind == AccessionKinds.Usurped) marks.Add("篡位");
         else if (pRecord.accessionKind == AccessionKinds.DynastyFounded)
         {
             // 亲疏栏已写「改朝」时不重复；异姓但非改朝的才补「改朝」。
@@ -1586,27 +1549,33 @@ internal static class ChronicleExport
 
     private static string TerritoryText(ReignRecord pRecord)
     {
-        if (!pRecord.statsKnown) return "失载（旧档无载）";
         // 本纪的「疆域」行是给一个人读的，用箭头读法：即位值 → 卸任值（增减）。
         // 时间线里的数据行则只写实况、不带箭头，两处口径不同是因为读者不同（CHRONICLE_STYLE §8）。
-        return ReignStatsText.Cities(pRecord.reignCities, pRecord.endCities)
-               + " · " + ReignStatsText.Land(pRecord.reignLand, pRecord.endLand)
-               + " · " + ReignStatsText.Population(pRecord.reignPopulation, pRecord.endPopulation)
-               + " · " + ReignStatsText.Troops(pRecord.reignTroops, pRecord.endTroops)
-               + " · " + ReignStatsText.Capital(string.IsNullOrEmpty(pRecord.endCapital)
-                   ? pRecord.reignCapital : pRecord.endCapital);
+        return ReignStatsText.ReignTerritory(pRecord.statsKnown, pRecord.reignCities, pRecord.endCities,
+            pRecord.reignLand, pRecord.endLand, pRecord.reignPopulation, pRecord.endPopulation,
+            pRecord.reignTroops, pRecord.endTroops,
+            string.IsNullOrEmpty(pRecord.endCapital) ? pRecord.reignCapital : pRecord.endCapital);
     }
 
     private static string WarText(ReignRecord pRecord)
     {
-        if (!pRecord.statsKnown) return "失载（旧档无载）";
-        if (pRecord.warWon + pRecord.warLost + pRecord.warPeace == 0) return "未交兵";
-        // 与卷首、国势同口径：零不记，胜负写「胜二、败一」。
-        string text = WarTallyText(pRecord.warWon, pRecord.warLost, pRecord.warPeace, "胜负失载");
+        if (!pRecord.statsKnown) return ReignStatsText.MissingStats;
+        return WarText(pRecord.warWon, pRecord.warLost, pRecord.warPeace,
+            pRecord.deadOurs, pRecord.deadTheirs);
+    }
+
+    /// <summary>
+    /// 战事行的唯一文案（导出与本纪窗口共用）：零不记，胜负用汉字，折损只报非零。
+    /// 与卷首、国势同口径。
+    /// </summary>
+    internal static string WarText(int pWon, int pLost, int pPeace, int pDeadOurs, int pDeadTheirs)
+    {
+        if (pWon + pLost + pPeace == 0) return "未交兵";
+        string text = WarTallyText(pWon, pLost, pPeace, "胜负失载");
         // 双方都未折兵或折损失载时不写「我折 0，彼折 0」——零不是史料。
-        if (pRecord.deadOurs >= 0 && pRecord.deadTheirs >= 0
-            && pRecord.deadOurs + pRecord.deadTheirs > 0)
-            text += "；我折 " + pRecord.deadOurs + "，彼折 " + pRecord.deadTheirs;
+        if (pDeadOurs >= 0 && pDeadTheirs >= 0
+            && pDeadOurs + pDeadTheirs > 0)
+            text += "；我折 " + pDeadOurs + "，彼折 " + pDeadTheirs;
         return text;
     }
 

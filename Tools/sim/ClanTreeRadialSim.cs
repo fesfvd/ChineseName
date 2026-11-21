@@ -66,6 +66,63 @@ namespace SuccessionSim
                 lengths.Add((int)Math.Round(Math.Sqrt(dx * dx + dy * dy) / 4f));
             }
             Check("放射·父子线有长短差异", lengths.Count > 1);
+            Check("放射·卡片互不重叠", NoOverlap(layout, 158f, 72f, 210f, 96f));
+
+            float max_radius;
+            float min_radius;
+            RadiusRange(layout, out min_radius, out max_radius);
+            Check("放射·最大半径受限", max_radius <= 900f);
+
+            // 24 支的小宗扇：旧算法按最小弧长把整环外推到半径 688，
+            // 松弛算法允许同一环的卡片错落分布，最大半径必须明显小于旧值。
+            List<ClanTreeEntry> wide = new List<ClanTreeEntry>();
+            wide.Add(ClanTreeRadialEntry(500, -1, "本宗"));
+            for (int i = 0; i < 24; i++) wide.Add(ClanTreeRadialEntry(600 + i, 500, "小宗" + i));
+            ClanTreeRadialLayout wide_layout = ClanTreeRadialLayout.Build(wide, 500);
+            Expect("放射·24 支齐全", wide_layout.positions.Count, wide.Count);
+            Check("放射·24 支无重叠", NoOverlap(wide_layout, 158f, 72f, 210f, 96f));
+            RadiusRange(wide_layout, out min_radius, out max_radius);
+            Check("放射·24 支最大半径小于旧算法", max_radius < 620f);
+            Check("放射·24 支半径有长短", max_radius - min_radius > 40f);
+        }
+
+        /// <summary>任意两张卡片在水平或垂直方向至少留出 CardGap，才算不重叠。</summary>
+        private static bool NoOverlap(ClanTreeRadialLayout pLayout, float pCardWidth, float pCardHeight,
+                                      float pFocusWidth, float pFocusHeight)
+        {
+            List<long> ids = new List<long>(pLayout.positions.Keys);
+            ids.Sort();
+            for (int i = 0; i < ids.Count; i++)
+            {
+                for (int j = i + 1; j < ids.Count; j++)
+                {
+                    ClanTreePoint a = pLayout.positions[ids[i]];
+                    ClanTreePoint b = pLayout.positions[ids[j]];
+                    float half_ax = (ids[i] == pLayout.centerId ? pFocusWidth : pCardWidth) * 0.5f;
+                    float half_ay = (ids[i] == pLayout.centerId ? pFocusHeight : pCardHeight) * 0.5f;
+                    float half_bx = (ids[j] == pLayout.centerId ? pFocusWidth : pCardWidth) * 0.5f;
+                    float half_by = (ids[j] == pLayout.centerId ? pFocusHeight : pCardHeight) * 0.5f;
+                    float gap = ClanTreeRadialLayout.CardGap;
+                    bool apart_x = Math.Abs(a.X - b.X) >= half_ax + half_bx + gap - 1f;
+                    bool apart_y = Math.Abs(a.Y - b.Y) >= half_ay + half_by + gap - 1f;
+                    if (!apart_x && !apart_y) return false;
+                }
+            }
+            return true;
+        }
+
+        private static void RadiusRange(ClanTreeRadialLayout pLayout, out float pMin, out float pMax)
+        {
+            pMin = float.MaxValue;
+            pMax = 0f;
+            foreach (KeyValuePair<long, ClanTreePoint> pair in pLayout.positions)
+            {
+                if (pair.Key == pLayout.centerId) continue;
+                float radius = (float)Math.Sqrt(pair.Value.X * pair.Value.X + pair.Value.Y * pair.Value.Y);
+                if (radius < pMin) pMin = radius;
+                if (radius > pMax) pMax = radius;
+            }
+            if (pMin == float.MaxValue) pMin = 0f;
         }
 
         private static ClanTreeEntry ClanTreeRadialEntry(long pId, long pParent, string pName)

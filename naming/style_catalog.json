@@ -76,6 +76,7 @@
     "古代东方国名": "human",
     "古代东方国名@写实": "human",
     "古代东方国后缀": "human",
+    "古代东方国后缀@写实": "human",
     "古代东方城名": "human",
     "史诗": "human",
     "名字": "human",
@@ -415,8 +416,8 @@
           "shared": false
         },
         "古代东方国后缀": {
-          "reason": "no realistic resource; explicit same-race fantasy/shared resource",
-          "resourceId": "古代东方国后缀",
+          "resourceId": "古代东方国后缀@写实",
+          "fallback": "古代东方国后缀",
           "shared": false
         },
         "夏人国名": {

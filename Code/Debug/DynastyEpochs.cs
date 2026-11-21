@@ -22,15 +22,20 @@ internal sealed class DynastyEpoch
     public int start;
     public int end;
     public int startYear;
+    public int foundedYear = -1;      // 立朝/开国的真实年份；-1 = 不可考（startYear 有回退，不能当证据）
     public int endYearExclusive;      // -1 = 本朝未终
     public bool current;
     public bool inferred;
     public string realm = string.Empty;
+    public string dynastyName = string.Empty;   // 朝代名（10.8.7）：郭氏太原国；旧档无姓时等于国号
     public long founderId = -1L;
     public string founderName = string.Empty;
 
     public int retainedRulers = -1;
     public int Rulers { get { return retainedRulers >= 0 ? retainedRulers : end - start; } }
+
+    /// <summary>朝标题用的名字：有王室姓时是朝代名，旧档无姓时退回国号。</summary>
+    public string DynastyLabel { get { return string.IsNullOrEmpty(dynastyName) ? realm : dynastyName; } }
 
     /// <summary>享国年数：元年算一年；同年再改朝按一年计。</summary>
     public int Duration(int pCurrentYear)
@@ -61,8 +66,10 @@ internal static class DynastyEpochs
                 epochs.Add(new DynastyEpoch {
                     index = polity.index, start = first < 0 ? 0 : first, end = last < 0 ? 0 : last + 1,
                     startYear = polity.foundedYear > 0 ? polity.foundedYear : first >= 0 ? YearOf(pLedger.records[first]) : -1,
+                    foundedYear = polity.foundedYear,
                     endYearExclusive = polity.endedYear > 0 ? polity.endedYear + 1 : -1,
-                    current = polity.current, inferred = polity.derived, realm = polity.realm, retainedRulers = rulers,
+                    current = polity.current, inferred = polity.derived, realm = polity.realm,
+                    dynastyName = polity.dynastyName, retainedRulers = rulers,
                     founderName = polity.founderName
                 });
             }
@@ -78,7 +85,7 @@ internal static class DynastyEpochs
                 if (i < pLedger.records.Count && !StartsEpoch(pLedger.records[i], out inferred)) continue;
                 ReignRecord founder = pLedger.records[start];
                 epochs.Add(new DynastyEpoch { index = founder != null && founder.dynastyIndex > 0 ? founder.dynastyIndex : epochs.Count + 1,
-                    start = start, end = i, startYear = YearOf(founder),
+                    start = start, end = i, startYear = YearOf(founder), foundedYear = YearOf(founder),
                     endYearExclusive = i < pLedger.records.Count ? YearOf(pLedger.records[i]) : -1,
                     current = i == pLedger.records.Count, inferred = startInferred,
                     realm = RealmOf(founder, pLedger.name), founderId = founder == null ? -1 : founder.toId,
@@ -87,6 +94,10 @@ internal static class DynastyEpochs
                 startInferred = inferred;
             }
         }
+
+        // 旧账本没有王室姓可考：朝代名退回国号（10.8.7 退化规则），显示层不必各自判空。
+        for (int i = 0; i < epochs.Count; i++)
+            if (string.IsNullOrEmpty(epochs[i].dynastyName)) epochs[i].dynastyName = epochs[i].realm;
 
         return epochs;
     }
@@ -114,7 +125,8 @@ internal static class DynastyEpochs
     }
 
     /// <summary>
-    /// 朝界：P5 起只认 accessionKind == DynastyFounded。
+    /// 朝界：宪法 10.8.5 起只认 accessionKind ∈ {DynastyFounded, Usurped}——
+    /// 异姓／择贤改朝与篡位都切朝，篡位切朝但不换国号。
     /// P5 前旧档没有这个字段，退回旧代码实际重算世次的条件：
     /// 无共同祖先、异姓、非复辟、世次归 1。同族入继不切朝。
     /// </summary>
@@ -125,7 +137,7 @@ internal static class DynastyEpochs
         if (pRecord.restored) return false;
 
         if (!string.IsNullOrEmpty(pRecord.accessionKind))
-            return pRecord.accessionKind == AccessionKinds.DynastyFounded;
+            return AccessionKinds.StartsDynasty(pRecord.accessionKind);
 
         if (pRecord.degree == (int)KinDegree.Unrelated
             && !pRecord.sameClan

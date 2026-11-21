@@ -64,6 +64,15 @@ namespace SuccessionSim
 
             Check("轨道·间距可调", LaneAllocator.Allocate(overlapping, 10f, 60f, 8f)[1] == 18f);
             Check("轨道·零间距回落到默认 6", LaneAllocator.Allocate(overlapping, 10f, 60f, 0f)[1] == 16f);
+
+            // 只回答轨道号的那一半：布局用它（y 还没定），Allocate 也用它，判定只能有一份。
+            int laneCount;
+            int[] lanes = LaneAllocator.AssignLanes(overlapping, out laneCount);
+            Check("轨道·AssignLanes 对压叠的两条给出不同轨道", laneCount == 2 && lanes[0] != lanes[1]);
+            lanes = LaneAllocator.AssignLanes(apart, out laneCount);
+            Check("轨道·AssignLanes 让不重叠的两条共用一条", laneCount == 1 && lanes[0] == 0 && lanes[1] == 0);
+            lanes = LaneAllocator.AssignLanes(new List<LaneSpan>(), out laneCount);
+            Check("轨道·AssignLanes 空输入回空", laneCount == 0 && lanes.Length == 0);
         }
     }
 }

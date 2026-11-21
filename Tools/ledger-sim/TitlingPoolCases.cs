@@ -14,100 +14,64 @@ internal static partial class Program
     /// <summary>工作包 C：谥法字库与庙号池（有出处 / 一朝不重号）。</summary>
     private static IEnumerable<(string Name, Action<string> Run)> TitlingPoolCases()
     {
-        yield return ("Temple pool holds fifty stable kings without repeating", TitlingTemplePoolHoldsSixtyKings);
-        yield return ("Temple pool stops at the late pool without borrowing a 祖", TitlingTemplePoolFallsBackAcrossPools);
+        yield return ("Zong pool holds every qualified king without repeating", TitlingTemplePoolHoldsSixtyKings);
+        yield return ("Ancestor pool stops before borrowing a 宗 word", TitlingTemplePoolFallsBackAcrossPools);
         yield return ("Posthumous bank additions are attested and reachable", TitlingPosthumousBankIsAttested);
     }
 
     /// <summary>
-    /// 一朝六十位君主：开国、二世、复国、旁支、直系混着排，庙号一个都不许重。
-    /// 旧四十八位一池，六十位直系必然见底、从首位重来；本轮补池后要撑住这一场。
+    /// 宗字一朝一位一个字：五十六位「五门皆过」的君主各得一不重号的宗字，第五十七位无号。
+    /// 宗字用尽宁可无号，既不从池首重来，也不借祖字。
     /// </summary>
     private static void TitlingTemplePoolHoldsSixtyKings(string folder)
     {
-        Check(ReignTitling.TempleCapacity >= 50, "temple bank holds fifty names: " + ReignTitling.TempleCapacity);
+        int capacity = ReignTitling.TempleCapacity;
+        Check(capacity >= 50, "temple bank holds fifty names: " + capacity);
 
-        KingdomLedger ledger = new KingdomLedger { kingdomId = 503 };
-        for (int i = 0; i < 50; i++)
+        // 五类宗字按类分池：中兴三、功类九、德类十五、守成十三、通用十六，合五十六。
+        // 一位君主只进自己那一类，故要凑满全池，须让五类都上场。
+        List<ReignTitling.TempleFacts> kings = new List<ReignTitling.TempleFacts>();
+        for (int i = 0; i < 3; i++) kings.Add(Facts(isRestored: true));
+        for (int i = 0; i < 9; i++) kings.Add(Facts(gong: 70f, de: 60f, merit: 80f));
+        for (int i = 0; i < 15; i++) kings.Add(Facts(gong: 60f, de: 70f, merit: 80f));
+        while (kings.Count < capacity) kings.Add(Facts());
+        Equal(capacity, kings.Count, "the five 宗 classes together hold one pool per name");
+
+        HashSet<string> ancestors = new HashSet<string>(ReignTitling.AncestorWords());
+        HashSet<string> used = new HashSet<string>();
+        for (int i = 0; i < kings.Count; i++)
         {
-            ReignRecord record = Known(cities: 10, endCities: 10 + (i % 3), pop: 100, endPop: 100 + (i % 4) * 10,
-                won: i % 2, lost: 0, peace: 0, startYear: 100 + i * 10);
-            record.seq = i + 1;
-            record.toId = 9100 + i;
-            record.dynastyGeneration = i + 1;
-            record.relation = "长子";
-            record.reignEndYear = record.year + 10;
-
-            if (i == 0)
-            {
-                record.dynastyGeneration = 1;
-                record.relation = "首任";
-            }
-            else if (i == 1)
-            {
-                record.dynastyGeneration = 2;
-            }
-            else if (i <= 4)
-            {
-                // 三次复国：走复国池
-                record.dynastyGeneration = 5 + i;
-                record.restored = true;
-            }
-            else if (i <= 14)
-            {
-                // 十位旁支入继：走旁支池
-                record.relation = "侄孙";
-            }
-
-            ledger.records.Add(record);
-            ReignTitling.Grant(ledger, record, i == 0 ? null : ledger.records[i - 1], record.year + 10);
+            string name = ReignTitling.TempleName(kings[i], used);
+            Check(!string.IsNullOrEmpty(name), "a qualified king still gets a 宗 name at " + i);
+            Check(!ancestors.Contains(name), "a 宗 name is never a 祖 word: " + name);
+            Check(used.Add(name), "temple name never repeats across the pool: " + name);
         }
+        Equal(capacity, used.Count, "the pool yields one distinct name per qualified king");
 
-        HashSet<string> temples = new HashSet<string>();
-        for (int i = 0; i < ledger.records.Count; i++)
-        {
-            ReignRecord record = ledger.records[i];
-            Check(!string.IsNullOrEmpty(record.temple), "every stable king gets a temple name");
-            Check(temples.Add(record.temple), "temple name never repeats across fifty kings: " + record.temple);
-        }
-        Equal(50, temples.Count, "fifty kings carry fifty different temple names");
+        Equal(string.Empty, ReignTitling.TempleName(Facts(), used), "exhaustion leaves the next king untitled");
     }
 
     /// <summary>
-    /// 六十五位直系：单池六十二个号用尽后，必须跨池借一个全朝未用的实有庙号，
-    /// 而不是从池首重来——重号在这里是不可接受的。
+    /// 祖字三池共十四个：创业之主依次取用，池尽即无号；宁可无号，也不落宗字。
     /// </summary>
     private static void TitlingTemplePoolFallsBackAcrossPools(string folder)
     {
-        Check(ReignTitling.TempleCapacity >= 50, "temple bank covers a long line: " + ReignTitling.TempleCapacity);
+        int capacity = ReignTitling.AncestorCapacity;
+        Check(capacity >= 10, "the 祖 pools cover a long line: " + capacity);
 
-        KingdomLedger ledger = new KingdomLedger { kingdomId = 504 };
-        for (int i = 0; i < 55; i++)
+        HashSet<string> ancestors = new HashSet<string>(ReignTitling.AncestorWords());
+        HashSet<string> used = new HashSet<string>();
+        for (int i = 0; i < capacity; i++)
         {
-            ReignRecord record = Known(cities: 10, endCities: 10, pop: 100, endPop: 100,
-                won: 0, lost: 0, peace: 0, startYear: 100 + i * 10);
-            record.seq = i + 1;
-            record.toId = 9200 + i;
-            record.dynastyGeneration = i + 3;   // 都是第三代以后的直系
-            record.relation = "长子";
-            record.reignEndYear = record.year + 10;
-            ledger.records.Add(record);
-            ReignTitling.Grant(ledger, record, i == 0 ? null : ledger.records[i - 1], record.year + 10);
+            string name = ReignTitling.TempleName(Facts(rank: 0, isFounder: true), used);
+            Check(!string.IsNullOrEmpty(name), "a founder still gets a 祖 name at " + i);
+            Check(ancestors.Contains(name), "founder words stay inside the 祖 pools: " + name);
+            Check(used.Add(name), "founder names never repeat: " + name);
         }
+        Equal(capacity, used.Count, "the three 祖 pools hold exactly " + capacity + " words");
 
-        HashSet<string> temples = new HashSet<string>();
-        for (int i = 0; i < ledger.records.Count; i++)
-        {
-            ReignRecord record = ledger.records[i];
-            if (string.IsNullOrEmpty(record.temple)) continue;
-            Check(temples.Add(record.temple), "late temple name is unique: " + record.temple);
-            if (i >= 2)
-                Check(record.temple != "太祖" && record.temple != "高祖" && record.temple != "烈祖"
-                    && record.temple != "显祖" && record.temple != "圣祖" && record.temple != "成祖",
-                    "late pool never borrows a 祖: " + record.temple);
-        }
-        Check(temples.Count >= 50, "late pool fills at least fifty names before stopping: " + temples.Count);
-        Check(temples.Count < ledger.records.Count, "pool exhaustion leaves late kings without a temple");
+        Equal(string.Empty, ReignTitling.TempleName(Facts(rank: 0, isFounder: true), used),
+            "an exhausted 祖 pool never borrows a 宗 word");
     }
 
     /// <summary>

@@ -1,6 +1,23 @@
 namespace Chinese_Name.utils;
 
+using System.Collections.Generic;
 using Chinese_Name.constants;
+
+/// <summary>
+/// 门第回放事件：某年本族出了一任人王（reign=true）或一任太守。
+/// 只带年份与种类，不带人物——峰值只关心「哪年、出了什么」，与账本事实层解耦。
+/// </summary>
+public struct PedigreeEvent
+{
+    public int year;
+    public bool reign;
+
+    public PedigreeEvent(int pYear, bool pReign)
+    {
+        year = pYear;
+        reign = pReign;
+    }
+}
 
 /// <summary>
 /// 氏族门第分档的纯逻辑（分则 T5）。输入是「累计人王 / 累计太守」两个计数与两个现任旗标，
@@ -51,5 +68,43 @@ internal static class PedigreeTierCore
             case Royal: return TraitIds.TIER_ROYAL;
             default: return null;
         }
+    }
+
+    /// <summary>
+    /// 历史峰值回放：把任职事件按年累计，逐事件用 <see cref="Compute"/> 算档，
+    /// 取历史最高档与**首次**达成年（并列保留更早的年）。
+    ///
+    /// 同年先君后守：人王就任即「现任皇家」（天潢的必要条件），先累计才不漏；
+    /// 同键（同年同种）事件次序无关结果——累计计数可交换，排序不稳定也不影响。
+    /// 现任旗标只在事件当刻为真：太守只在守任事件、皇家只在君任事件。
+    /// 事件表为空返回 false（调用方显示「无门第」）；只吃事件表，不引用游戏类型。
+    /// </summary>
+    public static bool Peak(List<PedigreeEvent> pEvents, out int pTier, out int pYear)
+    {
+        pTier = None;
+        pYear = -1;
+        if (pEvents == null || pEvents.Count == 0) return false;
+
+        pEvents.Sort(delegate (PedigreeEvent a, PedigreeEvent b)
+        {
+            if (a.year != b.year) return a.year.CompareTo(b.year);
+            if (a.reign != b.reign) return a.reign ? -1 : 1;
+            return 0;
+        });
+
+        int reigns = 0;
+        int lordships = 0;
+        for (int i = 0; i < pEvents.Count; i++)
+        {
+            if (pEvents[i].reign) reigns++;
+            else lordships++;
+            int tier = Compute(reigns, lordships, pEvents[i].reign, !pEvents[i].reign);
+            if (tier > pTier)
+            {
+                pTier = tier;
+                pYear = pEvents[i].year;
+            }
+        }
+        return true;
     }
 }

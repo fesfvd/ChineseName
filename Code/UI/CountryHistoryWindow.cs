@@ -26,6 +26,8 @@ namespace Chinese_Name.ui
         private readonly List<string> _sections = new List<string>();
         private readonly List<RectTransform> _sectionRows = new List<RectTransform>();
         private readonly List<Button> _sectionButtons = new List<Button>();
+        /// <summary>工具栏「数据」开关：默认折叠，打开才显示所有数据行。</summary>
+        private bool _showData;
         private Text _head;
         private Text _sub;
 
@@ -90,6 +92,7 @@ namespace Chinese_Name.ui
             Tool("next", "›", delegate { ChangePolity(1); });
             Tool("back", L("cn_country_back", "返回目录"), OpenIndex);
             Tool("chronicle", L("cn_country_chronicle", "本纪"), OpenChronicle);
+            Tool("data", L("cn_country_data_show", "数据"), ToggleData);
             Tool("export", L("cn_country_export", "导出"), Export);
             UiKit.Hairline(_window.Content, PageInset, 0f, width, UiPalette.Rule).name = "cn_country_rule";
             _scroll = ClanScrollList.Create(_window.Content, _window.Content, width, 0f, 0f,
@@ -107,7 +110,7 @@ namespace Chinese_Name.ui
             return button;
         }
 
-        private void Render()
+        private void Render(bool pResetScroll = true)
         {
             if (_column == null || _window == null) return;
             UiKit.ApplyFont(_window.Content);
@@ -144,7 +147,10 @@ namespace Chinese_Name.ui
                 string line = lines[i].TrimEnd('\r');
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 bool section = ChronicleSections.IsSection(line.Trim());
-                AddParagraph(line, width, section, details != null && i < details.Length ? details[i] : 0);
+                int detail = details != null && i < details.Length ? details[i] : 0;
+                // 数据行默认折叠：工具栏「数据」开关打开才画。节标题与正文始终画。
+                if (detail > 0 && !section && !_showData) continue;
+                AddParagraph(line, width, section, detail);
             }
             if (_sections.Count > 0)
             {
@@ -156,7 +162,7 @@ namespace Chinese_Name.ui
             UiKit.ApplyFont(_window.Content);
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(_scroll.content);
-            _scroll.ResetToTop();
+            if (pResetScroll) _scroll.ResetToTop();
         }
 
         private int SelectedPolity(int pCount)
@@ -229,7 +235,7 @@ namespace Chinese_Name.ui
                 y += PlaceParagraph(_sub, PageInset, y, width) + Gap;
             else UiKit.TopLeft(_sub.rectTransform, PageInset, y, width, 0f);
             var tools = new List<Button>();
-            foreach (string name in new[] { "prev", "next", "back", "chronicle", "export" })
+            foreach (string name in new[] { "prev", "next", "back", "chronicle", "data", "export" })
                 tools.Add(Find<Button>("cn_country_" + name));
             y = PlaceTools(tools, y, width) + Gap;
             if (_sectionButtons.Count > 0) y = PlaceTools(_sectionButtons, y, width) + Gap;
@@ -261,17 +267,18 @@ namespace Chinese_Name.ui
             if (data) pText = TrimDetailIndent(pText);
             float inset = 18f;
             float top = pSection ? 14f : data ? 2f : 4f;
+            float textWidth = pWidth - inset * 2f;
             RectTransform row = NewRow(pWidth);
             Text text = UiKit.TextAt(row, pText,
                 pSection ? UiPalette.ReaderTitleSize - 4
                     : note ? UiPalette.ReaderDetailSize : UiPalette.ReaderBodySize,
                 TextAnchor.UpperLeft,
                 pSection ? UiPalette.ReaderGold : note ? UiPalette.ReaderMuted : UiPalette.ReaderText,
-                inset, top, pWidth - inset * 2f, 1f,
+                inset, top, textWidth, 1f,
                 pSection ? UiFontRole.Title : UiFontRole.Body);
             text.name = pSection ? "cn_country_section_title"
                 : note ? "cn_country_note" : data ? "cn_country_data" : "cn_country_text";
-            float height = PlaceParagraph(text, inset, top, pWidth - inset * 2f);
+            float height = PlaceParagraph(text, inset, top, textWidth);
             float rowHeight = height + (pSection ? 28f : note ? 6f : data ? 8f : 14f);
             UiKit.TopLeft(row, 0f, 0f, pWidth, rowHeight);
             LayoutElement layout = row.GetComponent<LayoutElement>();
@@ -281,6 +288,13 @@ namespace Chinese_Name.ui
                 UiKit.Hairline(row, inset, rowHeight - 4f, pWidth - inset * 2f, UiPalette.Rule);
                 _sectionRows.Add(row);
             }
+        }
+
+        private void ToggleData()
+        {
+            _showData = !_showData;
+            // 就地显示/隐藏数据行，保留滚动位置：玩家正盯着那一段，不能翻回卷首。
+            Render(false);
         }
 
         private void ScrollToSection(int pIndex)
@@ -369,7 +383,7 @@ namespace Chinese_Name.ui
             Debug.Log("[CN_Lineage] 国家史导出：" + path);
         }
 
-        /// <summary>标题用所览政体的国名；政体越界或缺失时退回国家档案名。</summary>
+        /// <summary>标题用所览政体的朝代名（刘氏汉国），无王室姓可考时退回国号；政体越界或缺失时退回国家档案名。</summary>
         private static string PolityName(long pKingdomId, int pPolityIndex)
         {
             List<PolityView> polities = LineageLedger.PolitiesOf(pKingdomId);
@@ -378,7 +392,8 @@ namespace Chinese_Name.ui
                 int index = pPolityIndex <= 0 || pPolityIndex > polities.Count
                     ? polities.Count
                     : pPolityIndex;
-                string name = polities[index - 1].name;
+                PolityView view = polities[index - 1];
+                string name = string.IsNullOrEmpty(view.dynastyName) ? view.name : view.dynastyName;
                 if (!string.IsNullOrEmpty(name)) return name;
             }
 

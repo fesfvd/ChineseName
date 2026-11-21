@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   实机巡检：性能增量 + 账本机制体检（单次、只读、幂等）。
 
@@ -171,22 +171,44 @@ if (Test-Path $paths.Diag) {
   $diagLen = $di.Length
   $diagAge = [int]((Get-Date) - $di.LastWriteTime).TotalSeconds
 }
+# 心跳：status.json 由 RequestChronicleFlush 在每个账本事件上重写（文件 mtime 即最新心跳）。
+# diag 大快照 D185 起默认关（AutoDiagnosticSnapshot=false），文件年龄不再是停摆判据；
+# 心跳超时 + 日志零增量两者同时成立才报「停摆或暂停」（日志有增量说明主线程还在打日志）。
+$statusAge = 999999
+if (Test-Path $paths.Status) {
+  $si = Get-Item $paths.Status
+  $statusAge = [int]((Get-Date) - $si.LastWriteTime).TotalSeconds
+}
 $proc = Get-Process -Name 'worldbox' -ErrorAction SilentlyContinue
 $alive = $null -ne $proc
 
 if ($slow.Count -gt 0) { $flags += ('SLOW ' + $slow.Count + ' 条：' + (($slow | Select-Object -Last 3) -join ' | ')) }
 if ($hang.Count -gt 0) { $flags += ('HANG ' + $hang.Count + ' 条：' + (($hang | Select-Object -Last 3) -join ' | ')) }
 if ($exc.Count -gt 0) { $flags += ('Exception ' + $exc.Count + ' 条，首行：' + $exc[0]) }
-if ($alive -and $diagAge -ge $StallSeconds) { $flags += ('账本 ' + $diagAge + ' 秒未更新（主线程疑似停摆）') }
+if ($alive -and $statusAge -ge $StallSeconds -and $log.Text.Length -eq 0) { $flags += ('心跳 ' + $statusAge + ' 秒未更新且日志零增量（主线程停摆或已暂停）') }
 
 # ---------- 机制 ----------
 $status = Load-Json $paths.Status
-$ledger = Load-Json $paths.Diag
-$chiefs = Load-Json $paths.Chief
+# 机制源优先读最新自动存档槽账本：存档槽由存档动作写，约每 2.5–4 分钟落一份；
+# diag 大快照 D185 起默认关，常年停更，只作回退（无自动存档目录的旧会话兼容）。
+$ledger = $null
+$chiefs = $null
+$ledgerSource = 'diag'
+$autosaveRoot = Join-Path $world 'autosaves'
+if (Test-Path $autosaveRoot) {
+  $newestSave = Get-ChildItem $autosaveRoot -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if ($null -ne $newestSave) {
+    $ledger = Load-Json (Join-Path $newestSave.FullName 'cn_lineage_ledger.json')
+    $chiefs = Load-Json (Join-Path $newestSave.FullName 'cn_lineage_chief_terms.json')
+    if ($null -ne $ledger) { $ledgerSource = $newestSave.Name }
+  }
+}
+if ($null -eq $ledger) { $ledger = Load-Json $paths.Diag }
+if ($null -eq $chiefs) { $chiefs = Load-Json $paths.Chief }
 $year = 0
 if ($null -ne $status -and $null -ne $status.year) { $year = [int]$status.year }
 
-$kingTotal = 0; $kingVacant = 0; $kingOver = 0; $kingWorst = $null
+$kingTotal = 0; $kingVacant = 0; $kingOver = 0; $kingWorst = $null; $kingEnded = 0
 $clanTotal = 0; $chiefVacant = 0; $chiefNoTerms = 0; $chiefWorst = $null
 $tieTotal = 0; $nearKin = 0; $nearKinNew = 0; $nearKinSample = $null; $lastMarriageYear = -1
 $bigClan = 0; $hugeClan = 0
@@ -201,7 +223,20 @@ if ($null -ne $ledger) {
   $clanTotal = $clanList.Count
   $clanEvents = @($ledger.clanEvents).Count
 
+  # 终结国集合：countries[].dynasties 末轮 endKind=='Removed' 表示国祚告终。
+  # 这些国在账本里永远停在末任收束，不是空悬候选，不参与王位空悬统计（2026-11-21 定谱修正）。
+  $endedKingdoms = @{}
+  if ($null -ne $ledger.countries) {
+    foreach ($c in @($ledger.countries)) {
+      $dyn = @($c.dynasties)
+      if ($dyn.Count -gt 0 -and [string]$dyn[$dyn.Count - 1].endKind -eq 'Removed') {
+        $endedKingdoms[[string]$c.kingdomId] = $true
+      }
+    }
+  }
+
   foreach ($k in @($ledger.kingdoms)) {
+    if ($endedKingdoms.ContainsKey([string]$k.kingdomId)) { $kingEnded++; continue }
     $kingTotal++
     $recs = @($k.records)
     if ($recs.Count -gt $maxRecords) { $maxRecords = $recs.Count }
@@ -294,15 +329,16 @@ if ($alive) { $procText = 'alive' }
 '== 性能 =='
 $logText = '日志 +' + $newLogLines + ' 行'
 if ($log.Reset) { $logText = '日志（新进程，读末尾 400 行）' }
-'第 ' + $polls + ' 次 · 进程 ' + $procText + ' · ' + $logText + ' · SLOW ' + $slow.Count + ' · HANG ' + $hang.Count + ' · Exception ' + $exc.Count + '（已知噪音 ' + $excNoise.Count + '） · missing text +' + $miss + ' · 账本 ' + $diagAge + 's'
+'第 ' + $polls + ' 次 · 进程 ' + $procText + ' · ' + $logText + ' · SLOW ' + $slow.Count + ' · HANG ' + $hang.Count + ' · Exception ' + $exc.Count + '（已知噪音 ' + $excNoise.Count + '） · missing text +' + $miss + ' · 账本 ' + $diagAge + 's · 心跳 ' + $statusAge + 's'
 if ($null -ne $status) {
   '数值：year=' + $year + ' · 国 ' + $status.kingdoms + ' · 族 ' + $status.clans + ' · 节点 ' + $status.nodes + ' · 上下文 ' + $status.contexts + ' · 诊断 ' + $status.diagCostMs + 'ms/' + $status.diagIntervalMs + 'ms'
 }
-'== 机制 =='
+'== 机制 ==（源：' + $ledgerSource + '）'
 if ($null -eq $ledger) {
-  '（账本快照读不到：可能正在写入或本局尚未落盘，跳过机制检查）'
+  '（账本读不到：自动存档与 diag 快照都不可用，跳过机制检查）'
 } else {
   $kingLine = '王位 ' + $kingTotal + ' 国：在位 ' + ($kingTotal - $kingVacant) + ' · 空悬 ' + $kingVacant
+  if ($kingEnded -gt 0) { $kingLine += ' · 终结国 ' + $kingEnded + '（国祚告终，不计入空悬）' }
   if ($null -ne $kingWorst) { $kingLine += '（最长 ' + $kingWorst.Gap + ' 年：' + $kingWorst.Name + '）' }
   $kingLine += ' · 超期未裂 ' + $kingOver
   $kingLine

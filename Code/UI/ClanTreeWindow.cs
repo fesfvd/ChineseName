@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.diagnostics;
+using Chinese_Name.lineage;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using UnityEngine;
@@ -340,10 +341,10 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
             bool is_focus = id == _focusId;
             bool is_home = id == home;
-            bool is_root = IsRoot(entry, by_id);
+            bool major = ClanTreeModel.IsMajor(entry);
             bool orphan = entry.ParentId >= 0L && entry.ParentId != entry.Id && !by_id.ContainsKey(entry.ParentId);
             bool royal = !string.IsNullOrEmpty(entry.Kingdom);
-            _cards.Add(BuildCard(entry, is_focus, is_home, is_root, orphan, royal));
+            _cards.Add(BuildCard(entry, is_focus, is_home, major, orphan, royal));
         }
 
         UpdateSummary(component, roots, by_id);
@@ -397,7 +398,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         foreach (ClanTreeEntry entry in pComponent)
         {
             if (entry == null) continue;
-            if (entry.Tier < 2) major++;
+            // 已灭的族不进大类：它会同时被算进「已灭」，再按 tier 数一次就成了「大宗 + 已灭」双计。
+            if (ClanTreeModel.IsMajor(entry)) major++;
             if (entry.Ended) ended++;
         }
 
@@ -420,7 +422,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         return _card_skin;
     }
 
-    private ClanTreeCard BuildCard(ClanTreeEntry pEntry, bool pFocus, bool pHome, bool pRoot,
+    private ClanTreeCard BuildCard(ClanTreeEntry pEntry, bool pFocus, bool pHome, bool pMajor,
                                    bool pOrphan, bool pRoyal)
     {
         float width = pFocus ? FocusCardWidth : CardWidth;
@@ -444,7 +446,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
         // 颜色只表示宗法身份，不再取每个氏族自己的随机色（D43 之后的配色统一）。
         // 已灭压过一切身份：灰白底 + 身份条同灰，扫一眼就知道这族已经不在了。
-        Color tier = ClanTierColor.Of(pHome, pRoyal, pRoot, pOrphan, pEntry.Ended);
+        Color tier = ClanTierColor.Of(pHome, pRoyal, pMajor, pOrphan, pEntry.Ended);
         background.color = ClanTierColor.Card(tier, pFocus);
         background.raycastTarget = true;
         Color ink = ClanPanelUi.TextColor;
@@ -482,6 +484,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         string title = pEntry.Name;
         if (pHome) title += " · " + L("cn_clan_tree_selected", "本宗");
         if (pRoyal) title += " · " + L("cn_clan_tree_royal", "君统");
+        if (pEntry.Acting) title += " · " + L("cn_clan_tree_acting", "摄理");
         if (pEntry.Ended) title += " · " + L("cn_clan_tree_ended", "已灭");
 
         Text name_text = ClanPanelUi.AnchoredText(go.transform, title, pFocus ? 12 : 10,
@@ -490,7 +493,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         name_text.verticalOverflow = VerticalWrapMode.Truncate;
 
         float line_one_y = pFocus ? -38f : -25f;
-        Text line_one = ClanPanelUi.AnchoredText(go.transform, LineOne(pEntry, pRoot),
+        Text line_one = ClanPanelUi.AnchoredText(go.transform, LineOne(pEntry),
             pFocus ? 9 : 8, TextAnchor.MiddleLeft, detail_ink, 6f, line_one_y, text_width, 17f);
         line_one.horizontalOverflow = HorizontalWrapMode.Wrap;
         line_one.verticalOverflow = VerticalWrapMode.Truncate;
@@ -511,14 +514,15 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         return card;
     }
 
-    private static string LineOne(ClanTreeEntry pEntry, bool pRoot)
+    private static string LineOne(ClanTreeEntry pEntry)
     {
         string founder = string.IsNullOrEmpty(pEntry.Founder)
             ? L("cn_clan_tree_missing", "—") : pEntry.Founder;
-        // 档位以 clan_tier 为准：父宗灭绝的小宗仍在树上当根，但绝不改称大宗。
-        string tier = pEntry.Tier >= 2
-            ? L("cn_clan_tree_branch", "小宗")
-            : (pRoot ? L("cn_clan_tree_root", "大宗") : L("cn_clan_tree_branch", "小宗"));
+        // 档位只认 clan_tier（ClanTreeModel.IsMajor）：父宗灭绝的小宗仍在树上当根，
+        // 但绝不改称大宗；也不能靠「树根」判——那会在同一个页面上出现第三种说法。
+        string tier = ClanTreeModel.IsMajor(pEntry)
+            ? L("cn_clan_tree_root", "大宗")
+            : L("cn_clan_tree_branch", "小宗");
         string text = tier;
         // 分出层级：1 = 大宗直分；2 起是小宗再分出去的第几代支。根宗与断链不标。
         if (pEntry.Tier >= 2 && pEntry.BranchLevel >= 1)
@@ -547,8 +551,10 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             // 不要直接在「宗子 {0}」里塞「宗子空缺」，否则读成「宗子 宗子空缺」。
             string chief = string.IsNullOrEmpty(pEntry.Chief)
                 ? L("cn_clan_tree_missing", "—") : pEntry.Chief;
-            text = string.Format(L("cn_clan_tree_card_chief", "宗子 {0} · {1} 人"),
-                chief, pEntry.Members);
+            // 摄理只代行宗主权，不是宗子（宪法 6.4）：写「宗子 X」会让玩家以为承祀有人。
+            text = pEntry.Acting
+                ? string.Format(L("cn_clan_tree_card_acting", "摄理 {0} · {1} 人"), chief, pEntry.Members)
+                : string.Format(L("cn_clan_tree_card_chief", "宗子 {0} · {1} 人"), chief, pEntry.Members);
         }
         if (pOrphan)
         {
@@ -969,6 +975,9 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
                 }
             }
             clan.data.get(DataS.clan_tier, out entry.Tier, 1);
+            // 旧档没有 clan_tier 键：有父宗必然是分出去的小宗（派生态与账本侧 AppendEndedEntries 同口径），
+            // 缺键默认 1 会把已分出百年的支当大宗。
+            if (entry.ParentId >= 0L && entry.ParentId != entry.Id && entry.Tier < 2) entry.Tier = 2;
             clan.data.get(DataS.founder_generation, out entry.Generation, 0);
 
             entry.Name = string.IsNullOrEmpty(clan.name)
@@ -990,6 +999,8 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             {
                 entry.ChiefId = chief.data.id;
                 entry.Chief = chief.getName();
+                // 宗子位是摄理时如实标出来：NoChief 标记 + acting_chief_id 是唯一口径。
+                entry.Acting = PatriarchalSystem.IsActingChief(clan, chief);
             }
             else
             {

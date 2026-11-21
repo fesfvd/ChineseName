@@ -76,9 +76,10 @@ internal static class TitlingAxes
         public float letters;
         public float benevolence;
 
-        // 治下后果（留在 A 里：是结果，不是德性）
+        // 治下后果（v1.41：不进功分，只按过档降档）
         public float unrest;
         public float calamity;
+        public float loss;      // 过：任内从疆域峰值掉下来的比例 (peak-end)/peak
 
         // 失德证据（B）
         public int destructiveRites;
@@ -132,10 +133,12 @@ internal static class TitlingAxes
     internal struct Verdict
     {
         public bool known;
-        public float merit;     // A
-        public float vice;      // B 总分
+        public float merit;     // 功：治下正面事功之和（疆按峰值，不扣内乱灾异）
+        public float vice;      // B 总分（私德，单走恶字/美恶合谥）
         public int viceTier;    // min(3, floor(B))
         public float agency;    // C
+        public int fault;       // 过：任内失地 / 内乱 / 灾异，0..3
+        public int grade;       // 2 上 / 1 中 / 0 下（功档按过降档后的结果）
         public int route;
     }
 
@@ -195,6 +198,59 @@ internal static class TitlingAxes
             + WBenevolence * pFacts.benevolence
             - WUnrest * pFacts.unrest
             - WCalamity * pFacts.calamity;
+    }
+
+    // ── 功过两轴（v1.41，用户 2026-11-20）────────────────────────────────
+    // 功按峰值、过按任内：疆域取任内最高城数，失地只看任内从峰值掉下来的比例；
+    // 内乱与灾异不再进功分，只降档；恶字仍只由 B 私德触发，两者不互相抵账。
+    internal const int GradeLower = 0;
+    internal const int GradeMiddle = 1;
+    internal const int GradeUpper = 2;
+
+    /// <summary>功分：正面事功之和（疆按峰值），不扣内乱灾异。0..100。</summary>
+    internal static float Gong(Facts pFacts)
+    {
+        if (!pFacts.known) return 0f;
+        return Clamp01To100(BaseMerit
+            + WRealm * pFacts.realm
+            + WWar * pFacts.war
+            + WCasualty * pFacts.casualty
+            + WPeople * pFacts.people
+            + WPeace * pFacts.peace
+            + WLegitimacy * pFacts.legitimacy
+            + WTenure * pFacts.tenure
+            + WBuilding * pFacts.building
+            + WDiplomacy * pFacts.diplomacy
+            + WLetters * pFacts.letters
+            + WBenevolence * pFacts.benevolence);
+    }
+
+    /// <summary>
+    /// 过档 0..3：只看任内后果——失地、内乱、灾异。私德不进这里：
+    /// 它已由 B 走恶字与美恶合谥，再计一次就是一事两罚。
+    /// </summary>
+    internal static int FaultTier(Facts pFacts)
+    {
+        if (!pFacts.known) return 0;
+        if (pFacts.unrest >= 0.75f && pFacts.loss >= 0.5f) return 3;
+        if (pFacts.unrest >= 0.5f || pFacts.loss >= 0.3f || pFacts.calamity >= 0.5f) return 2;
+        if (pFacts.unrest >= 0.3f || pFacts.loss >= 0.15f || pFacts.calamity >= 0.3f) return 1;
+        return 0;
+    }
+
+    /// <summary>只看功分落在哪一档，不吃过。族属与「功本下档」判定都用它，不能拿降过后的档去反推功。</summary>
+    internal static int GongGrade(float pGong)
+    {
+        return pGong >= UpFloor ? GradeUpper : pGong >= LowFloor ? GradeMiddle : GradeLower;
+    }
+
+    /// <summary>功档按过降档：过 0/1 不降，2 降一档，3 降到下档。</summary>
+    internal static int GradeOf(float pGong, int pFault)
+    {
+        int grade = GongGrade(pGong);
+        int drop = pFault <= 1 ? 0 : pFault == 2 ? 1 : 2;
+        grade -= drop;
+        return grade < GradeLower ? GradeLower : grade;
     }
 
     /// <summary>
@@ -330,21 +386,23 @@ internal static class TitlingAxes
             return verdict;
         }
 
-        verdict.merit = Merit(pFacts);
+        verdict.merit = Gong(pFacts);
         verdict.vice = Vice(pFacts);
         verdict.viceTier = ViceTier(verdict.vice);
         verdict.agency = Agency(pFacts);
+        verdict.fault = FaultTier(pFacts);
+        verdict.grade = GradeOf(verdict.merit, verdict.fault);
 
         bool dark = verdict.viceTier >= 2 && verdict.merit < DarkFloor;   // R1
-        bool praise = verdict.merit >= DarkFloor;                          // R2
+        bool praise = verdict.grade == GradeUpper;                         // R2：功到上档且过未降档
 
         if (pFacts.minor || pFacts.child)
             verdict.route = RouteMinor;                                    // R5 前半：无条件
         else if (pFacts.countryEnded && verdict.viceTier <= 1)
             verdict.route = RouteMourning;                                 // R5 后半：暴君不装可怜
         else if (verdict.viceTier <= 1 && pFacts.people <= -0.3f
-            && (pFacts.war <= -0.5f || pFacts.realm <= -0.3f))
-            verdict.route = RouteMourning;                                 // R5 第三段：战败户口大跌
+            && (pFacts.war <= -0.5f || pFacts.loss >= 0.3f))
+            verdict.route = RouteMourning;                                 // R5 第三段：任内失地三成以上又户口大跌
         else if (dark)
             verdict.route = RouteDark;
         else if (praise)
@@ -353,7 +411,7 @@ internal static class TitlingAxes
             verdict.route = RouteWeak;                                     // R4
         else if (verdict.viceTier == 0 && verdict.agency <= 0f && pFacts.years <= ShortYears)
             verdict.route = RouteShort;                                    // R8：两年而终，判不了优劣
-        else if (verdict.viceTier == 0 && (verdict.merit < LowFloor || pFacts.realm <= LowRealm))
+        else if (verdict.viceTier == 0 && (verdict.grade == GradeLower || pFacts.realm <= LowRealm))
             verdict.route = RouteLow;                                      // R6
         else
             verdict.route = RouteMiddle;

@@ -142,7 +142,7 @@ Tools/scripts/dump-chronicle-text.ps1 -SaveFolder "<存档目录>" [-Year N]   #
 dotnet run --project Tools/ledger-sim -- --audit-titles "<存档目录>"
 ```
 
-按 v14 重算名号并输出 `_tmp/title_audit/title_audit.md`：幼主恶谥、成人殇伤冲、祖号+恶、非开国祖号、多祖、一任朝双谥、同朝重号等指标；只读，不写回。
+按当前规则重算名号并输出 `_tmp/title_audit/title_audit.md`：幼主恶谥、成人殇伤冲、非开国祖号、多祖、一任朝双谥、同朝重号，另有庙号路径表（祖·创业／开拓／定乱、宗、有号与无号合计）与逐任「路径·功分·德分」清单；stdout 另打一行 `SUMMARY`，便于批量跑多档比对。只读，不写回。
 
 ### 3.3 Python 存档审计（v4 口径，仅作旧档/地图旁证）
 
@@ -181,13 +181,15 @@ python Tools/scripts/audit-world.py [save12] [--out report.md]
 ## 5. 打包分发
 
 ```powershell
-Tools/scripts/pack-release.ps1 [-Version 2.1] [-NotesFile 说明.txt] [-WithChecks]
+Tools/scripts/pack-release.ps1 [-Version <版本>] [-NotesFile 说明.txt] [-WithChecks] [-NoZip]
 ```
 
-- 白名单收 `mod.json`、`icon.png`、`default_config.json`、`LICENSE`、`Code/`、`Locales/`、`name_generators/`、`word_libraries/`；`Tools/`、`docs/`、`scripts/`、`_probe/`、`_tmp/`、`.git/` 不进包。
-- 输出默认 `E:\Game\输出mod\中文名<版本>（宗法制）-workshop-<时间戳>\`（含 zip、`files.sha256.json`、可选发布说明）。
-- **输出绝不能放进 `Mods\`**（D46）；打包前必须先 `run-checks` 全绿（`-WithChecks` 代跑）。
-- 版本号单一来源 = 模组根 `mod.json` 的 `version`。
+- 白名单、必需清单、输出目录与随包例外一律以 `Tools/scripts/pack-release.ps1` 头部的 `$copyFiles`/`$copyDirs`/`$requiredFiles`/`$requiredDirs` 为准；本表不复制清单。
+- 输出目录与命名以脚本头为准：默认在 `E:\Game\输出mod\` 下按短名＋版本＋时间戳建目录（含 zip、`files.sha256.json`、可选发布说明）；`-OutDir` 落在 `Mods\` 内会被拒（D46）。
+- 打包前必须先 `run-checks` 全绿（`-WithChecks` 代跑）；验收段另跑 `check-trait-icons.ps1`。
+- 版本号单一来源 = 模组根 `mod.json` 的 `version`；`-Version` 只改暂存副本。
+- 交付 zip 名 `<游戏版本>+<短名><模组版本>.zip`，如 `0.51+宗法制2.2.1.zip`；`-GameVersion`（默认 `0.51`）、`-ShortName`（默认 `宗法制`）是外部约定，模组版本号取 `mod.json`。不带英文名、不加括号——本模组只面向中文用户，英文名仅用于开发目录 `Mods\ChineseName`。包内目录 `<短名><版本>`（如 `宗法制2.2.1`），与 `mod.json` 的 `name` 一致。
+- 含中文的 `.ps1` 保持 UTF-8 带 BOM（PS 5.1 按 ANSI 解析，见 `docs/HANDOVER.md` §七）。
 
 ## 6. 任务卡
 

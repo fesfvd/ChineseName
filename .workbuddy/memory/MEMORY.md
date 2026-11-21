@@ -11,3 +11,7 @@
 7. `.workbuddy/tasks/`：任务卡（意图/路由/影响契约/验证/记录）；`python Tools/scripts/task.py list --status open` 看未完成。
 
 日期日志保留为历史记录；旧日志中的规则与验证数字不代表当前状态。
+
+## git 提交范围
+
+提交范围 = 打包白名单，规则与权威清单已上收 `AGENTS.md` §三「git 提交范围」（2026-11-17 定，2026-11-18 上收；以 `Tools/scripts/pack-release.ps1` 脚本头清单为唯一权威，本文不再复制清单）。

@@ -35,7 +35,7 @@ internal static class ClanHistoryTab
     // 明细口径只读账本谱系（始祖闭包），与世系图同源，不新增持久字段。
     private const float StatTop = 52f;
     private const float StatRowHeight = 17f;
-    private const int StatCount = 7;
+    private const int StatCount = 9;
     private const float StatNoteHeight = 16f;
     private const float TreeHostHeight = StatTop + StatRowHeight * StatCount + StatNoteHeight + 8f;
 
@@ -477,7 +477,9 @@ internal static class ClanHistoryTab
             case 3: return ClanLineageCanvas.L("cn_clan_stat_total", "历史族人总计");
             case 4: return ClanLineageCanvas.L("cn_clan_stat_living", "现存族人");
             case 5: return ClanLineageCanvas.L("cn_clan_stat_kings", "历代国君");
-            default: return ClanLineageCanvas.L("cn_clan_stat_lords", "历代太守");
+            case 6: return ClanLineageCanvas.L("cn_clan_stat_lords", "历代太守");
+            case 7: return ClanLineageCanvas.L("cn_clan_stat_duration", "存续时间");
+            default: return ClanLineageCanvas.L("cn_clan_stat_pedigree", "门第最高");
         }
     }
 
@@ -746,6 +748,9 @@ internal static class ClanHistoryTab
         SetStat(3, string.Format(ClanLineageCanvas.L("cn_clan_index_people", "{0} 人"), count));
         SetStat(4, string.Format(ClanLineageCanvas.L("cn_clan_index_people", "{0} 人"),
             ClanIndexData.LivingMembers(pClan.id)));
+        // 存续时间与门第历史最高（用户 2026-11-20）：与档案窗同一份数据层（ClanIndexData），口径一致。
+        SetStat(7, ClanIndexData.Duration(record));
+        SetStat(8, ClanIndexData.PedigreePeakText(pClan.id));
 
         // 出过国王 / 领主：聚合范围 = 本族始祖闭包（与世系图同一份节点集）。
         // 国王任数与领主事实都读账本事实层（v16 / D177），不随正文与城市列表裁剪而变小；

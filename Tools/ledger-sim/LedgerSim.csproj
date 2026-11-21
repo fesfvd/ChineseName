@@ -19,6 +19,9 @@
     <Compile Include="..\..\Code\Debug\ReignEvent.cs" Link="Linked\ReignEvent.cs" />
     <Compile Include="..\..\Code\Debug\ReignTag.cs" Link="Linked\ReignTag.cs" />
     <Compile Include="..\..\Code\Debug\TraitMask.cs" Link="Linked\TraitMask.cs" />
+    <!-- 特质 id 常量（TraitMask.FromId 按 id 出位）：纯字符串，无游戏依赖，可直链。 -->
+    <Compile Include="..\..\Code\Constants\TraitIds.cs" Link="Linked\TraitIds.cs" />
+    <Compile Include="..\..\Code\Constants\CountryOrigins.cs" Link="Linked\CountryOrigins.cs" />
     <Compile Include="..\..\Code\Debug\DynastyEpochs.cs" Link="Linked\DynastyEpochs.cs" />
     <!-- 宗子任期表（D162）：纯数据层，独立文件；补丁层接线不走本工程。 -->
     <Compile Include="..\..\Code\Debug\DurableJsonFile.cs" Link="Linked\DurableJsonFile.cs"
@@ -35,6 +38,10 @@
     <Compile Include="..\..\Code\Utils\ReignStatsText.cs" Link="Linked\ReignStatsText.cs" />
     <Compile Include="..\..\Code\Debug\LineageReport.cs" Link="Linked\LineageReport.cs" />
     <Compile Include="..\..\Code\Debug\RealmName.cs" Link="Linked\RealmName.cs" />
+    <!-- 朝代名（v1.34）：纯字符串拼装，UI/导出/史书唯一入口，进推演。 -->
+    <Compile Include="..\..\Code\Debug\DynastyName.cs" Link="Linked\DynastyName.cs" />
+    <!-- 门第分档纯逻辑（分则 T5）：LineageLedger.PedigreePeak 的峰值回放用它，进推演。 -->
+    <Compile Include="..\..\Code\Utils\PedigreeTierCore.cs" Link="Linked\PedigreeTierCore.cs" />
     <!-- 宗正史局数据层：文言文本 + 挂载去重。补丁层（Code/Patches）不进本工程。 -->
     <Compile Include="..\..\Code\Debug\ChronicleEvents.cs" Link="Linked\ChronicleEvents.cs"
              Condition="Exists('$(MSBuildThisFileDirectory)..\..\Code\Debug\ChronicleEvents.cs')" />

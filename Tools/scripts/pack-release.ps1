@@ -2,16 +2,19 @@
 <#
   打包分发版：把开发目录里的「可分发内容」按白名单收进干净目录，压 zip 并生成 sha256 清单。
 
-  命名：中文名<版本>（宗法制），默认 中文名2.1（宗法制）。
-  输出：E:\Game\输出mod\中文名<版本>（宗法制）-workshop-<时间戳>\
-      ├─ 中文名<版本>（宗法制)\            ← 可直接解压进 Mods\ 的模组目录
-      ├─ 中文名<版本>（宗法制)-workshop.zip
+  命名：包内目录 <短名><版本>；版本默认取模组根 mod.json 的 version，短名默认「宗法制」。
+  交付 zip：<游戏版本>+<短名><模组版本>.zip，如 0.51+宗法制2.2.1.zip。不带英文名、不加括号——
+  本模组只面向中文用户，英文名仅用于开发目录（Mods\ChineseName）。
+  输出：E:\Game\输出mod\<短名><版本>-workshop-<时间戳>\
+      ├─ <短名><版本>\                     ← 可直接解压进 Mods\ 的模组目录
+      ├─ 0.51+<短名><版本>.zip              ← 交付包
       ├─ files.sha256.json                 ← 每个文件的字节数与 sha256，验收用
       └─ 发布说明.txt                      ← 仅当 -NotesFile 提供时
 
   硬性约束：
     * 输出绝不能放进 Mods\：NML 递归扫描每个 mod.json，同 GUID 只留一份，
-      会静默加载另一份源码（AGENTS 陷阱 D46）。默认输出 E:\Game\输出mod 在 Mods\ 之外。
+      会静默加载另一份源码（AGENTS 陷阱 D46）。默认输出 E:\Game\输出mod 在 Mods\ 之外；
+      -OutDir 显式覆盖同样受拒（拷贝前解析绝对路径并断言）。
     * 白名单收内容，不靠黑名单排除：Tools\、docs\、scripts\、_probe\、_tmp\、
       .git\、AGENTS.md 一律不进包；bin\obj 即使漏进白名单目录也会被拒收。
     * 唯一例外：反馈收集器\Feedback.cmd 与 collect-feedback.ps1 随包分发，
@@ -19,7 +22,7 @@
 
   用法：
     powershell -NoProfile -ExecutionPolicy Bypass -File Tools\scripts\pack-release.ps1
-    powershell ... -NotesFile "2.1更新说明.txt"      # 附发布说明
+    powershell ... -NotesFile "更新说明.txt"         # 附发布说明（可绝对路径）
     powershell ... -WithChecks                       # 打包前先跑 run-checks（全绿才继续）
 
   打包前先跑 Tools\scripts\run-checks.ps1 是惯例；-WithChecks 让脚本替你跑。
@@ -28,7 +31,11 @@
 param(
     # 默认取模组根 mod.json 的 version；也可显式覆盖
     [string]$Version = "",
-    [string]$Suffix = "（宗法制）",
+    # 短名：交付名与包内目录共用，与 mod.json 的 name 一致。包内目录 <短名><版本>，交付名 <游戏版本>+<短名><版本>。
+    [string]$ShortName = "宗法制",
+    # 交付名的外部约定：游戏版本号。模组版本号与中文名都取 mod.json。
+    # 英文名只用于开发目录（Mods\ChineseName），不进交付包名。
+    [string]$GameVersion = "0.51",
     [string]$NotesFile = "",
     # 输出根目录。绝不能放进 Mods\：NML 递归扫描每个 mod.json，同 GUID 只留一份，
     # 会静默加载另一份源码（AGENTS 陷阱 D46）。默认在游戏目录之外，安全。
@@ -39,17 +46,34 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$ModRoot   = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$ReleaseRoot = $OutDir
+$ModRoot  = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$GameRoot = (Resolve-Path (Join-Path $ModRoot '..\..')).Path
 
-if (-not $Version) {
-    # mod.json 是无 BOM 的 UTF-8：PS5.1 默认按 ANSI 读会碎掉中文，必须显式 -Encoding UTF8
-    $modJsonRaw = Get-Content -LiteralPath (Join-Path $ModRoot 'mod.json') -Raw -Encoding UTF8
-    $Version = ($modJsonRaw | ConvertFrom-Json).version
+# 本文件含中文：PS 5.1 无 BOM 会按 ANSI 解析（本机 ACP=936），必须保持 UTF-8 带 BOM。
+# -OutDir 可覆盖，但不能把同 GUID 的第二份源码放进 Mods\（D46）。
+$outFull  = [IO.Path]::GetFullPath($OutDir)
+$modsFull = [IO.Path]::GetFullPath((Join-Path $GameRoot 'Mods')).TrimEnd([char[]]@('\', '/'))
+if ($outFull -eq $modsFull -or
+    $outFull.StartsWith($modsFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "输出目录不能落在 Mods\ 内（D46）：$outFull"
 }
+$ReleaseRoot = $outFull
+
+# 开头已拒绝「输出目录已存在」，走到这里时 ReleaseDir 必是本次新建，失败时可安全删除。
+function Remove-ReleaseDirOnFailure {
+    if (Test-Path -LiteralPath $ReleaseDir) {
+        Remove-Item -LiteralPath $ReleaseDir -Recurse -Force
+    }
+}
+
+# mod.json 是无 BOM 的 UTF-8：PS5.1 默认按 ANSI 读会碎掉中文，必须显式 -Encoding UTF8
+$modMeta = Get-Content -LiteralPath (Join-Path $ModRoot 'mod.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if (-not $Version) { $Version = $modMeta.version }
 if (-not $Version) { throw 'mod.json 里没有 version 字段，也未传 -Version' }
 
-$PackageName = "中文名$Version$Suffix"
+$PackageName  = "$ShortName$Version"
+# 交付名：<游戏版本>+<短名><模组版本>，如 0.51+宗法制2.2.1。版本取 mod.json。
+$DeliveryName = "${GameVersion}+${ShortName}${Version}"
 $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $ReleaseDir = Join-Path $ReleaseRoot "$PackageName-workshop-$Stamp"
 $StageDir   = Join-Path $ReleaseDir $PackageName
@@ -69,9 +93,11 @@ if ($WithChecks) {
 # 文件：必须存在的在 $requiredFiles 里校验；可选的存在才收。
 # 目录：整个拷入，但拷完后全树扫 bin/obj 与可疑文件，见尾部验收。
 $copyFiles = @('mod.json', 'icon.png', 'default_config.json', 'LICENSE', '模组简介.txt')
-$copyDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries', 'naming', 'AssetBundles', '介绍')
+# GameResources：NML 只按这个目录名找资源（NeoModLoader constants/Paths.cs ModResourceFolderName），
+# 漏了它特质图标在玩家机上全部 Resources.Load 失败，而本地只报一条 warning。
+$copyDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries', 'naming', 'AssetBundles', 'GameResources', '介绍')
 $requiredFiles = @('mod.json', 'icon.png', 'naming/style_catalog.json', '模组简介.txt')
-$requiredDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries', '介绍')
+$requiredDirs  = @('Code', 'Locales', 'name_generators', 'word_libraries', 'GameResources', '介绍')
 
 if (Test-Path -LiteralPath $ReleaseDir) {
     throw "输出目录已存在（换时间戳或手动清理）：$ReleaseDir"
@@ -92,7 +118,10 @@ $feedbackDir = Join-Path $StageDir '反馈收集器'
 [void](New-Item -ItemType Directory -Path $feedbackDir -Force)
 foreach ($name in @('Feedback.cmd', 'collect-feedback.ps1')) {
     $src = Join-Path $PSScriptRoot $name
-    if (-not (Test-Path -LiteralPath $src)) { throw "缺少反馈收集器文件：$name" }
+    if (-not (Test-Path -LiteralPath $src)) {
+        Remove-ReleaseDirOnFailure
+        throw "缺少反馈收集器文件：$name"
+    }
     Copy-Item -LiteralPath $src -Destination $feedbackDir
 }
 
@@ -116,12 +145,18 @@ if ($oldVersion -ne $Version) {
     # 无 BOM 写回，保持 mod.json 原有编码形态（NML/Newtonsoft 两种都认，无 BOM 更稳）
     [IO.File]::WriteAllText($stagedModJson, ($mod | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
     Write-Host ("  mod.json 版本：{0} → {1}（仅暂存副本）" -f $oldVersion, $Version)
+    Write-Host "  警告：显式 -Version 只改暂存副本，仓库 mod.json 仍为 $oldVersion；发版前同步版本号" -ForegroundColor Yellow
 }
 
 # 发布说明（可选）
 if ($NotesFile) {
-    $notes = Resolve-Path -LiteralPath (Join-Path $ModRoot $NotesFile) -ErrorAction SilentlyContinue
-    if (-not $notes) { throw "找不到发布说明：$NotesFile" }
+    $notesPath = $NotesFile
+    if (-not [IO.Path]::IsPathRooted($notesPath)) { $notesPath = Join-Path $ModRoot $notesPath }
+    $notes = Resolve-Path -LiteralPath $notesPath -ErrorAction SilentlyContinue
+    if (-not $notes) {
+        Remove-ReleaseDirOnFailure
+        throw "找不到发布说明：$NotesFile"
+    }
     Copy-Item -LiteralPath $notes.Path -Destination (Join-Path $ReleaseDir '发布说明.txt')
 }
 
@@ -161,6 +196,14 @@ foreach ($file in $allFiles) {
 $csCount = @($allFiles | Where-Object { $_.Extension -eq '.cs' }).Count
 if ($csCount -eq 0) { [void]$failures.Add('包里没有任何 .cs（Code 目录可能没拷进来）') }
 
+# 特质图标以 check-trait-icons.ps1 为唯一判定源；默认打包不跑全量 run-checks，这里单独守一次。
+# 用独立进程调用，避免被调用脚本里的 exit 影响打包宿主。
+$iconGate = Join-Path $PSScriptRoot 'check-trait-icons.ps1'
+if (Test-Path -LiteralPath $iconGate) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $iconGate
+    if ($LASTEXITCODE -ne 0) { [void]$failures.Add('特质图标门未通过（check-trait-icons.ps1）') }
+}
+
 # 字体 bundle 可选（缺了代码会回退系统字体/游戏字体），但一旦带上就必须带 OFL 许可全文。
 $fontBundle = Join-Path $StageDir 'AssetBundles\fonts'
 if (Test-Path -LiteralPath $fontBundle) {
@@ -181,7 +224,8 @@ if ($modJsonCount -ne 1) { [void]$failures.Add("mod.json 出现 $modJsonCount �
 if ($failures.Count -gt 0) {
     Write-Host '  验收未通过：'
     foreach ($f in $failures) { Write-Host ('    ' + $f) }
-    throw ("打包验收失败，{0} 项" -f $failures.Count)
+    Remove-ReleaseDirOnFailure
+    throw ("打包验收失败，{0} 项（已清理本次输出目录）" -f $failures.Count)
 }
 
 # ── sha256 清单 ───────────────────────────────────────────────────────
@@ -194,7 +238,8 @@ $manifest = foreach ($file in ($allFiles | Sort-Object { $_.FullName })) {
     }
 }
 $manifestPath = Join-Path $ReleaseDir 'files.sha256.json'
-$manifest | ConvertTo-Json | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+# PS 5.1 的 Set-Content -Encoding UTF8 会写 BOM，PS 7 不会；固定无 BOM，保证清单可被严格 UTF-8 解析器读取。
+[IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
 
 # ── zip ───────────────────────────────────────────────────────────────
 $totalBytes = ($allFiles | Measure-Object Length -Sum).Sum
@@ -202,7 +247,7 @@ Write-Host ("  文件 {0} 个，共 {1:N1} MB，.cs {2} 个" -f $allFiles.Count,
 Write-Host ("  验收 OK，sha256 清单：files.sha256.json（{0} 条）" -f $manifest.Count)
 
 if (-not $NoZip) {
-    $zipPath = Join-Path $ReleaseDir "$PackageName-workshop.zip"
+    $zipPath = Join-Path $ReleaseDir "$DeliveryName.zip"
     if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
     Compress-Archive -Path $StageDir -DestinationPath $zipPath
     $zipSize = (Get-Item -LiteralPath $zipPath).Length
@@ -211,4 +256,5 @@ if (-not $NoZip) {
 
 Write-Host ''
 Write-Host "== 完成：$ReleaseDir =="
+Write-Host "  交付包：$DeliveryName.zip"
 Write-Host '提示：解压 zip 到 Mods\ 即安装；目录名任意，模组按 mod.json 的 GUID 识别。'

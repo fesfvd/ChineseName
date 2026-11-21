@@ -29,6 +29,12 @@ internal sealed class CountryHistoryReport
     public int endedYear = -1;
     public bool endedKnown;
     public string endKind = string.Empty;
+
+    /// <summary>立国来源（CountryOrigins，v19 起入档）。空串＝失载，旧档不回填、不推断。</summary>
+    public string origin = string.Empty;
+
+    /// <summary>由哪一国分出（断统割据/叛乱建国）；-1 表示无来源国或失载。</summary>
+    public long originKingdomId = -1L;
     public long lastKingId = -1L;
     public string lastKingName = string.Empty;
     public int endCities = -1;
@@ -228,6 +234,8 @@ internal sealed class CountryHistoryReport
         report.endCities = record.endCities;
         report.endPopulation = record.endPopulation;
         report.endStatsKnown = record.endStatsKnown;
+        report.origin = record.origin ?? string.Empty;
+        report.originKingdomId = record.originKingdomId;
 
         if (polity != null)
         {
@@ -407,6 +415,7 @@ internal sealed class CountryHistoryReport
             case CountryEventKind.Founded: return "建国";
             case CountryEventKind.Renamed: return "改名";
             case CountryEventKind.DynastyChanged: return "改朝";
+            case CountryEventKind.Usurped: return "篡位";
             case CountryEventKind.SplitFrom: return "自母国分出";
             case CountryEventKind.SplitOff: return "分出子国";
             case CountryEventKind.CityLost: return "失城";

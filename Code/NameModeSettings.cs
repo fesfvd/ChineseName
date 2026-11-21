@@ -59,6 +59,7 @@ public static class NameModeSettings
             migrated = true;
         }
         LineageRules.CHRONICLE_TAKEOVER = ReadSwitch(DataS.chronicle_takeover_config, true);
+        LineageRules.REALISTIC_LIFESPAN = ReadSwitch(DataS.realistic_lifespan_config, true);
         if (migrated) _config.Save();
         if (changed) Version++;
     }
@@ -136,5 +137,12 @@ public static class NameModeSettings
     public static void SetChronicleTakeover(bool value)
     {
         LineageRules.CHRONICLE_TAKEOVER = value;
+    }
+
+    /// <summary>真实寿命开关：切换后当前世界的亚种立刻重算，不用重开存档。</summary>
+    public static void SetRealisticLifespan(bool value)
+    {
+        LineageRules.REALISTIC_LIFESPAN = value;
+        RealisticLifespanPatch.Refresh();
     }
 }

@@ -569,12 +569,31 @@ namespace Chinese_Name.lineage
                 request.OutgoingClanSurname = outgoingSurname;
                 KingdomDecision decision = SuccessionKernel.SelectKing(request);
 
-                // 宪法 5.5：空悬满年限不再无限等事件，强制按 11.18 规划一次群雄逐鹿。
-                if (decision.Outcome == KingdomOutcome.Pending)
-                    decision = ApplyVacancyLimit(pKingdom, request, previous_id, decision);
+                // 入继先于临时执政与断统（宪法 9.1.7，v1.41）：皇家氏族无合法继承人时，
+                // 先从直系小宗、再从根宗其他支迎立昭穆相当者入皇家氏族，再判一次。
+                if (decision.Outcome == KingdomOutcome.Pending && Config.EnableClanAdoption)
+                {
+                    Clan royal = World.world.clans.get(pKingdom.data.royal_clan_id);
+                    long adopted_id;
+                    if (TryAdoptHeirForKingdom(pKingdom, royal, request.PreviousId, request.Gender,
+                        request.Descent, out adopted_id))
+                    {
+                        // 入继即位（9.1.7）是 Heir，不是改朝也不是临时执政：royal_clan_id 与
+                        // dynasty_founder_id 都不动，SuccessionEffects 按 Heir 正常记即位。
+                        decision = new KingdomDecision {
+                            Outcome = KingdomOutcome.Heir,
+                            KingId = adopted_id,
+                            ConsumesReign = true,
+                            Tier = 0,
+                            TierName = "入继",
+                            Reason = "ADOPTED_HEIR"
+                        };
+                    }
+                }
 
-                if (request.RebellionCheckAllowed && decision.Outcome != KingdomOutcome.Heir)
-                    SuccessionEffects.ConsumeRebellion(pKingdom, previous_id, RebellionCause.Extinction);
+                // 宪法 5.5：空悬满年限不再无限等事件，直接按 5.7 判一次断统（摄政／并入／分地）。
+                if (decision.Outcome == KingdomOutcome.Pending)
+                    decision = ApplyVacancyLimit(pKingdom, request, decision);
 
                 SuccessionEffects.Commit(pKingdom, request, decision);
                 return true;
@@ -593,17 +612,16 @@ namespace Chinese_Name.lineage
         }
 
         /// <summary>
-        /// 王位空悬年限（宪法 5.5，v1.24）：空悬满 KING_VACANCY_MAX_YEARS 个游戏年，
-        /// 不再等事件，按 11.18 规划一次群雄逐鹿（只免除「血亲为空才可裂」的前置，忠诚判据不变）；
-        /// 旧国保留首都与法统，照 11.18.3 裂出强藩。
-        /// 母系法度自 v1.28 废止（11.32），这里不再有 FEMALE_ONLY 分支。
-        /// 无城可裂（单城国、城主都无资格）时同样不造改朝，继续等事件。
+        /// 王位空悬年限（宪法 5.5、5.7，v1.34）：空悬满 KING_VACANCY_MAX_YEARS 个游戏年仍无人即位，
+        /// 才按 5.7 断统分地——全境含首都都参与，不再保留旧国首都与法统（5.7.3–5.7.7）。
+        /// 承接者继承 kingdomId 与国号、开新朝；无人承统则旧国无地，交 5.6 跨年注销。
+        /// 没有合格城主时保持空悬，到期记一条过期，不伪造承统者（5.5.5）。
         /// </summary>
         private static KingdomDecision ApplyVacancyLimit(Kingdom pKingdom,
-            KingdomSuccessionRequest pRequest, long pPreviousId, KingdomDecision pDecision)
+            KingdomSuccessionRequest pRequest, KingdomDecision pDecision)
         {
             // 宪法 5.5.9：没有前任（从没有过国王、或档里没有前任快照）同样是空悬——
-            // 法统无主就是空悬，只是这一次的群雄逐鹿一次门以前任 0 记账。
+            // 法统无主就是空悬，只是这一次的分地一次门以前任 0 记账。
             int year = Date.getCurrentYear();
             pKingdom.data.get(DataS.king_vacant_since, out int since, -1);
             if (since < 0)
@@ -615,38 +633,78 @@ namespace Chinese_Name.lineage
 
             if (!KingdomVacancyCore.Expired(year, since, KingVacancyMaxYears)) return pDecision;
 
-            IReadOnlyList<RebellionCity> cities = pRequest.RebellionCities;
-            if (cities == null || cities.Count == 0) cities = SuccessionEffects.CaptureCities(pKingdom);
-            // 宪法 5.5.3 + 11.18：到期只免除「血亲为空才可裂」这一前置，忠诚判据照旧——
-            // 首都与忠诚非负的城仍留旧国。v1.27 初版误写「不看忠诚」，已于 11.31 订正。
-            RebellionPlan plan = RebellionPlanner.Build(cities);
-            if (plan.Seeds.Count == 0)
+            // 宪法 5.7.2：分地快照一次性冻结，含首都、不看忠诚，之后按它复算（不再重读世界）。
+            List<VacancyCity> cities = SuccessionEffects.CaptureVacancyCities(pKingdom);
+            VacancyPartition partition = VacancyPartitionPlanner.Build(cities,
+                delegate { return Randy.random(); });
+            if (partition.Blocks.Count == 0)
             {
-                // 没有可裂的非首都城：单城国（无城可裂）或有非首都城但城主都不够格，两种情况分开记，
-                // 否则日志里永远是 NO_SEED，查不出到底缺城还是缺人。
-                bool has_non_capital = false;
-                if (cities != null)
-                    for (int i = 0; i < cities.Count; i++)
-                        if (!cities[i].Capital) { has_non_capital = true; break; }
+                // 宪法 5.5.5（v1.35）：没有能立国的城主时先让境内男城主摄政——不开新朝、不算承统。
+                long regent = VacancyPartitionPlanner.PickRegent(cities);
+                if (regent > 0L)
+                {
+                    // 摄政只提交一次、保存重载不重做：靠重置空悬计时（下一个十年周期再判），
+                    // 不再写 ConsumeRebellion——那条「一次门」全仓只剩写入、没有读方（v1.38 删死写）。
+                    pKingdom.data.set(DataS.king_vacant_since, year);
+                    KingdomDecision regency = KingdomDecision.Of(KingdomOutcome.Regency, "VACANCY_REGENCY");
+                    regency.KingId = regent;
+                    regency.ConsumesReign = true;
+                    regency.FounderId = pRequest.Polity.DynastyFounderId;
+                    regency.NextPolity = PolityState.Provisional(regent, pRequest.Polity.DynastyFounderId);
+                    regency.Tier = 0;
+                    UnityEngine.Debug.Log("[CN_Lineage] 王位空悬满 " + (year - since) +
+                        " 年，由境内男城主摄政：" + pKingdom.name + " regent=" + regent);
+                    return regency;
+                }
+
+                // 城主皆女或无人：并入最近的有主邻国（快照兵力最多、同分 id 升序）。
+                var foreign = new Dictionary<long, int>();
+                foreach (VacancyCity city in cities)
+                {
+                    if (city.ForeignNeighbours == null) continue;
+                    foreach (long kingdom_id in city.ForeignNeighbours)
+                    {
+                        if (kingdom_id <= 0L || foreign.ContainsKey(kingdom_id)) continue;
+                        Kingdom neighbour = World.world.kingdoms.get(kingdom_id);
+                        if (neighbour != null && neighbour.data != null)
+                            foreign[kingdom_id] = SumWarriors(neighbour);
+                    }
+                }
+                long annex = VacancyPartitionPlanner.PickAnnex(cities, foreign);
+                if (annex > 0L)
+                {
+                    // 并入同样只做一次：重置计时，不是靠 ConsumeRebellion（见上）。
+                    pKingdom.data.set(DataS.king_vacant_since, year);
+                    KingdomDecision merged = KingdomDecision.Of(KingdomOutcome.Annex, "VACANCY_ANNEX");
+                    // 目标落在请求上：KingdomDecision 只管档位，执行细节由请求携带。
+                    pRequest.VacancyAnnexKingdomId = annex;
+                    merged.FounderId = pRequest.Polity.DynastyFounderId;
+                    merged.NextPolity = pRequest.Polity;
+                    merged.Tier = 0;
+                    UnityEngine.Debug.Log("[CN_Lineage] 王位空悬满 " + (year - since) +
+                        " 年，无城主可摄政，并入邻国：" + pKingdom.name + " -> " + annex);
+                    return merged;
+                }
+
+                // 连邻国都没有（孤岛残档）：保持空悬、到期记一条过期，重置计时后下一个十年周期再判（5.5.5）。
                 NoteVacancyExpired(pKingdom, year - since,
-                    has_non_capital ? "NO_SEED_INELIGIBLE" : "NO_SEED_SINGLE");
+                    cities.Count <= 1 ? "NO_SEED_SINGLE" : "NO_SEED_INELIGIBLE");
                 pKingdom.data.set(DataS.king_vacant_since, year);
                 return pDecision;
             }
 
-            // 与血亲空位的 11.18 一次门同一本账：这次空悬只裂一次，之后不再重复规划。
-            SuccessionEffects.ConsumeRebellion(pKingdom, pPreviousId, RebellionCause.Extinction);
-            pRequest.RebellionCities = cities;
-            pRequest.RebellionPlan = plan;
-            // 计时重启：旧国留首都继续无君，若十年后仍无君且又有城可裂，才允许再乱一次。
+            // 同一空悬段只分一次地、保存重载不重做（5.7.11）：靠重置计时，不是一次门。
+            pRequest.VacancyCities = cities;
+            pRequest.VacancyPartition = partition;
             pKingdom.data.set(DataS.king_vacant_since, year);
 
-            KingdomDecision schism = KingdomDecision.Of(KingdomOutcome.Schism, "VACANCY_SCHISM");
+            KingdomDecision schism = KingdomDecision.Of(KingdomOutcome.Schism, "VACANCY_PARTITION");
             schism.Tier = 0;
             schism.NextPolity = pRequest.Polity;
             schism.FounderId = pRequest.Polity.DynastyFounderId;
-            UnityEngine.Debug.Log("[CN_Lineage] 王位空悬满 " + (year - since) + " 年，强制群雄逐鹿：" +
-                pKingdom.name);
+            UnityEngine.Debug.Log("[CN_Lineage] 王位空悬满 " + (year - since) + " 年，断统分地：" +
+                pKingdom.name + " blocks=" + partition.Blocks.Count +
+                " claimant=" + partition.Claimant);
             return schism;
         }
 
@@ -761,12 +819,23 @@ namespace Chinese_Name.lineage
             World.world.kingdoms.removeObject(pKingdom);
         }
 
-        /// <summary>空悬过期但无法执行（母系法度、无城可裂）：每国每次空悬只记一条，不每年刷屏。</summary>
+        /// <summary>邻国快照兵力：原版只在城上给 countWarriors，国级就按全境城池求和。</summary>
+        private static int SumWarriors(Kingdom pKingdom)
+        {
+            int total = 0;
+            foreach (City city in pKingdom.getCities())
+            {
+                if (city != null && city.data != null) total += city.countWarriors();
+            }
+            return total;
+        }
+
+        /// <summary>空悬到期但无处可去（孤岛残档）：每国每次到期至多记一条，不按年刷屏（宪法 5.5.5）。</summary>
         private static void NoteVacancyExpired(Kingdom pKingdom, int pYears, string pReason)
         {
             if (pKingdom == null || pKingdom.data == null) return;
             if (!KingdomVacancyExpired.Add(pKingdom.data.id)) return;
-            UnityEngine.Debug.Log("[CN_Lineage] 王位空悬已满 " + pYears + " 年，无法强制群雄逐鹿（" +
+            UnityEngine.Debug.Log("[CN_Lineage] 王位空悬已满 " + pYears + " 年，无法断统分地（" +
                 pReason + "）：" + pKingdom.name);
         }
 
@@ -989,16 +1058,8 @@ namespace Chinese_Name.lineage
             request.Sages = CollectSages(pKingdom, reigned);
             request.ReignedIds = reigned;
 
-            // 群雄逐鹿一次门：本轮已为同一前任查过就不再查（含读档后，保证同一份历史）。
-            // schism_rolled_for 只由旧版本写入正数，新版本不再写；这里保留读取以尊重旧档已消费门。
-            // 没有前任时不查：既没有「本轮」的键，也不能让每 tick 重试变成反复开奖。
-            long rolled_for = ReadLong(pKingdom, DataS.schism_rolled_for);
-            request.RebellionCheckAllowed = RebellionPlanner.MayCheckExtinction(pPreview,
-                previous_id, rolled_for,
-                SuccessionEffects.RebellionConsumed(pKingdom, previous_id, RebellionCause.Extinction));
-            if (request.RebellionCheckAllowed)
-                request.RebellionCities = SuccessionEffects.CaptureCities(pKingdom);
-
+            // v1.35：绝嗣不再在即位 tick 裂国（宪法 5.5）。空悬到期由 ApplyVacancyLimit 统一
+            // 决定分地／摄政／并入，旧的一次门只保留给那一条路径。
             pRequest = request;
             pPreviousId = previous_id;
             return true;
@@ -1655,8 +1716,278 @@ namespace Chinese_Name.lineage
                 ActingCandidates = RankActing(acting)
             });
             if (decision.Outcome != ChiefOutcome.Vacant) return decision;
+
+            // 入继先于摄理（宪法 6.6 / 9.3.1，v1.41）：宗祧无合法候选人时，先直系小宗、
+            // 再根宗其他支迎立昭穆相当者入大宗。入继者即真宗子（6.6.4），不再交内核二次排序：
+            // 宗祧档位只认「相对前任宗子」的纵向亲等，跨支入继者必然落榜，重排只会落回摄理。
+            if (Config.EnableClanAdoption)
+            {
+                Actor adopted = TryAdoptHeir(pClan, previousId, previous, gender, descent);
+                if (adopted != null && adopted.data != null)
+                {
+                    return new ChiefDecision {
+                        Outcome = ChiefOutcome.Chief,
+                        ChiefId = adopted.data.id,
+                        Tier = 0,
+                        TierName = "入继",
+                        Reason = "ADOPTED_HEIR"
+                    };
+                }
+            }
+
             // 池空不是「没人可当」：无血缘可证时也让尊长摄理，香火不断（宪法 6.4.6）。
             return FallbackChief(pClan, previousId, gender, "SENIOR_FALLBACK", decision.Reason);
+        }
+
+        /// <summary>
+        /// 宗祧入继（宪法 6.6，v1.41）：大宗无合法候选人时，先从直系小宗、再从根宗其他支
+        /// 迎立昭穆相当者，改族籍入大宗承嗣。只动族籍与承嗣资格，不改 father_id、
+        /// 不改 parent 槽、不改 founder_actor_id；无小宗可入继返回 null，交 6.4 摄理。
+        /// </summary>
+        private static Actor TryAdoptHeir(Clan pClan, long pPreviousId, Actor pPrevious,
+            GenderLaw pGender, DescentLaw pDescent)
+        {
+            if (pClan == null || pClan.data == null || pPreviousId <= 0L) return null;
+            if (pPrevious == null || pPrevious.data == null) return null;
+
+            // 只有真正空位才入继：TrySelectClanChief 在现任宗子还活着时也会跑一遍评估（预览下一任），
+            // 那条路径一个字节都不许改——入继要改族籍、写账，不能在预览里发生。
+            Actor current = pClan.getChief();
+            if (current != null && current.data != null && current.isAlive() &&
+                !IsActingChief(pClan, current)) return null;
+
+            Clan root = KinUtils.FindRootClan(pClan);
+            if (root == null || root.data == null) return null;
+            long root_founder = root.data.founder_actor_id;
+            if (root_founder <= 0L || !GenealogyArchive.ContainsNode(root_founder)) return null;
+
+            // 昭穆以大宗始祖为根的世次为准（宪法 6.6.3）：前任宗子不可考就不入继，
+            // 宁可按 6.4 摄理，也不猜一个世次相当的人。
+            GenealogyProof previous_proof = GenealogyArchive.Prove(root_founder, pPreviousId, pDescent);
+            if (previous_proof.Kind != RelationKind.Direct || previous_proof.DownDepth < 1) return null;
+            int previous_generation = LineageRuleCore.GenerationRank(previous_proof.DownDepth);
+
+            HeirGenderMode mode = ToHeirMode(pGender);
+            Actor adopted;
+            // 来源分档（宪法 6.6.2）：直系小宗有人就不再往根宗找。
+            if (!TryFindAdoptionCandidate(pClan, root, root_founder, previous_generation, pDescent, mode, true, null, pPreviousId, out adopted) &&
+                !TryFindAdoptionCandidate(pClan, root, root_founder, previous_generation, pDescent, mode, false, null, pPreviousId, out adopted))
+                return null;
+            if (adopted == null || adopted.data == null) return null;
+
+            CommitAdoption(pClan, adopted, pPreviousId, previous_generation + 1, string.Empty);
+            return adopted;
+        }
+
+        /// <summary>
+        /// 入继的动作只有四项（宪法 6.6.4）：改族籍、记原族于 adopted_from_clan、
+        /// 记昭穆世次于 adopted_generation、账本记 AdoptedHeir。
+        /// 宗祧与君统共用这一处写侧，免得两边漂移成两套口径。
+        /// 世次是给世系图的占位用的：入继者不进谱（不改 father_id），没有这条就画不出他在第几世。
+        /// </summary>
+        private static void CommitAdoption(Clan pTarget, Actor pAdopted, long pPreviousId,
+            int pGeneration, string pNoteSuffix)
+        {
+            long source_id = -1L;
+            string source_name = string.Empty;
+            Clan source = pAdopted.clan;
+            if (source != null && source.data != null)
+            {
+                source_id = source.getID();
+                source_name = string.IsNullOrEmpty(source.data.name) ? "别支" : source.data.name;
+            }
+
+            pAdopted.setClan(pTarget);   // 同宗同姓，族姓不变；ClanLineagePatch 照常归一。
+            pAdopted.data.set(DataS.adopted_from_clan, source_id);
+            if (pGeneration > 0) pAdopted.data.set(DataS.adopted_generation, pGeneration);
+            LineageLedger.RecordClanEvent(pTarget, ClanEventKinds.AdoptedHeir, pPreviousId, pAdopted.data.id,
+                "自" + source_name + "入继" + pNoteSuffix);
+        }
+
+        /// <summary>
+        /// 王位入继（宪法 9.1.7，v1.41）：王位 Pending 时，先从皇家氏族的直系小宗、
+        /// 再从根宗其他支迎立昭穆相当者入皇家氏族，再判一次；入继即位是 Heir，
+        /// 不改 royal_clan_id、不改 dynasty_founder_id，也不是临时执政。
+        /// 入继者须在本王国境内（9.1.4）。不改 SuccessionKernel / SuccessionEffects。
+        /// </summary>
+        private static bool TryAdoptHeirForKingdom(Kingdom pKingdom, Clan pRoyal, long pPreviousId,
+            GenderLaw pGender, DescentLaw pDescent, out long pAdoptedId)
+        {
+            pAdoptedId = -1L;
+            if (pKingdom == null || pRoyal == null || pRoyal.data == null) return false;
+            if (pPreviousId <= 0L) return false;
+
+            Clan root = KinUtils.FindRootClan(pRoyal);
+            if (root == null || root.data == null) return false;
+            long root_founder = root.data.founder_actor_id;
+            if (root_founder <= 0L || !GenealogyArchive.ContainsNode(root_founder)) return false;
+
+            GenealogyProof previous_proof = GenealogyArchive.Prove(root_founder, pPreviousId, pDescent);
+            if (previous_proof.Kind != RelationKind.Direct || previous_proof.DownDepth < 1) return false;
+            int previous_generation = LineageRuleCore.GenerationRank(previous_proof.DownDepth);
+
+            HeirGenderMode mode = ToHeirMode(pGender);
+            Actor adopted;
+            if (!TryFindAdoptionCandidate(pRoyal, root, root_founder, previous_generation, pDescent, mode, true, pKingdom, pPreviousId, out adopted) &&
+                !TryFindAdoptionCandidate(pRoyal, root, root_founder, previous_generation, pDescent, mode, false, pKingdom, pPreviousId, out adopted))
+                return false;
+            if (adopted == null || adopted.data == null) return false;
+
+            CommitAdoption(pRoyal, adopted, pPreviousId, previous_generation + 1, "（王位）");
+            pAdoptedId = adopted.data.id;
+            return true;
+        }
+
+        /// <summary>在某一档来源里挑一位合格入继者；pDirectOnly 只找直系小宗（6.6.2 第一档）。</summary>
+        private static bool TryFindAdoptionCandidate(Clan pClan, Clan pRoot, long pRootFounder,
+            int pPreviousGeneration, DescentLaw pDescent, HeirGenderMode pGender, bool pDirectOnly,
+            Kingdom pRequireKingdom, long pExcludeId, out Actor pResult)
+        {
+            pResult = null;
+            List<Clan> clans = CollectAdoptionClans(pClan, pRoot, pDirectOnly);
+            if (clans.Count == 0) return false;
+
+            int rank = pDirectOnly ? AdoptionCore.SOURCE_DIRECT_BRANCH : AdoptionCore.SOURCE_ROOT_CLAN;
+            List<AdoptionCandidate> pool = new List<AdoptionCandidate>();
+            for (int i = 0; i < clans.Count; i++)
+            {
+                List<Actor> members = CollectClanMembers(clans[i]);
+                for (int j = 0; j < members.Count; j++)
+                {
+                    Actor member_actor = members[j];
+                    if (member_actor == null || member_actor.data == null) continue;
+                    // 君统入继要求入继者在本王国境内（宪法 9.1.4、9.1.7）；宗祧不设此限。
+                    if (pRequireKingdom != null)
+                    {
+                        if (!member_actor.hasCity() || member_actor.city == null ||
+                            member_actor.city.kingdom != pRequireKingdom) continue;
+                    }
+                    // 前任宗子/国王本人不得被迎立来「继承自己」。
+                    if (pExcludeId > 0L && member_actor.data.id == pExcludeId) continue;
+
+                    AdoptionCandidate candidate;
+                    if (!BuildAdoptionCandidate(clans[i], member_actor, pRootFounder, pDescent, rank, pGender, out candidate))
+                        continue;
+                    pool.Add(candidate);
+                }
+            }
+
+            long id = AdoptionCore.PickBest(pool, pPreviousGeneration, pGender);
+            if (id <= 0L) return false;
+            pResult = World.world.units.get(id);
+            return pResult != null && pResult.data != null && pResult.isAlive() && !pResult.isRekt();
+        }
+
+        /// <summary>可入继的源族：第一档只取 parent_clan_id 指向本族的直系小宗，第二档取根宗及其全部支。</summary>
+        private static List<Clan> CollectAdoptionClans(Clan pClan, Clan pRoot, bool pDirectOnly)
+        {
+            List<Clan> result = new List<Clan>();
+            if (pClan == null || World.world == null || World.world.clans == null ||
+                World.world.clans.list == null) return result;
+
+            long own_id = pClan.getID();
+            List<Clan> all = World.world.clans.list;
+            for (int i = 0; i < all.Count; i++)
+            {
+                Clan clan = all[i];
+                if (clan == null || clan == pClan || clan.data == null || clan.isRekt()) continue;
+                if (pDirectOnly)
+                {
+                    long parent_id;
+                    clan.data.get(DataS.parent_clan_id, out parent_id, -1L);
+                    if (parent_id != own_id) continue;
+                    result.Add(clan);
+                    continue;
+                }
+                if (IsClanWithinRoot(clan, pRoot)) result.Add(clan);
+            }
+            return result;
+        }
+
+        /// <summary>沿 parent_clan_id 上溯，判断该族是否挂在根宗之下（带环检测，64 层封顶）。</summary>
+        private static bool IsClanWithinRoot(Clan pClan, Clan pRoot)
+        {
+            if (pClan == null || pRoot == null) return false;
+            HashSet<long> seen = new HashSet<long>();
+            Clan current = pClan;
+            for (int depth = 0; depth < 64; depth++)
+            {
+                if (current == null || current.data == null) return false;
+                if (current == pRoot) return true;
+                if (!seen.Add(current.getID())) return false;
+                long parent_id;
+                current.data.get(DataS.parent_clan_id, out parent_id, -1L);
+                if (parent_id < 0L) return false;
+                current = World.world.clans.get(parent_id);
+            }
+            return false;
+        }
+
+        private static bool BuildAdoptionCandidate(Clan pSource, Actor pActor, long pRootFounder,
+            DescentLaw pDescent, int pSourceRank, HeirGenderMode pGender, out AdoptionCandidate pCandidate)
+        {
+            pCandidate = default(AdoptionCandidate);
+            if (pActor == null || pActor.data == null) return false;
+            if (!pActor.isAlive() || pActor.isRekt() || !pActor.isAdult()) return false;
+            // 与王位候选同一道通用闸门：不能治国者不入继（僵尸、现行国王等）。
+            if (!pActor.isUnitFitToRule() || pActor.isKing()) return false;
+
+            GenealogyProof proof = GenealogyArchive.Prove(pRootFounder, pActor.data.id, pDescent);
+            if (proof.Kind != RelationKind.Direct || proof.DownDepth < 1) return false;
+
+            Actor source_chief = pSource != null ? pSource.getChief() : null;
+            pCandidate.id = pActor.data.id;
+            pCandidate.alive = true;
+            pCandidate.adult = true;
+            pCandidate.female = pActor.data.sex == ActorSex.Female;
+            pCandidate.isSourceChief = source_chief != null && source_chief.data != null &&
+                source_chief.data.id == pActor.data.id && !IsActingChief(pSource, source_chief);
+            pCandidate.isSoleSon = IsSoleOnlySon(pActor, pGender);
+            pCandidate.hasCommonAncestor = true;
+            pCandidate.generation = LineageRuleCore.GenerationRank(proof.DownDepth);
+            pCandidate.upDepth = proof.UpDepth;
+            pCandidate.downDepth = proof.DownDepth;
+            pCandidate.birthOrder = KinUtils.GetStoredBirthOrder(pActor);
+            pCandidate.age = pActor.getAge();
+            pCandidate.sourceRank = pSourceRank;
+            return true;
+        }
+
+        /// <summary>
+        /// 本生父唯一在世的男嗣（宪法 6.6.3）：出继即绝本生父之嗣，不许。
+        /// 母系不判此条。只在**确证**「父只有他一个活着的男嗣」时拦：
+        /// 父不可考、或谱系里根本没有这一房的下代记录，都判不出独子，按放行处理——
+        /// 否则旧档缺世系时全族无人可入继，与 6.6 的用意相反。
+        /// </summary>
+        private static bool IsSoleOnlySon(Actor pActor, HeirGenderMode pGender)
+        {
+            if (pGender == HeirGenderMode.Female) return false;
+            long father_id = KinUtils.GetFatherId(pActor);
+            if (father_id < 0L) return false;
+            IReadOnlyList<long> sons = GenealogyArchive.LegalChildren(father_id, DescentLaw.Patrilineal);
+            if (sons == null || sons.Count == 0) return false;
+
+            int living = 0;
+            for (int i = 0; i < sons.Count; i++)
+            {
+                Actor son = World.world.units.get(sons[i]);
+                if (son == null || son.data == null) continue;
+                if (!son.isAlive() || son.isRekt()) continue;
+                if (son.data.sex != ActorSex.Male) continue;
+                living++;
+            }
+            // 只在他本人就是那一支唯一的活男嗣时拦；0 表示他不在父名下（谱系缺环），放行。
+            return living == 1;
+        }
+
+        private static HeirGenderMode ToHeirMode(GenderLaw pGender)
+        {
+            switch (pGender)
+            {
+                case GenderLaw.MaleOnly: return HeirGenderMode.Male;
+                case GenderLaw.FemaleOnly: return HeirGenderMode.Female;
+                default: return HeirGenderMode.Equal;
+            }
         }
 
         /// <summary>
@@ -1978,7 +2309,8 @@ namespace Chinese_Name.lineage
             if (pClan == null || !no_split_reported.Add(pClan.getID())) return;
 
             int members = CountMembers(pClan);
-            UnityEngine.Debug.LogWarning("[CN_Lineage] 五服别族未分宗：" +
+            // 常规状态不是错误：走普通日志，免得整份 Player.log 看着像一堆报错（2026-11-20）。
+            UnityEngine.Debug.Log("[CN_Lineage] 五服别族未分宗：" +
                 (string.IsNullOrEmpty(pReason) ? "未命中任何分宗条件" : pReason) +
                 "（族=" + (pClan.data == null ? "?" : pClan.data.name) +
                 "，始祖=" + (pClan.data == null ? 0L : pClan.data.founder_actor_id) +
@@ -2029,6 +2361,34 @@ namespace Chinese_Name.lineage
             DescentLaw descent;
             ResolveClanLaws(pClan, chief, out gender, out descent);
 
+            // 宪法 8.5.14：承嗣候补保护在未到硬保险丝时生效。人数只精确数一次，
+            // 逐候选再数会把一次巡检放大成 O(n²)（上千人的族每帧跑不完）。
+            bool protection = AdoptionCore.ProtectionActive(Config.EnableHeirPresumptionProtection,
+                CountMembersExact(pClan), ClanSweepCore.HardLimit(pClan.getMaxMembers()));
+
+            // 宪法 8.5.14（v1.42）：承嗣线 L(r) 每族每次巡检只算一次——以现任宗子为前任
+            // 只读预览宗祧第一顺位，再取宗子到 r 的证明路径。保护关或族到硬保险丝时整条短路
+            // （r 不求、逐候选的那次 IsLegalDescendant 也不做）。
+            long heir_id = -1L;
+            long[] heir_path = null;
+            if (protection)
+            {
+                heir_id = PreviewFirstHeir(pClan, chief, gender, descent);
+                if (heir_id > 0L)
+                {
+                    GenealogyProof heir_proof = GenealogyArchive.Prove(chief.data.id, heir_id, descent);
+                    if (heir_proof.Kind == RelationKind.Direct ||
+                        heir_proof.Kind == RelationKind.Collateral)
+                    {
+                        heir_path = heir_proof.Path;
+                    }
+                    else
+                    {
+                        heir_id = -1L;
+                    }
+                }
+            }
+
             // 君统事实只收集一次：所有候选共用同一份国王/王储快照，避免逐候选预览王储。
             // 君统快照只在真正要判分宗时才建：一次巡检共用一份（同帧等价），
             // 逐族各建一份等于把「候选池 + 逐人血缘证明」重复 N 遍（实测每份 3–5 ms）。
@@ -2045,12 +2405,18 @@ namespace Chinese_Name.lineage
             if (candidate == null)
             {
                 long stamp_find = YearlyPerfDump.Stamp();
+                string find_reason;
                 candidate = FindBranchCandidate(pClan, chief, founder_id, descent, pSplitsUsed,
-                    kingship);
+                    kingship, protection, heir_id, heir_path, out find_reason);
                 YearlyPerfDump.Mark(YearlyPerfDump.SegKernelFind, stamp_find);
                 if (candidate == null)
                 {
-                    pReason = "没有满五服的合法男性旁支";
+                    // 宪法 8.5.5 / 8.5.12：报「离放行最近」的那个原因（房祖不可考 / 未满五服 /
+                    // 承嗣候补不分），不要再写死一句话，否则换轴有没有生效从日志看不出来。
+                    // 空原因 = 连候选池都是空的，与「未满五服」是两件事，别混报。
+                    pReason = string.IsNullOrEmpty(find_reason)
+                        ? "族内没有在册的合法男性旁支"
+                        : find_reason;
                     return false;
                 }
             }
@@ -2058,7 +2424,7 @@ namespace Chinese_Name.lineage
             ClanSplitRequest request;
             long stamp_build = YearlyPerfDump.Stamp();
             bool build_ok = BuildSplitRequest(pClan, chief, candidate, founder_id, descent,
-                pSplitsUsed, kingship, out request);
+                pSplitsUsed, kingship, protection, heir_id, heir_path, out request);
             YearlyPerfDump.Mark(YearlyPerfDump.SegKernelBuild, stamp_build);
             if (!build_ok)
             {
@@ -2102,6 +2468,32 @@ namespace Chinese_Name.lineage
             if (GenealogyArchive.IsLegalDescendant(chief_id, candidate_id, pDescent)) return true;
 
             return false;
+        }
+
+        /// <summary>
+        /// 宗祧第一顺位预览（宪法 8.5.14，v1.42）：以现任宗子为前任、只读跑一次 6.2 排序，
+        /// 返回 r 的 id；摄理或空悬返回 -1。与 EvaluateClanChief 同池同序，但绝不写状态：
+        /// 不 SeedClanChief、不 BackfillChiefAnchor、不 TryAdoptHeir、不标脏、不记事件。
+        /// 摄理池传空，保证只有真正的宗祧第一顺位才算承嗣线。
+        /// </summary>
+        private static long PreviewFirstHeir(Clan pClan, Actor pChief, GenderLaw pGender,
+            DescentLaw pDescent)
+        {
+            if (pClan == null || pChief == null || pChief.data == null) return -1L;
+
+            List<ChiefCandidate> chiefs = new List<ChiefCandidate>();
+            List<ActingPick> acting = new List<ActingPick>();
+            CollectClanPools(pClan, pChief.data.id, pGender, pDescent, chiefs, acting);
+
+            ChiefDecision decision = SuccessionKernel.SelectChief(new ChiefRequest {
+                PreviousId = pChief.data.id,
+                Gender = pGender,
+                Descent = pDescent,
+                Candidates = chiefs,
+                ActingCandidates = new List<long>()
+            });
+
+            return decision.Outcome == ChiefOutcome.Chief ? decision.ChiefId : -1L;
         }
 
         /// <summary>
@@ -2183,7 +2575,7 @@ namespace Chinese_Name.lineage
 
         private static bool BuildSplitRequest(Clan pClan, Actor pChief, Actor pCandidate,
             long pFounderId, DescentLaw pDescent, int pSplitsUsed, KingshipFacts pKingship,
-            out ClanSplitRequest pRequest)
+            bool pProtectionActive, long pHeirId, long[] pHeirPath, out ClanSplitRequest pRequest)
         {
             pRequest = null;
 
@@ -2210,7 +2602,49 @@ namespace Chinese_Name.lineage
             request.MaxSplits = Config.MaxBranchSplitPerChief;
             request.CandidateOnChiefLine = IsOnChiefLine(pChief, pCandidate, pDescent);
             request.CandidateOnKingshipLine = IsOnKingshipLine(pCandidate, pKingship);
-            request.CandidateRelation = RelationKind.Direct;
+
+            // 宪法 8.5.15：房祖由「宗子↔候选」的谱系证明派生，不落任何数据键。
+            // 旁支且深度自洽才算得出；算不出就是房祖不可考，宪法层 Keep（不得按始祖兜底）。
+            long chief_id = pChief != null && pChief.data != null ? pChief.data.id : -1L;
+            GenealogyProof relation = chief_id > 0L
+                ? GenealogyArchive.Prove(chief_id, pCandidate.data.id, pDescent)
+                : default(GenealogyProof);
+
+            int house_generation = 0;
+            int house_index = -1;
+            bool house_known = false;
+            if (relation.Kind == RelationKind.Collateral && relation.DownDepth >= 1)
+            {
+                if (relation.DownDepth <= proof.DownDepth)
+                {
+                    house_known = AdoptionCore.ResolveHouse(proof.DownDepth, relation.DownDepth,
+                        out house_index, out house_generation);
+                }
+                else
+                {
+                    // 宪法 8.5.15 降级：共同祖先在始祖之上（入继 / 归宗来的宗子，D > Q），房祖不落在
+                    // 本族谱系里，算不出「距房祖几世」。整族锁死在「房祖不可考」会让这类族在整个宗子
+                    // 任内零分宗（入继过的族必中），故显式退回旧轴「距始祖」，不猜房祖、不按始祖兜底。
+                    house_known = true;
+                    house_generation = request.GenerationFromFounder;
+                }
+            }
+            request.HouseKnown = house_known;
+            request.HouseGeneration = house_generation;
+            request.HouseAncestorId = house_known && relation.Path != null &&
+                relation.UpDepth + 1 >= 0 && relation.UpDepth + 1 < relation.Path.Length
+                    ? relation.Path[relation.UpDepth + 1]
+                    : -1L;
+
+            // 宪法 8.5.14：保护未生效（开关关 / 到硬保险丝）或没有第一顺位时整条短路，
+            // 连 IsLegalDescendant 都不做。参数顺序易错：IsLegalDescendant(祖先, 后代)，
+            // 要问的是「候选是不是 r 的后代」（L(r) 的后代闭包），即 r 作祖先、候选作后代。
+            request.CandidateOnHeirLine = pProtectionActive && pHeirId > 0L &&
+                AdoptionCore.IsOnHeirLine(pCandidate.data.id, pHeirId, pHeirPath,
+                    GenealogyArchive.IsLegalDescendant(pHeirId, pCandidate.data.id, pDescent));
+
+            // 与始祖的关系按证明填（此路径只放行 Direct），不写死，免得宪法「谱系证明不足」成死守卫。
+            request.CandidateRelation = proof.Kind;
             request.CandidateFemale = false;
 
             pRequest = request;
@@ -2222,8 +2656,11 @@ namespace Chinese_Name.lineage
         /// 世数一律取 founder→candidate 的证明深度，不用 Actor.generation。
         /// </summary>
         private static Actor FindBranchCandidate(Clan pClan, Actor pChief, long pFounderId,
-            DescentLaw pDescent, int pSplitsUsed, KingshipFacts pKingship)
+            DescentLaw pDescent, int pSplitsUsed, KingshipFacts pKingship, bool pProtectionActive,
+            long pHeirId, long[] pHeirPath, out string pBestReason)
         {
+            pBestReason = null;
+            int best_reason_generation = -1;
             // 不再读 pClan.units：那是脏缓存（刚建族时只剩 1 人，Q1 零分宗的根因）。
             // 以「活人 + actor.clan == pClan」为族籍真相，谱系再由 BuildSplitRequest 证明。
             List<Actor> members = CollectClanMembers(pClan);
@@ -2241,14 +2678,21 @@ namespace Chinese_Name.lineage
 
                 ClanSplitRequest request;
                 if (!BuildSplitRequest(pClan, pChief, member, pFounderId, pDescent, pSplitsUsed,
-                        pKingship, out request))
+                        pKingship, pProtectionActive, pHeirId, pHeirPath, out request))
                 {
                     continue;
                 }
 
-                if (PatriarchalConstitution.DecideClanSplit(request).Kind !=
-                    ClanSplitDecisionKind.Split)
+                ClanSplitDecision decision = PatriarchalConstitution.DecideClanSplit(request);
+                if (decision.Kind != ClanSplitDecisionKind.Split)
                 {
+                    // 宪法 8.5.5：留「离放行最近」的那个失败原因（房内世次最大的候选）给调用方记日志。
+                    if (request.HouseGeneration > best_reason_generation &&
+                        !string.IsNullOrEmpty(decision.Reason))
+                    {
+                        best_reason_generation = request.HouseGeneration;
+                        pBestReason = decision.Reason;
+                    }
                     continue;
                 }
 
@@ -2315,7 +2759,7 @@ namespace Chinese_Name.lineage
             int left = MigrateBranch(pOrigin, founded, pCandidate, pDescent);
             if (left > 0)
             {
-                UnityEngine.Debug.LogWarning("[CN_Lineage] 分宗人数已满，" + left +
+                UnityEngine.Debug.Log("[CN_Lineage] 分宗人数已满，" + left +
                     " 名后代留在原族：" + (pOrigin.data == null ? "?" : pOrigin.data.name));
             }
 

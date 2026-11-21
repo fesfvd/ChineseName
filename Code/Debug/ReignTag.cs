@@ -60,6 +60,10 @@ internal static class ReignTag
     /// <summary>迁都：营建里的特殊一类，本纪单列，不并进十年聚合。</summary>
     public const int MoveCapital = 1 << 28;
 
+    // 身后结案（bit 29）：战事收场落在该任结束年之后。句面已写「王崩后」/「王去位后」，
+    // 这一位留给渲染层与统计，免得反解析中文。不进 ReignScore 的证据位。
+    public const int AfterDeath = 1 << 29;
+
     public static bool Has(int pTag, int pBit) { return (pTag & pBit) != 0; }
 
     /// <summary>写入营建细类；保留其它证据位与迁都位。</summary>

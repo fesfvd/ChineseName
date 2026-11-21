@@ -338,7 +338,9 @@ namespace Chinese_Name.ui
                     cx - (kidCount * CardWidth + (kidCount - 1) * CardGap) * 0.5f);
 
             float railX = treeLeft - 10f - RailWidth;
-            for (int i = 0; i < n; i++) RowLabel(LineageTerms.Relative(-(n - i)), ancY[i], railX);
+            // 世次栏按「这一辈的主位是父还是母」取称谓：母系婚的谱上方两辈是母亲与外祖母，
+            // 一律写「父／祖父」会让左栏与卡片的称谓互相打架。
+            for (int i = 0; i < n; i++) RowLabel(KinshipRules.AncestorName(n - i, line[i].main.female), ancY[i], railX);
             RowLabel(LineageTerms.Self, selfY, railX);
             // 子女行标签保持「子女」不动：一排里有子有女，称谓属于某一张卡（嫡长子/庶次女），
             // 整排用「子女」才对；改写成某个人的称谓会以偏概全（D44 同一条理由）。
@@ -490,15 +492,23 @@ namespace Chinese_Name.ui
             }
         }
 
-        /// <summary>卷首第二行：父 X · 母 Y · 配偶 Z。取不到就少写一段，不留空标签。</summary>
+        /// <summary>
+        /// 卷首第二行：父 X · 母 Y · 配偶 Z。取不到就少写一段，不留空标签。
+        /// 父与母哪一位在前由主位（KinCouple.mainIsFather）决定：母系婚、入赘、精灵双系的谱
+        /// 最上一辈是母亲，硬写「父」会把母亲的名字挂到父亲名下。
+        /// </summary>
         private string ParentsLine(KinTree pTree)
         {
             if (pTree == null || pTree.line == null || pTree.line.Length == 0) return string.Empty;
 
-            KinCouple father = pTree.line[pTree.line.Length - 1];
+            KinCouple parent = pTree.line[pTree.line.Length - 1];
             List<string> parts = new List<string>();
-            if (father.main.known) parts.Add(L("cn_kin_father", "父") + " " + father.main.name);
-            if (father.spouse.known) parts.Add(L("cn_kin_mother", "母") + " " + father.spouse.name);
+            if (parent.main.known)
+                parts.Add(L(parent.mainIsFather ? "cn_kin_father" : "cn_kin_mother",
+                           parent.mainIsFather ? "父" : "母") + " " + parent.main.name);
+            if (parent.spouse.known)
+                parts.Add(L(parent.mainIsFather ? "cn_kin_mother" : "cn_kin_father",
+                           parent.mainIsFather ? "母" : "父") + " " + parent.spouse.name);
             if (pTree.spouse.known) parts.Add(L("cn_kin_spouse", "配偶") + " " + pTree.spouse.name);
             return string.Join(" · ", parts.ToArray());
         }

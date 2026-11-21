@@ -98,7 +98,9 @@ $pureFiles = @(
     'Code\Lineage\LineageExtinctionSearch.cs',
     'Code\Lineage\ClanBranchPlanner.cs',
     'Code\Utils\MagistrateCore.cs',
-    'Code\Utils\BirthSexCore.cs'
+    'Code\Utils\BirthSexCore.cs',
+    'Code\Utils\AdoptionCore.cs',
+    'Code\Utils\ClanSweepCore.cs'
 )
 $pureForbidden = @('UnityEngine', '\bActor\b', '\bKingdom\b', '\bClan\b', 'DataS\.')
 foreach ($relative in $pureFiles) {

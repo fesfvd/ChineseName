@@ -606,6 +606,18 @@ public static class KinshipRules
     public const int ConsortSecondary = 2;
 
     /// <summary>
+    /// 嫡妻/嫡夫的确立（宪法 4.3.1）：已经开始生育的伴侣占住这个位置，此后换偶也不改。
+    /// 未生育的伴侣从不占位——无子的正妻视同不存在，由第一个为她/他生育的人顶上；
+    /// 因此「首位伴侣无子、继娶有子」时，继娶所生仍是嫡出，不是全族皆庶。
+    /// 返回占位者 id；本次也定不下来（没有另一方）时返回 -1，嫡庶按证据不足处理，不猜。
+    /// </summary>
+    public static long ResolveConsort(long pCurrentConsort, long pOtherParent)
+    {
+        if (pCurrentConsort > 0L) return pCurrentConsort;
+        return pOtherParent > 0L ? pOtherParent : -1L;
+    }
+
+    /// <summary>
     /// 这个孩子出生时，父/母 pParentId 的主伴侣是不是另一位亲长：是=嫡，不是=庶。
     /// 只认出生事件冻结下来的证据（birthEvidenceVersion &gt; 0）；旧档没记就算证据不足，
     /// 不拿当前伴侣反推（否则后娶的伴侣、改嫁所生都会被算成嫡）。pParentId 既不是父也不是母时按母侧取，
@@ -621,6 +633,18 @@ public static class KinshipRules
             : pChild.motherPrimaryPartnerAtBirth;
         if (primary <= 0L || other <= 0L) return ConsortUnknown;
         return primary == other ? ConsortPrimary : ConsortSecondary;
+    }
+
+    /// <summary>
+    /// 嫡庶的字面（「嫡」/「庶」/空）。家谱子女、世系卡片、亲称呼三处都转调这里，
+    /// 不允许各自再判一遍 ConsortClass：词表分叉时同一人会在不同窗口被写成不同的嫡庶。
+    /// 证据不足返回空串，由调用方按「不写」处理，不猜。
+    /// </summary>
+    public static string ConsortLabel(int pConsortClass)
+    {
+        if (pConsortClass == ConsortPrimary) return "嫡";
+        if (pConsortClass == ConsortSecondary) return "庶";
+        return string.Empty;
     }
 
     private static string DescendantTerm(int pDistance, bool pFemale, bool pMaternal)

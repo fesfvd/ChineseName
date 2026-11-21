@@ -239,6 +239,9 @@ internal static class TraitLifecycle
         long pedigree = YearlyPerfDump.Stamp();
         ReconcilePedigree();
         YearlyPerfDump.Mark(YearlyPerfDump.SegPedigree, pedigree);
+
+        // 婚姻身份（T5.8/T5.9）排在门第之后：读的就是刚对齐过的门第。
+        ReconcileConsort();
     }
 
     // ── 门第分档（分则 T5）────────────────────────────────────
@@ -341,6 +344,48 @@ internal static class TraitLifecycle
         if (kingdom == null || kingdom.data == null || kingdom.isRekt()) return false;
         if (kingdom.king != pActor) return false;
         return !PatriarchalSystem.IsProvisional(kingdom);
+    }
+
+    // ── 婚姻身份（分则 T1.8 / T5.8 / T5.9）──────────────────────
+
+    /// <summary>
+    /// 成婚瞬间只对齐这两个人：重婚、继室、寡妇再嫁都由这一次落地，
+    /// 漏掉的人由次年的 ReconcileAll 自愈（T1.8）。
+    /// </summary>
+    internal static void SyncCouple(Actor pA, Actor pB)
+    {
+        SyncConsort(pA);
+        SyncConsort(pB);
+    }
+
+    /// <summary>
+    /// 婚姻身份年度对账：配偶是唯一真相，逐人重算应得档位。
+    /// 丧偶、失位、门第降档时次年即摘；与门第同一口径（T5.4：不留历史最高档）。
+    /// </summary>
+    internal static void ReconcileConsort()
+    {
+        if (!TraitCatalog.IsReady) return;
+        if (World.world == null || World.world.units == null) return;
+        List<Actor> alive = World.world.units.units_only_alive;
+        for (int i = 0; i < alive.Count; i++)
+        {
+            SyncConsort(alive[i]);
+        }
+    }
+
+    /// <summary>把一个人的婚姻身份对齐到应得档位：多余的先摘，缺的补上（幂等）。</summary>
+    private static void SyncConsort(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return;
+        if (pActor.isRekt() || !pActor.isAlive()) return;
+
+        int want = FertilityRanker.RankForSpouse(pActor);
+        // 先摘后授：下档升上档时不会一时持有两条（互斥对会静默丢弃后授的那条）。
+        if (want != FertilityRuleCore.Low) Revoke(pActor, TraitIds.CONSORT);
+        if (want != FertilityRuleCore.High) Revoke(pActor, TraitIds.CONSORT_HIGH);
+        if (want != FertilityRuleCore.Queen) Revoke(pActor, TraitIds.CONSORT_QUEEN);
+        string id = FertilityRuleCore.TraitIdOf(want);
+        if (id != null) Grant(pActor, id);
     }
 
     // ── 原子操作 ────────────────────────────────────────────────

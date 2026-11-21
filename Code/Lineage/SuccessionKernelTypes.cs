@@ -13,17 +13,29 @@ namespace Chinese_Name.lineage
         /// <summary>血亲档位命中，王朝延续（太祖不变）。</summary>
         Heir = 1,
 
-        /// <summary>群雄逐鹿：非首都诸城自立，旧国留首都，本 tick 不立新君。</summary>
+        /// <summary>断统分地：全境含首都参与分地（宪法 5.7）；拿不到分地快照时不自己裂国，只留在 Pending 等空悬计时（5.5）。</summary>
         Schism = 2,
 
-        /// <summary>无血亲，本国男性领主继统并改朝（改国号、新太祖）。</summary>
+        /// <summary>无血亲，本国男性领主继统即篡位（换太祖、换朝代，国号与国家不变）。</summary>
         LordReform = 3,
 
         /// <summary>无血亲也无合格领主，举国四维择贤改朝。</summary>
         SageReform = 4,
 
         /// <summary>连一名合格男性都没有：保王国、空王位，等事件重试。</summary>
-        Pending = 5
+        Pending = 5,
+
+        /// <summary>
+        /// 空悬到期而分地计划为空时的摄政（宪法 5.4.2／5.5.5，v1.35）：立一名境内男城主为
+        /// 临时执政（Provisional），不开新朝、不算承统、不注销。
+        /// </summary>
+        Regency = 6,
+
+        /// <summary>
+        /// 空悬到期且无任何城主时的和平并入（宪法 5.5.5，v1.35）：城市逐座转归最近的有主邻国，
+        /// 本国 0 城后按 5.6 注销。
+        /// </summary>
+        Annex = 7
     }
 
     public enum ChiefOutcome
@@ -120,9 +132,17 @@ namespace Chinese_Name.lineage
         /// <summary>一生一次即位：历次已即位者，永不再次入选。</summary>
         public IReadOnlyList<long> ReignedIds;
 
-        public IReadOnlyList<RebellionCity> RebellionCities;
-        public bool RebellionCheckAllowed;
-        public RebellionPlan RebellionPlan;
+        /// <summary>断统分地的冻结快照（宪法 5.7.2）：全境含首都，不含忠诚。</summary>
+        public IReadOnlyList<VacancyCity> VacancyCities;
+
+        /// <summary>断统分地计划（宪法 5.7.4–5.7.6）。</summary>
+        public VacancyPartition VacancyPartition;
+
+        /// <summary>空悬到期时的摄政人选（Regency，宪法 5.4.2）；决策里的 KingId 与它一致。</summary>
+        public long VacancyRegentId = -1L;
+
+        /// <summary>空悬到期时的并入对象（Annex，宪法 5.5.5）；-1 表示并入决策还没有目标（读方按 &gt; 0 判）。</summary>
+        public long VacancyAnnexKingdomId = -1L;
 
     }
 

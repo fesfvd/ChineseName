@@ -321,11 +321,14 @@ public static class ChronicleText
     public static string SuccessionNarrative(bool pRecorded, bool pFirst, bool pRestored, bool pDynastyFounded,
                                              KinDegree pDegree, bool pSameClan, string pRelation,
                                              string pCommonAncestor, int pFromDistance, int pToDistance,
-                                             string pFromPath, string pToPath, int pPathVersion)
+                                             string pFromPath, string pToPath, int pPathVersion,
+                                             bool pUsurped = false, bool pProvisional = false)
     {
         if (!pRecorded) return "旧档未记承继来历。";
         if (pFirst) return "开国君主，无先君可承。";
         if (pRestored) return "此君前曾在位，今回承大统。";
+        if (pProvisional) return "王位久空，由境内城主摄政；未改朝，未承统。";
+        if (pUsurped) return "以臣夺君，篡位改元；旧朝告终，国号仍旧。";
         if (pDynastyFounded) return "旧朝告终，由异姓承统，改朝换代。";
 
         string relation = KinTermText.Normalize(pRelation ?? string.Empty).Trim();

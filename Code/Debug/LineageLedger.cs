@@ -72,6 +72,11 @@ internal sealed class ReignRecord
     // 即位时的国力快照，供日后定谥时算得失
     public int reignCities;
     public int reignPopulation;
+
+    // 疆域峰值（v20）：任内城数的最高点。定谥的「功」按它算，不按首尾快照算。
+    // 旧档没有此字段，读入即 -1，由 MigratePeakCities 按国事事件回放补一次并标 estimated。
+    public int peakCities = -1;
+    public bool peakCitiesEstimated;
     // ── 五项国势（v17，宪法 10.8.18）：即位数与卸任数各自冻结。
     // 旧档没有这三项，读入即 -1 / 空串，界面写「失载」；不得用 0 冒充事实。
     public int reignLand = -1;                  // 疆域格数（辖区实地，不含水面）
@@ -196,6 +201,12 @@ internal sealed class CountryRecord
 
     public int firstSeenYear = -1;                // 始见年（旧档=首次观测年，非建国年）
 
+    // 立国来源（v19，CountryOrigins 常量）；空串＝失载，旧档不回填、不推断。
+    public string origin = string.Empty;
+
+    // 来源国：叛乱建国／割据自立时的母国；无则 -1。
+    public long originKingdomId = -1L;
+
     // 全部朝代，按先后排列，末项恒为本朝。建国前也有一条（元年不可考），
     // 这样「已经观测到国名、但还不知道哪年立国」不会被当成没有朝。
     public List<DynastyRecord> dynasties = new List<DynastyRecord>();
@@ -302,8 +313,10 @@ internal sealed class CountryRecord
     public bool HasEnded()
     {
         DynastyRecord current = Current();
+        // 被篡与被取代都只是前朝之亡，国家仍在（宪法 10.8.10）。
         return current != null && current.endedYear > 0 && !string.IsNullOrEmpty(current.endKind)
-               && current.endKind != CountryEndKind.DynastyFall;
+               && current.endKind != CountryEndKind.DynastyFall
+               && current.endKind != CountryEndKind.Usurped;
     }
 
     /// <summary>本朝终局类别；存续中为空。</summary>
@@ -468,7 +481,9 @@ internal sealed class DynastyRecord
     public string founderName = string.Empty;
     public int foundedYear = -1;            // 元年；-1 = 不可考
     public int endedYear = -1;              // 终年；-1 = 本朝（或未终）
-    public string endKind = string.Empty;   // "" 存续 / Removed 国除 / DynastyFall 改朝
+    // "" 存续 / Removed 国除 / Usurped 被篡 / DynastyFall 被取代（宪法 10.8.10，v1.34）
+    public string endKind = string.Empty;
+    public string houseSurname = string.Empty; // 王室姓氏（朝代名的姓）；旧档不回填，空则只显示国号
     public bool inferred;                   // 旧档迁移推导
 }
 
@@ -497,6 +512,8 @@ internal sealed class PolityView
     public string name = string.Empty;          // 终局国名
     public string firstName = string.Empty;     // 起始国名（一朝多名时与 name 不同）
     public string realm = string.Empty;         // 国号
+    public string houseSurname = string.Empty;  // 王室姓氏
+    public string dynastyName = string.Empty;   // 朝代名：刘氏汉国（旧档无姓时等于国号）
     public string founderName = string.Empty;   // 太祖
     public int foundedYear = -1;
     public int firstSeenYear = -1;   // 起年不可考时的下限（国家层面的始见年）
@@ -531,6 +548,12 @@ internal static class CountryEventKind
     public const string Founded = "Founded";
     public const string Renamed = "Renamed";
     public const string DynastyChanged = "DynastyChanged";
+
+    /// <summary>篡位：本国领主以臣夺君，换太祖换朝代、国号与国家不变（宪法 10.8.10，v1.34）。</summary>
+    public const string Usurped = "Usurped";
+
+    /// <summary>和平并入：无城主可摄政时，城市转归邻国、本国按无地注销（宪法 5.5.5，v1.35）。</summary>
+    public const string Annexed = "Annexed";
     public const string SplitFrom = "SplitFrom";
     public const string SplitOff = "SplitOff";
     public const string CityLost = "CityLost";
@@ -547,6 +570,9 @@ internal static class CountryEndKind
 
     /// <summary>前朝之亡：改朝换代，国家（Kingdom）不亡，本朝另起元年（D109）。</summary>
     public const string DynastyFall = "DynastyFall";
+
+    /// <summary>朝代被篡：同样只亡本朝，国号与国家都不变（宪法 10.8.10，v1.34）。</summary>
+    public const string Usurped = "Usurped";
 }
 
 /// <summary>
@@ -736,8 +762,13 @@ internal static class LineageLedger
     /// v16：新增历史事实层 lordships（每一任城主）与 reignFacts（每一任国王），只增不裁；
     ///      KingdomLedger.nextSeq 让任次序号写入即定值、裁剪不重排。旧档按空表读入后补种一次，
     ///      更早已被裁掉的任期补不回来（下限口径，见宪法 11.35）。
+    /// v18：朝表新增 houseSurname（王室姓氏，朝代名的姓）与 Usurped 终局类别；即位性质新增
+    ///      AccessionKinds.Usurped。旧档缺 houseSurname 按空串读入、不回填，朝代名退化成国号；
+    ///      缺 Usurped 的旧档篡位仍是 DynastyFounded/DynastyFall，不重写历史（宪法 11.38）。
+    /// v19：国家级新增 origin / originKingdomId（立国来源，CountryOrigins）与 CountryEventKind.Annexed。
+    ///      只增不改语义：旧档 origin 按空串读入＝来源失载，不回填、不推断；入档字符串沿用英文字面量。
     /// </summary>
-    public const int FILE_VERSION = 17;
+    public const int FILE_VERSION = 20;
 
     /// <summary>
     /// 每个王国最多保留多少条继位记录。2026-11-13 由 400 提到 800（D161）：玩家明确要求
@@ -845,6 +876,63 @@ internal static class LineageLedger
     public static string CurrentAccessionKind = string.Empty;
 
     /// <summary>
+    /// 本 tick 即位者的王室姓氏（v1.34）：朝代名要「姓＋氏＋国号＋国」，姓氏由挂接层给，
+    /// 账本不回头去读氏族。为空（原版直接 setKing、旧档）时不补，朝代名退化成国号。
+    /// </summary>
+    public static string CurrentHouseSurname = string.Empty;
+
+    private static string _pendingOrigin = string.Empty;
+    private static long _pendingOriginKingdomId = -1L;
+
+    /// <summary>
+    /// 声明「下一次建国」的来源（v19，CountryOrigins）。调用方必须在进入原版建国之前设好，
+    /// RecordCountryFounded 消费一次后即清空；传空等于不声明，由缺省规则决定。
+    /// </summary>
+    public static void SetPendingOrigin(string pOrigin, long pKingdomId = -1L)
+    {
+        _pendingOrigin = pOrigin ?? string.Empty;
+        _pendingOriginKingdomId = pKingdomId;
+    }
+
+    /// <summary>只在尚无来源上下文时补一个（调用方已有更具体的来源时不覆盖）。</summary>
+    public static void EnsurePendingOrigin(string pOrigin, long pKingdomId = -1L)
+    {
+        if (!string.IsNullOrEmpty(_pendingOrigin)) return;
+        SetPendingOrigin(pOrigin, pKingdomId);
+    }
+
+    public static void ClearPendingOrigin()
+    {
+        _pendingOrigin = string.Empty;
+        _pendingOriginKingdomId = -1L;
+    }
+
+    private static string TakePendingOrigin(out long pKingdomId)
+    {
+        string origin = _pendingOrigin;
+        pKingdomId = _pendingOriginKingdomId;
+        _pendingOrigin = string.Empty;
+        _pendingOriginKingdomId = -1L;
+        return origin;
+    }
+
+    /// <summary>
+    /// 朝代姓氏的唯一实现：族姓优先；即位发生在立族之前时回退本人的姓。建国钩子与账本都走这里，
+    /// SuccessionEffects.SurnameOf 只做转发（ledger-sim 不链接 SuccessionEffects，故实现在账本侧）。
+    /// </summary>
+    public static string ResolveHouseSurname(Actor pActor)
+    {
+        if (pActor == null || pActor.data == null) return string.Empty;
+        if (pActor.clan != null && pActor.clan.data != null)
+        {
+            pActor.clan.data.get(DataS.clan_surname, out string clan_surname, string.Empty);
+            if (!string.IsNullOrEmpty(clan_surname)) return clan_surname;
+        }
+        pActor.data.get(DataS.family_name, out string own, string.Empty);
+        return own ?? string.Empty;
+    }
+
+    /// <summary>
     /// 编年落盘的最小间隔。WorldLog 的 city_new 一类播报几秒就有一条，而账本长局能到十几 MB，
     /// 每条都整本重写会卡帧；这里合并成「最多每 1.5 秒写一次」起步。窗口内的事件不会丢——
     /// 仍在内存里，等到下一次 Flush（写诊断快照）或 Save（写正式档）一并落盘。
@@ -916,6 +1004,8 @@ internal static class LineageLedger
         _dynastiesMigrated = false;
         CurrentTransactionId = -1L;
         CurrentAccessionKind = string.Empty;
+        CurrentHouseSurname = string.Empty;
+        ClearPendingOrigin();
         _folder = null;
         _world_ready = true;
         _lastChronicleFlush = 0;
@@ -1154,6 +1244,8 @@ internal static class LineageLedger
             MigrateDynasties();
             MigrateReigns(data.version, data.nextReignId);
             MigrateHistoryFacts(data.version);
+            MigratePeakCities(data.version);
+            ClampPeakCities();
         }
         catch (Exception e)
         {
@@ -1669,13 +1761,38 @@ internal static class LineageLedger
         _graph.Set(pNode);
     }
 
+    /// <summary>
+    /// 嫡妻/嫡夫首次确立时，把该亲长名下已取证的子女按新正室重判一次。
+    /// 只发生在「首位伴侣无出、后来伴侣先生育」这一种分叉上：不重判，同一母所生会出现
+    /// 前几胎庶、后几胎嫡的兄弟分裂。只改写已取证节点（version &gt; 0），不给无证节点补证据。
+    /// </summary>
+    public static void ReclassifyConsort(long pParentId, long pConsortId, bool pFatherSide)
+    {
+        if (!_world_ready || pParentId < 0L || pConsortId <= 0L) return;
+        List<long> kids;
+        if (!_graph.TryGetChildIds(pParentId, out kids) || kids == null || kids.Count == 0) return;
+        for (int i = 0; i < kids.Count; i++)
+        {
+            KinNode node;
+            if (!_graph.TryGet(kids[i], out node)) continue;
+            if (node.birthEvidenceVersion <= 0) continue;
+            long current = pFatherSide ? node.fatherPrimaryPartnerAtBirth : node.motherPrimaryPartnerAtBirth;
+            if (current == pConsortId) continue;
+            if (pFatherSide) node.fatherPrimaryPartnerAtBirth = pConsortId;
+            else node.motherPrimaryPartnerAtBirth = pConsortId;
+            _graph.Set(node);
+        }
+    }
+
     public static void RecordBirthEvidence(long childId, long fatherPrimary, long motherPrimary,
         int fatherOrder, int motherOrder)
     {
         if (!_world_ready || childId < 0L) return;
         KinNode node;
         if (!_graph.TryGet(childId, out node) || node.birthEvidenceVersion > 0) return;
-        node.birthEvidenceVersion = 1;
+        // v2（宪法 4.3.1，2026-11-18）：这里的 primary 是「嫡妻/嫡夫」——第一个为父母生育的伴侣，
+        // 不是首位伴侣。v1 旧档存的是首位伴侣，保留原值不回改；两者只在「首位无出」时分叉。
+        node.birthEvidenceVersion = 2;
         node.fatherPrimaryPartnerAtBirth = fatherPrimary;
         node.motherPrimaryPartnerAtBirth = motherPrimary;
         node.fatherBirthOrder = Math.Max(0, fatherOrder);
@@ -2162,6 +2279,8 @@ internal static class LineageLedger
             string capital;
             ReadRealmStats(kingdom, out cities, out land, out population, out troops, out capital);
             if (cities >= 0) record.endCities = cities;
+            // 峰值不低于任何一次快照：年度观察可能赶不上卸任当年落的城（save4 有 4 例峰值 < 卸任城数）。
+            if (record.endCities > record.peakCities) record.peakCities = record.endCities;
             if (population >= 0) record.endPopulation = population;
             if (land >= 0) record.endLand = land;
             if (troops >= 0) record.endTroops = troops;
@@ -2211,7 +2330,8 @@ internal static class LineageLedger
     /// 由 LineageReport 自己渲染（见 LineageReport.cs 的「法统事件」小节）。
     /// </summary>
     public static LedgerEvent RecordSchism(Kingdom pKingdom, long pPreviousId,
-        IList<long> pCityIds, IList<long> pNewKingdomIds, int pWarCount = 0, int pCause = -1)
+        IList<long> pCityIds, IList<long> pNewKingdomIds, int pWarCount = 0, int pCause = -1,
+        string pNote = null)
     {
         // -1保留旧调用口径；生产新事件显式传原因，不改旧文本。
         // 旗号只在真的开战（wars>0）时才写；全部开战失败时只记争立，不虚报「举兵」。
@@ -2220,6 +2340,8 @@ internal static class LineageLedger
             pCause == 2 ? (pWarCount > 0 ? "异姓承统，强藩举兵，声言清君侧" : "异姓承统，强藩争立") :
             "国无嗣，诸城自立";
         if (pCause < 0 && pWarCount > 0) note += "；强藩举兵，声言清君侧";
+        // 断统分地不是清君侧：没有旗号、没有战事，史官口径由调用方给（宪法 5.7.10）。
+        if (!string.IsNullOrEmpty(pNote)) note = pNote;
         LedgerEvent item = RecordLedgerEvent(pKingdom, "DynasticSchism", pPreviousId, -1L, note);
         if (item == null) return null;
 
@@ -2595,7 +2717,7 @@ internal static class LineageLedger
     /// 分裂子国也走这里，与 KingdomFoundingPatch 的回调同键（related=-1），双触发由去重吸收。
     /// </summary>
     public static CountryEvent RecordCountryFounded(long pKingdomId, string pName, int pYear,
-        string pNote)
+        string pNote, string pHouseSurname = null, string pOrigin = null)
     {
         if (!_world_ready) return null;
 
@@ -2604,6 +2726,21 @@ internal static class LineageLedger
 
         CountryRecord record = EnsureCountry(pKingdomId, pName, pYear);
         if (record == null) return null;
+
+        // 来源由调用方在进入原版建国之前用 SetPendingOrigin 声明；无论这次用不用，都消费掉，避免串到下个国家。
+        string pending_origin = TakePendingOrigin(out long origin_kingdom);
+        string origin = !string.IsNullOrEmpty(pOrigin) ? pOrigin : pending_origin;
+        if (string.IsNullOrEmpty(origin)) origin = CountryOrigins.Founded;
+        if (string.IsNullOrEmpty(record.origin))
+        {
+            record.origin = origin;
+            if (origin_kingdom > 0L) record.originKingdomId = origin_kingdom;
+        }
+        if (!string.IsNullOrEmpty(pHouseSurname))
+        {
+            DynastyRecord house = record.Root();
+            if (house != null && string.IsNullOrEmpty(house.houseSurname)) house.houseSurname = pHouseSurname;
+        }
 
         // 先落事件、再置事实：若进程在两者之间中断，重试仍能补上档案字段。
         CountryEvent item = RecordCountryEvent(pKingdomId, CountryEventKind.Founded, pYear, -1L, -1L,
@@ -2673,7 +2810,8 @@ internal static class LineageLedger
     /// 幂等：事件表的幂等键即闸门，重复投递直接返回 null，档案一分不动。
     /// </summary>
     public static CountryEvent RecordCountryDynastyChanged(long pKingdomId, string pOldRealm,
-        string pOldName, string pNewName, int pYear, string pNote)
+        string pOldName, string pNewName, int pYear, string pNote, string pEndKind = null,
+        string pHouseSurname = null)
     {
         if (!_world_ready || pKingdomId < 0L) return null;
 
@@ -2684,7 +2822,9 @@ internal static class LineageLedger
             ? pOldRealm
             : (existing == null ? string.Empty : existing.Realm());
 
-        CountryEvent item = RecordCountryEvent(pKingdomId, CountryEventKind.DynastyChanged, pYear, -1L,
+        bool usurped = pEndKind == CountryEndKind.Usurped;
+        CountryEvent item = RecordCountryEvent(pKingdomId,
+            usurped ? CountryEventKind.Usurped : CountryEventKind.DynastyChanged, pYear, -1L,
             -1L, null, pOldName, pNewName, pNote);
         if (item == null) return null;
 
@@ -2698,12 +2838,12 @@ internal static class LineageLedger
         ReignRecord latest = _kingdoms.TryGetValue(pKingdomId, out ledger) && ledger.records.Count > 0
             ? ledger.records[ledger.records.Count - 1] : null;
         bool prepared = current != null && latest != null && latest.dynastyIndex == current.index
-            && latest.accessionKind == AccessionKinds.DynastyFounded && latest.year == pYear
+            && AccessionKinds.StartsDynasty(latest.accessionKind) && latest.year == pYear
             && current.founderId == latest.toId && current.foundedYear == pYear;
         if (!prepared)
         {
-            CloseCurrentDynasty(record, outgoingRealm, pOldName, pYear);
-            OpenDynasty(record, realm, pNewName, pYear);
+            CloseCurrentDynasty(record, outgoingRealm, pOldName, pYear, pEndKind);
+            OpenDynasty(record, realm, pNewName, pYear, pHouseSurname);
             current = record.Current();
         }
         else
@@ -2712,6 +2852,7 @@ internal static class LineageLedger
             current.firstName = pNewName ?? string.Empty;
             current.lastName = pNewName ?? string.Empty;
             current.realm = realm;
+            if (!string.IsNullOrEmpty(pHouseSurname)) current.houseSurname = pHouseSurname;
             if (record.dynasties.Count > 1)
             {
                 DynastyRecord outgoing = record.dynasties[record.dynasties.Count - 2];
@@ -2733,7 +2874,8 @@ internal static class LineageLedger
     /// 旧名必须由调用方在改名之前取好传进来。这里绝不回读 <c>Current().lastName</c>——
     /// RenameKingdom 已经把它写成新名，回读就会给前朝贴上下一朝的名字（D111 修的就是这个）。
     /// </summary>
-    private static void CloseCurrentDynasty(CountryRecord pRecord, string pRealm, string pName, int pYear)
+    private static void CloseCurrentDynasty(CountryRecord pRecord, string pRealm, string pName, int pYear,
+        string pEndKind = null)
     {
         if (pRecord == null) return;
 
@@ -2752,7 +2894,8 @@ internal static class LineageLedger
         if (string.IsNullOrEmpty(current.lastName)) current.lastName = current.firstName ?? string.Empty;
         if (string.IsNullOrEmpty(current.realm)) current.realm = pRealm ?? string.Empty;
         current.endedYear = pYear;
-        current.endKind = CountryEndKind.DynastyFall;
+        // 被篡与被取代都只终本朝；Removed 只由国除写（10.8.10）。
+        current.endKind = string.IsNullOrEmpty(pEndKind) ? CountryEndKind.DynastyFall : pEndKind;
     }
 
     /// <summary>
@@ -2771,7 +2914,8 @@ internal static class LineageLedger
     }
 
     /// <summary>开新朝：朝次递增，元年取改朝年，国号与国名由调用方给。</summary>
-    private static void OpenDynasty(CountryRecord pRecord, string pRealm, string pName, int pYear)
+    private static void OpenDynasty(CountryRecord pRecord, string pRealm, string pName, int pYear,
+        string pHouseSurname = null)
     {
         if (pRecord == null) return;
         if (pRecord.dynasties == null) pRecord.dynasties = new List<DynastyRecord>();
@@ -2782,6 +2926,7 @@ internal static class LineageLedger
             realm = pRealm ?? string.Empty,
             firstName = pName ?? string.Empty,
             lastName = pName ?? string.Empty,
+            houseSurname = pHouseSurname ?? string.Empty,
             foundedYear = pYear
         });
 
@@ -2827,6 +2972,8 @@ internal static class LineageLedger
                 name = string.IsNullOrEmpty(item.lastName) ? (item.firstName ?? string.Empty) : item.lastName,
                 firstName = item.firstName ?? string.Empty,
                 realm = item.realm ?? string.Empty,
+                houseSurname = item.houseSurname ?? string.Empty,
+                dynastyName = DynastyName.Build(item.houseSurname, item.realm),
                 founderName = item.founderName ?? string.Empty,
                 foundedYear = item.foundedYear,
                 firstSeenYear = record.firstSeenYear,
@@ -2969,6 +3116,32 @@ internal static class LineageLedger
     {
         if (pRecorded >= 0L) return pRecorded;
         return ClanIdOf(pActorId);
+    }
+
+    /// <summary>
+    /// 门第历史峰值的只读回放（分则 T5 口径，用户 2026-11-20 加的统计行）：
+    /// 把本族的任职事实按年累计，取历史最高档与首次达成年。
+    /// 只读、不落盘、不改任何档案——峰值由事实层现算，账本里不多存一份结论。
+    /// year &lt; 0（不可考）的事实进不了时间线，宁缺毋猜；旧档事实缺 clanId 时
+    /// 与 <see cref="CountClanFacts"/> 同一套 ResolveClanId 回退（活人查得到才补，死者不猜）。
+    /// 本族查不到任何带年份的任职事实返回 false（调用方显示「无门第」）。
+    /// </summary>
+    internal static bool PedigreePeak(long pClanId, out int pTier, out int pYear)
+    {
+        List<PedigreeEvent> events = new List<PedigreeEvent>();
+        for (int i = 0; i < _reignFacts.Count; i++)
+        {
+            ReignFact fact = _reignFacts[i];
+            if (fact.year < 0 || ResolveClanId(fact.clanId, fact.actorId) != pClanId) continue;
+            events.Add(new PedigreeEvent(fact.year, true));
+        }
+        for (int i = 0; i < _lordships.Count; i++)
+        {
+            LordshipRecord fact = _lordships[i];
+            if (fact.year < 0 || ResolveClanId(fact.clanId, fact.actorId) != pClanId) continue;
+            events.Add(new PedigreeEvent(fact.year, false));
+        }
+        return PedigreeTierCore.Peak(events, out pTier, out pYear);
     }
 
     /// <summary>活人此刻的氏族 id；人已不在册或本无族返回 -1。只读，不写任何状态。</summary>
@@ -3274,7 +3447,7 @@ internal static class LineageLedger
                         if (dynasty.foundedYear < 0 && country.dynasties.Count != 1) continue;
                         match = dynasty; matches++;
                     }
-                    if (matches > 1 && item.accessionKind == AccessionKinds.DynastyFounded)
+                    if (matches > 1 && AccessionKinds.StartsDynasty(item.accessionKind))
                     {
                         matches = 0;
                         foreach (DynastyRecord dynasty in country.dynasties)
@@ -3325,7 +3498,8 @@ internal static class LineageLedger
     /// </summary>
     private static void MigrateHistoryFacts(int pVersion)
     {
-        if (pVersion >= FILE_VERSION) return;
+        // 事实层是 v16 才有的：v17 之后的档已自带两份事实，不必再补种。
+        if (pVersion >= 16) return;
 
         foreach (KingdomLedger ledger in _kingdoms.Values)
         {
@@ -3333,6 +3507,85 @@ internal static class LineageLedger
             for (int i = 0; i < ledger.records.Count; i++)
                 AppendReignFact(ledger.kingdomId, ledger.records[i]);
         }
+    }
+
+    /// <summary>
+    /// v20：旧档没有疆域峰值。按国事事件回放补一次并标 estimated，重跑幂等（回放结果不变）。
+    /// 回放从即位城数起，按年累加 CityTaken / CityLost。分家迁城（SplitOff）不计：那是支族封地，
+    /// 不是战败失地，账本里也没有逐城归属可还原。回放端值可能与 endCities 对不上（分家不走 CityLost），
+    /// 所以峰值只取 max(回放, 即位, 卸任)，不拿回放末值改任何既有字段。
+    /// </summary>
+    private static void MigratePeakCities(int pVersion)
+    {
+        if (pVersion >= 20) return;
+        foreach (KingdomLedger ledger in _kingdoms.Values)
+        {
+            if (ledger == null || ledger.records == null) continue;
+            IReadOnlyList<CountryEvent> events = CountryEvents(ledger.kingdomId);
+            for (int i = 0; i < ledger.records.Count; i++)
+            {
+                ReignRecord record = ledger.records[i];
+                if (record == null || record.peakCities >= 0) continue;
+
+                int best = record.reignCities > 0 ? record.reignCities : 0;
+                int peak = best;
+                int end = record.reignEndYear > 0 ? record.reignEndYear : record.year;
+                if (events != null)
+                {
+                    for (int e = 0; e < events.Count; e++)
+                    {
+                        CountryEvent item = events[e];
+                        if (item == null || item.year < record.year || item.year > end) continue;
+                        if (item.kind == CountryEventKind.CityTaken) best++;
+                        else if (item.kind == CountryEventKind.CityLost) best--;
+                        if (best < 0) best = 0;
+                        if (best > peak) peak = best;
+                    }
+                }
+                if (record.endCities > peak) peak = record.endCities;
+                record.peakCities = peak;
+                record.peakCitiesEstimated = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 峰值不变量：不低于即位城数、不低于卸任城数。旧档里 v20 头几版没在卸任时补峰，
+    /// save4 出现 4 例「峰值 4 / 卸任 5」；这里在读档后统一夹一次，幂等、不标 estimated
+    /// （这两个数是快照事实，不是回放推测）。
+    /// </summary>
+    private static void ClampPeakCities()
+    {
+        foreach (KingdomLedger ledger in _kingdoms.Values)
+        {
+            if (ledger == null || ledger.records == null) continue;
+            for (int i = 0; i < ledger.records.Count; i++)
+            {
+                ReignRecord record = ledger.records[i];
+                if (record == null) continue;
+                int floor = record.reignCities > record.endCities ? record.reignCities : record.endCities;
+                if (floor > record.peakCities) record.peakCities = floor;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 每年采一次疆域峰值（v20）。只在王国与在任记录都对得上时写；读数不可考就不动，
+    /// 不拿 0 冒充事实。挂接点是 ChronicleYearly 的年度观察。
+    /// </summary>
+    internal static void ObserveReignCities(Kingdom pKingdom)
+    {
+        if (!_world_ready || pKingdom == null || pKingdom.data == null) return;
+        Actor king = pKingdom.king;
+        if (king == null || king.data == null) return;
+        ReignRecord record;
+        if (!TryGetRecordForActor(pKingdom, king.data.id, out record) || record == null) return;
+        if (record.reignEndYear >= 0) return;
+
+        bool known;
+        int cities = SafeCityCount(pKingdom, out known);
+        if (!known || cities < 0) return;
+        if (cities > record.peakCities) record.peakCities = cities;
     }
 
     /// <summary>正文一任落一条事实；reignId 与正文同源，同一条任期不会重复计数。</summary>
@@ -3548,14 +3801,14 @@ internal static class LineageLedger
     /// City.makeOwnKingdom 会转调 makeNewCivKingdom，双触发由幂等键吸收（V4）。
     /// </summary>
     public static bool RecordCountrySplit(long pParentKingdomId, string pParentName,
-        long pChildKingdomId, string pChildName, int pYear, string pNote)
+        long pChildKingdomId, string pChildName, int pYear, string pNote, string pOrigin = null)
     {
         if (!_world_ready) return false;
         if (pParentKingdomId < 0L || pChildKingdomId < 0L ||
             pParentKingdomId == pChildKingdomId) return false;
 
         // 子国建档由 Founded 负责，母国建档由 SplitOff 事件负责；不在这里重复查表。
-        RecordCountryFounded(pChildKingdomId, pChildName, pYear, pNote);
+        RecordCountryFounded(pChildKingdomId, pChildName, pYear, pNote, null, pOrigin);
         RecordCountryEvent(pParentKingdomId, CountryEventKind.SplitOff, pYear, pChildKingdomId,
             -1L, null, null, pParentName, pNote, pChildName);
         RecordCountryEvent(pChildKingdomId, CountryEventKind.SplitFrom, pYear, pParentKingdomId,
@@ -3586,6 +3839,18 @@ internal static class LineageLedger
                 pFromKingdomId, pCityId, pCityName, null, pToName, pNote, pFromName) != null;
         }
         return wrote;
+    }
+
+    /// <summary>
+    /// 和平并入（宪法 5.5.5，v1.35）：本国无城主可摄政，城市逐座转归邻国，随后按 5.6 注销。
+    /// 城池转属由 CityTaken/CityLost 记；这里只记「为什么并出去」这一条国史。
+    /// </summary>
+    public static CountryEvent RecordCountryAnnexed(long pKingdomId, string pName,
+        long pToKingdomId, string pToName, int pYear)
+    {
+        if (!_world_ready || pKingdomId < 0L || pToKingdomId < 0L || pKingdomId == pToKingdomId) return null;
+        return RecordCountryEvent(pKingdomId, CountryEventKind.Annexed, pYear, pToKingdomId, -1L,
+            null, null, pName, "无嗣无主，并入邻国", pToName);
     }
 
     /// <summary>
@@ -3628,7 +3893,12 @@ internal static class LineageLedger
             {
                 last.reignEndYear = pYear; last.endKind = "CountryEnded"; last.endSource = "CountryEnded";
                 last.endSnapshotFinalized = true;
-                if (pStatsKnown) { last.endCities = pEndCities; last.endPopulation = pEndPopulation; }
+                if (pStatsKnown)
+                {
+                    last.endCities = pEndCities;
+                    last.endPopulation = pEndPopulation;
+                    if (pEndCities > last.peakCities) last.peakCities = pEndCities;
+                }
                 last.statsKnown &= pStatsKnown;
             }
         }
@@ -3825,9 +4095,11 @@ internal static class LineageLedger
         // 改朝：有前任、谱系可证、且与前任没有共同祖先。兄终弟及与旁支入继都还在宗法之内，不算改朝
         bool usurped = previous != null && pPrevId >= 0L && kinship.known && !kinship.related;
 
-        // 内核已经判定为改朝（领主/择贤）时，以内核为准：即便旧档谱系里恰好能
-        // 追出一点远亲关系，法统也已经换朝，世代与国号必须从新朝重算。
-        if (CurrentAccessionKind == AccessionKinds.DynastyFounded) usurped = true;
+        // 内核已经判定为改朝（篡位/择贤）时，以内核为准：即便旧档谱系里恰好能
+        // 追出一点远亲关系，法统也已经换朝，世代必须从新朝重算。国号不随朝改（10.8.8）。
+        if (AccessionKinds.StartsDynasty(CurrentAccessionKind)) usurped = true;
+        // 摄政不是篡位、也不换朝：谱系再远也不按改朝记，世代照旧（宪法 5.4.2／5.5.5）。
+        if (CurrentAccessionKind == AccessionKinds.Provisional) usurped = false;
 
         int generation = 1;
         bool generation_known = true;
@@ -3900,6 +4172,7 @@ internal static class LineageLedger
             realm = realm,
             restored = HasReigned(ledger, new_id),
             reignCities = snapCities < 0 ? 0 : snapCities,
+            peakCities = snapCities,
             reignPopulation = snapPopulation < 0 ? 0 : snapPopulation,
             reignLand = snapLand,
             reignTroops = snapTroops,
@@ -3928,22 +4201,31 @@ internal static class LineageLedger
         record.accessionKind = !string.IsNullOrEmpty(CurrentAccessionKind)
             ? CurrentAccessionKind
             : (usurped ? AccessionKinds.DynastyFounded : AccessionKinds.LawfulAccession);
-        bool is_reform = record.accessionKind == AccessionKinds.DynastyFounded;
+        // 篡位与改朝都换朝（10.8.1/10.8.5），朝界与朝表切换都只认这一处判断。
+        bool is_reform = AccessionKinds.StartsDynasty(record.accessionKind);
 
         CountryRecord country = EnsureCountry(pKingdom.getID(), pKingdom.name, record.year);
         DynastyRecord dynasty = country.Current();
+        string house_surname = CurrentHouseSurname ?? string.Empty;
         if (is_reform && previous != null)
         {
-            CloseCurrentDynasty(country, dynasty.realm, dynasty.lastName, record.year);
-            OpenDynasty(country, string.Empty, string.Empty, record.year);
+            // 篡位与择贤改朝都封旧朝，但终局类别分开记（宪法 10.8.10）。
+            CloseCurrentDynasty(country, dynasty.realm, dynasty.lastName, record.year,
+                record.accessionKind == AccessionKinds.Usurped ? CountryEndKind.Usurped : null);
+            OpenDynasty(country, string.Empty, string.Empty, record.year, house_surname);
             dynasty = country.Current();
         }
         if (dynasty != null)
         {
             record.dynastyIndex = dynasty.index;
             record.dynastySource = "Accession";
-            if (dynasty.founderId < 0L && (is_reform || previous == null))
+            // 摄政（Provisional）不是承统，也不是开朝（宪法 5.4.2）：进入任次但不认太祖，
+            // 否则首朝首任是摄政时，太祖会被记到临时执政头上，真太祖即位时又因 founderId 已填而不改。
+            bool provisional = record.accessionKind == AccessionKinds.Provisional;
+            if (!provisional && dynasty.founderId < 0L && (is_reform || previous == null))
             { dynasty.founderId = new_id; dynasty.founderName = record.toName; }
+            if (string.IsNullOrEmpty(dynasty.houseSurname) && house_surname.Length > 0)
+                dynasty.houseSurname = house_surname;
             if (!is_reform && !string.IsNullOrEmpty(dynasty.realm)) record.realm = dynasty.realm;
             if (is_reform) record.realm = string.Empty; // 名称回调完成前不冒用前朝号
         }
@@ -3961,7 +4243,8 @@ internal static class LineageLedger
             RecordLedgerEvent(pKingdom, "DynastyEnded", pPrevId, new_id,
                 "旧朝结束：" + (string.IsNullOrEmpty(pPrevName) ? "（无记录）" : pPrevName));
             RecordLedgerEvent(pKingdom, AccessionKinds.DynastyFounded, pPrevId, new_id,
-                "新朝太祖：" + record.toName + "，国号 " + realm);
+                "新朝太祖：" + record.toName + "，国号 " + realm +
+                (record.accessionKind == AccessionKinds.Usurped ? "（篡位）" : string.Empty));
         }
         else
         {
@@ -4558,8 +4841,11 @@ internal static class LineageLedger
         }
     }
 
-    /// <summary>国势五项一次读齐（宪法 10.8.18：城、疆、民、兵、都）。读不到的项给 -1 / 空串。</summary>
-    private static void ReadRealmStats(Kingdom pKingdom, out int pCities, out int pLand,
+    /// <summary>
+    /// 国势五项一次读齐（宪法 10.8.18：城、疆、民、兵、都）；读不到置 -1、首都置空串。
+    /// 即位与卸任采样、本纪窗口刷新「现任末值」都走这一处，口径不许分叉。
+    /// </summary>
+    internal static void ReadRealmStats(Kingdom pKingdom, out int pCities, out int pLand,
         out int pPopulation, out int pTroops, out string pCapital)
     {
         pCities = -1;

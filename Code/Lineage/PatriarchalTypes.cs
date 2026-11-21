@@ -282,6 +282,22 @@ namespace Chinese_Name.lineage
         public bool CandidateOnChiefLine;
 
         /// <summary>
+        /// 是否落在承嗣线 L(r) 上（宪法 8.5.14，v1.42）：r 为宗祧第一顺位，
+        /// L(r) = Prove(宗子→r).Path ∪ {r} ∪ LegalDescendants(r)。
+        /// 命中者随宗子留在原族；族到硬保险丝或开关关闭时由调用方直接置 false。
+        /// </summary>
+        public bool CandidateOnHeirLine;
+
+        /// <summary>房祖可考（宪法 8.5.15）：Prove(宗子→候选) 为旁支且深度 ≥1。</summary>
+        public bool HouseKnown;
+
+        /// <summary>房内世次（1 基，房祖为第一世）；HouseKnown 为假时无意义。</summary>
+        public int HouseGeneration;
+
+        /// <summary>房祖 id，仅供日志；不参与判定（8.5.15 明禁落键）。</summary>
+        public long HouseAncestorId;
+
+        /// <summary>
         /// 候选是否属于君统直系（宪法 8.5.13）：现任国王本人、国王的君统直系祖先与
         /// 合法单线后代、王储本人。君统与宗祧分立（2.1.4 C2），王位一系永不分出，
         /// 否则会重演「第五世孙继承王位时自立为族」的旧 bug。

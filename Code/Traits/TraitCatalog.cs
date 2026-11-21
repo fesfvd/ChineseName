@@ -36,6 +36,7 @@ internal static class TraitCatalog
     private static readonly string[] AllActorTraitIds =
     {
         TraitIds.SOVEREIGN, TraitIds.HEIR, TraitIds.CLAN_HEAD, TraitIds.GOVERNOR,
+        TraitIds.CONSORT, TraitIds.CONSORT_HIGH, TraitIds.CONSORT_QUEEN,
         TraitIds.SUN_FACE, TraitIds.PRODIGY, TraitIds.SAINT,
         TraitIds.PHOENIX, TraitIds.FIERCE, TraitIds.SUSPICIOUS,
         TraitIds.FILIAL, TraitIds.THRIFTY, TraitIds.REBEL, TraitIds.STRATEGIST
@@ -249,6 +250,36 @@ internal static class TraitCatalog
             AddStat(TraitIds.GOVERNOR, StatWarfare, 2f);
         }
 
+        // ── 婚姻身份三条（分则 T1.8 / T5.8 / T5.9，2026-11-20）：随配偶授予 ──
+        // 命妇两档只差子女上限保底与稀有度；寿命统一 +5（用户裁决），国夫人 +8。
+        // 三者互斥、国夫人优先；授予对象是配偶（Actor.lover），不是门第成员本人。
+        if (library.get(TraitIds.CONSORT) == null)
+        {
+            AddActor(library, TraitIds.CONSORT, TraitIds.GROUP_IDENTITY, TraitIds.ICON_CONSORT,
+                Rarity.R1_Rare, TraitType.Other);
+            AddStat(TraitIds.CONSORT, StatLifespan, LineageRules.CONSORT_LIFESPAN);
+            AddOpposite(TraitIds.CONSORT, TraitIds.CONSORT_HIGH);
+            AddOpposite(TraitIds.CONSORT, TraitIds.CONSORT_QUEEN);
+        }
+
+        if (library.get(TraitIds.CONSORT_HIGH) == null)
+        {
+            AddActor(library, TraitIds.CONSORT_HIGH, TraitIds.GROUP_IDENTITY, TraitIds.ICON_CONSORT,
+                Rarity.R2_Epic, TraitType.Other);
+            AddStat(TraitIds.CONSORT_HIGH, StatLifespan, LineageRules.CONSORT_LIFESPAN);
+            AddOpposite(TraitIds.CONSORT_HIGH, TraitIds.CONSORT);
+            AddOpposite(TraitIds.CONSORT_HIGH, TraitIds.CONSORT_QUEEN);
+        }
+
+        if (library.get(TraitIds.CONSORT_QUEEN) == null)
+        {
+            AddActor(library, TraitIds.CONSORT_QUEEN, TraitIds.GROUP_IDENTITY, TraitIds.ICON_CONSORT_QUEEN,
+                Rarity.R3_Legendary, TraitType.Other);
+            AddStat(TraitIds.CONSORT_QUEEN, StatLifespan, LineageRules.CONSORT_QUEEN_LIFESPAN);
+            AddOpposite(TraitIds.CONSORT_QUEEN, TraitIds.CONSORT);
+            AddOpposite(TraitIds.CONSORT_QUEEN, TraitIds.CONSORT_HIGH);
+        }
+
         // ── 天生禀性六条（分则 T3）：出生掷骰，不进随机出生池，靠 rate_inherit 遗传 ──
         AddNature(TraitIds.SUN_FACE, TraitIds.ICON_SUN_FACE, Rarity.R3_Legendary);
         if (library.get(TraitIds.SUN_FACE) != null)
@@ -409,9 +440,9 @@ internal static class TraitCatalog
             fruitful.can_be_given = true;
             fruitful.can_be_removed = true;
             ClanTrait added = library.add(fruitful);
-            AddClanStat(added, StatBirthRate, LineageRules.TRAIT_FRUITFUL_BIRTH_RATE);
             AddClanStat(added, StatOffspringCap, LineageRules.TRAIT_FRUITFUL_OFFSPRING_CAP);
             AddClanStat(added, StatMultiplierHealth, LineageRules.TRAIT_FRUITFUL_HEALTH);
+            AddClanStat(added, StatLifespan, LineageRules.TRAIT_FRUITFUL_LIFESPAN);
         }
     }
 

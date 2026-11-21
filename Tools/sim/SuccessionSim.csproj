@@ -23,6 +23,7 @@
     <Compile Include="..\..\Code\Lineage\GenealogyPathFacts.cs" Link="Linked\GenealogyPathFacts.cs" />
     <Compile Include="..\..\Code\Lineage\SuccessionKernelTypes.cs" Link="Linked\SuccessionKernelTypes.cs" />
     <Compile Include="..\..\Code\Lineage\RebellionPlanner.cs" Link="Linked\RebellionPlanner.cs" />
+    <Compile Include="..\..\Code\Lineage\VacancyPartitionPlanner.cs" Link="Linked\VacancyPartitionPlanner.cs" />
     <Compile Include="..\..\Code\Lineage\SuccessionKernel.cs" Link="Linked\SuccessionKernel.cs" />
     <Compile Include="..\..\Code\Lineage\ChiefVacancyCore.cs" Link="Linked\ChiefVacancyCore.cs" />
     <Compile Include="..\..\Code\Utils\CultureLawCore.cs" Link="Linked\CultureLawCore.cs" />
@@ -41,12 +42,17 @@
     <Compile Include="..\..\Code\UI\Kit\PanZoomMath.cs" Link="Linked\PanZoomMath.cs" />
     <Compile Include="..\..\Code\UI\ClanTreeRadialLayout.cs" Link="Linked\ClanTreeRadialLayout.cs" />
     <Compile Include="..\..\Code\Utils\LineageRuleCore.cs" Link="Linked\LineageRuleCore.cs" />
+    <Compile Include="..\..\Code\Utils\AdoptionCore.cs" Link="Linked\AdoptionCore.cs" />
+    <Compile Include="..\..\Code\Utils\FertilityRuleCore.cs" Link="Linked\FertilityRuleCore.cs" />
+    <Compile Include="..\..\Code\Utils\LifespanRuleCore.cs" Link="Linked\LifespanRuleCore.cs" />
     <Compile Include="..\..\Code\Utils\ClanSweepCore.cs" Link="Linked\ClanSweepCore.cs" />
     <Compile Include="..\..\Code\Utils\KinshipCore.cs" Link="Linked\KinshipCore.cs" />
     <Compile Include="..\..\Code\Utils\MarriageRuleCore.cs" Link="Linked\MarriageRuleCore.cs" />
     <Compile Include="..\..\Code\Utils\MagistrateCore.cs" Link="Linked\MagistrateCore.cs" />
     <Compile Include="..\..\Code\Utils\ClanLineageGraph.cs" Link="Linked\ClanLineageGraph.cs" />
     <Compile Include="..\..\Code\Utils\ClanLineageLayout.cs" Link="Linked\ClanLineageLayout.cs" />
+    <Compile Include="..\..\Code\Utils\ClanLineageTracks.cs" Link="Linked\ClanLineageTracks.cs" />
+    <Compile Include="..\..\Code\Utils\ClanLineageChain.cs" Link="Linked\ClanLineageChain.cs" />
     <Compile Include="..\..\Code\Utils\ClanLineageScope.cs" Link="Linked\ClanLineageScope.cs" />
     <Compile Include="..\..\Code\Utils\ClanLineageCollapse.cs" Link="Linked\ClanLineageCollapse.cs" />
     <Compile Include="..\..\Code\Utils\BranchFilter.cs" Link="Linked\BranchFilter.cs" />
@@ -64,6 +70,8 @@
     <Compile Include="..\..\Code\Utils\ReignStatsText.cs" Link="Linked\ReignStatsText.cs" />
     <Compile Include="..\..\Code\Debug\TitlingAxes.cs" Link="Linked\TitlingAxes.cs" />
     <Compile Include="..\..\Code\Constants\LineageRules.cs" Link="Linked\LineageRules.cs" />
+    <Compile Include="..\..\Code\Utils\PedigreeTierCore.cs" Link="Linked\PedigreeTierCore.cs" />
+    <Compile Include="..\..\Code\Constants\TraitIds.cs" Link="Linked\TraitIds.cs" />
     <Compile Include="..\..\Code\Utils\BirthSexCore.cs" Link="Linked\BirthSexCore.cs" />
     <Compile Include="..\..\Code\Constants\RegentKinds.cs" Link="Linked\RegentKinds.cs" />
   </ItemGroup>

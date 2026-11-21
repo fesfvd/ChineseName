@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using Chinese_Name.ui.kit;
@@ -5,7 +6,7 @@ using Chinese_Name.ui.kit;
 namespace Chinese_Name.ui
 {
     /// <summary>
-    /// 谱面平移与缩放手势（Q48 / Q54）：中键（桌面）或单指拖动平移，滚轮缩放，都不挪窗、不换焦点。
+    /// 谱面平移与缩放手势（Q48 / Q54）：中键（桌面）或单指拖动平移，滚轮缩放，触屏双指捏合，都不挪窗、不换焦点。
     ///
     /// 之前家谱只有一个 <c>RectMask2D</c>：裁剪有了，可平移的输入链根本不存在——
     /// 拖动事件要么被卡片上的原版 EventTrigger 接走（它实现了拖拽接口），要么落在没有
@@ -30,6 +31,14 @@ namespace Chinese_Name.ui
         private bool _dragging;
         private float _zoom = 1f;
 
+        /// <summary>捏合中的两指中点（viewport 本地坐标）与上一帧指距。</summary>
+        private bool _pinching;
+        private float _pinchDistance;
+        private Vector2 _pinchCenter;
+
+        /// <summary>在视口内起手、尚未抬起的触点 fingerId；两指都从这里起手才判定为捏合。</summary>
+        private readonly HashSet<int> _touches = new HashSet<int>();
+
         /// <summary>拖动结束后的点击抑制截止时间（unscaled）。</summary>
         internal float SuppressClickUntil;
 
@@ -44,7 +53,7 @@ namespace Chinese_Name.ui
         /// <summary>拖动是否应当被当成「手势」——滚轮只缩放，不算拖动。</summary>
         internal bool ShouldSuppressClick
         {
-            get { return _dragging || Time.unscaledTime < SuppressClickUntil; }
+            get { return _dragging || _pinching || Time.unscaledTime < SuppressClickUntil; }
         }
 
         public void OnBeginDrag(PointerEventData pEvent) { Begin(pEvent); }
@@ -88,6 +97,91 @@ namespace Chinese_Name.ui
             content.anchoredPosition = Clamp(anchored);
         }
 
+        private void Update()
+        {
+            if (viewport == null || content == null) return;
+            UpdatePinch();
+        }
+
+        /// <summary>
+        /// 双指捏合缩放，与宗谱画布（ClanLineageCanvas.UpdatePinch）同一套口径：
+        /// 两指都必须在视口内起手才算捏合；中点的位移转成平移，指距的比例转成倍率，
+        /// 缩放以中点为锚——捏着哪一点，哪一点不动。捏合全程抑制卡片误点，
+        /// 结束时若还剩一根手指按着，就把它当作新的拖动起点，续拖不跳变。
+        /// </summary>
+        private void UpdatePinch()
+        {
+            Camera camera = EventCamera();
+            Touch first = default(Touch);
+            Touch second = default(Touch);
+            int count = 0;
+            for (int i = 0; i < Input.touchCount; i++)
+            {
+                Touch touch = Input.GetTouch(i);
+                bool inside = RectTransformUtility.RectangleContainsScreenPoint(viewport, touch.position, camera);
+                if (touch.phase == TouchPhase.Began && inside) _touches.Add(touch.fingerId);
+                if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
+                {
+                    _touches.Remove(touch.fingerId);
+                    continue;
+                }
+                if (!_touches.Contains(touch.fingerId) || !inside) continue;
+                if (count == 0) first = touch;
+                else if (count == 1) second = touch;
+                count++;
+            }
+
+            if (count != 2)
+            {
+                if (_pinching)
+                {
+                    SuppressClickUntil = Time.unscaledTime + 0.2f;
+                    if (count == 1 && _dragging)
+                    {
+                        Vector2 local;
+                        if (LocalPoint(first.position, camera, out local))
+                        {
+                            _start = local;
+                            _origin = content.anchoredPosition;
+                        }
+                    }
+                }
+                _pinching = false;
+                if (Input.touchCount == 0) _touches.Clear();
+                return;
+            }
+
+            Vector2 a;
+            Vector2 b;
+            LocalPoint(first.position, camera, out a);
+            LocalPoint(second.position, camera, out b);
+            Vector2 center = (a + b) * 0.5f;
+            float distance = Vector2.Distance(a, b);
+            if (_pinching && _pinchDistance > 1f)
+            {
+                content.anchoredPosition = Clamp(content.anchoredPosition + (center - _pinchCenter));
+                ZoomAt(center, _zoom * distance / _pinchDistance);
+            }
+            _pinching = true;
+            _pinchDistance = distance;
+            _pinchCenter = center;
+            SuppressClickUntil = Time.unscaledTime + 0.2f;
+        }
+
+        /// <summary>与宗谱画布同法：Overlay 画布没有事件相机，其余取 worldCamera。</summary>
+        private Camera EventCamera()
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            return canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        }
+
+        private void OnDisable()
+        {
+            _touches.Clear();
+            _pinching = false;
+            _dragging = false;
+        }
+
         /// <summary>回到 1 倍并重新居中。</summary>
         internal void ResetView()
         {
@@ -113,6 +207,8 @@ namespace Chinese_Name.ui
         internal void Move(PointerEventData pEvent)
         {
             if (!_dragging || content == null) return;
+            // 两指阶段交给捏合：这一指的位移不算平移，避免与 ZoomAt 互相踩。
+            if (_pinching || Input.touchCount > 1) return;
 
             Vector2 local;
             if (!LocalPoint(pEvent.position, pEvent.pressEventCamera, out local)) return;

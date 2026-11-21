@@ -68,6 +68,14 @@ namespace Chinese_Name.lineage
                         PerformSchism(pKingdom, pRequest);
                         break;
 
+                    case KingdomOutcome.Regency:
+                        InstallRegency(pKingdom, pRequest, pDecision);
+                        break;
+
+                    case KingdomOutcome.Annex:
+                        PerformAnnex(pKingdom, pRequest);
+                        break;
+
                     case KingdomOutcome.Pending:
                         ReportPending(pKingdom, pRequest, pDecision);
                         break;
@@ -85,6 +93,101 @@ namespace Chinese_Name.lineage
             {
                 pKingdom.clearKingData();
             }
+        }
+
+        // ── 空悬出路（宪法 5.4.2 / 5.5.5，v1.35）──────────────────────
+
+        /// <summary>
+        /// 空悬期满而分地计划为空：由境内男城主摄政。只是把王位交给现成的人，
+        /// 不开新朝（不切朝界）、不算承统、不换皇家氏族；政权层记 Provisional，太祖仍归旧朝。
+        /// </summary>
+        private static void InstallRegency(Kingdom pKingdom, KingdomSuccessionRequest pRequest,
+            KingdomDecision pDecision)
+        {
+            Actor actor = World.world.units.get(pDecision.KingId);
+            if (actor == null || actor.data == null || !actor.isAlive())
+            {
+                UnityEngine.Debug.LogWarning("[CN_Lineage] 空悬摄政者已不存在：id=" + pDecision.KingId +
+                    "（" + pKingdom.name + "）");
+                return;
+            }
+
+            long actor_id = actor.data.id;
+            _txKingdomId = pKingdom.data.id;
+            _txActorId = actor_id;
+            LineageLedger.CurrentAccessionKind = AccessionKinds.Provisional;
+            // 临时执政不带朝代姓氏：朝界不动，账本也不该写朝表。
+            LineageLedger.CurrentHouseSurname = string.Empty;
+            try
+            {
+                InstallKing(pKingdom, actor);
+            }
+            catch (Exception e)
+            {
+                UnityEngine.Debug.LogWarning("[CN_Lineage] 空悬摄政立君失败：" + e.Message);
+            }
+            finally
+            {
+                _txKingdomId = -1L;
+                _txActorId = -1L;
+                LineageLedger.CurrentAccessionKind = string.Empty;
+                LineageLedger.CurrentHouseSurname = string.Empty;
+            }
+
+            if (pKingdom.king != actor) return;
+
+            PolityState next = SuccessionKernel.TransitionPolity(
+                pRequest != null ? pRequest.Polity : PolityState.None, pDecision);
+            PolityStateStore.Write(pKingdom, next);
+
+            // 刻意不调 ApplyRoyalClanPolicy：临时执政不是新的王室，皇家氏族不该跟着换（宪法 5.4.2）。
+            PatriarchalSystem.RefreshRoyalClanAfterCommit(pKingdom);
+            if (pDecision.ConsumesReign) AppendReigned(pKingdom, actor_id);
+
+            pKingdom.data.set(DataS.schism_rolled_for, -1L);
+            PendingLogged.Remove(pKingdom.data.id);
+            pKingdom.data.set(DataS.king_vacant_since, -1);
+            PatriarchalSystem.InvalidateHeirPreview(pKingdom);
+            PatriarchalSystem.MarkKingdomForRetry(pKingdom);
+
+            UnityEngine.Debug.Log("[CN_Lineage] 空悬摄政：已即位（" + pKingdom.name +
+                "），临时执政，不开新朝。");
+        }
+
+        /// <summary>
+        /// 空悬期满且连男城主都没有：城市逐座和平易主给最近的有主邻国（宪法 5.5.5）。
+        /// 易主本身由原版 joinAnotherKingdom 记账；这里只补一条国史「为什么并出去」，
+        /// 本国一城不剩后仍交 5.6 跨年注销，不在这里销毁。
+        /// </summary>
+        private static void PerformAnnex(Kingdom pKingdom, KingdomSuccessionRequest pRequest)
+        {
+            long target_id = pRequest != null ? pRequest.VacancyAnnexKingdomId : -1L;
+            Kingdom target = target_id > 0L ? World.world.kingdoms.get(target_id) : null;
+            if (target == null || target.data == null || target == pKingdom || target.isRekt())
+            {
+                UnityEngine.Debug.LogWarning("[CN_Lineage] 空悬并入目标已不存在：kingdom=" +
+                    pKingdom.name + " target=" + target_id);
+                return;
+            }
+
+            int year = Date.getCurrentYear();
+            var cities = new List<City>(pKingdom.getCities());
+            int moved = 0;
+            for (int i = 0; i < cities.Count; i++)
+            {
+                City city = cities[i];
+                if (city == null || city.data == null || city.kingdom != pKingdom) continue;
+                city.joinAnotherKingdom(target, false, false);
+                moved++;
+            }
+
+            LineageLedger.RecordCountryAnnexed(pKingdom.getID(), pKingdom.name,
+                target.getID(), target.name, year);
+            if (pKingdom.countCities() == 0)
+                pKingdom.data.set(DataS.kingdom_landless_since, year);
+
+            UnityEngine.Debug.Log("[CN_Lineage] 无城主可摄政，并入：" + pKingdom.name + " → " +
+                target.name + "（" + moved + " 城）");
         }
 
         // ── 立君与改朝 ──────────────────────────────────────────────
@@ -107,8 +210,10 @@ namespace Chinese_Name.lineage
             // 之后再读就只能拿到新值，前朝会被贴上下一朝的名字（D111）。
             string outgoing_realm = LineageLedger.CurrentDynastyRealm(pKingdom.getID());
             string outgoing_name = pKingdom.name ?? string.Empty;
+            bool usurpation = pDecision.Outcome == KingdomOutcome.LordReform;
             string oldSurname = pRequest.OutgoingClanSurname;
-            string newSurname = ClanSurname(actor.clan);
+            // 族姓可能还没写成（即位瞬间才立族）：回退到君主本人的姓，再空才交给账本退化。
+            string newSurname = SurnameOf(actor);
             // 冻结原在任领主与忠诚，InstallKing会卸领主，royal clan提交会改变族姓证据。
             List<RebellionCity> cities = CaptureCities(pKingdom);
             foreach (var city in cities)
@@ -120,9 +225,12 @@ namespace Chinese_Name.lineage
             // 事务内调用 setKing：闸门放行、trySetRoyalClan 抑制，皇家氏族随后显式写。
             _txKingdomId = pKingdom.data.id;
             _txActorId = actor_id;
+            // 宪法 10.8.5：即位性质三值。篡位（领主继统）与改朝（择贤）都换朝，但史笔与记录不同。
             LineageLedger.CurrentAccessionKind = pDecision.Outcome == KingdomOutcome.Heir
                 ? AccessionKinds.LawfulAccession
-                : AccessionKinds.DynastyFounded;
+                : (usurpation ? AccessionKinds.Usurped : AccessionKinds.DynastyFounded);
+            // 朝代名要「姓＋氏＋国号＋国」（10.8.7）：王室姓氏随即位一起交给账本，由它写进朝表。
+            LineageLedger.CurrentHouseSurname = newSurname ?? string.Empty;
 
             try
             {
@@ -133,6 +241,7 @@ namespace Chinese_Name.lineage
                 _txKingdomId = -1L;
                 _txActorId = -1L;
                 LineageLedger.CurrentAccessionKind = string.Empty;
+                LineageLedger.CurrentHouseSurname = string.Empty;
             }
 
             // 法统迁移是内核的另一个纯函数（Heir 保太祖、改朝换太祖）。
@@ -140,15 +249,17 @@ namespace Chinese_Name.lineage
                 pDecision);
             PolityStateStore.Write(pKingdom, next);
 
-            // 改朝必须在立君之后改国号：新太祖就位，getActorAsset 才会取到他的种族模板。
+            // 宪法 10.8.7–10.8.8（v1.34）：改朝是换朝代，不是换国家——国号与国名都不动，
+            // 只有朝代名（姓＋氏＋国号＋国）跟着王室血脉换。所以这里不再调 RenameKingdom；
+            // 国号若要改，走独立的改名事件，不能与改朝绑在一起。
             bool reform = pDecision.Outcome != KingdomOutcome.Heir;
             if (reform)
             {
-                Chinese_Name.utils.RealmNamer.RenameKingdom(pKingdom);
-                // 新国号由账本从改名后的国名剥出；这里只交旧朝的国号与国名，供封朝使用。
+                // 账本按现国名剥出国号（与前朝一致），封旧朝、开新朝。
                 LineageLedger.RecordCountryDynastyChanged(pKingdom.getID(), outgoing_realm,
                     outgoing_name, pKingdom.name, Date.getCurrentYear(),
-                    "改朝：" + OutcomeWord(pDecision.Outcome));
+                    usurpation ? "以臣夺君，篡位" : "改朝：" + OutcomeWord(pDecision.Outcome),
+                    usurpation ? CountryEndKind.Usurped : null, newSurname);
             }
 
             ApplyRoyalClanPolicy(pKingdom, actor, reform);
@@ -281,8 +392,13 @@ namespace Chinese_Name.lineage
         /// </summary>
         private static void PerformSchism(Kingdom pKingdom, KingdomSuccessionRequest pRequest)
         {
-            ExecuteRebellion(pKingdom, pRequest.RebellionCities, pRequest.RebellionPlan,
-                RebellionCause.Extinction, pRequest.PreviousId);
+            // v1.35：Schism 只剩断统分地一种来源（绝嗣裂国已收口到空悬）。
+            if (pRequest != null && pRequest.VacancyPartition != null)
+            {
+                PerformPartition(pKingdom, pRequest);
+                return;
+            }
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 群雄逐鹿缺少分地计划，未改动国家：" + pKingdom.name);
         }
 
         public static List<RebellionCity> CaptureCities(Kingdom kingdom)
@@ -309,8 +425,11 @@ namespace Chinese_Name.lineage
 
         private static string GateKey(RebellionCause cause)
         {
-            return cause == RebellionCause.Extinction ? DataS.rebellion_extinction_v1 :
-                cause == RebellionCause.MinorRegency ? DataS.rebellion_regency_v1 : DataS.rebellion_reform_v1;
+            if (cause == RebellionCause.MinorRegency) return DataS.rebellion_regency_v1;
+            if (cause == RebellionCause.ForeignReform) return DataS.rebellion_reform_v1;
+            // 绝嗣的旧清君侧路径随 v1.38 删除（空悬十年只走 5.5.5 的摄政／并入／分地），没有门键；
+            // 走到这里说明有人又接了这条死路，宁可当场炸掉，也不要静默借用另外两门的记账。
+            throw new System.ArgumentException("绝嗣不再有清君侧一次门（v1.38）：" + cause);
         }
 
         public static bool RebellionConsumed(Kingdom kingdom, long term, RebellionCause cause)
@@ -321,6 +440,16 @@ namespace Chinese_Name.lineage
 
         public static void ConsumeRebellion(Kingdom kingdom, long term, RebellionCause cause)
         { kingdom.data.set(GateKey(cause), RebellionPlanner.Gate(kingdom.getID(), term, cause)); }
+
+        /// <summary>
+        /// 取一人的可写朝代姓：族姓优先，族姓还没写成时回退本人的姓（chinese_family_name）。
+        /// 即位发生在立族之前，只读族姓会让新朝 houseSurname 为空，国史只能显示国号（2026-11-18 实机缺陷一）。
+        /// 口径只有一份，在 <see cref="LineageLedger.ResolveHouseSurname"/>；这里只转发（ledger-sim 不链接本文件）。
+        /// </summary>
+        internal static string SurnameOf(Actor pActor)
+        {
+            return LineageLedger.ResolveHouseSurname(pActor);
+        }
 
         internal static string ClanSurname(Clan clan)
         {
@@ -343,14 +472,8 @@ namespace Chinese_Name.lineage
         private static void ExecuteRebellion(Kingdom old, IReadOnlyList<RebellionCity> snapshots,
             RebellionPlan plan, RebellionCause cause, long previous)
         {
-            if (plan == null || plan.Seeds.Count == 0)
-            {
-                // 绝嗣裂国本应至少有一个可立之城；为空说明无首都或全城忠诚不为负，留一条线索。
-                if (cause == RebellionCause.Extinction)
-                    UnityEngine.Debug.Log("[CN_Lineage] 分国未发生：" + old.name +
-                        " 无可立之城（首都或忠诚条件不满足），保王国等下一轮。");
-                return;
-            }
+            // v1.35：绝嗣不再走这条裂国路径（改由空悬 → 分地／摄政／并入，宪法 5.5）。
+            if (plan == null || plan.Seeds.Count == 0) return;
             var cities = new Dictionary<long, City>();
             foreach (City city in old.getCities()) cities.Add(city.getID(), city);
             var facts = new Dictionary<long, RebellionCity>();
@@ -359,8 +482,7 @@ namespace Chinese_Name.lineage
             var cityIds = new List<long>(); var kingdomIds = new List<long>();
             int wars = 0; int year = Date.getCurrentYear();
             // 国史的分裂事由按宪法 11.18.4 分写：绝嗣只记争立，不以清君侧为旗号。
-            string splitNote = cause == RebellionCause.Extinction ? "强藩争立" :
-                cause == RebellionCause.MinorRegency ? "幼主践祚，强藩争立" : "异姓承统，强藩争立";
+            string splitNote = cause == RebellionCause.MinorRegency ? "幼主践祚，强藩争立" : "异姓承统，强藩争立";
             // 全部种子先执行，失败后不补选、不把其附城塞给其它强藩。
             foreach (long seed in plan.Seeds)
             {
@@ -370,20 +492,22 @@ namespace Chinese_Name.lineage
                 if (!cities.TryGetValue(seed, out city) || !facts.TryGetValue(seed, out fact)) continue;
                 Actor leader = World.world.units.get(fact.LeaderId);
                 if (city.kingdom != old || leader == null || !PatriarchalSystem.CanFoundKingdom(leader)) continue;
+                // 建国来源（v19）：起兵清君侧的产物，由旧国分出。原版建国钩子消费一次即清空。
+                LineageLedger.SetPendingOrigin(CountryOrigins.RebellionFounded, old.getID());
                 Kingdom next = InvokeMakeOwnKingdom(city, leader, true);
+                LineageLedger.ClearPendingOrigin();
                 if (next == null) continue;
                 leader.joinCity(city);
                 founded.Add(seed, next); cityIds.Add(seed); kingdomIds.Add(next.getID());
                 if (InvokeStartRebellionWar(old, next))
                 {
                     wars++;
-                    string text = cause == RebellionCause.Extinction
-                        ? ChronicleEvents.ContestedSuccessionText(city.name, ChronicleEvents.Seed(old, year, "contested|" + seed))
-                        : ChronicleEvents.QingJunCeText(city.name, ChronicleEvents.Seed(old, year, "qingjunce|" + seed));
+                    string text = ChronicleEvents.QingJunCeText(city.name, ChronicleEvents.Seed(old, year, "qingjunce|" + seed));
                     if (!ChronicleEvents.Register(old, year, ReignEvent.REVOLT, text, ReignTag.CivilWar))
                         ChronicleEvents.RegisterToLastRecord(old, year, ReignEvent.REVOLT, text, ReignTag.CivilWar);
                 }
-                LineageLedger.RecordCountrySplit(old.getID(), old.name, next.getID(), next.name, year, splitNote);
+                LineageLedger.RecordCountrySplit(old.getID(), old.name, next.getID(), next.name, year, splitNote,
+                    CountryOrigins.RebellionFounded);
             }
             var assignments = new List<long>(plan.Owners.Keys); assignments.Sort();
             foreach (long id in assignments)
@@ -404,6 +528,245 @@ namespace Chinese_Name.lineage
             }
             UnityEngine.Debug.Log("[CN_Lineage] rebellion kingdom=" + old.getID() + " cause=" + cause +
                 " seeds=" + founded.Count + "/" + plan.Seeds.Count + " warParticipants=" + wars);
+        }
+
+        // ── 断统分地（宪法 5.7.4–5.7.7，v1.34） ─────────────────────
+
+        /// <summary>
+        /// 断统快照：全境每一城都参与，含首都（与清君侧相反，故不能复用 CaptureCities 的首都早退）。
+        /// 忠诚不进规划——断统不看清君侧那套「负忠诚才起兵」。
+        /// </summary>
+        public static List<VacancyCity> CaptureVacancyCities(Kingdom pKingdom)
+        {
+            var result = new List<VacancyCity>();
+            if (pKingdom == null || pKingdom.data == null) return result;
+            foreach (City city in pKingdom.getCities())
+            {
+                if (city == null || city.data == null) continue;
+                city.recalculateNeighbourCities();
+                var neighbours = new List<long>();
+                var foreign = new List<long>();
+                foreach (City next in city.neighbours_cities)
+                {
+                    if (next == null || next.data == null) continue;
+                    if (next.kingdom == pKingdom) neighbours.Add(next.getID());
+                    else if (next.kingdom != null && next.data != null) foreign.Add(next.kingdom.getID());
+                }
+                Actor leader = city.leader;
+                bool leader_here = leader != null && leader.data != null && leader.kingdom == pKingdom;
+                result.Add(new VacancyCity
+                {
+                    Id = city.getID(),
+                    Capital = city == pKingdom.capital,
+                    Warriors = city.countWarriors(),
+                    LeaderId = leader_here ? leader.getID() : -1L,
+                    CanFound = leader_here && PatriarchalSystem.CanFoundKingdom(leader),
+                    Male = leader_here && leader.data.sex != ActorSex.Female,
+                    Neighbours = neighbours,
+                    ForeignNeighbours = foreign
+                });
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 宪法 5.7.7：按分地计划落地。承接者继承旧国身份（kingdomId 与国号不变、开新朝），
+        /// 其余各块随领主**和平自立**（不平叛、不互战，故不开战）；无承接者时旧国只剩残余城，
+        /// 一城不剩则按 5.6 由年度巡检注销，这里不直接销毁国家。
+        /// </summary>
+        private static void PerformPartition(Kingdom pKingdom, KingdomSuccessionRequest pRequest)
+        {
+            VacancyPartition partition = pRequest != null ? pRequest.VacancyPartition : null;
+            if (partition == null || partition.Blocks.Count == 0)
+            {
+                UnityEngine.Debug.Log("[CN_Lineage] 断统分地未发生：" +
+                    (pKingdom != null ? pKingdom.name : "?") + " 无可分之地。");
+                return;
+            }
+
+            int year = Date.getCurrentYear();
+            string outgoing_realm = LineageLedger.CurrentDynastyRealm(pKingdom.getID());
+            string outgoing_name = pKingdom.name ?? string.Empty;
+            var live = new Dictionary<long, City>();
+            foreach (City city in pKingdom.getCities()) live[city.getID()] = city;
+
+            // 1. 首都随法统走：承接者若不据首都，先把首都这一城转回旧国，再谈即位。
+            VacancyCity capital_fact = null;
+            if (pRequest.VacancyCities != null)
+                for (int i = 0; i < pRequest.VacancyCities.Count; i++)
+                {
+                    VacancyCity fact = pRequest.VacancyCities[i];
+                    if (fact != null && fact.Capital) { capital_fact = fact; break; }
+                }
+            // 旧都这一城被钉住：既随法统走，就不能再被别的块拿去当种子或附城。
+            long reserved_capital = -1L;
+            if (partition.Claimant > 0 && capital_fact != null)
+            {
+                reserved_capital = capital_fact.Id;
+                City capital;
+                if (live.TryGetValue(capital_fact.Id, out capital) && capital.kingdom != pKingdom)
+                    capital.joinAnotherKingdom(pKingdom, false, false);
+            }
+
+            // 2. 承接者即位：开新朝（DynastyFounded），国号不动，故不调 RenameKingdom。
+            bool enthroned = partition.Claimant > 0 &&
+                EnthronePartitionClaimant(pKingdom, partition.Claimant, year, outgoing_realm,
+                    outgoing_name, partition);
+            // 立君没落地（人选已死或被原版拒收）时法统无主：释放旧都，让它按普通块参与自立，
+            // 否则该块会被整体跳过、旧国留着一群城空转。
+            long claimant = enthroned ? partition.Claimant : 0L;
+            if (!enthroned) reserved_capital = -1L;
+
+            // 3. 其余各块随领主自立。种子取该块里他本人当城主的那座城，失败的整块留旧国。
+            var founded = new Dictionary<long, Kingdom>();
+            var seed_ids = new Dictionary<long, long>();
+            var cityIds = new List<long>();
+            var kingdomIds = new List<long>();
+            for (int i = 0; i < partition.Blocks.Count; i++)
+            {
+                VacancyBlock block = partition.Blocks[i];
+                if (block.LeaderId == claimant) continue;
+                Actor leader = World.world.units.get(block.LeaderId);
+                if (leader == null || leader.data == null || !leader.isAlive()) continue;
+                City seed = null;
+                for (int c = 0; c < block.Cities.Count; c++)
+                {
+                    if (block.Cities[c] == reserved_capital) continue;
+                    City city;
+                    if (!live.TryGetValue(block.Cities[c], out city)) continue;
+                    if (city.kingdom != pKingdom) continue;
+                    if (city.leader == leader) { seed = city; break; }
+                }
+                if (seed == null || !PatriarchalSystem.CanFoundKingdom(leader)) continue;
+                // 建国来源（v19）：断统分地，诸侯割据自立，由旧国分出。
+                LineageLedger.SetPendingOrigin(CountryOrigins.Seceded, pKingdom.getID());
+                Kingdom next = InvokeMakeOwnKingdom(seed, leader, false);
+                LineageLedger.ClearPendingOrigin();
+                if (next == null) continue;
+                leader.joinCity(seed);
+                founded[block.LeaderId] = next;
+                seed_ids[block.LeaderId] = seed.getID();
+                cityIds.Add(seed.getID());
+                kingdomIds.Add(next.getID());
+                LineageLedger.RecordCountrySplit(pKingdom.getID(), pKingdom.name, next.getID(),
+                    next.name, year, "断统分地，诸侯自立", CountryOrigins.Seceded);
+            }
+
+            // 4. 各块的其余城随本块新国走；种子已随 makeOwnKingdom 转属，不重复搬。
+            for (int i = 0; i < partition.Blocks.Count; i++)
+            {
+                VacancyBlock block = partition.Blocks[i];
+                Kingdom next;
+                if (!founded.TryGetValue(block.LeaderId, out next)) continue;
+                long seed_id;
+                seed_ids.TryGetValue(block.LeaderId, out seed_id);
+                for (int c = 0; c < block.Cities.Count; c++)
+                {
+                    long id = block.Cities[c];
+                    if (id == seed_id || id == reserved_capital) continue;
+                    City city;
+                    if (!live.TryGetValue(id, out city)) continue;
+                    if (city.kingdom == pKingdom) city.joinAnotherKingdom(next, false, false);
+                }
+            }
+
+            if (kingdomIds.Count > 0)
+            {
+                WorldLog.logFracturedKingdom(pKingdom);
+                LineageLedger.RecordSchism(pKingdom, pRequest.PreviousId, cityIds, kingdomIds, 0,
+                    (int)RebellionCause.Extinction, "国无嗣，断统分地，诸城自立");
+                GenealogyArchive.RequestFlush();
+            }
+
+            // 5. 无承接者：旧国只余规划没分出去的城；一城不剩就交 5.6 跨年注销，不在这里销毁。
+            if (claimant <= 0 && pKingdom.countCities() == 0)
+                pKingdom.data.set(DataS.kingdom_landless_since, year);
+
+            RecordPartitionNote(pKingdom, partition, year, claimant);
+            UnityEngine.Debug.Log("[CN_Lineage] 断统分地 kingdom=" + pKingdom.getID() +
+                " blocks=" + partition.Blocks.Count + " founded=" + founded.Count +
+                " claimant=" + claimant + " seat=" + partition.Seat);
+        }
+
+        /// <summary>
+        /// 承接者即位。与 Install 的改朝段同序：立君 → 换太祖 → 记改朝（国号不变）→ 皇家氏族。
+        /// 不调 RenameKingdom：断统承统不改国号（宪法 5.7.6）。
+        /// </summary>
+        private static bool EnthronePartitionClaimant(Kingdom pKingdom, long pActorId, int pYear,
+            string pOutgoingRealm, string pOutgoingName, VacancyPartition pPartition)
+        {
+            Actor actor = World.world.units.get(pActorId);
+            if (actor == null || actor.data == null || !actor.isAlive())
+            {
+                UnityEngine.Debug.LogWarning("[CN_Lineage] 断统承统者已不存在：id=" + pActorId +
+                    "（" + pKingdom.name + "）");
+                return false;
+            }
+
+            long actor_id = actor.data.id;
+            string house_surname = SurnameOf(actor);
+            _txKingdomId = pKingdom.data.id;
+            _txActorId = actor_id;
+            LineageLedger.CurrentAccessionKind = AccessionKinds.DynastyFounded;
+            LineageLedger.CurrentHouseSurname = house_surname;
+            try
+            {
+                InstallKing(pKingdom, actor);
+            }
+            catch (Exception e)
+            {
+                UnityEngine.Debug.LogWarning("[CN_Lineage] 断统承统立君失败：" + e.Message);
+            }
+            finally
+            {
+                _txKingdomId = -1L;
+                _txActorId = -1L;
+                LineageLedger.CurrentAccessionKind = string.Empty;
+                LineageLedger.CurrentHouseSurname = string.Empty;
+            }
+
+            if (pKingdom.king != actor) return false;
+
+            PolityStateStore.Write(pKingdom, PolityState.Dynastic(actor_id));
+            LineageLedger.RecordCountryDynastyChanged(pKingdom.getID(), pOutgoingRealm,
+                pOutgoingName, pKingdom.name, pYear, "断统承统：诸侯分地，强者受命", null, house_surname);
+            ApplyRoyalClanPolicy(pKingdom, actor, true);
+            PatriarchalSystem.RefreshRoyalClanAfterCommit(pKingdom);
+            AppendReigned(pKingdom, actor_id);
+            pKingdom.data.set(DataS.schism_rolled_for, -1L);
+            pKingdom.data.set(DataS.king_vacant_since, -1);
+            PatriarchalSystem.InvalidateHeirPreview(pKingdom);
+            PatriarchalSystem.MarkKingdomForRetry(pKingdom);
+            return true;
+        }
+
+        /// <summary>分地留痕：两席名单、概率、骰值与块数进国史附记，事后可复算（宪法 5.7.6）。</summary>
+        private static void RecordPartitionNote(Kingdom pKingdom, VacancyPartition pPartition, int pYear,
+            long pClaimant)
+        {
+            var text = new System.Text.StringBuilder();
+            text.Append("断统分地：").Append(pPartition.Blocks.Count).Append(" 块");
+            if (pPartition.Rolls.Count > 0)
+            {
+                text.Append("；宣称 ");
+                for (int i = 0; i < pPartition.Rolls.Count; i++)
+                {
+                    VacancyRoll roll = pPartition.Rolls[i];
+                    if (i > 0) text.Append(" → ");
+                    text.Append(roll.Seat == VacancyClaimSeat.CapitalHolder ? "据首都者" : "最强者");
+                    text.Append(" p=").Append(roll.Chance.ToString("0.00"));
+                    text.Append(" 骰=").Append(roll.Value.ToString("0.00"));
+                    text.Append(roll.Succeeded ? " 中" : " 否");
+                }
+            }
+            else
+            {
+                text.Append("；无宣称席");
+            }
+            if (pClaimant > 0) text.Append("；承接者=").Append(pClaimant);
+            else text.Append("；无人承统");
+            LineageLedger.RecordCountryEvent(pKingdom.getID(), CountryEventKind.Note, pYear,
+                -1L, -1L, null, null, null, text.ToString());
         }
 
         /// <summary>
@@ -573,7 +936,7 @@ namespace Chinese_Name.lineage
             switch (pOutcome)
             {
                 case KingdomOutcome.Heir: return "血亲继位";
-                case KingdomOutcome.LordReform: return "领主改朝";
+                case KingdomOutcome.LordReform: return "篡位";
                 case KingdomOutcome.SageReform: return "举国择贤改朝";
                 default: return pOutcome.ToString();
             }

@@ -65,6 +65,12 @@ Run-Step "assets" {
     & (Join-Path $PSScriptRoot "validate-assets.ps1")
 }
 
+# NML loads GameResources/ by name; a trait icon that is absent only logs a warning at runtime,
+# so without this gate a package can pass every other check and still ship blank trait buttons.
+Run-Step "trait-icons" {
+    & (Join-Path $PSScriptRoot "check-trait-icons.ps1")
+}
+
 # Clan-size thresholds live in LineageRules.cs only; this step proves the player-facing
 # text (Locales, intro page, mod blurb, constitution) still quotes the same numbers.
 # Soft when python is absent, like the other python steps.
@@ -107,9 +113,10 @@ Run-Step "vanilla-contract" {
     & $py.Source (Join-Path $PSScriptRoot "vanilla.py") check --soft
 }
 
-# Docs are part of the toolchain: a normative doc that outgrows its budget (docs/DOC_BUDGET.md)
-# fails the whole run, so the bloat cannot come back quietly.
-Run-Step "doc-budget" {
+# Docs are part of the toolchain: three structural bloat patterns fail the whole run
+# (one giant line, inline status appendix, revision sections in the constitution body).
+# Character/line budgets were removed; docs grow as needed.
+Run-Step "doc-hygiene" {
     & (Join-Path $PSScriptRoot "check-doc-budget.ps1") -ModRoot $root
 }
 

@@ -11,7 +11,8 @@ public struct KinPerson
     public int birth;      // UNKNOWN_BIRTH 表示未知
     public int death;      // 同上；在世为 UNKNOWN_BIRTH
     public int generation;
-    public string rank;    // 子辈「长子」「次女」；同胞「兄」「庶妹」；其余空
+    public string rank;    // 子辈「长子」「嫡次女」；同胞「兄」「庶妹」；其余空
+                           // 子女位的嫡庶由 KinshipRules.ConsortLabel 加前缀，证据不足时只有排行
     public bool alive;
     public bool known;     // 谱系里有没有这个人
 }
@@ -21,6 +22,9 @@ public struct KinCouple
 {
     public KinPerson main;
     public KinPerson spouse;
+    // 主位是父还是母。母系婚、入赘、精灵双系的谱里这一辈的主位是母亲，
+    // 卷首不能一律写「父 X」——UI 按这一位决定用哪个称谓。
+    public bool mainIsFather;
 }
 
 /// <summary>
@@ -77,25 +81,34 @@ public static class KinRelations
         return tree;
     }
 
-    /// <summary>上三代夫妻，按由远及近排；缺哪代就少几段（不补空位，UI 自己按数量让位）。</summary>
+    /// <summary>
+    /// 上三代夫妻，按由远及近排；缺哪代就少几段（不补空位，UI 自己按数量让位）。
+    /// 上溯认父、父不详认母、再退回 parent 槽：只沿父槽会把母系婚（女系、入赘、精灵双系）
+    /// 的整条母系祖先丢掉，家谱还会误报「上三代失载」。
+    /// </summary>
     public static KinCouple[] Line(KinGraph pGraph, KinNode pSelf)
     {
         List<KinCouple> chain = new List<KinCouple>();
         KinNode child = pSelf;
         for (int depth = 0; depth < LineDepth; depth++)
         {
-            KinNode father;
-            if (!pGraph.TryGet(child.father, out father)) break;
+            long otherId;
+            long mainId = FirstParent(pGraph, child, out otherId);
+            KinNode main;
+            if (mainId < 0L || !pGraph.TryGet(mainId, out main)) break;
 
             KinCouple couple = new KinCouple();
-            couple.main = Person(father, string.Empty);
+            couple.main = Person(main, string.Empty);
+            // 只有 father 槽才算父系证据（KinEdges.ParentsOf 的顺序约定）；
+            // 父槽空着时按主位的性别反推，免得把母亲写成父亲。
+            couple.mainIsFather = mainId == child.father || (child.father < 0L && !main.female);
 
-            // 这一代的母亲就是下一层那位（child）的母亲；比再扫全图找配偶稳。
-            KinNode mother;
-            if (pGraph.TryGet(child.mother, out mother)) couple.spouse = Person(mother, string.Empty);
+            // 配偶取同一位孩子的另一位亲长：比再扫全图找伴侣稳。
+            KinNode other;
+            if (otherId >= 0L && pGraph.TryGet(otherId, out other)) couple.spouse = Person(other, string.Empty);
             chain.Add(couple);
 
-            child = father;
+            child = main;
         }
 
         chain.Reverse();
@@ -103,8 +116,39 @@ public static class KinRelations
     }
 
     /// <summary>
+    /// 一位孩子的两位亲长：主位（父 → 母 → parent1 → parent2 里第一个可用的）写进返回值，
+    /// 另一位写进 pOtherId。两者都跳过自环与谱里取不到的人；都取不到返回 -1。
+    /// </summary>
+    private static long FirstParent(KinGraph pGraph, KinNode pChild, out long pOtherId)
+    {
+        pOtherId = -1L;
+        if (pGraph == null) return -1L;
+
+        long[] slots = new long[KinEdges.SlotCount];
+        int count = KinEdges.ParentsOf(pChild, slots);
+        long mainId = -1L;
+        for (int i = 0; i < count; i++)
+        {
+            long id = slots[i];
+            if (id < 0L || id == pChild.id) continue;
+            KinNode node;
+            if (!pGraph.TryGet(id, out node)) continue;
+            if (mainId < 0L)
+            {
+                mainId = id;
+                continue;
+            }
+            pOtherId = id;
+            break;
+        }
+
+        return mainId;
+    }
+
+    /// <summary>
     /// 子女按出生年排（未知年份垫底）；排行按同性别各自从 1 数（长子=最年长的儿子），
-    /// 与世系图卡片（KinAddress）的序次同口径。
+    /// 与世系图卡片（KinAddress）的序次同口径；嫡庶前缀也转调同一个 ConsortLabel，
+    /// 两边对同一人只会写出同一个字（旧档没冻结出生证据时都留空，不猜）。
     /// </summary>
     public static List<KinPerson> Children(KinGraph pGraph, KinNode pSelf)
     {
@@ -128,7 +172,8 @@ public static class KinRelations
         foreach (KinNode kid in kids)
         {
             int order = kid.female ? ++daughters : ++sons;
-            result.Add(Person(kid, KinTermText.ForBirthOrder(order, kid.female)));
+            string consort = KinshipRules.ConsortLabel(KinshipRules.ConsortClass(kid, pSelf.id));
+            result.Add(Person(kid, consort + KinTermText.ForBirthOrder(order, kid.female)));
         }
 
         return result;

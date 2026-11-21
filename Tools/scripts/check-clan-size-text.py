@@ -139,7 +139,7 @@ def main():
     hard_plain = "%s、%s、%s" % (chinese_number(hard[0]), chinese_number(hard[1]),
                                  chinese_number(hard[2]))
 
-    check_contains(root, "docs/PATRIARCHAL_CONSTITUTION.md", [triple, hard_triple], problems)
+    check_contains(root, "docs/constitution/08-clan.md", [triple, hard_triple], problems)
     # 验收单按轮归档、归档即冻结（T-20261114-010：§0–§68 移入 docs/audit/ingame/）。
     # 历史轮次不该被拿去对现值——数值一改，冻结的归档必然假红。
     # 现值只由「必须保持最新」的文档与玩家可见文案负责；当前验收单只需不含旧值。

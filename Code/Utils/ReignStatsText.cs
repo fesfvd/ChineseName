@@ -75,6 +75,26 @@ public static class ReignStatsText
         return text;
     }
 
+    /// <summary>
+    /// 本纪「疆域」行（导出与本纪窗口共用，唯一源）：即位值 → 末值，五项一段。
+    /// 与 <see cref="Territory"/> 的分段写法不同——本纪是逐任对照，读者要同时看见前后两端。
+    /// 任一端缺载的项由 <see cref="Metric"/> 写成「城 —」，不拿 0 冒充；整任无载时整行写失载。
+    /// </summary>
+    public static string ReignTerritory(bool pKnown,
+        int pStartCities, int pEndCities, int pStartLand, int pEndLand,
+        int pStartPopulation, int pEndPopulation, int pStartTroops, int pEndTroops, string pCapital)
+    {
+        if (!pKnown) return MissingStats;
+        return Cities(pStartCities, pEndCities)
+               + " · " + Land(pStartLand, pEndLand)
+               + " · " + Population(pStartPopulation, pEndPopulation)
+               + " · " + Troops(pStartTroops, pEndTroops)
+               + " · " + Capital(pCapital);
+    }
+
+    /// <summary>整任国力无载时的说法；导出与本纪窗口共用，别各写一句。</summary>
+    public const string MissingStats = "失载（旧档无载）";
+
     /// <summary>「生民　民 … · 兵 …」；兵力是后加口径，旧档缺载时整段不出现。</summary>
     public static string People(int pStartPopulation, int pEndPopulation, int pStartTroops, int pEndTroops)
     {

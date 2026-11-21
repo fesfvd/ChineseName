@@ -131,9 +131,15 @@ internal static partial class Program
         ledger.records.Add(usurper);
         ReignTitling.Grant(ledger, usurper, second, usurper.year);
 
-        Equal("太祖", first.temple, "first dynasty founder gets 太祖");
-        Equal("太宗", second.temple, "second generation gets 太宗");
-        Equal("太祖", usurper.temple, "new dynasty founder gets 太祖 again");
+        // 即位只发年号，庙号留到身后按功德判——三位都还活着，故一概无号。
+        Equal(string.Empty, first.temple, "accession grants no temple name");
+        Equal(string.Empty, second.temple, "accession grants no temple name");
+        Equal(string.Empty, usurper.temple, "accession grants no temple name");
+
+        first.accessionKind = AccessionKinds.DynastyFounded;
+        Equal("太祖", ReignTitling.Temple(ledger, first, null), "the first dynasty founder is 太祖 after death");
+        Equal(string.Empty, ReignTitling.Temple(ledger, second, null), "a plain second reign earns no 宗 name");
+        Equal("太祖", ReignTitling.Temple(ledger, usurper, null), "the new dynasty founder is 太祖 again");
         Equal(string.Empty, second.posthumous, "handover leaves living old king untitled");
         Equal(1, ReignTitling.UsedEras(ledger, 2, 3).Count, "new dynasty era pool holds exactly its own era");
         Check(ReignTitling.UsedEras(ledger, 2, 3).Contains(usurper.era), "new era is in the new pool");
@@ -152,7 +158,9 @@ internal static partial class Program
         founder.clan = new Clan { name = "天池氏", surname = "天池" };
         World.world.units.Add(founder);
         Date.CurrentYear = 100;
-        LineageLedger.RecordAccession(kingdom, -1L, string.Empty, founder, false);
+        LineageLedger.CurrentHouseSurname = "天池";
+        try { LineageLedger.RecordAccession(kingdom, -1L, string.Empty, founder, false); }
+        finally { LineageLedger.CurrentHouseSurname = string.Empty; }
 
         Actor son = Make(2102L, "太宗", father: 2101L, parent1: 2101L, age: 30);
         son.clan = new Clan { name = "天池氏", surname = "天池" };
@@ -167,7 +175,14 @@ internal static partial class Program
         World.world.units.Add(usurper);
         Date.CurrentYear = 160;
         LineageLedger.CaptureBeforeDestroy(son);
-        LineageLedger.RecordAccession(kingdom, 2102L, "太宗", usurper, false);
+        LineageLedger.CurrentAccessionKind = AccessionKinds.DynastyFounded;
+        LineageLedger.CurrentHouseSurname = "玄晶";
+        try { LineageLedger.RecordAccession(kingdom, 2102L, "太宗", usurper, false); }
+        finally
+        {
+            LineageLedger.CurrentAccessionKind = string.Empty;
+            LineageLedger.CurrentHouseSurname = string.Empty;
+        }
 
         Actor current = Make(2104L, "玄晶二世", father: 2103L, parent1: 2103L, age: 20);
         current.clan = new Clan { name = "玄晶氏", surname = "玄晶" };
@@ -204,6 +219,14 @@ internal static partial class Program
         Check(all_rows[4].reigning, "last row is the living king");
         Equal(2, all_summary.dynasties, "all scope covers two dynasties");
         Equal(101, all_summary.years, "state span 100..200 = 101 years");
+
+        // 10.8.7：朝标题写朝代名（姓＋氏＋国号＋国），旧档无姓才退回国号。
+        Equal("天池氏测试国", all_rows[1].dynastyName, "全史行带朝代名");
+        Equal("天池氏测试国", all_rows[1].DynastyLabel, "朝标题不写裸国号");
+        // 新朝国号由改名回调写入，本夹具不跑回调：只剩姓时按 10.8.7 退化规则写「某氏」。
+        Equal("玄晶氏", all_rows[3].DynastyLabel, "改朝后朝标题跟新朝的王室姓");
+        string all_text = ReadReport(LineageReport.Export(kingdom, DynastyScope.All));
+        Check(all_text.Contains("前朝 · 天池氏测试国"), "全史导出的朝标题写朝代名");
     }
 
     private static void HistoryReportReadsWithoutLiveKingdom(string folder)

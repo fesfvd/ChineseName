@@ -56,6 +56,27 @@ namespace SuccessionSim
             Check("空姓名只留前缀", UiTextFit.FitPrefix("太祖武成王", "　", "", 40f, F) == "太祖武成王");
             Check("宽度非正时拼回整串",
                 UiTextFit.FitPrefix("太祖武成王", "　", "阎念迅", 0f, F) == "太祖武成王　阎念迅");
+
+            // 卡片姓名两行：每行都不越宽，超出两行才补省略号（世系卡 76 宽、10pt、最多两行）。
+            const float N = 10f;
+            const float W = 74f;
+            Check("Wrap 放得下不换行", UiTextFit.Wrap("阿奈丝", W, N, 2) == "阿奈丝");
+            string wrapped = UiTextFit.Wrap("阿奈丝·温德莉亚", W, N, 2);
+            string[] wrapped_lines = wrapped.Split('\n');
+            Check("Wrap 长名断成两行", wrapped_lines.Length == 2);
+            Check("Wrap 每行都不越宽",
+                UiTextFit.Estimate(wrapped_lines[0], N) <= W && UiTextFit.Estimate(wrapped_lines[1], N) <= W);
+            string overflowed = UiTextFit.Wrap("阿奈丝·温德莉亚安托瓦内特公爵夫人", W, N, 2);
+            string[] overflow_lines = overflowed.Split('\n');
+            Check("Wrap 超出两行仍只有两行", overflow_lines.Length == 2);
+            Check("Wrap 超出行末补省略号", overflow_lines[1].EndsWith(UiTextFit.EllipsisMark));
+            Check("Wrap 超出行末也不越宽", UiTextFit.Estimate(overflow_lines[1], N) <= W);
+            // 8 字名在 74 宽 10pt 下正好拆成 7 + 1：末行孤字要从上一行借一个字回来。
+            Check("Wrap 末行不留孤字", wrapped_lines[1].Length >= 2);
+            Check("Wrap 借字后仍不越宽",
+                UiTextFit.Estimate(wrapped_lines[0], N) <= W && UiTextFit.Estimate(wrapped_lines[1], N) <= W);
+            Check("Wrap 只给一行时等价于截断",
+                UiTextFit.Wrap("阿奈丝·温德莉亚", W, N, 1) == UiTextFit.Truncate("阿奈丝·温德莉亚", W, N));
         }
     }
 }

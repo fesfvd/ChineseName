@@ -206,14 +206,14 @@ internal static class KingdomLineageTable
                 ClanPanelUi.MutedColor, _iconSlot, 0f, _width - _iconSlot - 4f, _rowHeight);
         }
 
-        /// <summary>全史视图的朝标题行：本朝/前朝 + 国号 + 起年。</summary>
+        /// <summary>全史视图的朝标题行：本朝/前朝 + 朝代名（姓＋国号，10.8.7）+ 起年。</summary>
         internal void DynastyRow(LedgerRow pRow)
         {
             RectTransform rect = NewRow(_rowHeight, HeaderBandColor, null);
             string label = (pRow.dynastyCurrent
                 ? ClanLineageCanvas.L("cn_chronicle_dynasty_current", "本朝")
                 : ClanLineageCanvas.L("cn_chronicle_dynasty_past", "前朝"))
-                + " · " + pRow.dynastyRealm;
+                + " · " + pRow.DynastyLabel;
             if (pRow.dynastyStartYear > 0) label += "（第 " + pRow.dynastyStartYear + " 年起）";
 
             ClanPanelUi.AnchoredText(rect, label, _fontSize, TextAnchor.MiddleLeft,

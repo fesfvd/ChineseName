@@ -25,6 +25,12 @@ internal sealed class ClanTreeEntry
     /// <summary>已灭：账本记了终年（Extinct / Enforced / Disbanded），卡片转灰白。</summary>
     public bool Ended;
 
+    /// <summary>
+    /// 现任「宗子」其实是摄理（宪法 6.4，ActingChiefs 里有他、没有合法宗子）。
+    /// 摄理不是宗子，卡片不能写「宗子 X」——玩家会以为这一支有人承祀了。
+    /// </summary>
+    public bool Acting;
+
     /// <summary>已灭氏族的亡因，取 ClanEndKind 原值；空串按「散族」口径显示。</summary>
     public string EndKind = string.Empty;
 
@@ -116,6 +122,16 @@ internal sealed class ClanTreeAdjacency
 /// </summary>
 internal static class ClanTreeModel
 {
+    /// <summary>
+    /// 大宗/小宗的唯一判据：clan_tier &lt; 2 且未绝。
+    /// 概览计数、卡片身份条、档位文案一律走这里——以前三处各判一套，
+    /// 结果父宗绝了小宗会在概览里算成大宗、卡片上又不认。
+    /// </summary>
+    internal static bool IsMajor(ClanTreeEntry pEntry)
+    {
+        return pEntry != null && !pEntry.Ended && pEntry.Tier < 2;
+    }
+
     internal static List<ClanTreeNode> Build(IReadOnlyList<ClanTreeEntry> pEntries, long pSelectedId)
     {
         List<ClanTreeNode> result = new List<ClanTreeNode>();

@@ -304,7 +304,7 @@ internal static class KingdomLineageTab
         Canvas canvas = pViewport.GetComponentInParent<Canvas>();
         if (canvas == null) return float.MaxValue;
 
-        Camera camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        Camera camera = UiKit.EventCamera(canvas);
         Vector3[] corners = new Vector3[4];
         pViewport.GetWorldCorners(corners);
         Vector2 left = RectTransformUtility.WorldToScreenPoint(camera, corners[0]);
@@ -337,7 +337,7 @@ internal static class KingdomLineageTab
         float height;
         RectTransform rect = UiNativeListHeader.Build(pParent, pWidth,
             "cn_kingdom_chronicle_header",
-            ClanLineageCanvas.L("cn_kingdom_chronicle_header", "君主纪略"),
+            UiKit.Localize("cn_kingdom_chronicle_header", "君主纪略"),
             "ui/Icons/iconKingdomList", UiPalette.DetailSize,
             out counter, out height);
         if (rect == null) return null;
@@ -394,7 +394,7 @@ internal static class KingdomLineageTab
         }
 
         Text title = ClanPanelUi.Label(band.transform,
-            ClanLineageCanvas.L("cn_kingdom_chronicle_header", "君主纪略"),
+            UiKit.Localize("cn_kingdom_chronicle_header", "君主纪略"),
             KingdomLineageTable.PageFontSize, TextAnchor.MiddleCenter, UiPalette.Gold, bandWidth - 120f,
             SectionHeaderHeight);
         title.gameObject.name = "cn_lineage_header_title";
@@ -541,18 +541,18 @@ internal static class KingdomLineageTab
         if (_section_header_count != null)
             _section_header_count.text = string.Format(
                 _scope == DynastyScope.All
-                    ? ClanLineageCanvas.L("cn_kingdom_chronicle_count_all", "历代 {0} 任")
-                    : ClanLineageCanvas.L("cn_kingdom_chronicle_count_current", "本朝 {0} 任"),
+                    ? UiKit.Localize("cn_kingdom_chronicle_count_all", "历代 {0} 任")
+                    : UiKit.Localize("cn_kingdom_chronicle_count_current", "本朝 {0} 任"),
                 summary.total);
 
         // 表头 → 数据行 → 页脚全部走共享画法（KingdomLineageTable）：
         // 页签与独立宽窗同源，列宽、条纹、行图标、右列配色才不会两边各画一套。
         KingdomLineageTable.Writer writer = new KingdomLineageTable.Writer(_column, width, false, rows);
-        writer.Header(ClanLineageCanvas.L("cn_ledger_header_name", "帝系"),
-            ClanLineageCanvas.L("cn_ledger_header_relation", "承继"));
+        writer.Header(UiKit.Localize("cn_ledger_header_name", "帝系"),
+            UiKit.Localize("cn_ledger_header_relation", "承继"));
 
         if (rows.Count == 0)
-            writer.Empty(ClanLineageCanvas.L("cn_ledger_empty", "尚无继位记录"));
+            writer.Empty(UiKit.Localize("cn_ledger_empty", "尚无继位记录"));
 
         int last_dynasty = 0;
         foreach (LedgerRow row in rows)
@@ -569,52 +569,56 @@ internal static class KingdomLineageTab
 
         writer.Divider();
 
-        writer.Footer(ClanLineageCanvas.L("cn_ledger_overview", "传承概况"), summary.ShortText(),
+        writer.Footer(UiKit.Localize("cn_ledger_overview", "传承概况"), summary.ShortText(),
             ClanPanelUi.MutedColor, null);
 
         // 双击进宗谱必须有可见提示：只挂 tooltip 的话，不悬停就发现不了（D167）。
-        writer.Footer(ClanLineageCanvas.L("cn_ledger_entry", "宗谱"),
-            ClanLineageCanvas.L("cn_ledger_entry_hint", "双击任一行 · 展开世系"),
+        writer.Footer(UiKit.Localize("cn_ledger_entry", "宗谱"),
+            UiKit.Localize("cn_ledger_entry_hint", "双击任一行 · 展开世系"),
             ClanPanelUi.MutedColor, null);
 
-        writer.Footer(ClanLineageCanvas.L("cn_ledger_scope", "范围"),
+        writer.Footer(UiKit.Localize("cn_ledger_scope", "范围"),
             _scope == DynastyScope.All
-                ? ClanLineageCanvas.L("cn_ledger_scope_all", "历代全史")
-                : ClanLineageCanvas.L("cn_ledger_scope_current", "本朝"),
+                ? UiKit.Localize("cn_ledger_scope_all", "历代全史")
+                : UiKit.Localize("cn_ledger_scope_current", "本朝"),
             ClanPanelUi.GoldColor, ToggleScope);
 
         // 本纪：整屏卷轴。与这一页同源（LineageReport.Build），但当成史传读，不是核对表。
-        writer.Footer("本纪", "整屏卷轴 · 逐年编年", ClanPanelUi.TextColor, delegate
+        writer.Footer(UiKit.Localize("cn_kingdom_lineage_chronicle", "本纪"),
+            UiKit.Localize("cn_kingdom_lineage_chronicle_hint", "整屏卷轴 · 逐年编年"),
+            ClanPanelUi.TextColor, delegate
         {
             if (_content == null) return;
             ChronicleWindow.Open(SelectedMetas.selected_kingdom, _content.transform, _scope);
         });
 
         // 国史：国号沿革、朝代、邦国关系、终局；亡国后仍可查（D103/F）。
-        writer.Footer("国史", "沿革 · 国号 · 亡国", ClanPanelUi.TextColor, delegate
+        writer.Footer(UiKit.Localize("cn_kingdom_lineage_country", "国史"),
+            UiKit.Localize("cn_kingdom_lineage_country_hint", "沿革 · 国号 · 亡国"),
+            ClanPanelUi.TextColor, delegate
         {
             Kingdom selected = SelectedMetas.selected_kingdom;
             if (selected == null || _content == null) return;
             CountryHistoryWindow.Open(selected.getID(), _content.transform);
         });
 
-        writer.Footer(ClanLineageCanvas.L("cn_ledger_export", "导出文本"),
-            ClanLineageCanvas.L("cn_ledger_export_hint", "写入存档目录"), ClanPanelUi.TextColor, delegate
+        writer.Footer(UiKit.Localize("cn_ledger_export", "导出文本"),
+            UiKit.Localize("cn_ledger_export_hint", "写入存档目录"), ClanPanelUi.TextColor, delegate
         {
             string path = LineageReport.Export(SelectedMetas.selected_kingdom, _scope);
             if (string.IsNullOrEmpty(path))
             {
-                WorldTip.showNowTop("导出失败，详见日志", false);
+                WorldTip.showNowTop(UiKit.Localize("cn_chronicle_export_failed", "导出失败，详见日志"), false);
                 return;
             }
 
-            WorldTip.showNowTop("已导出：" + path, false);
+            WorldTip.showNowTop(UiKit.Localize("cn_chronicle_export_done", "已导出：") + path, false);
             Debug.Log("[CN_Lineage] 传承核查导出：" + path);
         });
 
         // 宽窗（形态 B）：原页签一字不动，另开一扇同数据的大窗；关窗回到这里。
-        writer.Footer(ClanLineageCanvas.L("cn_ledger_wide", "宽窗"),
-            ClanLineageCanvas.L("cn_ledger_wide_hint", "独立大窗 · 全表"), ClanPanelUi.TextColor, delegate
+        writer.Footer(UiKit.Localize("cn_ledger_wide", "宽窗"),
+            UiKit.Localize("cn_ledger_wide_hint", "独立大窗 · 全表"), ClanPanelUi.TextColor, delegate
         {
             Kingdom selected = SelectedMetas.selected_kingdom;
             if (selected == null || _content == null) return;

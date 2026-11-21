@@ -39,15 +39,30 @@ internal static class PedigreeTierCore
     public const int Minister = 3;
     /// <summary>天潢贵胄：今为皇家之族，兼累世人王。</summary>
     public const int Royal = 4;
+    /// <summary>帝室：累世出过称帝之君（宪法 5.8.10、分则 T5.5）。压天潢。</summary>
+    public const int Imperial = 5;
 
     /// <summary>
-    /// 算档。计数为负按 0 处理（旧档哨兵）；阈值全部读 LineageRules，不在此处写死。
+    /// 算档（旧签名，无帝制输入）：帝室计数按 0 处理，行为与 1.44 完全一致。
+    /// Tools/sim 的既有用例继续直链这一支。
     /// </summary>
     public static int Compute(int pReigns, int pLordships, bool pRoyalNow, bool pGovernorNow)
     {
+        return Compute(pReigns, pLordships, pRoyalNow, pGovernorNow, 0);
+    }
+
+    /// <summary>
+    /// 算档。计数为负按 0 处理（旧档哨兵）；阈值全部读 LineageRules，不在此处写死。
+    /// 帝室与现任无关、只看累计称帝数（去帝号不降档，5.8.10）。
+    /// </summary>
+    public static int Compute(int pReigns, int pLordships, bool pRoyalNow, bool pGovernorNow,
+        int pImperialReigns)
+    {
         if (pReigns < 0) pReigns = 0;
         if (pLordships < 0) pLordships = 0;
+        if (pImperialReigns < 0) pImperialReigns = 0;
 
+        if (pImperialReigns >= LineageRules.PEDIGREE_IMPERIAL_REIGNS) return Imperial;
         if (pRoyalNow && pReigns >= LineageRules.PEDIGREE_REIGNS_ROYAL) return Royal;
         if (pReigns >= LineageRules.PEDIGREE_REIGNS_MINISTER) return Minister;
         if (pReigns >= LineageRules.PEDIGREE_REIGNS_NOTED) return Noted;
@@ -66,6 +81,7 @@ internal static class PedigreeTierCore
             case Noted: return TraitIds.TIER_NOTED;
             case Minister: return TraitIds.TIER_MINISTER;
             case Royal: return TraitIds.TIER_ROYAL;
+            case Imperial: return TraitIds.TIER_IMPERIAL;
             default: return null;
         }
     }

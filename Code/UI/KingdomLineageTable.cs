@@ -152,7 +152,7 @@ internal static class KingdomLineageTable
             _rightPad = pWide ? 14f : RightTextPad;
             _relationWidth = pWide ? 110f : RelationWidth;
             _reignNeed = Mathf.Max(
-                UiTextFit.Estimate(ClanLineageCanvas.L("cn_ledger_header_reign", "在位"), _fontSize),
+                UiTextFit.Estimate(UiKit.Localize("cn_ledger_header_reign", "在位"), _fontSize),
                 WidestReign(pRows, _fontSize));
         }
 
@@ -187,7 +187,7 @@ internal static class KingdomLineageTable
             left.horizontalOverflow = HorizontalWrapMode.Overflow;
 
             Text reign_head = ClanPanelUi.AnchoredText(rect,
-                ClanLineageCanvas.L("cn_ledger_header_reign", "在位"), _fontSize, TextAnchor.MiddleRight,
+                UiKit.Localize("cn_ledger_header_reign", "在位"), _fontSize, TextAnchor.MiddleRight,
                 ClanPanelUi.MutedColor, columns.ReignX, 0f, columns.ReignWidth, _headerHeight);
             reign_head.horizontalOverflow = HorizontalWrapMode.Overflow;
 
@@ -196,7 +196,7 @@ internal static class KingdomLineageTable
             right.horizontalOverflow = HorizontalWrapMode.Overflow;
 
             Line(rect, 0f, _headerHeight - 1f, Mathf.Max(8f, _width - _rightPad),
-                new Color(1f, 0.84f, 0.42f, 0.45f));
+                UiPalette.TableRule);
         }
 
         internal void Empty(string pText)
@@ -211,8 +211,8 @@ internal static class KingdomLineageTable
         {
             RectTransform rect = NewRow(_rowHeight, HeaderBandColor, null);
             string label = (pRow.dynastyCurrent
-                ? ClanLineageCanvas.L("cn_chronicle_dynasty_current", "本朝")
-                : ClanLineageCanvas.L("cn_chronicle_dynasty_past", "前朝"))
+                ? UiKit.Localize("cn_chronicle_dynasty_current", "本朝")
+                : UiKit.Localize("cn_chronicle_dynasty_past", "前朝"))
                 + " · " + pRow.DynastyLabel;
             if (pRow.dynastyStartYear > 0) label += "（第 " + pRow.dynastyStartYear + " 年起）";
 
@@ -334,7 +334,7 @@ internal static class KingdomLineageTable
                 : (!string.IsNullOrEmpty(pRow.relation) ? pRow.relation + " · " + pRow.tier : pRow.brief);
 
             if (pLineageHint)
-                description += "\n" + ClanLineageCanvas.L("cn_lineage_double_click", "双击展开宗谱");
+                description += "\n" + UiKit.Localize("cn_lineage_double_click", "双击展开宗谱");
 
             UiRowTip.Attach(pTarget.gameObject, title, description);
         }

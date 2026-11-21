@@ -59,6 +59,9 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     private ClanTreeGeometry _geometry;
 
     private readonly List<ClanTreeCard> _cards = new List<ClanTreeCard>();
+    // 族号 → 卡片：换焦点时复用没变身份的卡（审查 S18）。
+    private readonly Dictionary<long, ClanTreeCard> _cardCache = new Dictionary<long, ClanTreeCard>();
+    private readonly List<long> _removeCards = new List<long>();
     private ClanTreeRadialLayout _layout;
     private long _focusId = -1L;
 
@@ -70,6 +73,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     private Vector2 _pinchCenter;
     private float _pinchDistance;
     private bool _pinching;
+    private readonly PinchTouches _pinchTouches = new PinchTouches();
 
     internal static bool IsOpen { get { return _instance != null; } }
 
@@ -288,8 +292,11 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     {
         if (_nodeHost == null || _viewport == null) return;
 
-        ClanPanelUi.Clear(_nodeHost);
+        // 卡片按族号复用：换焦点只重画身份变了的（原焦点降级、新焦点升级），其余只换位置。
+        // 旧版每次点击都把整棵树几十张卡片（每张十来个子物体）全销毁重建（审查 S18）。
+        for (int i = _nodeHost.childCount - 1; i >= 0; i--) _nodeHost.GetChild(i).gameObject.SetActive(false);
         _cards.Clear();
+        List<long> live = new List<long>();
 
         List<ClanTreeEntry> entries = CollectEntries();
         // 分出层级是纯派生：活族与账本侧的已灭族一起定级，卡片与排序共用。
@@ -344,8 +351,12 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             bool major = ClanTreeModel.IsMajor(entry);
             bool orphan = entry.ParentId >= 0L && entry.ParentId != entry.Id && !by_id.ContainsKey(entry.ParentId);
             bool royal = !string.IsNullOrEmpty(entry.Kingdom);
-            _cards.Add(BuildCard(entry, is_focus, is_home, major, orphan, royal));
+            ClanTreeCard card = CardFor(entry, is_focus, is_home, major, orphan, royal, live);
+            // 复用的卡片留在原来的兄弟序位上，按本轮的绘制顺序重排，焦点才仍压在最上面。
+            card.Rect.SetAsLastSibling();
+            _cards.Add(card);
         }
+        ReleaseCards(live);
 
         UpdateSummary(component, roots, by_id);
         if (_footer != null)
@@ -420,6 +431,65 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         Image image = prefab.GetComponent<Image>();
         if (image != null) _card_skin = image.sprite;
         return _card_skin;
+    }
+
+    /// <summary>
+    /// 取这一族的卡片：身份与数据都没变就复用上一张（只改位置），变了才重画这一张。
+    /// 换焦点时只有两张会动，其余几十张不再重建。
+    /// </summary>
+    private ClanTreeCard CardFor(ClanTreeEntry pEntry, bool pFocus, bool pHome, bool pMajor,
+                                 bool pOrphan, bool pRoyal, List<long> pLive)
+    {
+        pLive.Add(pEntry.Id);
+        string signature = Signature(pEntry, pFocus, pHome, pMajor, pOrphan, pRoyal);
+        ClanTreeCard card;
+        if (_cardCache.TryGetValue(pEntry.Id, out card) && card != null && card.Rect != null
+            && card.signature == signature)
+        {
+            card.Rect.gameObject.SetActive(true);
+            return card;
+        }
+
+        if (card != null && card.Rect != null)
+        {
+            // Destroy 要到帧末才生效：先隐掉旧的，避免这一帧新旧两张重叠。
+            card.Rect.gameObject.SetActive(false);
+            UnityEngine.Object.Destroy(card.Rect.gameObject);
+        }
+
+        card = BuildCard(pEntry, pFocus, pHome, pMajor, pOrphan, pRoyal);
+        card.signature = signature;
+        _cardCache[pEntry.Id] = card;
+        return card;
+    }
+
+    /// <summary>本轮没用到的缓存卡片（换连通树、氏族消失）在这里销毁，缓存只留屏幕上有的。</summary>
+    private void ReleaseCards(List<long> pLive)
+    {
+        if (_cardCache.Count == 0) return;
+        HashSet<long> keep = new HashSet<long>(pLive);
+        _removeCards.Clear();
+        foreach (long id in _cardCache.Keys) if (!keep.Contains(id)) _removeCards.Add(id);
+        for (int i = 0; i < _removeCards.Count; i++)
+        {
+            ClanTreeCard card = _cardCache[_removeCards[i]];
+            _cardCache.Remove(_removeCards[i]);
+            if (card == null || card.Rect == null) continue;
+            card.Rect.gameObject.SetActive(false);
+            UnityEngine.Object.Destroy(card.Rect.gameObject);
+        }
+    }
+
+    /// <summary>卡片内容指纹：身份旗标与卡片上真正写出来的数据，任一变化才值得重画。</summary>
+    private static string Signature(ClanTreeEntry pEntry, bool pFocus, bool pHome, bool pMajor,
+                                    bool pOrphan, bool pRoyal)
+    {
+        return (pFocus ? "F" : "-") + (pHome ? "H" : "-") + (pMajor ? "M" : "-")
+               + (pOrphan ? "O" : "-") + (pRoyal ? "R" : "-") + (pEntry.Acting ? "a" : "-")
+               + (pEntry.Ended ? "e" : "-")
+               + "|" + pEntry.Name + "|" + pEntry.Founder + "|" + pEntry.Chief
+               + "|" + pEntry.Members + "|" + pEntry.EndKind + "|" + pEntry.PeakSize
+               + "|" + pEntry.Tier + "|" + pEntry.BranchLevel + "|" + pEntry.ParentName;
     }
 
     private ClanTreeCard BuildCard(ClanTreeEntry pEntry, bool pFocus, bool pHome, bool pMajor,
@@ -586,13 +656,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
         Button button = button_object.GetComponent<Button>();
         button.transition = Selectable.Transition.ColorTint;
-        ColorBlock colors = button.colors;
-        colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1.18f, 1.18f, 1.18f, 1f);
-        colors.pressedColor = new Color(0.76f, 0.76f, 0.76f, 1f);
-        colors.selectedColor = Color.white;
-        colors.fadeDuration = 0.08f;
-        button.colors = colors;
+        button.colors = UiPalette.IconTint();
         long clan_id = pClanId;
         button.onClick.AddListener(delegate { OpenClanPage(clan_id); });
 
@@ -842,41 +906,37 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     private void UpdatePinch()
     {
         if (_viewport == null) return;
-        if (Input.touchCount != 2)
+        Camera camera = UiKit.EventCamera(_canvasRoot);
+        Touch first;
+        Touch second;
+        int held;
+        // 两指都必须在视口内起手才算捏合（2026-11-21 审查 S8）：旧版取任意两指，
+        // 两指落在工具条或窗外也会缩放平移，与谱面页/世系画布的口径不一致。
+        if (!_pinchTouches.Sample(_viewport, camera, out first, out second, out held))
         {
             _pinching = false;
             _pinchDistance = 0f;
             return;
         }
 
-        Touch first = Input.GetTouch(0);
-        Touch second = Input.GetTouch(1);
-        Camera camera = _canvasRoot == null ? null : _canvasRoot.worldCamera;
         Vector2 first_point;
         Vector2 second_point;
         if (!LocalPoint(first.position, camera, out first_point)) return;
         if (!LocalPoint(second.position, camera, out second_point)) return;
 
-        float distance = Vector2.Distance(first_point, second_point);
         Vector2 center = (first_point + second_point) * 0.5f;
-        if (!_pinching || _pinchDistance <= 0.01f)
+        float distance = Vector2.Distance(first_point, second_point);
+        if (_pinching && _pinchDistance > 1f)
         {
-            _pinching = true;
-            _pinchCenter = center;
-            _pinchDistance = distance;
-            return;
+            _pan += center - _pinchCenter;
+            float next = Mathf.Clamp(_zoom * distance / _pinchDistance, MinZoom, MaxZoom);
+            // ZoomAt 自己在倍率没变时提前返回，纯平移就漏一次重摆，所以分开判。
+            if (Mathf.Abs(next - _zoom) < 0.0001f) ApplyView();
+            else ZoomAt(center, next);
         }
-
-        _pan += center - _pinchCenter;
+        _pinching = true;
         _pinchCenter = center;
-        if (distance > 0.01f)
-        {
-            float next = _zoom * distance / _pinchDistance;
-            _pinchDistance = distance;
-            ZoomAt(center, next);
-            return;
-        }
-        ApplyView();
+        _pinchDistance = distance;
     }
 
     private bool InsideViewport(Vector2 pScreenPoint, Camera pCamera)
@@ -1101,6 +1161,8 @@ internal sealed class ClanTreeCard
 {
     internal long Id = -1L;
     internal RectTransform Rect;
+    /// <summary>卡片内容指纹：复用时指纹一致才只改位置，不重画（审查 S18）。</summary>
+    internal string signature;
 }
 
 /// <summary>

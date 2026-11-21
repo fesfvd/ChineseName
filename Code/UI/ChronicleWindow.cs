@@ -61,6 +61,7 @@ namespace Chinese_Name.ui
         private bool _annotate;
         private bool _showData;
         private readonly HashSet<string> _open = new HashSet<string>();
+        private readonly Dictionary<string, VolumeSlot> _volumeSlots = new Dictionary<string, VolumeSlot>();
 
         internal static void Open(Kingdom pKingdom, Transform pAnchor)
         {
@@ -237,52 +238,9 @@ namespace Chinese_Name.ui
 
         private static float PlaceParagraph(Text pText, float pX, float pY, float pWidth)
         {
-            pText.lineSpacing = UiPalette.ReaderLineSpacing;
-            pText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            pText.verticalOverflow = VerticalWrapMode.Overflow;
-            UiKit.TopLeft(pText.rectTransform, pX, pY, pWidth, 1f);
-            KeepReaderPunctuation(pText);
-            float height = Mathf.Ceil(pText.preferredHeight) + 4f;
-            UiKit.TopLeft(pText.rectTransform, pX, pY, pWidth, height);
-            pText.verticalOverflow = VerticalWrapMode.Truncate;
-            return height;
+            return ReaderParagraph.Place(pText, pX, pY, pWidth);
         }
 
-        // 旧版 UGUI 不执行中文行首禁则；在其真实断行前把前字与闭标点一起移到下一行。
-        // 只增加展示换行，账本和导出原文不变；富文本标签和 UTF-16 字符保持完整。
-        private static void KeepReaderPunctuation(Text pText)
-        {
-            const string closing = "，。；：！？、）》」』】〉〕％%）,.!?;:";
-            TextGenerator generator = pText.cachedTextGeneratorForLayout;
-            TextGenerationSettings settings = pText.GetGenerationSettings(pText.rectTransform.rect.size);
-            settings.verticalOverflow = VerticalWrapMode.Overflow;
-            string value = pText.text;
-            while (true)
-            {
-                generator.Populate(value, settings);
-                bool changed = false;
-                for (int i = generator.lines.Count - 1; i > 0; i--)
-                {
-                    int start = generator.lines[i].startCharIdx;
-                    if (start >= value.Length || closing.IndexOf(value[start]) < 0) continue;
-                    int previous = start - 1;
-                    while (previous >= 0 && value[previous] == '>')
-                    {
-                        int tag = value.LastIndexOf('<', previous);
-                        if (tag < 0) break;
-                        previous = tag - 1;
-                    }
-                    if (previous <= generator.lines[i - 1].startCharIdx || previous < 0
-                        || value[previous] == '\n' || value[previous] == '\r') continue;
-                    if (char.IsLowSurrogate(value[previous]) && previous > 0
-                        && char.IsHighSurrogate(value[previous - 1])) previous--;
-                    value = value.Insert(previous, "\n");
-                    changed = true;
-                }
-                if (!changed) break;
-            }
-            pText.text = value;
-        }
 
         private static float Paragraph(Transform pParent, string pName, string pText, int pSize,
             Color pColor, float pX, float pY, float pWidth)
@@ -407,6 +365,7 @@ namespace Chinese_Name.ui
 
             LayoutHead(head, stats, extent);
             UiKit.Clear(_column);
+            _volumeSlots.Clear();
 
             if (rows.Count == 0)
             {
@@ -498,10 +457,21 @@ namespace Chinese_Name.ui
                                bool pGenerationHead)
         {
             string key = Key(pRow);
-            bool open = _expand_all || (pRow.recorded && _open.Contains(key));
             RectTransform row = Row(pParent, pWidth, 1f, UiPalette.RowFaint, pRow.recorded
                 ? (UnityAction)delegate { Toggle(key); } : null);
             row.name = "cn_chronicle_volume";
+            _volumeSlots[key] = new VolumeSlot(row, pRow, pAnnex, pGenerationHead);
+            FillVolume(row, pWidth, key, pRow, pGenerationHead);
+        }
+
+        /// <summary>
+        /// 画一卷的正文。展开/折叠单卷时只重画这一行（见 <see cref="Toggle"/>），
+        /// 不再整窗销毁重建几千个 GameObject（审查 S17）；全展开、换范围等结构变化仍走 Render。
+        /// </summary>
+        private void FillVolume(RectTransform row, float pWidth, string key, LedgerRow pRow,
+                                bool pGenerationHead)
+        {
+            bool open = _expand_all || (pRow.recorded && _open.Contains(key));
             float kingX = VolumeWidth + ColumnGap;
             float bodyWidth = pWidth - kingX - ColumnGap;
             float y = 10f;
@@ -699,7 +669,43 @@ namespace Chinese_Name.ui
             else _open.Add(pKey);
             // 单卷的展开/折叠是就地变高变矮，必须保留滚动位置：
             // 旧版这里回顶，玩家在卷末点一下"展开"就被弹回卷首（2026-11-08 审查 P1）。
+            if (RebuildVolume(pKey)) return;
             Render(false);
+        }
+
+        /// <summary>
+        /// 只重画被切换的那一卷，其余行原样保留：整窗重建时每段都要重新测高、重排标点，
+        /// 一部国史几千段，点一下要等好几帧（审查 S17）。返回 false 表示该卷没有画过的行，退回整窗重画。
+        /// </summary>
+        private bool RebuildVolume(string pKey)
+        {
+            VolumeSlot slot;
+            if (!_volumeSlots.TryGetValue(pKey, out slot)) return false;
+            if (slot.row == null) return false;
+
+            UiKit.Clear(slot.row);
+            FillVolume(slot.row, ListWidth, pKey, slot.data, slot.generationHead);
+
+            RectTransform content = _column as RectTransform;
+            if (content != null) LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            return true;
+        }
+
+        /// <summary>已画的一卷：留着数据，换展开状态时就地重画这一行。</summary>
+        private sealed class VolumeSlot
+        {
+            internal readonly RectTransform row;
+            internal readonly LedgerRow data;
+            internal readonly bool annex;
+            internal readonly bool generationHead;
+
+            internal VolumeSlot(RectTransform pRow, LedgerRow pData, bool pAnnex, bool pGenerationHead)
+            {
+                row = pRow;
+                data = pData;
+                annex = pAnnex;
+                generationHead = pGenerationHead;
+            }
         }
 
         private static string Key(LedgerRow pRow)

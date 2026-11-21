@@ -120,8 +120,9 @@ public sealed class ModGuideEntry : IPatch
             {
                 // 最常见的原因是分发包漏了「介绍」目录。把完整路径给出来，玩家能自己找到。
                 Explain(anchor, path == null
-                    ? "未能定位模组目录，无法打开介绍页。"
-                    : "未找到介绍页：" + path + "\n请检查模组目录下的「" + PageFolder + "」是否完整。");
+                    ? UiKit.Localize("cn_mod_guide_no_folder", "未能定位模组目录，无法打开介绍页。")
+                    : UiKit.Localize("cn_mod_guide_no_page", "未找到介绍页：") + path + "\n" +
+                      UiKit.Localize("cn_mod_guide_no_page_hint", "请检查模组目录下的「" + PageFolder + "」是否完整。"));
                 return;
             }
             // 不走 Application.OpenURL：file:/// 加百分号编码的中文路径在 Windows Shell 下会静默失败，
@@ -137,7 +138,7 @@ public sealed class ModGuideEntry : IPatch
         }
         catch (Exception error)
         {
-            Explain(anchor, "打开介绍页失败。");
+            Explain(anchor, UiKit.Localize("cn_mod_guide_open_failed", "打开介绍页失败。"));
             if (!string.IsNullOrEmpty(path)) Debug.Log("介绍页路径：" + path);
             Debug.LogException(error);
         }

@@ -124,7 +124,8 @@ namespace Chinese_Name.ui
             });
 
             pTab.tab_elements.Clear();
-            ApplyIcon(pTab.gameObject);
+            LineageTabKit.ApplyIcon(pTab.gameObject,
+                "ui/Icons/iconDeadKingdom", "ui/Icons/iconKingdomList");
 
             // 原版页签是图标式，Text 子物体默认关闭；这里再清一次，避免复用的
             // Dead 槽位残留「死亡」等旧标签。
@@ -173,33 +174,5 @@ namespace Chinese_Name.ui
             return null;
         }
 
-        private static void ApplyIcon(GameObject pTabObject)
-        {
-            Sprite sprite = SpriteTextureLoader.getSprite("ui/Icons/iconDeadKingdom");
-            if (sprite == null) sprite = SpriteTextureLoader.getSprite("ui/Icons/iconKingdomList");
-            if (sprite == null) return;
-
-            Image root = pTabObject.GetComponent<Image>();
-            Image[] images = pTabObject.GetComponentsInChildren<Image>(true);
-            foreach (Image image in images)
-            {
-                if (image == null || image == root) continue;
-                image.sprite = sprite;
-                image.enabled = true;
-                image.gameObject.SetActive(true);
-                return;
-            }
-
-            GameObject icon = new GameObject("cn_tab_icon", typeof(RectTransform), typeof(Image));
-            icon.transform.SetParent(pTabObject.transform, false);
-            RectTransform rect = icon.GetComponent<RectTransform>();
-            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = Vector2.zero;
-            rect.sizeDelta = new Vector2(16f, 16f);
-            Image icon_image = icon.GetComponent<Image>();
-            icon_image.sprite = sprite;
-            icon_image.raycastTarget = false;
-        }
     }
 }

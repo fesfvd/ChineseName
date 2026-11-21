@@ -154,29 +154,6 @@ internal static class KinUtils
     }
 
     /// <summary>
-    /// 决定孩子入谁的族。父系随父、母系随母；只有平权种族（精灵）按法理层级判定。
-    /// </summary>
-    public static Actor ResolveLineParent(Actor pFather, Actor pMother, HeirGenderMode pMode)
-    {
-        bool father_alive = IsAvailable(pFather);
-        bool mother_alive = IsAvailable(pMother);
-
-        if (!father_alive) return mother_alive ? pMother : null;
-        if (!mother_alive) return pFather;
-        if (pMode == HeirGenderMode.Female) return pMother;
-        if (pMode == HeirGenderMode.Male) return pFather;
-
-        bool to_mother = LineageRuleCore.PickLineParent(
-            pFather.hasClan(),
-            pMother.hasClan(),
-            TitleRank(pFather),
-            TitleRank(pMother),
-            pMode);
-
-        return to_mother ? pMother : pFather;
-    }
-
-    /// <summary>
     /// 法理层级：国王 &gt; 城主 &gt; 宗子 &gt; 平民。
     /// 只在平权种族（精灵）判定族属时使用；父系/母系是硬单系，不看爵位。
     /// </summary>
@@ -358,7 +335,12 @@ internal static class KinUtils
         return root;
     }
 
-    private static Clan LoadClan(long pId)
+    /// <summary>
+    /// 按 id 取活着的氏族：id 非法、族已销毁一律返回 null。取族与「是否已销毁」的判定
+    /// 只在这里写一次，调用方（含 ClanFoundingPatch）不得再自写副本——旧副本漏 null 判
+    /// 的后果是 origin_clan 指向已销毁族时每年 NRE，把合法建族整笔吞掉（B1）。
+    /// </summary>
+    internal static Clan LoadClan(long pId)
     {
         if (pId < 0L) return null;
         Clan clan = World.world.clans.get(pId);
@@ -380,53 +362,6 @@ internal static class KinUtils
     }
 
     /// <summary>
-    /// 距始祖世数。始祖本人 = 1，其子 = 2。
-    /// 族上没有记录（旧档）时返回 0，调用方应视为「不满足分宗条件」。
-    /// </summary>
-    public static int GetGenerationFromFounder(Actor pActor, Clan pClan)
-    {
-        if (pActor == null || pActor.data == null || pClan == null || pClan.data == null) return 0;
-
-        pClan.data.get(DataS.founder_generation, out int founder_generation, 0);
-        if (founder_generation <= 0) return 0;
-
-        return pActor.data.generation - founder_generation + 1;
-    }
-
-    /// <summary>
-    /// pActor 是否为 pAncestor 的后代（父系或母系任一条链）。
-    /// 母系文化下只能沿母系追溯，所以两条链都要走；用 BFS 而不是双递归，避免指数爆炸。
-    /// </summary>
-    public static bool IsDescendantOf(Actor pActor, Actor pAncestor)
-    {
-        if (pActor == null || pAncestor == null || pActor.data == null || pAncestor.data == null) return false;
-
-        long ancestor_id = pAncestor.data.id;
-        Queue<long> queue = new Queue<long>();
-        HashSet<long> seen = new HashSet<long>();
-
-        queue.Enqueue(pActor.data.id);
-
-        while (queue.Count > 0)
-        {
-            long id = queue.Dequeue();
-            if (id == ancestor_id) return true;
-            if (!seen.Add(id)) continue;
-
-            Actor unit = World.world.units.get(id);
-            if (unit == null || unit.isRekt() || unit.data == null) continue;
-
-            long father = GetFatherId(unit);
-            if (father >= 0L && !seen.Contains(father)) queue.Enqueue(father);
-
-            long mother = GetMotherId(unit);
-            if (mother >= 0L && !seen.Contains(mother)) queue.Enqueue(mother);
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// 出生排行：pCountSons=true 算「父之第几子」，否则算「母之第几女」。
     /// 只数出生当时在世且已登记父系的兄姊，夭兄不计，序数可能偏小；
     /// 返回 1 表示长（子/女）或无从考证。
@@ -437,23 +372,45 @@ internal static class KinUtils
         if (!pBaby.hasSubspecies()) return 1;
 
         long parent_id = pParent.data.id;
-        int order = 1;
+        long baby_id = pBaby.data.id;
 
+        // 快路径（S13）：谱系索引已有「父→子」邻接，只数这个父亲/母亲名下的孩子，
+        // 不再每次出生都遍历整个亚种人口（人口 5000+ 时那是数百万次字典读，落在出生热路径上）。
+        List<long> children;
+        KinIndex index = GenealogyArchive.Index;
+        if (index != null && index.TryGetAllChildren(parent_id, out children))
+        {
+            int fastOrder = 1;
+            for (int i = 0; i < children.Count; i++)
+            {
+                long child_id = children[i];
+                if (child_id == baby_id) continue;
+                if (CountsAsElder(World.world.units.get(child_id), pBaby, parent_id, pCountSons)) fastOrder++;
+            }
+            return fastOrder;
+        }
+
+        // 账本还没有这一家（世界刚开、旧档刚载入）：退回全亚种扫描，口径与旧实现完全一致。
+        int order = 1;
         foreach (Actor unit in pBaby.subspecies.units)
         {
-            if (unit == null || unit == pBaby) continue;
-            if (unit.isRekt() || !unit.isAlive()) continue;
-
-            long id = pCountSons ? GetFatherId(unit) : GetMotherId(unit);
-            if (id != parent_id) continue;
-
-            if (pCountSons && unit.data.sex != ActorSex.Male) continue;
-            if (!pCountSons && unit.data.sex != ActorSex.Female) continue;
-
-            order++;
+            if (CountsAsElder(unit, pBaby, parent_id, pCountSons)) order++;
         }
 
         return order;
+    }
+
+    /// <summary>是否算作「已在世的兄姊」：同一父/母槽、同性别、未死，且不是本人。</summary>
+    private static bool CountsAsElder(Actor pUnit, Actor pBaby, long pParentId, bool pCountSons)
+    {
+        if (pUnit == null || pUnit == pBaby) return false;
+        if (pUnit.isRekt() || !pUnit.isAlive()) return false;
+
+        long id = pCountSons ? GetFatherId(pUnit) : GetMotherId(pUnit);
+        if (id != pParentId) return false;
+
+        if (pCountSons) return pUnit.data.sex == ActorSex.Male;
+        return pUnit.data.sex == ActorSex.Female;
     }
 
     /// <summary>出生时记下的排行键。男系取 son_index，女系取 daughter_index；旧档没有时返回 0。</summary>
@@ -465,25 +422,5 @@ internal static class KinUtils
         string key = female ? DataS.daughter_index : DataS.son_index;
         pActor.data.get(key, out int index, 0);
         return index;
-    }
-
-    /// <summary>
-    /// 取某人的男性子嗣（父系亲子）。用于宗子继承。
-    /// </summary>
-    public static List<Actor> GetSons(Actor pFather, Actor pExclude = null)
-    {
-        List<Actor> result = new List<Actor>();
-        if (pFather == null || pFather.data == null || !pFather.hasSubspecies()) return result;
-
-        long fatherId = pFather.data.id;
-        foreach (Actor unit in pFather.subspecies.units)
-        {
-            if (unit == null || unit == pFather || unit == pExclude) continue;
-            if (unit.isRekt() || !unit.isAlive()) continue;
-            if (GetFatherId(unit) != fatherId) continue;
-            result.Add(unit);
-        }
-
-        return result;
     }
 }

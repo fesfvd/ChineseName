@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using HarmonyLib;
 using UnityEngine;
 
@@ -67,6 +68,7 @@ public class KingdomEndPatch : IPatch
             LineageLedger.RecordCountryEnded(pKingdom.getID(), pKingdom.name,
                 Date.getCurrentYear(), king_id, king_name, cities, population, stats_known,
                 "国祚告终");
+            PatriarchalSystem.ForgetHeirPreview(pKingdom.getID());
         }
         catch (Exception e)
         {

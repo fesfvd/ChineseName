@@ -68,8 +68,8 @@ public class LineageYearlyPatch : IPatch
             if (LineageLedger.WorldReady)
             {
                 using (YearlyPerfDump.Sub(YearlyPerfDump.StepObserveClans))
-            using (PerfProbe.Measure("Yearly.ObserveClans"))
-                LineageLedger.ObserveClans();
+                using (PerfProbe.Measure("Yearly.ObserveClans"))
+                    LineageLedger.ObserveClans();
             }
         }
         catch (System.Exception e)
@@ -97,6 +97,19 @@ public class LineageYearlyPatch : IPatch
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Lineage] 宗子任期年度巡检异常：" + e);
+        }
+
+        try
+        {
+            // 宪法 5.8：帝制年度判定。必须排在特质对账之前——皇帝/皇后/太子身份
+            // 读的就是这一步刚写下的账本事实。
+            using (YearlyPerfDump.Sub(YearlyPerfDump.StepImperial))
+            using (PerfProbe.Measure("Yearly.Imperial"))
+                ImperialSystem.Annual();
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 帝制年度判定异常：" + e);
         }
 
         try

@@ -320,4 +320,23 @@ public static class LineageRules
     public static readonly int PEDIGREE_REIGNS_NOTED = 1;       // 望：累计人王 ≥1
     public static readonly int PEDIGREE_REIGNS_MINISTER = 2;    // 卿：累计人王 ≥2
     public static readonly int PEDIGREE_REIGNS_ROYAL = 2;       // 天潢：现任皇家且累计人王 ≥2
+    public static readonly int PEDIGREE_IMPERIAL_REIGNS = 1;    // 帝室：累计称帝 ≥1（压天潢）
+
+    // ── 帝制与称帝（宪法 5.8，2026-11-21 用户裁决）────────────────
+    // 门槛用比例而非绝对数：全图陆地与全图智慧人口作分母（5.8.4）。
+    // 天子气只加四维、不减免年限（用户 m00210：降年限对几百年后出生者无效）。
+    public static readonly int IMPERIAL_MIN_YEAR = 100;
+    public static readonly float IMPERIAL_LAND_RATIO = 0.40f;
+    public static readonly float IMPERIAL_POP_RATIO = 0.50f;
+    public static readonly float IMPERIAL_LOST_LAND_RATIO = 0.35f;   // 失鼎：跌破此线授
+    public static readonly float IMPERIAL_RESTORE_LAND_RATIO = 0.45f; // 复鼎：回到此线摘
+    public static readonly int IMPERIAL_RECLAIM_COOLDOWN = 20;       // 正统之战败者冷却年数
+
+    // 帝制身份数值（分则 T2.10、T2.9）
+    public static readonly float EMPRESS_LIFESPAN = 12f;
+    public static readonly int EMPRESS_OFFSPRING_FLOOR = 6;
+
+    // 出生掷骰：天子气 1‰；霸王 0.5‰（每 2000 人 1 个，比天子气更稀）。
+    public static readonly int TRAIT_CHANCE_MANDATE = 1;
+    public static readonly int TRAIT_CHANCE_HEGEMON_PER_2000 = 1;
 }

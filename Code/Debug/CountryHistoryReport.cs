@@ -222,10 +222,11 @@ internal sealed class CountryHistoryReport
         report.firstName = record.FirstName();
         report.lastName = record.Name();
         report.nameHistory.AddRange(record.nameHistory);
-        report.polities.AddRange(LineageLedger.PolitiesOf(pKingdomId));
+        report.polities.AddRange(polities);
         report.firstSeenYear = record.firstSeenYear;
-        report.foundedYear = record.CurrentFoundedYear();
-        report.foundedKnown = record.CurrentFoundedYear() > 0;
+        int founded_year = record.CurrentFoundedYear();
+        report.foundedYear = founded_year;
+        report.foundedKnown = founded_year > 0;
         report.endedYear = record.EndedYear();
         report.endedKnown = record.HasEnded();
         report.endKind = record.EndKind();
@@ -332,7 +333,7 @@ internal sealed class CountryHistoryReport
             // 有逐国现场证据时，王任身份是唯一归属；失载不能回退到当前王或年份窗口。
             if (pWar.participants != null && pWar.participants.Count > 0)
             {
-                WarParticipantRecord participant = pWar.participants.Find(p => p != null && p.kingdomId == kingdomId);
+                WarParticipantRecord participant = pWar.ParticipantOf(kingdomId);
                 if (participant == null || participant.reignId < 0 || ledger == null || ledger.records == null) return true;
                 ReignRecord record = ledger.records.Find(r => r != null && r.reignId == participant.reignId);
                 return record == null || record.dynastyIndex <= 0 || record.dynastyIndex != polityIndex;

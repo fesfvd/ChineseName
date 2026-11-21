@@ -156,6 +156,12 @@ internal static class TraitLifecycle
         HashSet<long> heirs = new HashSet<long>();
         HashSet<long> chiefs = new HashSet<long>();
         HashSet<long> governors = new HashSet<long>();
+        // 帝制身份（宪法 5.8）：与国君/储君同源，只是称号不同；帝号在账本，后妃看配偶。
+        HashSet<long> emperors = new HashSet<long>();
+        HashSet<long> empresses = new HashSet<long>();
+        HashSet<long> crown_princes = new HashSet<long>();
+        HashSet<long> usurpers = new HashSet<long>();
+        HashSet<long> lost_mandates = new HashSet<long>();
 
         long collect = YearlyPerfDump.Stamp();
         List<Kingdom> kingdoms = World.world.kingdoms.list;
@@ -168,17 +174,39 @@ internal static class TraitLifecycle
             if (PatriarchalSystem.IsProvisional(kingdom)) continue;
 
             long king_id = kingdom.king.data.id;
-            sovereigns.Add(king_id);
+
+            // 帝制身份（5.8）：帝号读账本；后妃读配偶；太子沿用同一份继承预览。
+            // 先判帝号再入集合：帝不兼国君、太子不兼储君（互斥对，先得者胜会让后来者被静默丢弃）。
+            CountryRecord country;
+            bool imperial = LineageLedger.TryGetCountry(kingdom.getID(), out country)
+                           && country != null && country.regime == ImperialClaimCore.RegimeEmpire;
+            if (!imperial) sovereigns.Add(king_id);
 
             // 储君与真实继承同源（分则 T2.3）：内核预览，口径不会与即位分叉。
             Actor next;
             long preview = YearlyPerfDump.Stamp();
             bool has_next = PatriarchalSystem.TryPreviewKing(kingdom, null, out next);
             YearlyPerfDump.Mark(YearlyPerfDump.SegHeirPreview, preview);
-            if (has_next && next != null && next.data != null && next.data.id != king_id)
+            if (!imperial && has_next && next != null && next.data != null && next.data.id != king_id)
             {
                 heirs.Add(next.data.id);
             }
+
+            if (imperial)
+            {
+                emperors.Add(king_id);
+                if (kingdom.king.lover != null && kingdom.king.lover.data != null)
+                    empresses.Add(kingdom.king.lover.data.id);
+                if (has_next && next != null && next.data != null && next.data.id != king_id)
+                    crown_princes.Add(next.data.id);
+                if (country.lostMandate) lost_mandates.Add(king_id);
+            }
+
+            // 僭主（T2.12）：看现任来路，不要求已经称帝。
+            ReignRecord reign;
+            if (LineageLedger.TryGetReigningRecord(kingdom, out reign) && reign != null
+                && reign.accessionKind == AccessionKinds.Usurped)
+                usurpers.Add(king_id);
         }
 
         List<Clan> clans = World.world.clans.list;
@@ -217,6 +245,11 @@ internal static class TraitLifecycle
             if (!heirs.Contains(id)) Revoke(actor, TraitIds.HEIR);
             if (!chiefs.Contains(id)) Revoke(actor, TraitIds.CLAN_HEAD);
             if (!governors.Contains(id)) Revoke(actor, TraitIds.GOVERNOR);
+            if (!emperors.Contains(id)) Revoke(actor, TraitIds.EMPEROR);
+            if (!empresses.Contains(id)) Revoke(actor, TraitIds.EMPRESS);
+            if (!crown_princes.Contains(id)) Revoke(actor, TraitIds.CROWN_PRINCE);
+            if (!usurpers.Contains(id)) Revoke(actor, TraitIds.USURPER);
+            if (!lost_mandates.Contains(id)) Revoke(actor, TraitIds.LOST_MANDATE);
         }
 
         YearlyPerfDump.Mark(YearlyPerfDump.SegIdentRevoke, revoke);
@@ -232,6 +265,27 @@ internal static class TraitLifecycle
             if (heirs.Contains(id)) Grant(actor, TraitIds.HEIR);
             if (chiefs.Contains(id)) Grant(actor, TraitIds.CLAN_HEAD);
             if (governors.Contains(id)) Grant(actor, TraitIds.GOVERNOR);
+            // 帝号压国君、太子压储君、皇后压国夫人：互为相反特质，必须显式先摘后授——
+            // addTrait 遇相反特质是「先得者胜」，后授的会被静默丢弃（T1.4）。
+            if (emperors.Contains(id))
+            {
+                Revoke(actor, TraitIds.SOVEREIGN);
+                Grant(actor, TraitIds.EMPEROR);
+            }
+            if (empresses.Contains(id))
+            {
+                Revoke(actor, TraitIds.CONSORT_QUEEN);
+                Revoke(actor, TraitIds.CONSORT_HIGH);
+                Revoke(actor, TraitIds.CONSORT);
+                Grant(actor, TraitIds.EMPRESS);
+            }
+            if (crown_princes.Contains(id))
+            {
+                Revoke(actor, TraitIds.HEIR);
+                Grant(actor, TraitIds.CROWN_PRINCE);
+            }
+            if (usurpers.Contains(id)) Grant(actor, TraitIds.USURPER);
+            if (lost_mandates.Contains(id)) Grant(actor, TraitIds.LOST_MANDATE);
         }
 
         YearlyPerfDump.Mark(YearlyPerfDump.SegIdentGrant, grant);
@@ -303,8 +357,14 @@ internal static class TraitLifecycle
             reigns.TryGetValue(clan_id, out reign_count);
             lordships.TryGetValue(clan_id, out lordship_count);
 
+            // 帝室（T5.5/T5.7）：氏族累计出过称帝之君，只增不减；去帝号不降档。
+            int imperial_count = 0;
+            ClanRecord clan_record;
+            if (LineageLedger.TryGetClan(clan_id, out clan_record) && clan_record != null)
+                imperial_count = clan_record.imperialReigns;
+
             int tier = PedigreeTierCore.Compute(reign_count, lordship_count,
-                royal_clans.Contains(clan_id), governor_clans.Contains(clan_id));
+                royal_clans.Contains(clan_id), governor_clans.Contains(clan_id), imperial_count);
             SyncPedigree(clan, tier);
         }
 
@@ -317,7 +377,7 @@ internal static class TraitLifecycle
     /// </summary>
     private static void SyncPedigree(Clan pClan, int pTier)
     {
-        for (int tier = PedigreeTierCore.Humble; tier <= PedigreeTierCore.Royal; tier++)
+        for (int tier = PedigreeTierCore.Humble; tier <= PedigreeTierCore.Imperial; tier++)
         {
             string trait_id = PedigreeTierCore.TraitIdOf(tier);
             if (trait_id == null) continue;
@@ -378,6 +438,9 @@ internal static class TraitLifecycle
     {
         if (pActor == null || pActor.data == null) return;
         if (pActor.isRekt() || !pActor.isAlive()) return;
+
+        // 皇后压国夫人（T2.10）：帝制身份由身份对账授予，这里不再发国夫人档。
+        if (pActor.hasTrait(TraitIds.EMPRESS)) return;
 
         int want = FertilityRanker.RankForSpouse(pActor);
         // 先摘后授：下档升上档时不会一时持有两条（互斥对会静默丢弃后授的那条）。

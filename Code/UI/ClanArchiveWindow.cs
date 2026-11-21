@@ -289,7 +289,7 @@ namespace Chinese_Name.ui
 
         private static string L(string pKey, string pFallback)
         {
-            return ClanLineageCanvas.L(pKey, pFallback);
+            return UiKit.Localize(pKey, pFallback);
         }
     }
 }

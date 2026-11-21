@@ -242,6 +242,16 @@ internal static class UiKit
         return string.IsNullOrEmpty(text) || text == pKey ? pFallback : text;
     }
 
+    /// <summary>
+    /// UGUI 事件相机：Overlay 画布没有相机可投，其余取 worldCamera。
+    /// 画布不随窗口挪动，调用方自己缓存 Canvas，不要每帧 GetComponentInParent（2026-11-21 审查 N6）。
+    /// </summary>
+    internal static Camera EventCamera(Canvas pCanvas)
+    {
+        if (pCanvas == null) return null;
+        return pCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : pCanvas.worldCamera;
+    }
+
     /// <summary>原版的年份写法：1–13 年。</summary>
     internal static string Years(int pFrom, int pTo)
     {

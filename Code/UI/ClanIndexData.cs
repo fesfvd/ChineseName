@@ -323,6 +323,7 @@ namespace Chinese_Name.ui
                 case PedigreeTierCore.Noted: return L("clan_trait_cn_tier_noted", "望族");
                 case PedigreeTierCore.Minister: return L("clan_trait_cn_tier_minister", "卿族");
                 case PedigreeTierCore.Royal: return L("clan_trait_cn_tier_royal", "天潢贵胄");
+                case PedigreeTierCore.Imperial: return L("clan_trait_cn_tier_imperial", "帝室");
                 default: return L("cn_pedigree_tier_none", "无门第");
             }
         }

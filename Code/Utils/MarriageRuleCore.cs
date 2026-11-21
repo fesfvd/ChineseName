@@ -56,12 +56,15 @@ public sealed class MarriageBanIndex
     private readonly int _maxDistance;
     private readonly Dictionary<long, UpMap> _up = new Dictionary<long, UpMap>();
 
-    // 上溯用的暂存区（P0-5）：恋爱判定每次都要问两遍「是否直系」，原来每遍各 new
-    // 一个 HashSet/Queue/long[]。主线程单次调用，复用三个缓冲即可，结果不变。
+    // 上溯用的暂存区（P0-5）：主线程单次调用，复用三个缓冲即可，结果不变。
     private readonly HashSet<long> _seen = new HashSet<long>();
     private readonly Queue<long> _queue = new Queue<long>();
     private readonly long[] _parents = new long[KinEdges.SlotCount];
     private readonly Queue<long> _upQueue = new Queue<long>();
+
+    // 祖先闭包（S14）：恋爱门是人口级高频路径，原来每对候选都要两次全祖先 BFS。
+    // 按人缓存一次，实例随 MarriageBanIndex 一起按 KinGraph.Revision 重建，不会读到旧图。
+    private readonly Dictionary<long, HashSet<long>> _ancestors = new Dictionary<long, HashSet<long>>();
 
     private MarriageBanIndex(KinGraph pGraph, int pMaxDistance)
     {
@@ -131,14 +134,28 @@ public sealed class MarriageBanIndex
     /// <summary>pAncestorId 是否是 pDescendantId 的祖先（父、母、parent1、parent2 四槽，任意代数）。</summary>
     private bool IsAncestor(long pAncestorId, long pDescendantId)
     {
+        return AncestorsOf(pDescendantId).Contains(pAncestorId);
+    }
+
+    /// <summary>
+    /// 某人的全部祖先闭包（不含本人）。同一图版本内每人只算一次：
+    /// 原作每问一对就做两次全祖先 BFS，而 <see cref="Decide"/> 在人口级路径上被反复调用。
+    /// 缓存与 <see cref="MarriageBanIndex"/> 同寿命——实例按 KinGraph.Revision 重建（见 <see cref="For"/>）。
+    /// </summary>
+    private HashSet<long> AncestorsOf(long pId)
+    {
+        HashSet<long> cached;
+        if (_ancestors.TryGetValue(pId, out cached)) return cached;
+
+        HashSet<long> closure = new HashSet<long>();
         HashSet<long> seen = _seen;
         Queue<long> queue = _queue;
         long[] parents = _parents;
 
         seen.Clear();
         queue.Clear();
-        seen.Add(pDescendantId);
-        queue.Enqueue(pDescendantId);
+        seen.Add(pId);
+        queue.Enqueue(pId);
 
         while (queue.Count > 0)
         {
@@ -150,12 +167,13 @@ public sealed class MarriageBanIndex
             for (int i = 0; i < count; i++)
             {
                 long parent = parents[i];
-                if (parent == pAncestorId) return true;
+                closure.Add(parent);
                 if (seen.Add(parent)) queue.Enqueue(parent);
             }
         }
 
-        return false;
+        _ancestors[pId] = closure;
+        return closure;
     }
 
     /// <summary>收集两代以内祖先与「谱系是否撞墙」。结果按人缓存，同一图版本内只算一次。</summary>

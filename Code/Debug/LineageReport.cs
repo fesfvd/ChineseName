@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Text;
 using Chinese_Name.constants;
 using Chinese_Name.utils;
@@ -54,6 +53,7 @@ internal sealed class LedgerRow
     public string realm = string.Empty;   // 国号：一朝一号，改朝换号（见 RealmName）
     public string era = string.Empty;     // 年号
     public string posthumous = string.Empty;  // 谥号：即位时定年号，卸任时定谥（与 era 分列显示）
+    public bool imperial;                     // 卸任当年该国已称帝：谥号收尾写「帝」不写「王」
     public string temple = string.Empty;      // 庙号（太祖、太宗…）：与谥号、年号三者并列显示（D66/Q20）
     public string posthumousReason = string.Empty;  // 谥法判据，与谥号一起落盘
     public List<ReignEvent> events = new List<ReignEvent>();  // 编年，文本在发生时写定
@@ -139,7 +139,7 @@ internal sealed class LedgerRow
             if (word.Length == 0) return string.Empty;
             char last = word[word.Length - 1];
             if (last == '王' || last == '帝' || last == '君' || last == '后') return word;
-            return word + "王";
+            return word + (imperial ? "帝" : "王");
         }
     }
 
@@ -442,6 +442,7 @@ internal static class LineageReport
                     realm = record.realm,
                     era = record.era,
                     posthumous = record.posthumous,
+                    imperial = record.imperial,
                     temple = record.temple,
                     posthumousReason = record.posthumousReason,
                     events = ChronicleEventsFor(record, pCurrentYear),
@@ -614,11 +615,11 @@ internal static class LineageReport
     internal static List<ReignEvent> ChronicleEventsFor(ReignRecord pRecord, int pCurrentYear)
     {
         List<ReignEvent> events = ReignEvent.SortedCopy(pRecord.events);
-        if (pRecord.reignEndYear > 0 && pRecord.endKind != "Death")
+        if (pRecord.reignEndYear > 0 && pRecord.endKind != ReignEndKind.Death)
         {
             int years = ChronicleText.ReignYears(pRecord.year, pRecord.reignEndYear);
-            string leave = ChronicleText.AbdicationSentence("王", ChronicleText.StableSeed(
-                0L, pRecord.toId, pRecord.reignEndYear, pRecord.endKind));
+            string leave = ChronicleText.AbdicationSentence("王", ChronicleText.AbdicationSeed(
+                pRecord.toId, pRecord.reignEndYear, pRecord.endKind));
             if (years > 0) leave = leave.TrimEnd('。') + "，在位 " + years + " 年。";
             if (!events.Exists(entry => entry != null && entry.year == pRecord.reignEndYear
                 && ((entry.text ?? string.Empty).Contains("去位") || (entry.text ?? string.Empty).Contains("退位"))))
@@ -680,14 +681,12 @@ internal static class LineageReport
     }
 
     /// <summary>
-    /// 序号口径：本朝视图用朝内任次，全史视图用通任序号（跨朝连续）。
-    /// 表格、本纪、在位纪略与旁支逐条共用这一处，统计行与本表不再各说一套。
-    /// 补录行没有王任，全史视图仍写「—」。
+    /// 序号口径：一律朝内任次（D146 修订，T-20261114-016）——volume 已按朝代段重计
+    /// （宪法 10.8.2/10.8.3「每朝重置卷次与任数」），所以不再按视图分口径、也不收 scope。
+    /// 表格、本纪、在位纪略与旁支逐条共用这一处；补录行没有任数，照旧写「—」。
     /// </summary>
-    private static string SeqText(LedgerRow pRow, DynastyScope pScope)
+    private static string SeqText(LedgerRow pRow)
     {
-        // 序号单一口径（D146 修订，T-20261114-016）：一律朝内任次——volume 已按朝代段重计
-        // （宪法 10.8.2/10.8.3「每朝重置卷次与任数」）；补录行没有任数，照旧写「—」。
         return pRow.volume > 0 ? pRow.volume.ToString() : "—";
     }
 
@@ -705,7 +704,7 @@ internal static class LineageReport
         List<LedgerRow> rows = Build(pKingdom, out summary, pScope);
 
         int year = Date.getCurrentYear();
-        string name = SafeName(pKingdom.name);
+        string name = ExportCenter.SafeName(pKingdom.name, "无名王国");
         string scope = pScope == DynastyScope.All ? "_全史" : "_本朝";
         // 同一动作内两个同名王国（跨国改名/分裂后同名）会互相覆盖，撞名时按「现任国王→国 id」让位（D146）。
         string file = ExportCenter.UniqueFileName(ExportCenter.Kind.Lineage,
@@ -755,7 +754,7 @@ internal static class LineageReport
                 string detail = row.detail.Replace("\n", " ");
                 string state = row.recorded ? row.Marker : "—";
 
-                text.Append(SeqText(row, pScope)).Append('\t')
+                text.Append(SeqText(row)).Append('\t')
                     .Append(row.ReignText).Append('\t')
                     .Append(row.fromName).Append('\t')
                     .Append(row.KingText).Append('\t')
@@ -810,7 +809,7 @@ internal static class LineageReport
 
                 foreach (LedgerRow row in stats_rows)
                 {
-                    text.AppendLine("[" + SeqText(row, pScope) + "] 第 " + row.year + " 年　" + row.KingText);
+                    text.AppendLine("[" + SeqText(row) + "] 第 " + row.year + " 年　" + row.KingText);
                     text.AppendLine("      " + ReignStatsText.Cities(row.startCities, row.endCities)
                         + "　" + ReignStatsText.Population(row.startPopulation, row.endPopulation));
                     text.AppendLine("      " + ReignStatsText.Wars(row.warsWon, row.warsLost, row.warsPeace, row.warsOngoing));
@@ -844,7 +843,7 @@ internal static class LineageReport
                         text.AppendLine();
                     }
 
-                    string head = "[" + SeqText(row, pScope) + "] "
+                    string head = "[" + SeqText(row) + "] "
                         + row.ReignText + "　" + row.KingText;
                     if (!string.IsNullOrEmpty(row.era)) head += "　年号 " + row.era;
                     if (!string.IsNullOrEmpty(row.regnal)) head += "　" + row.regnal;
@@ -902,7 +901,7 @@ internal static class LineageReport
 
                 foreach (LedgerRow row in gaps)
                 {
-                    text.AppendLine("[" + SeqText(row, pScope) + "] 第 " + row.year + " 年　" + row.fromName + " → " + row.toName);
+                    text.AppendLine("[" + SeqText(row) + "] 第 " + row.year + " 年　" + row.fromName + " → " + row.toName);
                     text.AppendLine("      关系：" + row.RelationText);
                     if (!string.IsNullOrEmpty(row.clanName)) text.AppendLine("      继任者氏族：" + row.clanName);
                     if (!string.IsNullOrEmpty(row.narrative)) text.AppendLine("      承继叙述：" + row.narrative);
@@ -966,18 +965,4 @@ internal static class LineageReport
         return clan.name;
     }
 
-    private static string SafeName(string pName)
-    {
-        if (string.IsNullOrEmpty(pName)) return "无名王国";
-
-        char[] invalid = Path.GetInvalidFileNameChars();
-        StringBuilder builder = new StringBuilder(pName.Length);
-        foreach (char c in pName)
-        {
-            builder.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
-        }
-
-        string result = builder.ToString().Trim();
-        return result.Length == 0 ? "无名王国" : result;
-    }
 }

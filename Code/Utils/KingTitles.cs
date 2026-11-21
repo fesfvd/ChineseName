@@ -16,7 +16,7 @@ public static class KingTitles
 
     public static string Compose(string pEra, string pPosthumous)
     {
-        return Compose(pEra, string.Empty, pPosthumous);
+        return Compose(pEra, string.Empty, pPosthumous, false);
     }
 
     /// <summary>
@@ -26,8 +26,15 @@ public static class KingTitles
     /// </summary>
     public static string Compose(string pEra, string pRealm, string pPosthumous)
     {
+        return Compose(pEra, pRealm, pPosthumous, false);
+    }
+
+    /// <summary>同上；pImperial=true 时收尾用「帝」而不是「王」（帝号随国不随朝，5.8.8）。</summary>
+    public static string Compose(string pEra, string pRealm, string pPosthumous, bool pImperial)
+    {
         string era = (pEra ?? string.Empty).Trim();
-        string posthumous = WithHonorific((pRealm ?? string.Empty).Trim(), (pPosthumous ?? string.Empty).Trim());
+        string posthumous = WithHonorific((pRealm ?? string.Empty).Trim(),
+            (pPosthumous ?? string.Empty).Trim(), pImperial ? "帝" : "王");
 
         if (era.Length > 0 && posthumous.Length > 0) return era + Separator + posthumous;
         if (era.Length > 0) return era;
@@ -38,14 +45,14 @@ public static class KingTitles
     /// 王号全称。单字谥补「王」；已带「王」「帝」「君」「后」的不再叠。
     /// 国号只加在真正的王号前面——谥号为空时什么都不写，界面据此整列隐藏。
     /// </summary>
-    private static string WithHonorific(string pRealm, string pPosthumous)
+    private static string WithHonorific(string pRealm, string pPosthumous, string pSuffix)
     {
         if (pPosthumous.Length == 0) return pPosthumous;
 
         string title;
         char last = pPosthumous[pPosthumous.Length - 1];
         if (last == '王' || last == '帝' || last == '君' || last == '后') title = pPosthumous;
-        else title = pPosthumous + "王";
+        else title = pPosthumous + pSuffix;
 
         return pRealm.Length == 0 ? title : pRealm + title;
     }

@@ -40,6 +40,12 @@ internal static class ChronicleEvents
     private static readonly Dictionary<ReignRecord, Dictionary<string, int>> _yearCounts =
         new Dictionary<ReignRecord, Dictionary<string, int>>();
 
+    /// <summary>正文裁剪丢掉一条任期时同步退表（S15）：额度表以记录为键，不退就会一直留住被裁对象。</summary>
+    internal static void Forget(ReignRecord pRecord)
+    {
+        if (pRecord != null) _yearCounts.Remove(pRecord);
+    }
+
     private static int CapFor(string pKind)
     {
         switch (pKind)

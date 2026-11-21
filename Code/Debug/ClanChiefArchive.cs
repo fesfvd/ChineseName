@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using Chinese_Name.utils;
 using Newtonsoft.Json;
 using UnityEngine;
 
@@ -60,10 +61,6 @@ internal static class ClanChiefArchive
     private const string DIAGNOSTIC_FOLDER_NAME = "diag-ledger";
     private const string BACKUP_SUFFIX = ".bak";
 
-    private const int MIN_DIAGNOSTIC_INTERVAL_MS = 1500;
-    private const int MAX_DIAGNOSTIC_INTERVAL_MS = 30000;
-    private const int DIAGNOSTIC_COST_FACTOR = 20;
-
     private static List<ClanChiefTerm> _terms = new List<ClanChiefTerm>();
     private static Dictionary<long, List<ClanChiefTerm>> _byClan =
         new Dictionary<long, List<ClanChiefTerm>>();
@@ -74,7 +71,7 @@ internal static class ClanChiefArchive
     private static bool _dirty;
     private static bool _diagnostic_error_logged;
     private static int _lastDiagnosticTick;
-    private static int _diagnostic_interval_ms = MIN_DIAGNOSTIC_INTERVAL_MS;
+    private static int _diagnostic_interval_ms = DiagnosticPacing.MinIntervalMs;
 
     public static int TermCount { get { return _terms.Count; } }
 
@@ -190,7 +187,7 @@ internal static class ClanChiefArchive
         _dirty = false;
         _diagnostic_error_logged = false;
         _lastDiagnosticTick = 0;
-        _diagnostic_interval_ms = MIN_DIAGNOSTIC_INTERVAL_MS;
+        _diagnostic_interval_ms = DiagnosticPacing.MinIntervalMs;
     }
 
     /// <summary>
@@ -313,18 +310,8 @@ internal static class ClanChiefArchive
         finally
         {
             long elapsed = Stopwatch.GetTimestamp() - started;
-            _diagnostic_interval_ms = NextDiagnosticInterval((int)(elapsed * 1000L / Stopwatch.Frequency));
+            _diagnostic_interval_ms = DiagnosticPacing.Next((int)(elapsed * 1000L / Stopwatch.Frequency));
         }
-    }
-
-    /// <summary>写盘耗时到间隔的倍数：20 倍即写盘最多占 5% 的墙钟时间（D161 同一套公式）。</summary>
-    internal static int NextDiagnosticInterval(int pCostMs)
-    {
-        if (pCostMs <= 0) return MIN_DIAGNOSTIC_INTERVAL_MS;
-        long next = (long)pCostMs * DIAGNOSTIC_COST_FACTOR;
-        if (next <= MIN_DIAGNOSTIC_INTERVAL_MS) return MIN_DIAGNOSTIC_INTERVAL_MS;
-        if (next >= MAX_DIAGNOSTIC_INTERVAL_MS) return MAX_DIAGNOSTIC_INTERVAL_MS;
-        return (int)next;
     }
 
     /// <summary>当前内存表的 JSON：导出快照用。</summary>

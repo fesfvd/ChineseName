@@ -51,10 +51,20 @@ internal static class DynastyEpochs
     /// <summary>按账本顺序切朝。空账本返回空表。</summary>
     internal static List<DynastyEpoch> Build(KingdomLedger pLedger)
     {
+        if (pLedger == null || pLedger.records == null) return new List<DynastyEpoch>();
+        return Build(pLedger, LineageLedger.PolitiesOf(pLedger.kingdomId));
+    }
+
+    /// <summary>
+    /// 同上，但朝表由调用方一次取好再传入：判号一次要切多次朝时（一条死亡记录同时定谥、
+    /// 定庙号，或整本重算），<see cref="LineageLedger.PolitiesOf"/> 不必按记录重复建列表。
+    /// </summary>
+    internal static List<DynastyEpoch> Build(KingdomLedger pLedger, List<PolityView> pDynasties)
+    {
         List<DynastyEpoch> epochs = new List<DynastyEpoch>();
         if (pLedger == null || pLedger.records == null) return epochs;
 
-        List<PolityView> dynasties = LineageLedger.PolitiesOf(pLedger.kingdomId);
+        List<PolityView> dynasties = pDynasties;
         if (dynasties.Count > 0)
         {
             foreach (PolityView polity in dynasties)
@@ -106,10 +116,24 @@ internal static class DynastyEpochs
     internal static DynastyEpoch EpochOf(KingdomLedger pLedger, ReignRecord pRecord)
     {
         if (pLedger == null || pLedger.records == null || pRecord == null) return null;
-        List<DynastyEpoch> epochs = Build(pLedger);
-        if (LineageLedger.PolitiesOf(pLedger.kingdomId).Count > 0)
-            return pRecord.dynastyIndex <= 0 ? null : epochs.Find(e => e.index == pRecord.dynastyIndex);
-        return Find(epochs, pLedger.records.IndexOf(pRecord));
+        return EpochOf(pLedger, Build(pLedger), pRecord);
+    }
+
+    /// <summary>同上，复用调用方已建好的朝表与已取好的朝表有无标志（一次判号多次查朝）。</summary>
+    internal static DynastyEpoch EpochOf(KingdomLedger pLedger, List<DynastyEpoch> pEpochs,
+        bool pHasDynasties, ReignRecord pRecord)
+    {
+        if (pLedger == null || pLedger.records == null || pRecord == null || pEpochs == null) return null;
+        if (pHasDynasties)
+            return pRecord.dynastyIndex <= 0 ? null : pEpochs.Find(e => e.index == pRecord.dynastyIndex);
+        return Find(pEpochs, pLedger.records.IndexOf(pRecord));
+    }
+
+    /// <summary>同 <see cref="EpochOf(KingdomLedger, List{DynastyEpoch}, bool, ReignRecord)"/>，朝表有无按账本现取。</summary>
+    internal static DynastyEpoch EpochOf(KingdomLedger pLedger, List<DynastyEpoch> pEpochs, ReignRecord pRecord)
+    {
+        bool hasDynasties = pLedger != null && LineageLedger.PolitiesOf(pLedger.kingdomId).Count > 0;
+        return EpochOf(pLedger, pEpochs, hasDynasties, pRecord);
     }
 
     /// <summary>在已建好的朝表里按记录下标找朝。</summary>

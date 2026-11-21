@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using HarmonyLib;
 using UnityEngine;
 
@@ -73,11 +74,17 @@ public class KingdomWarPatch : IPatch
     {
         __state = LineageLedger.WorldReady && pWar != null && pWar.data != null
             && pWar.isAlive() && !pWar.hasEnded();
+        if (!__state) return;
+        // 宪法 5.8.7：收场前取「谁占着谁的首都、各剩几城」，收场后再算就晚了。
+        try { ImperialSystem.BeforeWarEnds(pWar); }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 正统之战定胜负失败：" + e.Message); }
     }
 
     private static void after_close(War pWar, bool __state)
     {
         if (!__state || pWar == null || !pWar.hasEnded()) return;
+        try { ImperialSystem.AfterWarEnds(pWar); }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 正统之战结算失败：" + e.Message); }
         if (_departures != null)
             foreach (Departure departure in _departures)
                 if (ReferenceEquals(departure.war, pWar)) { departure.closed = true; return; }

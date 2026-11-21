@@ -694,9 +694,10 @@ namespace Chinese_Name.lineage
             }
 
             // 同一空悬段只分一次地、保存重载不重做（5.7.11）：靠重置计时，不是一次门。
+            // 计时不在这里重置：分地若在落地时抛异常，先记十年等于把这次断统吞掉。
+            // 重置放在 SuccessionEffects.PerformPartition 真正落完地之后（审查 P1）。
             pRequest.VacancyCities = cities;
             pRequest.VacancyPartition = partition;
-            pKingdom.data.set(DataS.king_vacant_since, year);
 
             KingdomDecision schism = KingdomDecision.Of(KingdomOutcome.Schism, "VACANCY_PARTITION");
             schism.Tier = 0;
@@ -914,6 +915,12 @@ namespace Chinese_Name.lineage
             HeirPreviews.Remove(pKingdom.data.id);
         }
 
+        /// <summary>国家注销：条目随国家一起删，别让缓存攥着已销毁的 Actor（N2）。</summary>
+        internal static void ForgetHeirPreview(long pKingdomId)
+        {
+            if (pKingdomId >= 0L) HeirPreviews.Remove(pKingdomId);
+        }
+
         private static void StoreHeir(Kingdom pKingdom, Actor pHeir)
         {
             long king_id = pKingdom.hasKing() && pKingdom.king != null && pKingdom.king.data != null
@@ -936,19 +943,30 @@ namespace Chinese_Name.lineage
             pHeir = null;
             HeirPreview preview;
             if (!HeirPreviews.TryGetValue(pKingdom.data.id, out preview)) return false;
-            if (preview.Year != Date.getCurrentYear()) return false;
+            // 过期条目当场删：只 return false 会把已销毁的 Actor 一直攥在字典里（N2）。
+            if (preview.Year != Date.getCurrentYear())
+            {
+                HeirPreviews.Remove(pKingdom.data.id);
+                return false;
+            }
 
             long king_id = pKingdom.hasKing() && pKingdom.king != null && pKingdom.king.data != null
                 ? pKingdom.king.data.id
                 : -1L;
-            if (preview.KingId != king_id) return false;
+            if (preview.KingId != king_id)
+            {
+                HeirPreviews.Remove(pKingdom.data.id);
+                return false;
+            }
 
             Actor heir = preview.Heir;
             // 缓存的王储必须仍然活着、仍在本国；否则当场重算（死人不当继承人）。
-            if (heir != null)
+            if (heir != null
+                && (heir.data == null || !heir.isAlive() || heir.isRekt()
+                    || !heir.hasKingdom() || heir.kingdom != pKingdom))
             {
-                if (heir.data == null || !heir.isAlive() || heir.isRekt()) return false;
-                if (!heir.hasKingdom() || heir.kingdom != pKingdom) return false;
+                HeirPreviews.Remove(pKingdom.data.id);
+                return false;
             }
 
             pHeir = heir;

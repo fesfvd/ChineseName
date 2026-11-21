@@ -12,10 +12,18 @@ public static class FertilityRuleCore
     public const int Low = 1;       // 命妇（望族之妻）
     public const int High = 2;      // 命妇（卿 / 天潢之妻）
     public const int Queen = 3;     // 国夫人（国君之妻）
+    public const int Empress = 4;   // 皇后（皇帝之妻，宪章 5.8）
 
     /// <summary>本人身上已有的婚姻身份特质 → 档位（互斥，高者优先）。</summary>
     public static int RankOf(bool pHasConsort, bool pHasConsortHigh, bool pHasConsortQueen)
     {
+        return RankOf(pHasConsort, pHasConsortHigh, pHasConsortQueen, false);
+    }
+
+    /// <summary>四档版：皇后压国夫人（T2.10），旧档没有皇后特质时退回三档口径。</summary>
+    public static int RankOf(bool pHasConsort, bool pHasConsortHigh, bool pHasConsortQueen, bool pHasEmpress)
+    {
+        if (pHasEmpress) return Empress;
         if (pHasConsortQueen) return Queen;
         if (pHasConsortHigh) return High;
         if (pHasConsort) return Low;
@@ -54,6 +62,7 @@ public static class FertilityRuleCore
             case Low: return LineageRules.CONSORT_FLOOR_LOW;
             case High: return LineageRules.CONSORT_FLOOR_HIGH;
             case Queen: return LineageRules.CONSORT_FLOOR_QUEEN;
+            case Empress: return LineageRules.EMPRESS_OFFSPRING_FLOOR;
             default: return 0f;
         }
     }

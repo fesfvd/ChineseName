@@ -39,13 +39,16 @@ internal static class TraitCatalog
         TraitIds.CONSORT, TraitIds.CONSORT_HIGH, TraitIds.CONSORT_QUEEN,
         TraitIds.SUN_FACE, TraitIds.PRODIGY, TraitIds.SAINT,
         TraitIds.PHOENIX, TraitIds.FIERCE, TraitIds.SUSPICIOUS,
-        TraitIds.FILIAL, TraitIds.THRIFTY, TraitIds.REBEL, TraitIds.STRATEGIST
+        TraitIds.FILIAL, TraitIds.THRIFTY, TraitIds.REBEL, TraitIds.STRATEGIST,
+        TraitIds.EMPEROR, TraitIds.EMPRESS, TraitIds.CROWN_PRINCE,
+        TraitIds.USURPER, TraitIds.LOST_MANDATE,
+        TraitIds.MANDATE, TraitIds.HEGEMON
     };
 
     private static readonly string[] AllClanTraitIds =
     {
         TraitIds.TIER_HUMBLE, TraitIds.TIER_NOTED, TraitIds.TIER_MINISTER,
-        TraitIds.TIER_ROYAL, TraitIds.FRUITFUL
+        TraitIds.TIER_ROYAL, TraitIds.TIER_IMPERIAL, TraitIds.FRUITFUL
     };
 
     private static readonly string[] AllActorGroupIds =
@@ -280,6 +283,60 @@ internal static class TraitCatalog
             AddOpposite(TraitIds.CONSORT_QUEEN, TraitIds.CONSORT_HIGH);
         }
 
+        // ── 帝制身份五条（宪法 5.8、分则 T2.9–T2.13，2026-11-21）────────
+        // 皇帝替换国君、皇后替换国夫人、太子替换储君；僭主与失鼎是事迹状态，不占职位。
+        if (library.get(TraitIds.EMPEROR) == null)
+        {
+            AddActor(library, TraitIds.EMPEROR, TraitIds.GROUP_IDENTITY, TraitIds.ICON_EMPEROR,
+                Rarity.R3_Legendary, TraitType.Other);
+            AddStat(TraitIds.EMPEROR, StatDiplomacy, 3f);
+            AddStat(TraitIds.EMPEROR, StatStewardship, 3f);
+            AddStat(TraitIds.EMPEROR, StatIntelligence, 2f);
+        }
+
+        if (library.get(TraitIds.EMPRESS) == null)
+        {
+            AddActor(library, TraitIds.EMPRESS, TraitIds.GROUP_IDENTITY, TraitIds.ICON_EMPRESS,
+                Rarity.R3_Legendary, TraitType.Other);
+            AddStat(TraitIds.EMPRESS, StatLifespan, LineageRules.EMPRESS_LIFESPAN);
+            // 子女上限保底不走 stats：由 OffspringFloorPatch 按档位抬 getMaxOffspring 的返回值（T6.5），
+            // 写进 offspring 会变成永久加数，四十五岁后也不随年龄衰减。
+        }
+
+        if (library.get(TraitIds.CROWN_PRINCE) == null)
+        {
+            AddActor(library, TraitIds.CROWN_PRINCE, TraitIds.GROUP_IDENTITY, TraitIds.ICON_CROWN_PRINCE,
+                Rarity.R2_Epic, TraitType.Other);
+            AddStat(TraitIds.CROWN_PRINCE, StatDiplomacy, 3f);
+            AddStat(TraitIds.CROWN_PRINCE, StatIntelligence, 2f);
+        }
+
+        if (library.get(TraitIds.USURPER) == null)
+        {
+            AddActor(library, TraitIds.USURPER, TraitIds.GROUP_IDENTITY, TraitIds.ICON_USURPER,
+                Rarity.R2_Epic, TraitType.Negative);
+            AddStat(TraitIds.USURPER, StatDiplomacy, -4f);
+            AddStat(TraitIds.USURPER, StatStewardship, 2f);
+            AddStat(TraitIds.USURPER, StatIntelligence, 1f);
+        }
+
+        if (library.get(TraitIds.LOST_MANDATE) == null)
+        {
+            AddActor(library, TraitIds.LOST_MANDATE, TraitIds.GROUP_IDENTITY, TraitIds.ICON_LOST_MANDATE,
+                Rarity.R2_Epic, TraitType.Negative);
+            AddStat(TraitIds.LOST_MANDATE, StatDiplomacy, -5f);
+            AddStat(TraitIds.LOST_MANDATE, StatStewardship, -2f);
+        }
+
+        // 互斥对必须双向写：addTrait 的「先得者胜」查的是目标特质自己的相反表。
+        // 皇帝压国君、皇后压国夫人、太子压储君；三条都在对账里靠授予次序决出。
+        AddOpposite(TraitIds.EMPEROR, TraitIds.SOVEREIGN);
+        AddOpposite(TraitIds.SOVEREIGN, TraitIds.EMPEROR);
+        AddOpposite(TraitIds.EMPRESS, TraitIds.CONSORT_QUEEN);
+        AddOpposite(TraitIds.CONSORT_QUEEN, TraitIds.EMPRESS);
+        AddOpposite(TraitIds.CROWN_PRINCE, TraitIds.HEIR);
+        AddOpposite(TraitIds.HEIR, TraitIds.CROWN_PRINCE);
+
         // ── 天生禀性六条（分则 T3）：出生掷骰，不进随机出生池，靠 rate_inherit 遗传 ──
         AddNature(TraitIds.SUN_FACE, TraitIds.ICON_SUN_FACE, Rarity.R3_Legendary);
         if (library.get(TraitIds.SUN_FACE) != null)
@@ -347,6 +404,26 @@ internal static class TraitCatalog
             AddStat(TraitIds.SUSPICIOUS, StatRationality, -2f * LineageRules.TRAIT_PERSONALITY_STEP);
             AddStat(TraitIds.SUSPICIOUS, StatDiplomacy, -1f);
             AddOpposite(TraitIds.SUSPICIOUS, TraitIds.SAINT);
+        }
+
+        // 天子气（宪法 5.8、分则 T3.6）：纯增益，不减免任何年限/比例（用户 m00210）。
+        AddNature(TraitIds.MANDATE, TraitIds.ICON_MANDATE, Rarity.R3_Legendary);
+        if (library.get(TraitIds.MANDATE) != null)
+        {
+            AddStat(TraitIds.MANDATE, StatDiplomacy, 6f);
+            AddStat(TraitIds.MANDATE, StatIntelligence, 4f);
+            AddStat(TraitIds.MANDATE, StatStewardship, 2f);
+            AddStat(TraitIds.MANDATE, StatLifespan, 3f);
+        }
+
+        // 霸王（分则 T3.6）：全批最稀，纯武人。侵略 +2 档、暴击 +5%，外交 −2。
+        AddNature(TraitIds.HEGEMON, TraitIds.ICON_HEGEMON, Rarity.R3_Legendary);
+        if (library.get(TraitIds.HEGEMON) != null)
+        {
+            AddStat(TraitIds.HEGEMON, StatWarfare, 12f);
+            AddStat(TraitIds.HEGEMON, StatAggression, 2f * LineageRules.TRAIT_PERSONALITY_STEP);
+            AddStat(TraitIds.HEGEMON, StatCritical, 0.05f);
+            AddStat(TraitIds.HEGEMON, StatDiplomacy, -2f);
         }
 
         // ── 后天德行四条（分则 T4）：走原版成年突变池 ──
@@ -423,6 +500,14 @@ internal static class TraitCatalog
         {
             AddClanStat(TraitIds.TIER_ROYAL, StatLifespan, 7f);
             AddClanStat(TraitIds.TIER_ROYAL, StatMultiplierHealth, 0.2f);
+        }
+
+        // 帝室（宪法 5.8.10、分则 T5.5/T5.7）：累计称帝 ≥1，压天潢；priority 50 排最上。
+        AddTier(library, TraitIds.TIER_IMPERIAL, TraitIds.ICON_TIER_IMPERIAL, Rarity.R3_Legendary, 50);
+        if (library.get(TraitIds.TIER_IMPERIAL) != null)
+        {
+            AddClanStat(TraitIds.TIER_IMPERIAL, StatLifespan, 10f);
+            AddClanStat(TraitIds.TIER_IMPERIAL, StatMultiplierHealth, 0.3f);
         }
 
         // 瓜瓞绵绵（分则 T6）：手动授予、可收回、不进随机池。

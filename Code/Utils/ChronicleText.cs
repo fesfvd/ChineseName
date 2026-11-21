@@ -440,6 +440,16 @@ public static class ChronicleText
     }
 
     /// <summary>
+    /// 去位句的唯一种子：只按「人 + 年 + 原因」取词，不带国 id。
+    /// 本纪页（LineageReport）与国史导出（ChronicleExport）写的是同一次去位，
+    /// 两处必须同参，否则同一件事在页面上和导出文件里两种说法（2026-11-21 审查 N14）。
+    /// </summary>
+    public static int AbdicationSeed(long pActorId, int pYear, string pCause)
+    {
+        return StableSeed(0L, pActorId, pYear, pCause);
+    }
+
+    /// <summary>
     /// 同一桩事的几种等价说法：按稳定种子挑一句，只换措辞，不换事实。
     ///
     /// 候选句由调用方把已解析的名物拼进每一句（国名、城名、数字），本方法不做替换；
@@ -461,16 +471,17 @@ public static class ChronicleText
     /// Regnal，不再把国号前缀替换成国名——那样会得到「陈帝国武成王」这种一句话两个名字的句子。
     /// Regnal 为空时退回「国号 + 王」；国号也缺时退回「国名 + 王」，最后才留空由调用方写姓名。
     /// </summary>
-    public static string WorldTitle(string pRegnal, string pKingdomName, string pRealm)
+    public static string WorldTitle(string pRegnal, string pKingdomName, string pRealm, bool pImperial = false)
     {
         string regnal = (pRegnal ?? string.Empty).Trim();
         if (regnal.Length > 0) return regnal;
 
+        string suffix = pImperial ? "帝" : "王";
         string realm = RealmOf(pRealm);
-        if (realm.Length > 0) return realm + "王";
+        if (realm.Length > 0) return realm + suffix;
 
         string country = RealmOf(pKingdomName);
-        return country.Length == 0 ? string.Empty : country + "王";
+        return country.Length == 0 ? string.Empty : country + suffix;
     }
 
     /// <summary>

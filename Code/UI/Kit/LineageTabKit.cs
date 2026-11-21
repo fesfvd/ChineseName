@@ -226,6 +226,7 @@ internal static class LineageTabKit
             if (image == null || image == root) continue;
             image.sprite = sprite;
             image.enabled = true;
+            image.gameObject.SetActive(true);
             return;
         }
 

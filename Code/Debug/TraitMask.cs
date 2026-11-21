@@ -38,6 +38,8 @@ internal static class TraitMask
     public const int Thrifty = 1 << 23;
     public const int Rebel = 1 << 24;
     public const int Strategist = 1 << 25;
+    public const int Mandate = 1 << 26;
+    public const int Hegemon = 1 << 27;
 
     public static bool Has(int pMask, int pBit) { return (pMask & pBit) != 0; }
 
@@ -80,6 +82,8 @@ internal static class TraitMask
             case TraitIds.THRIFTY: return Thrifty;
             case TraitIds.REBEL: return Rebel;
             case TraitIds.STRATEGIST: return Strategist;
+            case TraitIds.MANDATE: return Mandate;
+            case TraitIds.HEGEMON: return Hegemon;
             default: return 0;
         }
     }

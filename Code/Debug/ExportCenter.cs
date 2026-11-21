@@ -286,10 +286,14 @@ internal static class ExportCenter
         return _used.Add(pKind + "/" + pFile) ? pFile : null;
     }
 
-    internal static string SafeName(string pName)
+    /// <summary>
+    /// 文件名消毒（全仓唯一一份）：路径非法字符换全角下划线，首尾空白去掉。
+    /// 空名按 <paramref name="pFallback"/> 处理，默认交回空串让调用方决定占位词。
+    /// </summary>
+    internal static string SafeName(string pName, string pFallback = "")
     {
         string name = (pName ?? string.Empty).Trim();
-        if (name.Length == 0) return string.Empty;
+        if (name.Length == 0) return pFallback;
 
         char[] invalid = Path.GetInvalidFileNameChars();
         for (int i = 0; i < invalid.Length; i++) name = name.Replace(invalid[i], '＿');

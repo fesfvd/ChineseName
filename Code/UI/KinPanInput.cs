@@ -1,10 +1,23 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using Chinese_Name.ui.kit;
 
 namespace Chinese_Name.ui
 {
+    /// <summary>
+    /// 卡片上的手势转发目标（Q48 同构）。卡片命中层的原版 EventTrigger 实现了拖拽/滚轮接口，
+    /// UGUI 命中它就不再向上冒泡，所以卡片上另挂 <see cref="KinPanRelay"/> 把事件转回视图。
+    /// 谱面页由 <see cref="KinPanInput"/> 实现，世系画布由 <see cref="ClanLineageCanvas"/> 实现——
+    /// 凡自带平迁状态机的视图都接这一套，转发组件不必认识具体类。
+    /// </summary>
+    internal interface IPanTarget
+    {
+        void PanBegin(PointerEventData pEvent);
+        void PanMove(PointerEventData pEvent);
+        void PanEnd(PointerEventData pEvent);
+        void PanScroll(PointerEventData pEvent);
+    }
+
     /// <summary>
     /// 谱面平移与缩放手势（Q48 / Q54）：中键（桌面）或单指拖动平移，滚轮缩放，触屏双指捏合，都不挪窗、不换焦点。
     ///
@@ -21,7 +34,7 @@ namespace Chinese_Name.ui
     /// 内边距是一套固定像素，重排会各自错位，整块缩放至少版式一致。
     /// </summary>
     internal sealed class KinPanInput : MonoBehaviour,
-        IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler
+        IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler, IPanTarget
     {
         internal RectTransform viewport;
         internal RectTransform content;
@@ -36,8 +49,12 @@ namespace Chinese_Name.ui
         private float _pinchDistance;
         private Vector2 _pinchCenter;
 
-        /// <summary>在视口内起手、尚未抬起的触点 fingerId；两指都从这里起手才判定为捏合。</summary>
-        private readonly HashSet<int> _touches = new HashSet<int>();
+        /// <summary>两指捏合的够格判定（见 <see cref="PinchTouches"/>）。</summary>
+        private readonly PinchTouches _pinchTouches = new PinchTouches();
+
+        /// <summary>事件相机用到的画布，只解析一次（N6）。</summary>
+        private Canvas _eventCanvas;
+        private bool _eventCanvasResolved;
 
         /// <summary>拖动结束后的点击抑制截止时间（unscaled）。</summary>
         internal float SuppressClickUntil;
@@ -59,6 +76,12 @@ namespace Chinese_Name.ui
         public void OnBeginDrag(PointerEventData pEvent) { Begin(pEvent); }
         public void OnDrag(PointerEventData pEvent) { Move(pEvent); }
         public void OnEndDrag(PointerEventData pEvent) { End(pEvent); }
+
+        // 卡片转发入口：语义与上面三个 On* 完全一致，只是调用方是 KinPanRelay 而不是 EventSystem。
+        public void PanBegin(PointerEventData pEvent) { Begin(pEvent); }
+        public void PanMove(PointerEventData pEvent) { Move(pEvent); }
+        public void PanEnd(PointerEventData pEvent) { End(pEvent); }
+        public void PanScroll(PointerEventData pEvent) { OnScroll(pEvent); }
 
         /// <summary>
         /// 滚轮缩放：以指针位置为锚点，缩放前后指针下的那一点不动。
@@ -112,31 +135,15 @@ namespace Chinese_Name.ui
         private void UpdatePinch()
         {
             Camera camera = EventCamera();
-            Touch first = default(Touch);
-            Touch second = default(Touch);
-            int count = 0;
-            for (int i = 0; i < Input.touchCount; i++)
-            {
-                Touch touch = Input.GetTouch(i);
-                bool inside = RectTransformUtility.RectangleContainsScreenPoint(viewport, touch.position, camera);
-                if (touch.phase == TouchPhase.Began && inside) _touches.Add(touch.fingerId);
-                if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
-                {
-                    _touches.Remove(touch.fingerId);
-                    continue;
-                }
-                if (!_touches.Contains(touch.fingerId) || !inside) continue;
-                if (count == 0) first = touch;
-                else if (count == 1) second = touch;
-                count++;
-            }
-
-            if (count != 2)
+            Touch first;
+            Touch second;
+            int held;
+            if (!_pinchTouches.Sample(viewport, camera, out first, out second, out held))
             {
                 if (_pinching)
                 {
                     SuppressClickUntil = Time.unscaledTime + 0.2f;
-                    if (count == 1 && _dragging)
+                    if (held == 1 && _dragging)
                     {
                         Vector2 local;
                         if (LocalPoint(first.position, camera, out local))
@@ -147,7 +154,6 @@ namespace Chinese_Name.ui
                     }
                 }
                 _pinching = false;
-                if (Input.touchCount == 0) _touches.Clear();
                 return;
             }
 
@@ -171,13 +177,17 @@ namespace Chinese_Name.ui
         /// <summary>与宗谱画布同法：Overlay 画布没有事件相机，其余取 worldCamera。</summary>
         private Camera EventCamera()
         {
-            Canvas canvas = GetComponentInParent<Canvas>();
-            return canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            if (!_eventCanvasResolved)
+            {
+                _eventCanvas = GetComponentInParent<Canvas>();
+                _eventCanvasResolved = true;
+            }
+            return UiKit.EventCamera(_eventCanvas);
         }
 
         private void OnDisable()
         {
-            _touches.Clear();
+            _pinchTouches.Reset();
             _pinching = false;
             _dragging = false;
         }
@@ -328,9 +338,9 @@ namespace Chinese_Name.ui
     internal sealed class KinPanRelay : MonoBehaviour,
         IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler
     {
-        internal KinPanInput target;
+        internal IPanTarget target;
 
-        internal static void Attach(GameObject pTarget, KinPanInput pPan)
+        internal static void Attach(GameObject pTarget, IPanTarget pPan)
         {
             if (pTarget == null || pPan == null) return;
             KinPanRelay relay = pTarget.GetComponent<KinPanRelay>();
@@ -340,22 +350,22 @@ namespace Chinese_Name.ui
 
         public void OnBeginDrag(PointerEventData pEvent)
         {
-            if (target != null) target.Begin(pEvent);
+            if (target != null) target.PanBegin(pEvent);
         }
 
         public void OnDrag(PointerEventData pEvent)
         {
-            if (target != null) target.Move(pEvent);
+            if (target != null) target.PanMove(pEvent);
         }
 
         public void OnEndDrag(PointerEventData pEvent)
         {
-            if (target != null) target.End(pEvent);
+            if (target != null) target.PanEnd(pEvent);
         }
 
         public void OnScroll(PointerEventData pEvent)
         {
-            if (target != null) target.OnScroll(pEvent);
+            if (target != null) target.PanScroll(pEvent);
         }
     }
 }

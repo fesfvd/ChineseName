@@ -77,15 +77,4 @@ public class WordLibraryManager : AssetLibrary<WordLibraryAsset>
         Instance.add(new WordLibraryAsset(pId, pWords));
     }
 
-    public static void SubmitForPatch(string pId, List<string> pWords)
-    {
-        if (Instance.dict.ContainsKey(pId))
-        {
-            Instance.dict[pId].words.AddRange(pWords);
-        }
-        else
-        {
-            Instance.add(new WordLibraryAsset(pId, pWords));
-        }
-    }
 }

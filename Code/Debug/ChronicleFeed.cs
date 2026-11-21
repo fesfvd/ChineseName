@@ -299,17 +299,17 @@ internal static class ChronicleFeed
 
             case "king_left":
                 // 去位（未死）：「去位」「退位」两说，种子同上，见 VariantSeed。
-                return ChronicleText.AbdicationSentence(Throne(pMessage.special1, pMessage.special2),
+                return ChronicleText.AbdicationSentence(Throne(pMessage.special1, pMessage.special2, IsImperial(pMessage)),
                     VariantSeed(pMessage, asset));
 
             case "king_fled_city":
                 // special3 是出走时所在城（原版 pActor.city.name），不是都城。
-                return ChronicleText.ExileSentence(Throne(pMessage.special1, pMessage.special2),
+                return ChronicleText.ExileSentence(Throne(pMessage.special1, pMessage.special2, IsImperial(pMessage)),
                     pMessage.special3, false, VariantSeed(pMessage, asset));
 
             case "king_fled_capital":
                 // special3 是都城（原版 pKingdom.capital.name）；没有城名时只说「出奔都城」。
-                return ChronicleText.ExileSentence(Throne(pMessage.special1, pMessage.special2),
+                return ChronicleText.ExileSentence(Throne(pMessage.special1, pMessage.special2, IsImperial(pMessage)),
                     pMessage.special3, true, VariantSeed(pMessage, asset));
 
             case "diplomacy_war_started":
@@ -381,7 +381,7 @@ internal static class ChronicleFeed
             + " kingdom=" + pMessage.kingdom_id + " unit=" + pMessage.unit_id
             + " year=" + YearOf(pMessage));
 #endif
-        return ChronicleEvents.LawText(Throne(pMessage.special1, pMessage.special2)
+        return ChronicleEvents.LawText(Throne(pMessage.special1, pMessage.special2, IsImperial(pMessage))
             + (killed ? "为" + Name(pMessage.special3, "乱兵") + "所弑" : "崩"));
     }
 
@@ -408,7 +408,7 @@ internal static class ChronicleFeed
     private static string AccessionSentence(string pKingdom, string pKing, ReignRecord pRecord)
     {
         string name = Name(pKing, "其君");
-        string title = ThroneTitle(pKingdom);
+        string title = ThroneTitle(pKingdom, pRecord != null && pRecord.imperial);
         if (title.Length == 0) return ChronicleEvents.LawText(name + "即位");
 
         string act;
@@ -450,18 +450,28 @@ internal static class ChronicleFeed
     /// 「秦国王」这种国名当国号的写法（§一 1.1、§七.4）。国名缺失时只写「王某某」，
     /// 不硬凑一个国号；正文指他国仍走 Nation（国名），两者分工不同。
     /// </summary>
-    private static string Throne(string pKingdom, string pKing)
+    private static string Throne(string pKingdom, string pKing, bool pImperial = false)
     {
         string realm = RealmOf(pKingdom);
         string king = Name(pKing, "其君");
-        return realm.Length == 0 ? "王" + king : realm + "王" + king;
+        string suffix = pImperial ? "帝" : "王";
+        return realm.Length == 0 ? suffix + king : realm + suffix + king;
     }
 
     /// <summary>国号 + 王，不含姓名；用于「姓名 + 动词 + 国位」的主语前置句。</summary>
-    private static string ThroneTitle(string pKingdom)
+    private static string ThroneTitle(string pKingdom, bool pImperial = false)
     {
         string realm = RealmOf(pKingdom);
-        return realm.Length == 0 ? string.Empty : realm + "王";
+        return realm.Length == 0 ? string.Empty : realm + (pImperial ? "帝" : "王");
+    }
+
+    /// <summary>这条播报所属之国此刻是否已称帝（帝号随国，5.8.8）；旧档取不到国就按王处理。</summary>
+    private static bool IsImperial(WorldLogMessage pMessage)
+    {
+        if (pMessage == null || pMessage.kingdom == null) return false;
+        CountryRecord country;
+        return LineageLedger.TryGetCountry(pMessage.kingdom.getID(), out country)
+            && country != null && country.regime == ImperialClaimCore.RegimeEmpire;
     }
 
     /// <summary>地图播报里的国家名：优先运行时 kingdom，旧消息退回 special2（城叛把国名放在这里）。</summary>

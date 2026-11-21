@@ -56,7 +56,7 @@ namespace Chinese_Name.ui
         {
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenCardDesign(pAnchor, L("cn_country_history_title", "国史"),
+            UiWindow window = UiWindow.OpenCardDesign(pAnchor, UiKit.Localize("cn_country_history_title", "国史"),
                 UiWindow.ReaderWidth(pAnchor, DesignWidth), DesignHeight, delegate { _instance = null; });
             if (window == null) return;
 
@@ -90,10 +90,10 @@ namespace Chinese_Name.ui
             _sub.name = "cn_country_sub";
             Tool("prev", "‹", delegate { ChangePolity(-1); });
             Tool("next", "›", delegate { ChangePolity(1); });
-            Tool("back", L("cn_country_back", "返回目录"), OpenIndex);
-            Tool("chronicle", L("cn_country_chronicle", "本纪"), OpenChronicle);
-            Tool("data", L("cn_country_data_show", "数据"), ToggleData);
-            Tool("export", L("cn_country_export", "导出"), Export);
+            Tool("back", UiKit.Localize("cn_country_back", "返回目录"), OpenIndex);
+            Tool("chronicle", UiKit.Localize("cn_country_chronicle", "本纪"), OpenChronicle);
+            Tool("data", UiKit.Localize("cn_country_data_show", "数据"), ToggleData);
+            Tool("export", UiKit.Localize("cn_country_export", "导出"), Export);
             UiKit.Hairline(_window.Content, PageInset, 0f, width, UiPalette.Rule).name = "cn_country_rule";
             _scroll = ClanScrollList.Create(_window.Content, _window.Content, width, 0f, 0f,
                 "cn_country_scroll", 20f);
@@ -104,10 +104,7 @@ namespace Chinese_Name.ui
 
         private Button Tool(string pName, string pLabel, UnityAction pAction)
         {
-            Button button = UiKit.Plate(_window.Content, "cn_country_" + pName, pLabel,
-                0f, 0f, 80f, ToolHeight, pAction, UiPalette.ReaderText, UiPalette.ReaderDetailSize);
-            UiNativeReader.StyleButton(button);
-            return button;
+            return ReaderChrome.Tool(_window.Content, "cn_country_" + pName, pLabel, pAction);
         }
 
         private void Render(bool pResetScroll = true)
@@ -125,7 +122,7 @@ namespace Chinese_Name.ui
             }
             bool hasTitle = lines.Length > 0 && lines[0].TrimEnd().EndsWith(ChronicleSections.TitleSuffix,
                 StringComparison.Ordinal);
-            _window.SetTitle(L("cn_country_history_title", "国史"));
+            _window.SetTitle(UiKit.Localize("cn_country_history_title", "国史"));
             List<PolityView> polities = LineageLedger.PolitiesOf(_kingdomId);
             int index = SelectedPolity(polities.Count);
             // 空国没有政权可考：主标题留空，只显示正文里的缺档说明，避免与窗标题重复「国史」。
@@ -211,18 +208,7 @@ namespace Chinese_Name.ui
 
         private float PlaceTools(IEnumerable<Button> pButtons, float pY, float pWidth)
         {
-            float x = 0f;
-            foreach (Button button in pButtons)
-            {
-                if (!button.gameObject.activeSelf) continue;
-                Text text = button.GetComponentInChildren<Text>();
-                float width = Mathf.Min(pWidth, Mathf.Max(36f, Mathf.Ceil(text.preferredWidth) + 24f));
-                if (x > 0f && x + width > pWidth) { x = 0f; pY += ToolHeight + Gap; }
-                UiKit.TopLeft(button.transform as RectTransform, PageInset + x, pY, width, ToolHeight);
-                UiKit.TopLeft(text.rectTransform, 6f, 2f, width - 12f, ToolHeight - 4f);
-                x += width + Gap;
-            }
-            return pY + ToolHeight;
+            return ReaderChrome.PlaceTools(pButtons, pY, pWidth);
         }
 
         private void LayoutHead()
@@ -310,51 +296,9 @@ namespace Chinese_Name.ui
 
         private static float PlaceParagraph(Text pText, float pX, float pY, float pWidth)
         {
-            pText.lineSpacing = UiPalette.ReaderLineSpacing;
-            pText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            pText.verticalOverflow = VerticalWrapMode.Overflow;
-            UiKit.TopLeft(pText.rectTransform, pX, pY, pWidth, 1f);
-            KeepReaderPunctuation(pText);
-            float height = Mathf.Ceil(pText.preferredHeight) + 4f;
-            UiKit.TopLeft(pText.rectTransform, pX, pY, pWidth, height);
-            pText.verticalOverflow = VerticalWrapMode.Truncate;
-            return height;
+            return ReaderParagraph.Place(pText, pX, pY, pWidth);
         }
 
-        // 与既有本纪同一禁则策略；只增加展示换行，不改导出源文/数据。
-        private static void KeepReaderPunctuation(Text pText)
-        {
-            const string closing = "，。；：！？、）》」』】〉〕％%）,.!?;:";
-            TextGenerator generator = pText.cachedTextGeneratorForLayout;
-            TextGenerationSettings settings = pText.GetGenerationSettings(pText.rectTransform.rect.size);
-            settings.verticalOverflow = VerticalWrapMode.Overflow;
-            string value = pText.text;
-            while (true)
-            {
-                generator.Populate(value, settings);
-                bool changed = false;
-                for (int i = generator.lines.Count - 1; i > 0; i--)
-                {
-                    int start = generator.lines[i].startCharIdx;
-                    if (start >= value.Length || closing.IndexOf(value[start]) < 0) continue;
-                    int previous = start - 1;
-                    while (previous >= 0 && value[previous] == '>')
-                    {
-                        int tag = value.LastIndexOf('<', previous);
-                        if (tag < 0) break;
-                        previous = tag - 1;
-                    }
-                    if (previous <= generator.lines[i - 1].startCharIdx || previous < 0
-                        || value[previous] == '\n' || value[previous] == '\r') continue;
-                    if (char.IsLowSurrogate(value[previous]) && previous > 0
-                        && char.IsHighSurrogate(value[previous - 1])) previous--;
-                    value = value.Insert(previous, "\n");
-                    changed = true;
-                }
-                if (!changed) break;
-            }
-            pText.text = value;
-        }
 
         private void OpenIndex()
         {
@@ -375,11 +319,11 @@ namespace Chinese_Name.ui
             string path;
             if (!ChronicleExport.TryWriteCountryHistory(_kingdomId, false, _polityIndex, out path))
             {
-                WorldTip.showNowTop(L("cn_country_export_failed", "导出失败，详见日志"), false);
+                WorldTip.showNowTop(UiKit.Localize("cn_country_export_failed", "导出失败，详见日志"), false);
                 return;
             }
 
-            WorldTip.showNowTop(L("cn_country_export_done", "已导出：") + path, false);
+            WorldTip.showNowTop(UiKit.Localize("cn_country_export_done", "已导出：") + path, false);
             Debug.Log("[CN_Lineage] 国家史导出：" + path);
         }
 
@@ -399,7 +343,7 @@ namespace Chinese_Name.ui
 
             CountryRecord record;
             LineageLedger.TryGetCountry(pKingdomId, out record);
-            return record == null ? L("cn_country_history_title", "国史") : CountryName(record);
+            return record == null ? UiKit.Localize("cn_country_history_title", "国史") : CountryName(record);
         }
 
         // ------------------------------------------------------------ 行
@@ -417,9 +361,7 @@ namespace Chinese_Name.ui
 
         private T Find<T>(string pName) where T : Component
         {
-            if (_window == null) return null;
-            Transform found = _window.Content.Find(pName);
-            return found == null ? null : found.GetComponent<T>();
+            return ReaderChrome.Find<T>(_window == null ? null : _window.Content, pName);
         }
 
         private void Update()
@@ -430,16 +372,11 @@ namespace Chinese_Name.ui
         /// <summary>目录行与详情标题共用的国名：最后记录名优先，否则首见名，再退无名之国。</summary>
         internal static string CountryName(CountryRecord pRecord)
         {
-            if (pRecord == null) return L("cn_country_unnamed", "无名之国");
+            if (pRecord == null) return UiKit.Localize("cn_country_unnamed", "无名之国");
             string name = pRecord.Name();
-            return string.IsNullOrEmpty(name) ? L("cn_country_unnamed", "无名之国") : name;
+            return string.IsNullOrEmpty(name) ? UiKit.Localize("cn_country_unnamed", "无名之国") : name;
         }
 
-        private static string L(string pKey, string pFallback)
-        {
-            string text = LocalizedTextManager.getText(pKey);
-            return string.IsNullOrEmpty(text) || text == pKey ? pFallback : text;
-        }
 
     }
 }

@@ -1,6 +1,7 @@
 namespace Chinese_Name.utils;
 
 using Chinese_Name.constants;
+using Chinese_Name.debug;
 using Chinese_Name.lineage;
 
 /// <summary>
@@ -16,7 +17,8 @@ internal static class FertilityRanker
         return FertilityRuleCore.RankOf(
             pActor.hasTrait(TraitIds.CONSORT),
             pActor.hasTrait(TraitIds.CONSORT_HIGH),
-            pActor.hasTrait(TraitIds.CONSORT_QUEEN));
+            pActor.hasTrait(TraitIds.CONSORT_QUEEN),
+            pActor.hasTrait(TraitIds.EMPRESS));
     }
 
     /// <summary>这个女人按配偶身份应得的档位；未婚、寡居、配偶已死一律 0（丧偶即摘）。</summary>
@@ -30,8 +32,15 @@ internal static class FertilityRanker
         if (husband == null || husband.data == null) return FertilityRuleCore.None;
         if (husband.isRekt() || !husband.isAlive()) return FertilityRuleCore.None;
 
-        // 国君之妻先于门第：国君可能出身寒门，国夫人不以夫族门第为条件。
-        if (IsReigningKing(husband)) return FertilityRuleCore.Queen;
+        // 国君之妻先于门第：国君可能出身寒门，国夫人不以夫族门第为条件；皇帝之妻为皇后。
+        if (IsReigningKing(husband))
+        {
+            CountryRecord country;
+            if (LineageLedger.TryGetCountry(husband.kingdom.getID(), out country)
+                && country != null && country.regime == ImperialClaimCore.RegimeEmpire)
+                return FertilityRuleCore.Empress;
+            return FertilityRuleCore.Queen;
+        }
 
         Clan clan = husband.clan;
         if (clan == null || clan.data == null || clan.isRekt()) return FertilityRuleCore.None;

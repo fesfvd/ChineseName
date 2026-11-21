@@ -19,7 +19,6 @@ namespace Chinese_Name.ui
         private const float DesignWidth = UiWindow.ReaderDesignWidth;
         private const float DesignHeight = UiWindow.ReaderDesignHeight;
         private const float PageInset = UiWindow.ReaderInset;
-        private const float ToolHeight = UiWindow.ReaderToolHeight;
         private const float Gap = 8f;
         private const float HeadHeight = 36f;
         private const float SubHeight = 20f;
@@ -41,7 +40,7 @@ namespace Chinese_Name.ui
             if (_instance != null) Close();
 
             UiWindow window = UiWindow.OpenCardDesign(pAnchor,
-                L("cn_kingdom_lineage_window", "传承核查"),
+                UiKit.Localize("cn_kingdom_lineage_window", "传承核查"),
                 UiWindow.ReaderWidth(pAnchor, DesignWidth), DesignHeight, delegate { _instance = null; });
             if (window == null) return;
 
@@ -74,10 +73,10 @@ namespace Chinese_Name.ui
                 TextAnchor.UpperLeft, UiPalette.ReaderMuted, PageInset, 0f, width, 1f);
             _sub.name = "cn_kingdom_lineage_sub";
 
-            Tool("scope", L("cn_ledger_scope", "范围"), ToggleScope);
-            Tool("chronicle", L("cn_kingdom_lineage_chronicle", "本纪"), OpenChronicle);
-            Tool("country", L("cn_kingdom_lineage_country", "国史"), OpenCountry);
-            Tool("export", L("cn_ledger_export", "导出文本"), Export);
+            Tool("scope", UiKit.Localize("cn_ledger_scope", "范围"), ToggleScope);
+            Tool("chronicle", UiKit.Localize("cn_kingdom_lineage_chronicle", "本纪"), OpenChronicle);
+            Tool("country", UiKit.Localize("cn_kingdom_lineage_country", "国史"), OpenCountry);
+            Tool("export", UiKit.Localize("cn_ledger_export", "导出文本"), Export);
 
             UiKit.Hairline(_window.Content, PageInset, 0f, width, UiPalette.Rule)
                 .name = "cn_kingdom_lineage_rule";
@@ -91,10 +90,7 @@ namespace Chinese_Name.ui
 
         private Button Tool(string pName, string pLabel, UnityAction pAction)
         {
-            Button button = UiKit.Plate(_window.Content, "cn_kingdom_lineage_tool_" + pName, pLabel,
-                0f, 0f, 80f, ToolHeight, pAction, UiPalette.ReaderText, UiPalette.ReaderDetailSize);
-            UiNativeReader.StyleButton(button);
-            return button;
+            return ReaderChrome.Tool(_window.Content, "cn_kingdom_lineage_tool_" + pName, pLabel, pAction);
         }
 
         private void Render(bool pResetScroll)
@@ -107,23 +103,23 @@ namespace Chinese_Name.ui
                 ? LineageReport.Build(live, out summary, _scope)
                 : LineageReport.BuildHistory(_kingdomId, out summary, _scope);
 
-            _window.SetTitle(L("cn_kingdom_lineage_window", "传承核查"));
+            _window.SetTitle(UiKit.Localize("cn_kingdom_lineage_window", "传承核查"));
             _head.text = Title();
-            _sub.text = L("cn_kingdom_lineage_sub", "国家传承核查") + "  ·  "
+            _sub.text = UiKit.Localize("cn_kingdom_lineage_sub", "国家传承核查") + "  ·  "
                 + (_scope == DynastyScope.All
-                    ? L("cn_ledger_scope_all", "历代全史")
-                    : L("cn_ledger_scope_current", "本朝"))
-                + "  ·  " + summary.total + " " + L("cn_kingdom_lineage_reigns", "任");
+                    ? UiKit.Localize("cn_ledger_scope_all", "历代全史")
+                    : UiKit.Localize("cn_ledger_scope_current", "本朝"))
+                + "  ·  " + summary.total + " " + UiKit.Localize("cn_kingdom_lineage_reigns", "任");
 
             Layout();
 
             UiKit.Clear(_column);
             KingdomLineageTable.Writer writer = new KingdomLineageTable.Writer(_column, _scroll.ListWidth, true, rows);
-            writer.Header(L("cn_ledger_header_name", "帝系"),
-                L("cn_ledger_header_relation", "承继"));
+            writer.Header(UiKit.Localize("cn_ledger_header_name", "帝系"),
+                UiKit.Localize("cn_ledger_header_relation", "承继"));
 
             if (rows.Count == 0)
-                writer.Empty(L("cn_ledger_empty", "尚无继位记录"));
+                writer.Empty(UiKit.Localize("cn_ledger_empty", "尚无继位记录"));
 
             int last_dynasty = 0;
             foreach (LedgerRow row in rows)
@@ -140,35 +136,35 @@ namespace Chinese_Name.ui
 
             writer.Divider();
 
-            writer.Footer(L("cn_ledger_overview", "传承概况"), summary.ShortText(),
+            writer.Footer(UiKit.Localize("cn_ledger_overview", "传承概况"), summary.ShortText(),
                 UiPalette.ReaderMuted, null);
 
             // 双击进宗谱必须有可见提示：只挂 tooltip 的话，不悬停就发现不了（D167）。
-            writer.Footer(L("cn_ledger_entry", "宗谱"),
-                L("cn_ledger_entry_hint", "双击任一行 · 展开世系"),
+            writer.Footer(UiKit.Localize("cn_ledger_entry", "宗谱"),
+                UiKit.Localize("cn_ledger_entry_hint", "双击任一行 · 展开世系"),
                 UiPalette.ReaderMuted, null);
 
-            writer.Footer(L("cn_ledger_scope", "范围"),
+            writer.Footer(UiKit.Localize("cn_ledger_scope", "范围"),
                 _scope == DynastyScope.All
-                    ? L("cn_ledger_scope_all", "历代全史")
-                    : L("cn_ledger_scope_current", "本朝"),
+                    ? UiKit.Localize("cn_ledger_scope_all", "历代全史")
+                    : UiKit.Localize("cn_ledger_scope_current", "本朝"),
                 UiPalette.ReaderGold, ToggleScope);
 
-            writer.Footer(L("cn_kingdom_lineage_chronicle", "本纪"),
-                L("cn_kingdom_lineage_chronicle_hint", "整屏卷轴 · 逐年编年"),
+            writer.Footer(UiKit.Localize("cn_kingdom_lineage_chronicle", "本纪"),
+                UiKit.Localize("cn_kingdom_lineage_chronicle_hint", "整屏卷轴 · 逐年编年"),
                 UiPalette.ReaderText, OpenChronicle);
 
-            writer.Footer(L("cn_kingdom_lineage_country", "国史"),
-                L("cn_kingdom_lineage_country_hint", "沿革 · 国号 · 亡国"),
+            writer.Footer(UiKit.Localize("cn_kingdom_lineage_country", "国史"),
+                UiKit.Localize("cn_kingdom_lineage_country_hint", "沿革 · 国号 · 亡国"),
                 UiPalette.ReaderText, OpenCountry);
 
             bool canExport = live != null && live.data != null;
             if (canExport)
-                writer.Footer(L("cn_ledger_export", "导出文本"),
-                    L("cn_ledger_export_hint", "写入存档目录"), UiPalette.ReaderText, Export);
+                writer.Footer(UiKit.Localize("cn_ledger_export", "导出文本"),
+                    UiKit.Localize("cn_ledger_export_hint", "写入存档目录"), UiPalette.ReaderText, Export);
             else
-                writer.Footer(L("cn_ledger_export", "导出文本"),
-                    L("cn_ledger_export_dead", "亡国后只读"), UiPalette.ReaderMuted, null);
+                writer.Footer(UiKit.Localize("cn_ledger_export", "导出文本"),
+                    UiKit.Localize("cn_ledger_export_dead", "亡国后只读"), UiPalette.ReaderMuted, null);
 
             UiKit.ApplyFont(_window.Content);
             Canvas.ForceUpdateCanvases();
@@ -203,18 +199,7 @@ namespace Chinese_Name.ui
 
         private float PlaceTools(IEnumerable<Button> pButtons, float pY, float pWidth)
         {
-            float x = 0f;
-            foreach (Button button in pButtons)
-            {
-                if (button == null || !button.gameObject.activeSelf) continue;
-                Text text = button.GetComponentInChildren<Text>();
-                float width = Mathf.Min(pWidth, Mathf.Max(36f, Mathf.Ceil(text.preferredWidth) + 24f));
-                if (x > 0f && x + width > pWidth) { x = 0f; pY += ToolHeight + Gap; }
-                UiKit.TopLeft(button.transform as RectTransform, PageInset + x, pY, width, ToolHeight);
-                UiKit.TopLeft(text.rectTransform, 6f, 2f, width - 12f, ToolHeight - 4f);
-                x += width + Gap;
-            }
-            return pY + ToolHeight;
+            return ReaderChrome.PlaceTools(pButtons, pY, pWidth);
         }
 
         private Kingdom Live()
@@ -236,7 +221,7 @@ namespace Chinese_Name.ui
 
             Kingdom live = Live();
             if (live != null && !string.IsNullOrEmpty(live.name)) return live.name;
-            return L("cn_kingdom_lineage_unknown", "无考之国");
+            return UiKit.Localize("cn_kingdom_lineage_unknown", "无考之国");
         }
 
         private void ToggleScope()
@@ -269,32 +254,25 @@ namespace Chinese_Name.ui
             Kingdom live = Live();
             if (live == null)
             {
-                WorldTip.showNowTop(L("cn_ledger_export_dead", "亡国后只读"), false);
+                WorldTip.showNowTop(UiKit.Localize("cn_ledger_export_dead", "亡国后只读"), false);
                 return;
             }
 
             string path = LineageReport.Export(live, _scope);
             if (string.IsNullOrEmpty(path))
             {
-                WorldTip.showNowTop("导出失败，详见日志", false);
+                WorldTip.showNowTop(UiKit.Localize("cn_chronicle_export_failed", "导出失败，详见日志"), false);
                 return;
             }
 
-            WorldTip.showNowTop("已导出：" + path, false);
+            WorldTip.showNowTop(UiKit.Localize("cn_chronicle_export_done", "已导出：") + path, false);
             Debug.Log("[CN_Lineage] 宽窗传承核查导出：" + path);
         }
 
         private T Find<T>(string pName) where T : Component
         {
-            if (_window == null || _window.Content == null) return null;
-            Transform found = _window.Content.Find(pName);
-            return found == null ? null : found.GetComponent<T>();
+            return ReaderChrome.Find<T>(_window == null ? null : _window.Content, pName);
         }
 
-        private static string L(string pKey, string pFallback)
-        {
-            string text = LocalizedTextManager.getText(pKey);
-            return string.IsNullOrEmpty(text) || text == pKey ? pFallback : text;
-        }
     }
 }

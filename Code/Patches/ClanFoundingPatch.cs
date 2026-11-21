@@ -363,9 +363,8 @@ public class ClanFoundingPatch : IPatch
             data.get(pKey, out id, -1L);
         }
 
-        if (id < 0L) return null;
-
-        Clan clan = World.world.clans.get(id);
-        return clan.isRekt() ? null : clan;
+        // 取族收口到 KinUtils.LoadClan：本文件旧副本漏了 clan != null 判，origin_clan
+        // 指向已被原版 removeObject 抹掉的族时直接解引用 isRekt()（B1）。
+        return KinUtils.LoadClan(id);
     }
 }

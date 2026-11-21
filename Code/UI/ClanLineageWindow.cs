@@ -137,7 +137,7 @@ namespace Chinese_Name.ui
             string name = string.Empty;
             KinNode node;
             if (pGraph != null && pFocusId >= 0L && pGraph.TryGet(pFocusId, out node)) name = node.name;
-            string suffix = ClanLineageCanvas.L("cn_lineage_window_title", "世系图");
+            string suffix = UiKit.Localize("cn_lineage_window_title", "世系图");
             return string.IsNullOrEmpty(name) ? suffix : name + " · " + suffix;
         }
 
@@ -172,8 +172,8 @@ namespace Chinese_Name.ui
         {
             string name = pClan == null ? null : pClan.name;
             return string.IsNullOrEmpty(name)
-                ? ClanLineageCanvas.L("cn_lineage_window_title", "世系图")
-                : name + " · " + ClanLineageCanvas.L("cn_lineage_window_title", "世系图");
+                ? UiKit.Localize("cn_lineage_window_title", "世系图")
+                : name + " · " + UiKit.Localize("cn_lineage_window_title", "世系图");
         }
 
         private void Update()

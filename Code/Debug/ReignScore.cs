@@ -612,6 +612,7 @@ internal static class ReignScore
             case "平": case "质": case "和":
             case "湣": case "顷": case "僖": case "愿": case "绍":
             case "贞": case "白": case "厚": case "纯": case "谦": case "强":
+            case "考": case "胡":
                 return FamilySteady;
             case "殇": case "伤": case "冲": case "怀": case "悼": case "哀": case "愍":
                 return FamilyMourning;
@@ -721,7 +722,7 @@ internal static class ReignScore
         // 冲只给「幼少而在位未长成」：成年后死的幼主不再称冲。
         m.child = m.ageKnown && m.ageAtAccession > 0 && m.ageAtAccession <= 12
             && pRecord.deathAge > 0 && pRecord.deathAge < 20;
-        m.countryEnded = pRecord.endKind == "CountryEnded" || pRecord.endKind == "DynastyFall";
+        m.countryEnded = ReignEndKind.IsCountryEnd(pRecord.endKind);
         // 死因只有文本，没有枚举：R8 的短祚分流要分「战死」与「善终」两类。
         m.violentDeath = pRecord.deathCause == ChronicleText.DeathCauseBattle
             || pRecord.deathCause == ChronicleText.DeathCauseViolent
@@ -813,11 +814,6 @@ internal static class ReignScore
     }
 
     /// <summary>
-    /// 功过两轴的落档（v1.41）：功档已由 TitlingAxes.GradeOf 算好，这里只把「过」落成族与
-    /// 双谥资格——功本下档又逢重过，族改失德（灵/荒）；本档而逢重过，仍记功、给功过合谥；
-    /// 其余按功档落档，饥荒另立灾异族。私德不在这里出场（B 走恶字路线）。
-    /// </summary>
-    /// <summary>
     /// 谥据里的峰值片段：只在任内确实打下过更多城时写，避免把「疆域未动」也标成拓地。
     /// </summary>
     private static string PeakNote(ReignMetrics pMetrics)
@@ -827,6 +823,11 @@ internal static class ReignScore
             + " 城，即位 " + pMetrics.reignCities.ToString(CultureInfo.InvariantCulture) + " 城）";
     }
 
+    /// <summary>
+    /// 功过两轴的落档（v1.41）：功档已由 TitlingAxes.GradeOf 算好，这里只把「过」落成族与
+    /// 双谥资格——功本下档又逢重过，族改失德（灵/荒）；本档而逢重过，仍记功、给功过合谥；
+    /// 其余按功档落档，饥荒另立灾异族。私德不在这里出场（B 走恶字路线）。
+    /// </summary>
     private static void ApplyUnderlying(ReignVerdict pVerdict, ReignMetrics pMetrics, TitlingAxes.Verdict pDecision)
     {
         pVerdict.fault = pDecision.fault;
@@ -1072,7 +1073,6 @@ internal static class ReignScore
         m.deceit = Clamp((broken + (deceitful ? 1 : 0)) / 2f, 0f, 1f);
         m.chaos = Clamp(((madness ? 1 : 0) + (madnessRite > 0 ? 0.5f : 0)
             + (paranoid && m.unrest >= 0.3f ? 0.5f : 0)) / 2f, 0f, 1f);
-        m.books = books;
     }
 
     private static int PositiveFamily(ReignMetrics m)
@@ -1208,17 +1208,6 @@ internal static class ReignScore
         }
         pPhrase = "治而无眚曰平";
         return "平";
-    }
-
-    internal static string Pick(ReignVerdict pVerdict, out string pPhrase, out string pSource)
-    {
-        return Pick(pVerdict, null, out pPhrase, out pSource);
-    }
-
-    internal static string Pick(ReignVerdict pVerdict, out string pPhrase)
-    {
-        string source;
-        return Pick(pVerdict, null, out pPhrase, out source);
     }
 
     /// <summary>
@@ -1740,24 +1729,47 @@ internal static class ReignScore
         return string.Empty;
     }
 
-    /// <summary>这个字在不在字库里（用例据此验证派生双谥的两个字都有谥法解）。</summary>
     /// <summary>某个字能配出的派生前缀；不能作主评时为空。用例据此把所有派生号一次占掉，单字与双谥的边界才验得干净。</summary>
     internal static string[] Prefixes(string pWord, int pGrade)
     {
         return PrefixesFor(pWord, pGrade);
     }
 
+    /// <summary>这个字在不在字库里（用例据此验证派生双谥的两个字都有谥法解）。</summary>
     internal static bool HasWord(string pWord)
     {
         return PhraseOf(pWord).Length > 0;
     }
 
-    /// <summary>恶谥/下谥：用于庙号兼容判断；按末字判，双谥「武灵」也算。</summary>
+    /// <summary>
+    /// 恶谥/下谥：用于庙号兼容判断；按末字判，双谥「武灵」也算。
+    /// 判据取自字库族属（失德/殇悼/乱政/灾异），不再另列一张字符表：
+    /// 旧写法漏了 13 个失德字（惑荡僭墨苛专轻褊亢干虚野闻）——它们进恶字路线计分，
+    /// 却不参与功过合谥与庙号判定，两条判据各说各话。
+    /// </summary>
     internal static bool IsBadForTemple(string pWord)
     {
         if (string.IsNullOrEmpty(pWord)) return false;
-        char last = pWord[pWord.Length - 1];
-        return "殇伤冲灵荒糠厉幽炀丑抗缪刺躁戾夸易丁携".IndexOf(last) >= 0;
+        return IsBadFamily(FamilyOfWord(pWord[pWord.Length - 1].ToString()));
+    }
+
+    /// <summary>贬族四类。弱主族（隐/声）不算恶谥：那是「无为」，不是过失。</summary>
+    private static bool IsBadFamily(int pFamily)
+    {
+        return pFamily == FamilyDark || pFamily == FamilyMourning ||
+               pFamily == FamilyDisorder || pFamily == FamilyCalamity;
+    }
+
+    /// <summary>用例用：字库里每个字的族必须与按字判读的族一致（W 走族表、A 显式写族，两条路不得分叉）。</summary>
+    internal static string InconsistentFamily()
+    {
+        string bad = string.Empty;
+        for (int i = 0; i < Words.Length; i++)
+        {
+            if (Words[i].Family == FamilyOfWord(Words[i].Word)) continue;
+            bad += (bad.Length == 0 ? string.Empty : " ") + Words[i].Word + ":" + Words[i].Family + "/" + FamilyOfWord(Words[i].Word);
+        }
+        return bad.Length == 0 ? null : bad;
     }
 
     /// <summary>功过合谥的「先衰」字：史书里有典、贬在前的连读谥（顷襄、悼襄、景湣）。</summary>

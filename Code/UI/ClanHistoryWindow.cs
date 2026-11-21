@@ -20,7 +20,6 @@ namespace Chinese_Name.ui
         private const float DesignWidth = UiWindow.ReaderDesignWidth;
         private const float DesignHeight = UiWindow.ReaderDesignHeight;
         private const float PageInset = UiWindow.ReaderInset;
-        private const float ToolHeight = UiWindow.ReaderToolHeight;
         private const float Gap = 8f;
         private const float HeadHeight = 36f;
         private const float SubHeight = 20f;
@@ -41,7 +40,7 @@ namespace Chinese_Name.ui
             if (_instance != null) Close();
 
             UiWindow window = UiWindow.OpenCardDesign(pAnchor,
-                L("cn_clan_history_window", "氏族宗谱"),
+                UiKit.Localize("cn_clan_history_window", "氏族宗谱"),
                 UiWindow.ReaderWidth(pAnchor, DesignWidth), DesignHeight, delegate { _instance = null; });
             if (window == null) return;
 
@@ -74,8 +73,8 @@ namespace Chinese_Name.ui
                 TextAnchor.UpperLeft, UiPalette.ReaderMuted, PageInset, 0f, width, 1f);
             _sub.name = "cn_clan_history_sub";
 
-            Tool("lineage", L("cn_clan_history_tree", "世系图"), OpenLineage);
-            Tool("tree", L("cn_clan_tree_tab", "大宗小宗"), OpenTree);
+            Tool("lineage", UiKit.Localize("cn_clan_history_tree", "世系图"), OpenLineage);
+            Tool("tree", UiKit.Localize("cn_clan_tree_tab", "大宗小宗"), OpenTree);
 
             UiKit.Hairline(_window.Content, PageInset, 0f, width, UiPalette.Rule)
                 .name = "cn_clan_history_rule";
@@ -89,10 +88,7 @@ namespace Chinese_Name.ui
 
         private Button Tool(string pName, string pLabel, UnityAction pAction)
         {
-            Button button = UiKit.Plate(_window.Content, "cn_clan_history_tool_" + pName, pLabel,
-                0f, 0f, 80f, ToolHeight, pAction, UiPalette.ReaderText, UiPalette.ReaderDetailSize);
-            UiNativeReader.StyleButton(button);
-            return button;
+            return ReaderChrome.Tool(_window.Content, "cn_clan_history_tool_" + pName, pLabel, pAction);
         }
 
         private void Render(bool pResetScroll)
@@ -103,10 +99,10 @@ namespace Chinese_Name.ui
             int deepest;
             ClanChiefTable.Summary(_clan, out count, out deepest);
 
-            _window.SetTitle(L("cn_clan_history_window", "氏族宗谱"));
+            _window.SetTitle(UiKit.Localize("cn_clan_history_window", "氏族宗谱"));
             _head.text = ClanName();
-            _sub.text = L("cn_clan_history_window", "氏族宗谱") + "  ·  " + string.Format(
-                L("cn_lineage_card_summary", "已记录 {0} 人 · 传 {1} 世"),
+            _sub.text = UiKit.Localize("cn_clan_history_window", "氏族宗谱") + "  ·  " + string.Format(
+                UiKit.Localize("cn_lineage_card_summary", "已记录 {0} 人 · 传 {1} 世"),
                 count, Mathf.Max(1, deepest));
 
             Layout();
@@ -128,17 +124,17 @@ namespace Chinese_Name.ui
             }
 
             writer.Divider();
-            writer.Footer(L("cn_clan_history_overview", "宗子概况"),
-                string.Format(L("cn_clan_history_chiefs_count", "{0} 位"), Count(table))
-                + "  ·  " + L("cn_clan_history_founder", "始祖") + " " + FounderName(),
+            writer.Footer(UiKit.Localize("cn_clan_history_overview", "宗子概况"),
+                string.Format(UiKit.Localize("cn_clan_history_chiefs_count", "{0} 位"), Count(table))
+                + "  ·  " + UiKit.Localize("cn_clan_history_founder", "始祖") + " " + FounderName(),
                 UiPalette.ReaderMuted, null);
 
-            writer.Footer(L("cn_clan_history_tree", "世系图"),
+            writer.Footer(UiKit.Localize("cn_clan_history_tree", "世系图"),
                 LineageEntryHint(),
                 UiPalette.ReaderText, OpenLineage);
 
-            writer.Footer(L("cn_clan_tree_tab", "大宗小宗"),
-                L("cn_clan_history_tree_hint", "分宗树 · 以本宗为中心"),
+            writer.Footer(UiKit.Localize("cn_clan_tree_tab", "大宗小宗"),
+                UiKit.Localize("cn_clan_history_tree_hint", "分宗树 · 以本宗为中心"),
                 UiPalette.ReaderText, OpenTree);
 
             UiKit.ApplyFont(_window.Content);
@@ -185,18 +181,7 @@ namespace Chinese_Name.ui
 
         private float PlaceTools(IEnumerable<Button> pButtons, float pY, float pWidth)
         {
-            float x = 0f;
-            foreach (Button button in pButtons)
-            {
-                if (button == null || !button.gameObject.activeSelf) continue;
-                Text text = button.GetComponentInChildren<Text>();
-                float width = Mathf.Min(pWidth, Mathf.Max(36f, Mathf.Ceil(text.preferredWidth) + 24f));
-                if (x > 0f && x + width > pWidth) { x = 0f; pY += ToolHeight + Gap; }
-                UiKit.TopLeft(button.transform as RectTransform, PageInset + x, pY, width, ToolHeight);
-                UiKit.TopLeft(text.rectTransform, 6f, 2f, width - 12f, ToolHeight - 4f);
-                x += width + Gap;
-            }
-            return pY + ToolHeight;
+            return ReaderChrome.PlaceTools(pButtons, pY, pWidth);
         }
 
         private void Update()
@@ -209,7 +194,7 @@ namespace Chinese_Name.ui
         private string ClanName()
         {
             string name = _clan == null ? null : _clan.name;
-            return string.IsNullOrEmpty(name) ? L("cn_clan_history_window", "氏族宗谱") : name;
+            return string.IsNullOrEmpty(name) ? UiKit.Localize("cn_clan_history_window", "氏族宗谱") : name;
         }
 
         private string FounderName()
@@ -234,14 +219,18 @@ namespace Chinese_Name.ui
             DescentLaw law;
             bool has_law = ClanChiefTable.TryResolveDescent(_clan, out law);
             return LineageRuleCore.DefaultAgnaticView(has_law, law)
-                ? L("cn_clan_history_lineage_hint", "整屏画布 · 默认父系")
-                : L("cn_clan_history_lineage_hint_all", "整屏画布 · 双系全族");
+                ? UiKit.Localize("cn_clan_history_lineage_hint", "整屏画布 · 默认父系")
+                : UiKit.Localize("cn_clan_history_lineage_hint_all", "整屏画布 · 双系全族");
         }
 
         private void OpenTree()
         {
             if (_window == null || _window.Content == null || _clan == null) return;
+            // 先开后关：全屏树拿本窗内容当锚点定尺寸，关本窗之前必须先把它建出来。
+            // 本窗留着会让两层真实叠在一起，按一次 Esc 被 UiWindow 系与树各自的判定
+            // 同一帧各关一层，一下掉两层（2026-11-21 审查 S22）。
             ClanTreeWindow.Open(_clan, _window.Content);
+            Close();
         }
 
         private void Locate(long pActorId)
@@ -252,15 +241,8 @@ namespace Chinese_Name.ui
 
         private T Find<T>(string pName) where T : Component
         {
-            if (_window == null || _window.Content == null) return null;
-            Transform found = _window.Content.Find(pName);
-            return found == null ? null : found.GetComponent<T>();
+            return ReaderChrome.Find<T>(_window == null ? null : _window.Content, pName);
         }
 
-        private static string L(string pKey, string pFallback)
-        {
-            string text = LocalizedTextManager.getText(pKey);
-            return string.IsNullOrEmpty(text) || text == pKey ? pFallback : text;
-        }
     }
 }

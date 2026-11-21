@@ -192,15 +192,6 @@ internal static class ChronicleExport
             || pReport.events.Count > 0;
     }
 
-    private static string SafeFilePart(string pName)
-    {
-        if (string.IsNullOrEmpty(pName)) return "无名之国";
-        char[] invalid = Path.GetInvalidFileNameChars();
-        for (int i = 0; i < invalid.Length; i++) pName = pName.Replace(invalid[i], '＿');
-        string result = pName.Trim();
-        return result.Length == 0 ? "无名之国" : result;
-    }
-
     private static void AppendCountryPreamble(StringBuilder pText, bool pMarkdown,
                                               CountryHistoryReport pReport)
     {
@@ -480,8 +471,7 @@ internal static class ChronicleExport
         bool defender = IsWarSide(pWar.defenderIds, pWar.defenderKingdomId, pReport.kingdomId);
         if (!attacker && !defender) return;
 
-        WarParticipantRecord participant = pWar.participants == null ? null
-            : pWar.participants.Find(item => item.kingdomId == pReport.kingdomId);
+        WarParticipantRecord participant = pWar.ParticipantOf(pReport.kingdomId);
         bool dated = participant != null && participant.joinedYear > 0
             || !pWar.startUnknown && pWar.startYear > 0;
         int start = participant != null && participant.joinedYear > 0 ? participant.joinedYear : pWar.startYear;
@@ -523,8 +513,7 @@ internal static class ChronicleExport
         // 只有主攻/发动国能写「某某伐 X」；后加入的盟友写「与 X 战」，不冒领发动者。
         bool mainAttacker = pWar.attackerKingdomId == pReport.kingdomId
             || (pWar.starterKingdomId >= 0L && pWar.starterKingdomId == pReport.kingdomId);
-        WarParticipantRecord participant = pWar.participants == null ? null
-            : pWar.participants.Find(item => item.kingdomId == pReport.kingdomId);
+        WarParticipantRecord participant = pWar.ParticipantOf(pReport.kingdomId);
         if (participant != null && participant.reignId >= 0L)
             mainAttacker = pWar.starterKingdomId >= 0L && pWar.starterKingdomId == pReport.kingdomId;
         ReignRecord king = participant != null
@@ -574,8 +563,7 @@ internal static class ChronicleExport
                                              bool pAttacker)
     {
         string name = CountryWarName(pWar);
-        WarParticipantRecord participant = pWar.participants == null ? null
-            : pWar.participants.Find(item => item.kingdomId == pReport.kingdomId);
+        WarParticipantRecord participant = pWar.ParticipantOf(pReport.kingdomId);
         string outcome = CountryWarOutcomeText(pWar, pAttacker, pReport.currentYear, pReport.kingdomId);
         int endYear = participant != null && participant.endYear > 0 ? participant.endYear : pWar.endYear;
         outcome = WithPosthumousWarNote(outcome, PosthumousWarNote(pReport, pWar, endYear));
@@ -603,9 +591,9 @@ internal static class ChronicleExport
     /// </summary>
     private static string PosthumousWarNote(CountryHistoryReport pReport, WarRecord pWar, int pEndYear)
     {
-        if (pReport == null || pWar == null || pWar.participants == null || pEndYear <= 0) return string.Empty;
+        if (pReport == null || pWar == null || pEndYear <= 0) return string.Empty;
         if (pReport.reigns == null) return string.Empty;
-        WarParticipantRecord participant = pWar.participants.Find(item => item != null && item.kingdomId == pReport.kingdomId);
+        WarParticipantRecord participant = pWar.ParticipantOf(pReport.kingdomId);
         if (participant == null || !participant.settled || participant.reignId < 0L) return string.Empty;
         ReignRecord record = pReport.reigns.Find(item => item != null && item.reignId == participant.reignId);
         if (record == null || record.reignEndYear <= 0 || pEndYear <= record.reignEndYear) return string.Empty;
@@ -624,8 +612,7 @@ internal static class ChronicleExport
 
     private static string CountryWarOutcomeText(WarRecord pWar, bool pAttacker, int pCurrentYear, long pKingdomId)
     {
-        WarParticipantRecord participant = pWar.participants == null ? null
-            : pWar.participants.Find(item => item.kingdomId == pKingdomId);
+        WarParticipantRecord participant = pWar.ParticipantOf(pKingdomId);
         string result = participant == null ? WarResultText(pWar, pAttacker, pCurrentYear)
             : !participant.settled ? "至" + ChronicleEvents.YearText(pCurrentYear) + "未结"
             // 胜要分攻守：在攻写「克」，在守写「却敌」——守方打赢写「克之」，克的是谁？（§四 A1）
@@ -704,10 +691,10 @@ internal static class ChronicleExport
             string who = CountryKingText(pReport, record);
             if (!string.IsNullOrEmpty(record.toName) && !who.Contains(record.toName)) who += record.toName;
             if (who.Length == 0) who = "王";
-            if (endYear > 0 && record.endKind != "Death")
+            if (endYear > 0 && record.endKind != ReignEndKind.Death)
             {
                 string leave = ChronicleText.AbdicationSentence(who,
-                    ChronicleText.StableSeed(pReport.kingdomId, record.toId, endYear, record.endKind));
+                    ChronicleText.AbdicationSeed(record.toId, endYear, record.endKind));
                 int years = ChronicleText.ReignYears(record.year, endYear);
                 if (years > 0)
                     leave = leave.TrimEnd('。') + "，在位" + ChronicleEvents.CountText(years) + "年。";
@@ -718,7 +705,7 @@ internal static class ChronicleExport
                 string death = record.deathNarrative;
                 if (string.IsNullOrEmpty(death)) death = ChronicleText.DeathSentence(who, string.Empty,
                     DeathFact.Of(record.deathCause), record.deathCity, record.deathAge, 0);
-                if (record.endKind == "Death")
+                if (record.endKind == ReignEndKind.Death)
                 {
                     int years = ChronicleText.ReignYears(record.year, endYear);
                     if (years > 0)
@@ -727,7 +714,7 @@ internal static class ChronicleExport
                 }
                 // 崩就是这一任的交割；已去位者不重复写数据（一个任期只有一个末日快照）。
                 AddCountryLine(pLines, record.deathYear, i, RANK_DEATH, pOrder++, death,
-                    record.endKind == "Death" ? AbdicationData(record) : null, DETAIL_REIGN);
+                    record.endKind == ReignEndKind.Death ? AbdicationData(record) : null, DETAIL_REIGN);
             }
         }
     }
@@ -741,7 +728,7 @@ internal static class ChronicleExport
         if (pRecord == null) return string.Empty;
         string country = CountryNameAt(pReport, pRecord.year);
         if (country == "无名之国") country = string.Empty;
-        return ChronicleText.WorldTitle(pRecord.Regnal, country, pRecord.realm);
+        return ChronicleText.WorldTitle(pRecord.Regnal, country, pRecord.realm, pRecord.imperial);
     }
 
     /// <summary>任期数据行的级别：编年里的一条记事，紧跟它那句叙事。</summary>
@@ -1446,7 +1433,7 @@ internal static class ChronicleExport
         if (pRecord == null) return "王号未定";
         if (!string.IsNullOrEmpty(pRecord.Regnal)) return pRecord.Regnal.Trim();
         // 没有谥号的亡王退回「国号 + 王」，不是「国名 + 王」：秦国 → 秦王，不写「秦国王」。
-        string title = ChronicleText.WorldTitle(string.Empty, pCountryName, pRecord.realm);
+        string title = ChronicleText.WorldTitle(string.Empty, pCountryName, pRecord.realm, pRecord.imperial);
         return title.Length == 0 ? "王号未定" : title;
     }
 

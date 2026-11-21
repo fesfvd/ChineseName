@@ -683,6 +683,9 @@ namespace Chinese_Name.lineage
                 pKingdom.data.set(DataS.kingdom_landless_since, year);
 
             RecordPartitionNote(pKingdom, partition, year, claimant);
+            // 同一空悬段只分一次地（5.7.11）：计时在落地之后才重置，落地抛异常就留旧计时，
+            // 下一年巡检重算，而不是先记十年再见（审查 P1）。承接者即位时这里已是 -1，不再覆盖。
+            if (claimant <= 0) pKingdom.data.set(DataS.king_vacant_since, year);
             UnityEngine.Debug.Log("[CN_Lineage] 断统分地 kingdom=" + pKingdom.getID() +
                 " blocks=" + partition.Blocks.Count + " founded=" + founded.Count +
                 " claimant=" + claimant + " seat=" + partition.Seat);

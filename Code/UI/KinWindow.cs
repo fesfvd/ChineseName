@@ -605,7 +605,7 @@ namespace Chinese_Name.ui
         {
             if (!pPerson.known) return;
 
-            ClanLineageNode node = ClanLineageNode.Create(_root, AvatarPrefab());
+            ClanLineageNode node = ClanLineageNode.Create(_root, AvatarPrefab(), _pan);
             // 第三行 = 相对称谓 · 法理世次；查不到时族谱内分开写「外系」与「世代未记录」，
             // 没有族上下文（_clanContext 为空）就只留称谓，绝不回退 pPerson.generation 猜。
             string identity = pTerm;
@@ -629,9 +629,8 @@ namespace Chinese_Name.ui
             if (_identities != null) node.SetIdentity(_identities.Resolve(pPerson.id, live));
             node.Position(new Vector2(pX + CardWidth * 0.5f, pY + CardHeight * 0.5f), NodeScale, pFocus);
 
-            // 卡片自带原版 TipButton 的 EventTrigger，会把拖拽吃掉：补一个同物体的转发，
-            // 中键/按住拖动从卡片上起手也能平移谱面（Q48）。
-            if (_pan != null) KinPanRelay.Attach(node.Hit, _pan);
+            // 卡片自带原版 TipButton 的 EventTrigger，会把拖拽吃掉：转发组件在 Create 里按
+            // pPan 挂好（Q48），中键/按住拖动从卡片上起手也能平移谱面。
         }
 
         private static UiUnitAvatarElement AvatarPrefab()

@@ -310,16 +310,16 @@ internal static class ClanHistoryTab
         float tab_width = Mathf.Floor((_panel_width - UiPalette.TabGap * 3f) / 4f);
         // 按钮名保留旧名：BindExisting 靠它把热重载后的旧按钮接回来。
         _list_button = UiTabs.Add(switch_row, "cn_history_list_button",
-            ClanLineageCanvas.L("cn_clan_history_chiefs", "历代宗子"), 0, delegate { SetView(ListView); },
+            UiKit.Localize("cn_clan_history_chiefs", "历代宗子"), 0, delegate { SetView(ListView); },
             tab_width, UiPalette.TabHeight, UiPalette.BodySize);
         _tree_button = UiTabs.Add(switch_row, "cn_history_tree_button",
-            ClanLineageCanvas.L("cn_clan_history_tree", "世系图"), 1, delegate { SetView(TreeView); },
+            UiKit.Localize("cn_clan_history_tree", "世系图"), 1, delegate { SetView(TreeView); },
             tab_width, UiPalette.TabHeight, UiPalette.BodySize);
         _clan_tree_button = UiTabs.Add(switch_row, "cn_clan_tree_button",
-            ClanLineageCanvas.L("cn_clan_tree_tab", "大宗小宗"), 2, delegate { OpenClanTreeWindow(); },
+            UiKit.Localize("cn_clan_tree_tab", "大宗小宗"), 2, delegate { OpenClanTreeWindow(); },
             tab_width, UiPalette.TabHeight, UiPalette.BodySize);
         _relation_button = UiTabs.Add(switch_row, "cn_history_relation_button",
-            ClanLineageCanvas.L("cn_clan_history_relations", "姻亲"), 3, delegate { SetView(RelationView); },
+            UiKit.Localize("cn_clan_history_relations", "姻亲"), 3, delegate { SetView(RelationView); },
             tab_width, UiPalette.TabHeight, UiPalette.BodySize);
 
         // 列表自己带滚动：原版窗口撑不开内容区，行多了会画到窗口外面且拖不动。
@@ -393,7 +393,7 @@ internal static class ClanHistoryTab
         float inner = _panel_width - 16f;
 
         Text title = ClanPanelUi.Label(card.transform,
-            ClanLineageCanvas.L("cn_lineage_chronicle", "宗谱"), 8, TextAnchor.MiddleCenter,
+            UiKit.Localize("cn_lineage_chronicle", "宗谱"), 8, TextAnchor.MiddleCenter,
             ClanPanelUi.GoldColor, inner, 18f);
         title.raycastTarget = false;
         RectTransform titleRect = title.rectTransform;
@@ -404,7 +404,7 @@ internal static class ClanHistoryTab
         ClanPanelUi.Hairline(card.transform, 8f, 23f, inner, ClanPanelUi.RuleColor);
 
         Text hint = ClanPanelUi.Label(card.transform,
-            ClanLineageCanvas.L("cn_lineage_chronicle_hint", "点此展卷 · 整屏宗谱"), 8,
+            UiKit.Localize("cn_lineage_chronicle_hint", "点此展卷 · 整屏宗谱"), 8,
             TextAnchor.MiddleRight, UiPalette.Hint, inner, 12f);
         hint.raycastTarget = false;
         UiKit.TopLeft(hint.rectTransform, 8f, 25f, inner, 12f);
@@ -455,7 +455,7 @@ internal static class ClanHistoryTab
 
         // 口径小注：范围只到本族始祖闭包；旧档的首领与任期只补到存档里尚存的部分。
         Text note = UiKit.TextAt(block.transform,
-            ClanLineageCanvas.L("cn_clan_stat_reign_bound",
+            UiKit.Localize("cn_clan_stat_reign_bound",
                 "图外族人不计；旧档只含存档里尚存的首领与任期"),
             UiPalette.NoteSize, TextAnchor.UpperLeft, ClanPanelUi.MutedColor,
             6f, StatRowHeight * StatCount + 2f, Mathf.Max(20f, _panel_width - 12f), StatNoteHeight);
@@ -471,15 +471,15 @@ internal static class ClanHistoryTab
     {
         switch (pIndex)
         {
-            case 0: return ClanLineageCanvas.L("cn_clan_index_founder", "始祖");
-            case 1: return ClanLineageCanvas.L("cn_clan_stat_founded", "立族");
-            case 2: return ClanLineageCanvas.L("cn_clan_stat_generations", "传世");
-            case 3: return ClanLineageCanvas.L("cn_clan_stat_total", "历史族人总计");
-            case 4: return ClanLineageCanvas.L("cn_clan_stat_living", "现存族人");
-            case 5: return ClanLineageCanvas.L("cn_clan_stat_kings", "历代国君");
-            case 6: return ClanLineageCanvas.L("cn_clan_stat_lords", "历代太守");
-            case 7: return ClanLineageCanvas.L("cn_clan_stat_duration", "存续时间");
-            default: return ClanLineageCanvas.L("cn_clan_stat_pedigree", "门第最高");
+            case 0: return UiKit.Localize("cn_clan_index_founder", "始祖");
+            case 1: return UiKit.Localize("cn_clan_stat_founded", "立族");
+            case 2: return UiKit.Localize("cn_clan_stat_generations", "传世");
+            case 3: return UiKit.Localize("cn_clan_stat_total", "历史族人总计");
+            case 4: return UiKit.Localize("cn_clan_stat_living", "现存族人");
+            case 5: return UiKit.Localize("cn_clan_stat_kings", "历代国君");
+            case 6: return UiKit.Localize("cn_clan_stat_lords", "历代太守");
+            case 7: return UiKit.Localize("cn_clan_stat_duration", "存续时间");
+            default: return UiKit.Localize("cn_clan_stat_pedigree", "门第最高");
         }
     }
 
@@ -549,8 +549,8 @@ internal static class ClanHistoryTab
             writer.Empty();
         }
 
-        writer.Footer(ClanLineageCanvas.L("cn_clan_history_wide", "宽窗"),
-            ClanLineageCanvas.L("cn_clan_history_wide_hint", "独立大窗"),
+        writer.Footer(UiKit.Localize("cn_clan_history_wide", "宽窗"),
+            UiKit.Localize("cn_clan_history_wide_hint", "独立大窗"),
             ClanPanelUi.TextColor, delegate { OpenWideWindow(); });
 
         if (_list_scroll != null) _list_scroll.ResetToTop();
@@ -590,7 +590,7 @@ internal static class ClanHistoryTab
         if (relations.Count == 0)
         {
             ClanPanelUi.Label(_list_column,
-                ClanLineageCanvas.L("cn_clan_index_no_relations", "账本里没有这一族的通婚或分家记录"),
+                UiKit.Localize("cn_clan_index_no_relations", "账本里没有这一族的通婚或分家记录"),
                 UiPalette.DetailSize, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 18f);
         }
         else
@@ -598,7 +598,7 @@ internal static class ClanHistoryTab
             RelationHeader(width);
             for (int i = 0; i < relations.Count; i++) RelationRow(width, i, relations[i]);
             ClanPanelUi.Label(_list_column,
-                ClanLineageCanvas.L("cn_clan_history_relations_hint", "† 已亡的对族只留记录 · 点族名切到该族"),
+                UiKit.Localize("cn_clan_history_relations_hint", "† 已亡的对族只留记录 · 点族名切到该族"),
                 UiPalette.NoteSize, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, width, 16f);
         }
 
@@ -614,12 +614,12 @@ internal static class ClanHistoryTab
     private static void RelationHeader(float pWidth)
     {
         RectTransform rect = NewRelationRow(pWidth, 14f, UiPalette.Transparent, null).transform as RectTransform;
-        ClanPanelUi.AnchoredText(rect, ClanLineageCanvas.L("cn_clan_history_relation_kind", "关系"), 8,
+        ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_relation_kind", "关系"), 8,
             TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, 6f, -1f, RelationKindWidth, 12f);
-        ClanPanelUi.AnchoredText(rect, ClanLineageCanvas.L("cn_clan_history_relation_peer", "氏族"), 8,
+        ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_relation_peer", "氏族"), 8,
             TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, RelationKindWidth + 4f, -1f,
             Mathf.Max(30f, pWidth - RelationKindWidth - RelationYearWidth - 12f), 12f);
-        ClanPanelUi.AnchoredText(rect, ClanLineageCanvas.L("cn_clan_history_relation_year", "年份"), 8,
+        ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_relation_year", "年份"), 8,
             TextAnchor.MiddleRight, ClanPanelUi.MutedColor,
             pWidth - RelationYearWidth - 6f, -1f, RelationYearWidth, 12f);
     }
@@ -636,8 +636,8 @@ internal static class ClanHistoryTab
         float text_height = RelationRowHeight - 2f;
         ClanPanelUi.AnchoredText(rect,
             pRelation.marriage
-                ? ClanLineageCanvas.L("cn_clan_index_peer_marriage", "通婚")
-                : ClanLineageCanvas.L("cn_clan_index_peer_branch", "分家"),
+                ? UiKit.Localize("cn_clan_index_peer_marriage", "通婚")
+                : UiKit.Localize("cn_clan_index_peer_branch", "分家"),
             8, TextAnchor.MiddleLeft,
             pRelation.marriage ? UiPalette.Gold : ClanPanelUi.MutedColor,
             6f, -1f, RelationKindWidth, text_height);
@@ -651,7 +651,7 @@ internal static class ClanHistoryTab
         if (pRelation.year > 0)
         {
             ClanPanelUi.AnchoredText(rect,
-                string.Format(ClanLineageCanvas.L("cn_clan_index_years", "{0} 年"), pRelation.year), 8,
+                string.Format(UiKit.Localize("cn_clan_index_years", "{0} 年"), pRelation.year), 8,
                 TextAnchor.MiddleRight, ClanPanelUi.MutedColor,
                 pWidth - RelationYearWidth - 6f, -1f, RelationYearWidth, text_height);
         }
@@ -737,16 +737,16 @@ internal static class ClanHistoryTab
         ClanRecord record = LineageLedger.FindClan(pClan.id);
         string founder = pClan.data == null ? null : pClan.data.founder_actor_name;
         if (string.IsNullOrEmpty(founder) && record != null) founder = record.founderName;
-        string unrecorded = ClanLineageCanvas.L("cn_clan_index_unrecorded", "未载");
+        string unrecorded = UiKit.Localize("cn_clan_index_unrecorded", "未载");
 
         SetStat(0, string.IsNullOrEmpty(founder) ? unrecorded : founder);
         SetStat(1, record != null && record.foundedKnown
-            ? string.Format(ClanLineageCanvas.L("cn_clan_index_years", "{0} 年"), record.foundedYear)
+            ? string.Format(UiKit.Localize("cn_clan_index_years", "{0} 年"), record.foundedYear)
             : unrecorded);
-        SetStat(2, string.Format(ClanLineageCanvas.L("cn_clan_stat_generations_value", "传 {0} 世"),
+        SetStat(2, string.Format(UiKit.Localize("cn_clan_stat_generations_value", "传 {0} 世"),
             Mathf.Max(1, deepest)));
-        SetStat(3, string.Format(ClanLineageCanvas.L("cn_clan_index_people", "{0} 人"), count));
-        SetStat(4, string.Format(ClanLineageCanvas.L("cn_clan_index_people", "{0} 人"),
+        SetStat(3, string.Format(UiKit.Localize("cn_clan_index_people", "{0} 人"), count));
+        SetStat(4, string.Format(UiKit.Localize("cn_clan_index_people", "{0} 人"),
             ClanIndexData.LivingMembers(pClan.id)));
         // 存续时间与门第历史最高（用户 2026-11-20）：与档案窗同一份数据层（ClanIndexData），口径一致。
         SetStat(7, ClanIndexData.Duration(record));
@@ -781,8 +781,8 @@ internal static class ClanHistoryTab
             }
         }
 
-        SetStat(5, string.Format(ClanLineageCanvas.L("cn_clan_stat_kings_value", "{0} 任"), _stat_kings));
-        SetStat(6, string.Format(ClanLineageCanvas.L("cn_clan_stat_lords_value", "{0} 位"), _stat_lords));
+        SetStat(5, string.Format(UiKit.Localize("cn_clan_stat_kings_value", "{0} 任"), _stat_kings));
+        SetStat(6, string.Format(UiKit.Localize("cn_clan_stat_lords_value", "{0} 位"), _stat_lords));
     }
 
     /// <summary>统计值统一走截断：窄栏里长族名只截不合，行高固定。</summary>

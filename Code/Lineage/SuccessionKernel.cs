@@ -93,7 +93,7 @@ namespace Chinese_Name.lineage
                 reform.FounderId = lord.Id;
                 reform.RealmChanges = true;
                 reform.ConsumesReign = true;
-                reform.TierName = "Lord";
+                reform.TierName = "异姓权臣";
                 reform.NextPolity = PolityState.Dynastic(lord.Id);
                 return reform;
             }
@@ -119,7 +119,7 @@ namespace Chinese_Name.lineage
                 reform.FounderId = sage.Id;
                 reform.RealmChanges = true;
                 reform.ConsumesReign = true;
-                reform.TierName = "Sage";
+                reform.TierName = "异姓贤者";
                 reform.NextPolity = PolityState.Dynastic(sage.Id);
                 return reform;
             }
@@ -681,13 +681,13 @@ namespace Chinese_Name.lineage
         {
             switch (pTier)
             {
-                case TierPrimaryChild: return "PrimaryChild";
-                case TierOtherChild: return "OtherChild";
-                case TierDescendant: return "Descendant";
-                case TierSibling: return "Sibling";
-                case TierSiblingChild: return "SiblingChild";
-                case TierCousin: return "Cousin";
-                case TierOtherKin: return "OtherKin";
+                case TierPrimaryChild: return "嫡子";
+                case TierOtherChild: return "其余子";
+                case TierDescendant: return "直系孙";
+                case TierSibling: return "同父弟";
+                case TierSiblingChild: return "兄弟之子";
+                case TierCousin: return "同代堂亲";
+                case TierOtherKin: return "同线宗亲";
                 default: return string.Empty;
             }
         }
@@ -696,11 +696,11 @@ namespace Chinese_Name.lineage
         {
             switch (pTier)
             {
-                case ChiefTierPrimaryChild: return "PrimaryChild";
-                case ChiefTierOtherChild: return "OtherChild";
-                case ChiefTierDescendant: return "Descendant";
-                case ChiefTierNephew: return "Nephew";
-                case ChiefTierNextGeneration: return "NextGeneration";
+                case ChiefTierPrimaryChild: return "嫡子";
+                case ChiefTierOtherChild: return "其余子";
+                case ChiefTierDescendant: return "直系孙";
+                case ChiefTierNephew: return "兄弟之子";
+                case ChiefTierNextGeneration: return "下一辈同线宗亲";
                 default: return string.Empty;
             }
         }

@@ -55,8 +55,15 @@ public class ClanLineagePatch : IPatch
         pFounder.getName();
 
         // 建族瞬间已在族内的人。不能用 clan.units：setClan 只置脏标记，列表尚未重建。
+        // 谱系线只算一次：收人与补收原各算一遍同一条 LegalDescendants（N3）。
+        GenderLaw line_gender;
+        DescentLaw line_descent;
+        PatriarchalSystem.ResolveLineLaws(pFounder, out line_gender, out line_descent);
+        IReadOnlyList<long> line = GenealogyArchive.LegalDescendants(pFounder.data.id, line_descent,
+            MAX_DESCENDANT_DEPTH);
+
         long line_stamp = YearlyPerfDump.Stamp();
-        List<Actor> existing = CollectFounderLine(__result, pFounder);
+        List<Actor> existing = CollectFounderLine(__result, pFounder, line);
         YearlyPerfDump.Mark(YearlyPerfDump.SegSplitLine, line_stamp);
 
         string surname = KinUtils.GetSurname(pFounder);
@@ -89,7 +96,7 @@ public class ClanLineagePatch : IPatch
         }
 
         long recruit_stamp = YearlyPerfDump.Stamp();
-        RecruitKin(__result, pFounder, existing);
+        RecruitKin(__result, pFounder, existing, line);
         YearlyPerfDump.Mark(YearlyPerfDump.SegSplitRecruit, recruit_stamp);
         long capture_stamp = YearlyPerfDump.Stamp();
         LineageLedger.CaptureFounderLine(pFounder);
@@ -103,24 +110,18 @@ public class ClanLineagePatch : IPatch
     /// 谱系证据取自 GenealogyArchive（只沿合法单线向下收，父系不沿女儿下收）；
     /// 图里查不到的人不强拉入族，只计数——旧档缺证据时建族照旧完成。
     /// </summary>
-    private static List<Actor> CollectFounderLine(Clan pClan, Actor pFounder)
+    private static List<Actor> CollectFounderLine(Clan pClan, Actor pFounder,
+        IReadOnlyList<long> pLine)
     {
         List<Actor> members = new List<Actor>();
         if (pFounder == null || pFounder.data == null) return members;
 
-        GenderLaw gender;
-        DescentLaw descent;
-        PatriarchalSystem.ResolveLineLaws(pFounder, out gender, out descent);
-
-        IReadOnlyList<long> line = GenealogyArchive.LegalDescendants(pFounder.data.id, descent,
-            MAX_DESCENDANT_DEPTH);
-
         members.Add(pFounder);
 
         int unknown = 0;
-        for (int i = 0; i < line.Count; i++)
+        for (int i = 0; i < pLine.Count; i++)
         {
-            Actor child = World.world.units.get(line[i]);
+            Actor child = World.world.units.get(pLine[i]);
             if (child == null || child.data == null || child.isRekt())
             {
                 unknown++;
@@ -155,27 +156,21 @@ public class ClanLineagePatch : IPatch
     /// 收族占用氏族规模上限：满员之后新生旁支留在族外，由 ClanFoundingPatch 在成年时
     /// 按「归宗 → 入别支 → 别子立族」处理。
     /// </summary>
-    private static void RecruitKin(Clan pClan, Actor pFounder, List<Actor> pExisting)
+    private static void RecruitKin(Clan pClan, Actor pFounder, List<Actor> pExisting,
+        IReadOnlyList<long> pKin)
     {
         if (pFounder == null || pFounder.data == null) return;
-
-        GenderLaw gender;
-        DescentLaw descent;
-        PatriarchalSystem.ResolveLineLaws(pFounder, out gender, out descent);
-
-        IReadOnlyList<long> kin = GenealogyArchive.LegalDescendants(pFounder.data.id, descent,
-            MAX_DESCENDANT_DEPTH);
 
         int max = pClan.getMaxMembers();
         int total = pExisting.Count; // 始祖 + 原版 convertFamilyToClan 拉进来的子女，不读脏缓存
         int added = 0;
 
-        for (int i = 0; i < kin.Count; i++)
+        for (int i = 0; i < pKin.Count; i++)
         {
             if (added >= MAX_RECRUIT) break;
             if (max > 0 && total >= max) break;
 
-            Actor actor = World.world.units.get(kin[i]);
+            Actor actor = World.world.units.get(pKin[i]);
             if (actor == null || actor.data == null) continue;
             if (actor.isRekt() || !actor.isAlive()) continue;
             if (actor.hasClan()) continue; // 已属他族者不夺，已在本族者不重复计数

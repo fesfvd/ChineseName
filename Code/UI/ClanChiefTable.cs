@@ -113,20 +113,20 @@ internal static class ClanChiefTable
             previous_rank = generation_rank;
 
             int reign_years = end_year - start_year;
-            string period = string.Format(ClanLineageCanvas.L("cn_clan_history_years", "{0} 年"),
+            string period = string.Format(UiKit.Localize("cn_clan_history_years", "{0} 年"),
                 ClanPanelUi.Years(start_year, end_year));
             period += " · " + (reign_years > 0
-                ? string.Format(ClanLineageCanvas.L("cn_clan_history_reign", "在位 {0} 年"), reign_years)
-                : ClanLineageCanvas.L("cn_clan_history_same_year", "当年更替"));
+                ? string.Format(UiKit.Localize("cn_clan_history_reign", "在位 {0} 年"), reign_years)
+                : UiKit.Localize("cn_clan_history_same_year", "当年更替"));
             // 窄窗里第二行本就放不下更多字，同代标记只在宽度够时追加；代际列重复本身就是提示。
             if (same_generation && pWidth >= 220f)
             {
-                period += " · " + ClanLineageCanvas.L("cn_clan_history_same_generation", "同代继任");
+                period += " · " + UiKit.Localize("cn_clan_history_same_generation", "同代继任");
             }
 
             // 序号按表里实际列出的合法宗子数走：摄理者不占号，否则会出现「跳号」。
             string left = acting
-                ? ClanLineageCanvas.L("cn_clan_history_acting", "摄理") + " · " + (dead ? "† " : string.Empty) + name
+                ? UiKit.Localize("cn_clan_history_acting", "摄理") + " · " + (dead ? "† " : string.Empty) + name
                 : (shown + 1) + ". " + (dead ? "† " : string.Empty) + name;
 
             // 关系词在交接那一刻存进 DataS；旧档没有这条流水，第一行的语义仍然是「首任」。
@@ -137,7 +137,7 @@ internal static class ClanChiefTable
             if (string.IsNullOrEmpty(relation_text))
             {
                 relation_text = i == 0 && entry.may_be_first
-                    ? ClanLineageCanvas.L("cn_clan_history_relation_first", "首任")
+                    ? UiKit.Localize("cn_clan_history_relation_first", "首任")
                     : UnknownRelation();
             }
 
@@ -318,8 +318,8 @@ internal static class ClanChiefTable
     internal static string GenerationFallbackText(GenerationLookup pState)
     {
         return pState == GenerationLookup.OutsideLine
-            ? ClanLineageCanvas.L("cn_clan_history_generation_outer", "外系")
-            : ClanLineageCanvas.L("cn_clan_history_generation_unknown", "世代未记录");
+            ? UiKit.Localize("cn_clan_history_generation_outer", "外系")
+            : UiKit.Localize("cn_clan_history_generation_unknown", "世代未记录");
     }
 
     /// <summary>
@@ -416,15 +416,15 @@ internal static class ClanChiefTable
     /// <summary>关系未记录时的占位：破折号，比「未知」更像「这里本该有字」。</summary>
     internal static string UnknownRelation()
     {
-        return ClanLineageCanvas.L("cn_clan_history_relation_unknown", "—");
+        return UiKit.Localize("cn_clan_history_relation_unknown", "—");
     }
 
     /// <summary>相对本族始祖的世数，只描述代际，不把历任宗子一律称作祖先。</summary>
     internal static string GenerationTitle(int pGeneration)
     {
         if (pGeneration <= 0) return string.Empty;
-        if (pGeneration == 1) return ClanLineageCanvas.L("cn_clan_history_founder", "始祖");
-        return string.Format(ClanLineageCanvas.L("cn_clan_history_generation", "第 {0} 世"), pGeneration);
+        if (pGeneration == 1) return UiKit.Localize("cn_clan_history_founder", "始祖");
+        return string.Format(UiKit.Localize("cn_clan_history_generation", "第 {0} 世"), pGeneration);
     }
 
     // ------------------------------------------------------------ 渲染
@@ -487,17 +487,17 @@ internal static class ClanChiefTable
 
             float header_icon = _wide ? 16f : 12f;
             MakeIcon(rect, "ui/Icons/iconClanList", 2f, (_headerHeight - header_icon) * 0.5f, header_icon);
-            ClanPanelUi.AnchoredText(rect, ClanLineageCanvas.L("cn_clan_history_chief_header", "宗子"), _headerFontSize,
+            ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_chief_header", "宗子"), _headerFontSize,
                 TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, NameX, -1f, name_width, _headerHeight - 2f);
-            ClanPanelUi.AnchoredText(rect, ClanLineageCanvas.L("cn_clan_history_relation_header", "与前任关系"), _headerFontSize,
+            ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_relation_header", "与前任关系"), _headerFontSize,
                 TextAnchor.MiddleCenter, ClanPanelUi.MutedColor, relation_x, -1f, relation_width, _headerHeight - 2f);
-            ClanPanelUi.AnchoredText(rect, ClanLineageCanvas.L("cn_clan_history_generation_header", "代际"), _headerFontSize,
+            ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_generation_header", "代际"), _headerFontSize,
                 TextAnchor.MiddleRight, ClanPanelUi.MutedColor, generation_x, -1f, generation_width, _headerHeight - 2f);
         }
 
         internal void Empty()
         {
-            ClanPanelUi.Label(_column, ClanLineageCanvas.L("cn_clan_history_empty", "尚无宗子记录"), _fontSize,
+            ClanPanelUi.Label(_column, UiKit.Localize("cn_clan_history_empty", "尚无宗子记录"), _fontSize,
                 TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, _width, _wide ? 26f : 18f);
         }
 
@@ -506,7 +506,7 @@ internal static class ClanChiefTable
             if (pRow.acting && !_acting_note_drawn)
             {
                 _acting_note_drawn = true;
-                ClanPanelUi.Label(_column, ClanLineageCanvas.L("cn_clan_history_acting_note", "「摄理」＝摄政 · 不占宗子序号"),
+                ClanPanelUi.Label(_column, UiKit.Localize("cn_clan_history_acting_note", "「摄理」＝摄政 · 不占宗子序号"),
                     _subFontSize, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, _width, _wide ? 26f : 16f);
             }
 

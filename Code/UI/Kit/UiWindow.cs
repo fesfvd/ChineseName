@@ -9,8 +9,9 @@ namespace Chinese_Name.ui.kit
     /// <summary>
     /// 整屏浮层窗口的壳：遮罩 + 九宫格框 + 标题牌 + 关闭键 + 内容原点。
     ///
-    /// 世系图、大宗小宗、人物家谱、本纪四扇窗共用这一套边框与标题，不再各写一份
+    /// 世系图、人物家谱、本纪三扇窗已共用这一套边框与标题，不再各写一份
     /// （D34 之前三扇窗各画各的遮罩和标题，改一次边距要改三处）。
+    /// 大宗小宗（ClanTreeWindow）仍在手写遮罩/标题/关闭，尚未迁入本壳。
     /// 不克隆原版 TabbedWindow：那会把页签状态和 ScrollWindow._all_windows 一起带进来。
     /// </summary>
     internal sealed class UiWindow : MonoBehaviour
@@ -362,8 +363,6 @@ namespace Chinese_Name.ui.kit
             top.Close();
             return true;
         }
-
-        private bool IsTopmost() { return Topmost() == this; }
 
         private static UiWindow Topmost()
         {

@@ -48,17 +48,9 @@ public class CN_NameTemplate
     }
 
     /// <summary>
-    /// 获取需要填充的参数
-    /// </summary>
-    public Dictionary<string, string> GetParametersToFill()
-    {
-        return required_parameters.ToDictionary(required_parameter => required_parameter, _ => "");
-    }
-
-    /// <summary>
     /// 通过参数生成名字
     /// </summary>
-    /// <param name="pParameters">填充后的通过<see cref="GetParametersToFill"/>获取的参数表</param>
+    /// <param name="pParameters">参数表：缺的键在生成时按词库补齐，给的键按值直接用</param>
     [Hotfixable]
     public string GenerateName(Dictionary<string, string> pParameters)
     {
@@ -92,7 +84,7 @@ public class CN_NameTemplate
                         return string.Empty;
                     }
 
-                    builder.Append(atom.GetFilledTemplate(pParameters));
+                    builder.Append(para);
                     continue;
                 case AtomType.RawText:
                     builder.Append(atom.Format);

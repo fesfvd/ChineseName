@@ -3,6 +3,7 @@ using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.lineage;
 using Chinese_Name.ui.kit;
+using Chinese_Name.utils;
 using UnityEngine;
 
 namespace Chinese_Name.ui;
@@ -125,7 +126,10 @@ internal sealed class LineageIdentityIndex
         if (!king && pActor != null && pActor.isKing() && pActor.kingdom != null &&
             !string.IsNullOrEmpty(pActor.kingdom.name))
         {
-            info.lines.Add(pActor.kingdom.name + "王");
+            CountryRecord country;
+            bool imperial = LineageLedger.TryGetCountry(pActor.kingdom.getID(), out country)
+                && country != null && country.regime == ImperialClaimCore.RegimeEmpire;
+            info.lines.Add(pActor.kingdom.name + (imperial ? "帝" : "王"));
             king = true;
         }
 
@@ -136,8 +140,8 @@ internal sealed class LineageIdentityIndex
         {
             chief = true;
             info.lines.Add(rank > 0
-                ? string.Format(ClanLineageCanvas.L("cn_lineage_tip_chief", "第 {0} 代宗子"), rank)
-                : ClanLineageCanvas.L("cn_lineage_tip_chief_unknown", "宗子"));
+                ? string.Format(UiKit.Localize("cn_lineage_tip_chief", "第 {0} 代宗子"), rank)
+                : UiKit.Localize("cn_lineage_tip_chief_unknown", "宗子"));
         }
 
         // 摄理：代行宗主权，不是宗子（宪法 6.4、D58）。谱面上必须与宗子分开标，
@@ -145,7 +149,7 @@ internal sealed class LineageIdentityIndex
         if (!chief && IsActingOnce(clan, pId, pActor))
         {
             acting = true;
-            info.lines.Add(ClanLineageCanvas.L("cn_lineage_tip_acting", "摄理"));
+            info.lines.Add(UiKit.Localize("cn_lineage_tip_acting", "摄理"));
         }
 
         List<string> cities;
@@ -153,7 +157,7 @@ internal sealed class LineageIdentityIndex
         {
             lord = true;
             for (int i = 0; i < cities.Count && i < 3; i++)
-                info.lines.Add(string.Format(ClanLineageCanvas.L("cn_lineage_tip_lord", "{0} 領主"), cities[i]));
+                info.lines.Add(string.Format(UiKit.Localize("cn_lineage_tip_lord", "{0} 领主"), cities[i]));
         }
 
         info.tier = king ? LineageIdentityTier.King

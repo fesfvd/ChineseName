@@ -22,7 +22,7 @@ namespace Chinese_Name.ui.kit
         internal static readonly Color Major = new Color(0.62f, 0.81f, 0.64f, 1f);
 
         /// <summary>小宗：分出去的支。</summary>
-        internal static readonly Color Minor = new Color(0.55f, 0.73f, 0.86f, 1f);
+        internal static readonly Color Minor = UiPalette.LineageMale;
 
         /// <summary>失宗：上宗已灭、接不上谱的。</summary>
         internal static readonly Color Lost = new Color(0.60f, 0.56f, 0.50f, 1f);

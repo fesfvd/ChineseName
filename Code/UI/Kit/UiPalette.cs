@@ -71,6 +71,15 @@ internal static class UiPalette
     internal static readonly Color TableRowAlt = new Color(0.188f, 0.196f, 0.169f, 1f);   // #30322B
     internal static readonly Color TableHover = new Color(0.227f, 0.235f, 0.212f, 1f);    // #3A3C36
 
+    /// <summary>谱面女系（藕荷）：性别色与「姊妹」强调共用。</summary>
+    internal static readonly Color LineageFemale = new Color(0.87f, 0.62f, 0.70f, 1f);
+
+    /// <summary>谱面男系（天青）：性别色；小宗档位也用这一色相。</summary>
+    internal static readonly Color LineageMale = new Color(0.55f, 0.73f, 0.86f, 1f);
+
+    /// <summary>表头金线：目录窗与国史表头下方那条细线，比 Rule 更亮一档。</summary>
+    internal static readonly Color TableRule = new Color(1f, 0.84f, 0.42f, 0.45f);
+
     /// <summary>漆底：按钮、卡片、页签的常态。</summary>
     internal static readonly Color Lacquer = new Color(0.13f, 0.115f, 0.09f, 0.92f);
 
@@ -102,6 +111,13 @@ internal static class UiPalette
 
     /// <summary>滚动条手柄悬停/拖动：接近金色，明确「抓住了」。</summary>
     internal static readonly Color ScrollThumbHover = new Color(1f, 0.85f, 0.50f, 0.92f);
+
+    /// <summary>同色不同透明度：谱面同一色相要分节点底、连线、描边几个浓度，改浓度不改色相。</summary>
+    internal static Color Alpha(Color pColor, float pAlpha)
+    {
+        pColor.a = pAlpha;
+        return pColor;
+    }
 
     // ---------------------------------------------------------------- 字号
 

@@ -74,7 +74,7 @@ public class LineageLedgerPatch : IPatch
     private static void after_remove_king(Kingdom __instance, Actor __state)
     {
         if (__state == null || __state.data == null || __instance.king == __state) return;
-        try { LineageLedger.EndReign(__instance, __state, __state.isAlive() ? "Abdicated" : "Death"); }
+        try { LineageLedger.EndReign(__instance, __state, __state.isAlive() ? ReignEndKind.Abdicated : ReignEndKind.Death); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 去位入账失败：" + e.Message); }
     }
 
@@ -125,7 +125,7 @@ public class LineageLedgerPatch : IPatch
                 pActor == null || pActor.data == null || __instance.king.data.id != pActor.data.id) return;
 
             if (!pFromLoad && __state.actor != null && __state.id != pActor.data.id)
-                LineageLedger.EndReign(__instance, __state.actor, "Replaced");
+                LineageLedger.EndReign(__instance, __state.actor, ReignEndKind.Replaced);
             LineageLedger.RecordAccession(__instance, __state.id, __state.name, pActor, pFromLoad);
 
             // setKing 内部先 trySetRoyalClan() 再返回；公族新建/更替的播报早于新王记录。
@@ -172,6 +172,7 @@ public class LineageLedgerPatch : IPatch
         // loadData 只安排异步加载；其 postfix 还拿不到新世界角色。
         GenealogyArchive.Load(pPath);
         GenealogyArchive.BeginWorldChange();
+        ImperialSystem.ResetWorldState();
         SuccessionEffects.ResetWorld();
         PatriarchalSystem.ResetWorldState();
         ChronicleEvents.ResetWorldState();
@@ -248,6 +249,7 @@ public class LineageLedgerPatch : IPatch
     {
         GenealogyArchive.Reset();
         GenealogyArchive.BeginWorldChange();
+        ImperialSystem.ResetWorldState();
         SuccessionEffects.ResetWorld();
         PatriarchalSystem.ResetWorldState();
         ChronicleEvents.ResetWorldState();

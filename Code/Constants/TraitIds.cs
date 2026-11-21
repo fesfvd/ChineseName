@@ -27,6 +27,14 @@ public static class TraitIds
     public const string CONSORT_HIGH = "cn_consort_high";
     public const string CONSORT_QUEEN = "cn_consort_queen";
 
+    // ── 帝制身份（宪法 5.8，2026-11-21）──────────────────────────
+    // 皇帝替换国君、皇后替换国夫人、太子替换储君、僭主与皇帝可并存、失鼎随疆域进退。
+    public const string EMPEROR = "cn_emperor";
+    public const string EMPRESS = "cn_empress";
+    public const string CROWN_PRINCE = "cn_crown_prince";
+    public const string USURPER = "cn_usurper";
+    public const string LOST_MANDATE = "cn_lost_mandate";
+
     // ── 天生禀性（分则 T3，出生掷骰，终身体）─────────────────────
     public const string SUN_FACE = "cn_sun_face";
     public const string PRODIGY = "cn_prodigy";
@@ -34,6 +42,8 @@ public static class TraitIds
     public const string PHOENIX = "cn_phoenix";
     public const string FIERCE = "cn_fierce";
     public const string SUSPICIOUS = "cn_suspicious";
+    public const string MANDATE = "cn_mandate";     // 天子气
+    public const string HEGEMON = "cn_hegemon";     // 霸王
 
     // ── 后天德行（分则 T4，成年走原版突变池）─────────────────────
     public const string FILIAL = "cn_filial";
@@ -46,6 +56,7 @@ public static class TraitIds
     public const string TIER_NOTED = "cn_tier_noted";
     public const string TIER_MINISTER = "cn_tier_minister";
     public const string TIER_ROYAL = "cn_tier_royal";
+    public const string TIER_IMPERIAL = "cn_tier_imperial";
     public const string FRUITFUL = "cn_fruitful";
 
     // ── 图标（GameResources/ui/Icons/actor_traits/，不带扩展名）──
@@ -72,6 +83,15 @@ public static class TraitIds
     // 命妇两档同属一阶，共用一支花钗图标；国夫人用凤首步摇（docs/art/trait-icons-prompts.md §20/§21）。
     public const string ICON_CONSORT = IconDir + "iconConsort";
     public const string ICON_CONSORT_QUEEN = IconDir + "iconConsortQueen";
+    // 帝制五身份 + 帝室 + 两禀性（称帝批，docs/art/trait-icons-prompts.md §22–§29）。
+    public const string ICON_EMPEROR = IconDir + "iconEmperor";            // §22 玉玺（狮钮）
+    public const string ICON_TIER_IMPERIAL = IconDir + "iconTierImperial"; // §23 三重檐阙楼
+    public const string ICON_EMPRESS = IconDir + "iconEmpress";            // §24 凤冠
+    public const string ICON_CROWN_PRINCE = IconDir + "iconCrownPrince";   // §25 龙纹玉圭
+    public const string ICON_MANDATE = IconDir + "iconMandate";            // §26 云纹盘龙
+    public const string ICON_HEGEMON = IconDir + "iconHegemon";            // §27 执戟武士
+    public const string ICON_USURPER = IconDir + "iconUsurper";            // §28 黑手举玺
+    public const string ICON_LOST_MANDATE = IconDir + "iconLostMandate";   // §29 倾覆之鼎
 
     /// <summary>婚姻身份：由配偶的职位/门第决定，成婚即授、失位或丧偶即摘（分则 T1.8、T5.8、T5.9）。</summary>
     public static bool IsConsort(string pId)
@@ -79,17 +99,27 @@ public static class TraitIds
         return pId == CONSORT || pId == CONSORT_HIGH || pId == CONSORT_QUEEN;
     }
 
+    /// <summary>帝制身份：皇帝、皇后、太子、僭主、失鼎（宪法 5.8、分则 T2.9–T2.13）。</summary>
+    public static bool IsImperial(string pId)
+    {
+        return pId == EMPEROR || pId == EMPRESS || pId == CROWN_PRINCE ||
+               pId == USURPER || pId == LOST_MANDATE;
+    }
+
     /// <summary>身份特质：由职位决定授予与摘除；玩家也可手动增删（分则 T1.9、T2.1，对账次年自愈）。</summary>
     public static bool IsIdentity(string pId)
     {
-        return pId == SOVEREIGN || pId == HEIR || pId == CLAN_HEAD || pId == GOVERNOR;
+        return pId == SOVEREIGN || pId == HEIR || pId == CLAN_HEAD || pId == GOVERNOR ||
+               pId == EMPEROR || pId == EMPRESS || pId == CROWN_PRINCE ||
+               pId == USURPER || pId == LOST_MANDATE;
     }
 
     /// <summary>天生禀性：出生定终身，进 TraitMask（分则 T7.2）。</summary>
     public static bool IsNature(string pId)
     {
         return pId == SUN_FACE || pId == PRODIGY || pId == SAINT ||
-               pId == PHOENIX || pId == FIERCE || pId == SUSPICIOUS;
+               pId == PHOENIX || pId == FIERCE || pId == SUSPICIOUS ||
+               pId == MANDATE || pId == HEGEMON;
     }
 
     /// <summary>后天德行：成年得，进 TraitMask（分则 T7.2）。</summary>
@@ -102,6 +132,6 @@ public static class TraitIds
     public static bool IsPedigreeTier(string pId)
     {
         return pId == TIER_HUMBLE || pId == TIER_NOTED ||
-               pId == TIER_MINISTER || pId == TIER_ROYAL;
+               pId == TIER_MINISTER || pId == TIER_ROYAL || pId == TIER_IMPERIAL;
     }
 }

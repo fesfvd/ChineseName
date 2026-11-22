@@ -552,8 +552,8 @@ public static class ChronicleText
     /// <summary>
     /// 死亡播报（Q47 / D108 / D138）：只换句法与用字，不改事实。
     ///
-    /// 六体各有其句：寿终「崩」、病殁「寝疾/遇疫」、遇弑「为某国兵所弑」、
-    /// 战殁「殁于某役」、横死「饥馑/中毒/溺/焚/天罚/邪祟/化异」、暴崩「病笃/暴崩/崩」。
+    /// 六体各有其句：寿终「崩」、病殁「寝疾/染疾/久病、遇疫/罹疫，按稳定种子取一」、遇弑「为某国兵所弑」、
+    /// 战殁「殁于某役」、横死「饥馑/中毒/溺/焚/爆伤/坠亡/天罚/邪祟/化异」、暴崩「病笃/暴崩/崩」。
     /// 主语是政权而非凶手：他杀一律写成「为{某国}兵（姓名）所杀/所弑」，
     /// 战殁优先写战名（「殁于某役」），凶手姓名只是限定语。
     /// 缺项整段省略：没城不写「于」，没年不写「享年」，没国名不硬凑。
@@ -596,9 +596,20 @@ public static class ChronicleText
             case DeathCauseBeast:
                 body = (detail == "Eaten" ? "为猛兽所啖" : "为猛兽所害") + place;
                 break;
-            case DeathCausePlague: body = "遇疫，崩" + place; break;
-            case DeathCauseIllness: body = "寝疾，崩" + place; break;
-            case DeathCauseViolent: body = ViolentBody(detail, place); break;
+            case DeathCausePlague:
+            {
+                // 疫殁两副笔墨按稳定种子取一（StableSeed 国+人+年+死因），同档重开同句；下同。
+                string[] plagueOptions = { "遇疫，崩", "罹疫而崩" };
+                body = plagueOptions[(pSeed & 0x7FFFFFFF) % plagueOptions.Length] + place;
+                break;
+            }
+            case DeathCauseIllness:
+            {
+                string[] illnessOptions = { "寝疾，崩", "染疾而崩", "久病，崩" };
+                body = illnessOptions[(pSeed & 0x7FFFFFFF) % illnessOptions.Length] + place;
+                break;
+            }
+            case DeathCauseViolent: body = ViolentBody(detail, place, war); break;
             case DeathCauseNatural: body = "崩" + (pFact.away && host.Length > 0 ? host : place); break;
             default:
                 // 死因失载不等于身份失载：本函数只服务在位君主（调用方全是 ReignRecord / King），
@@ -690,9 +701,10 @@ public static class ChronicleText
 
     /// <summary>
     /// 横死的具体笔法：原版 AttackType 只在这里选词，不改变死因档位。
-    /// 饥馑、中毒、水火、坠亡、天罚、邪祟、化异各有其句，缺证据时才退回「暴崩」。
+    /// 饥馑、中毒、水火、爆伤、坠亡、天罚、邪祟、化异各有其句，缺证据时才退回「暴崩」。
+    /// 爆伤只写「伤于爆、伤病不治」，不写自爆；战据（pWar）在场才写「战中」，不虚构战况。
     /// </summary>
-    private static string ViolentBody(string pDetail, string pPlace)
+    private static string ViolentBody(string pDetail, string pPlace, string pWar)
     {
         switch (pDetail)
         {
@@ -705,7 +717,8 @@ public static class ChronicleText
             case "Divine": return "为天所罚，崩" + pPlace;
             case "Smile": return "为邪祟所摄，崩" + pPlace;
             case "Metamorphosis": return "化为异物";
-            case "Explosion": return "爆裂而崩" + pPlace;
+            case "Explosion":
+                return (pWar.Length > 0 ? "战中为爆所伤，伤病不治，崩" : "为爆所伤，伤病不治，崩") + pPlace;
             default: return "暴崩" + pPlace;
         }
     }

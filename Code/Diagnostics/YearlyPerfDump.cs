@@ -26,7 +26,7 @@ namespace Chinese_Name.diagnostics
     internal static class YearlyPerfDump
     {
         /// <summary>采样总开关。临时诊断，验完改 false；关掉后只多一次 bool 判断。</summary>
-        internal static readonly bool ENABLED = true;
+        internal static readonly bool ENABLED = false;
 
         // ── 槽位：前七步与 LineageYearlyPatch 的七段一一对应 ──────────
         internal const int StepKernel = 0;
@@ -289,7 +289,7 @@ namespace Chinese_Name.diagnostics
             Ms[SegUiClanTree] += (Stopwatch.GetTimestamp() - pStamp) * 1000.0 / Stopwatch.Frequency;
         }
 
-        /// <summary>本年处理了一个脏族（ProcessDirtyClans 里每族调一次）。</summary>
+        /// <summary>本年处理了一个脏族（帧泵 PumpPendingClanSweep 里每族调一次）。</summary>
         internal static void NoteDirtyClan()
         {
             if (!ENABLED) return;

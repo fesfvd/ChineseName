@@ -148,6 +148,11 @@ public class LineageYearlyPatch : IPatch
         // 帧内无待写时只是一次布尔判断。
         try { GenealogyArchive.FlushIfPending(); }
         catch (System.Exception) { }
+
+        // 年度脏族巡检的帧泵：每帧至多一族（10–15 ms），把原本一次 0.4 s 的年度批摊开。
+        // 队列空时只是一次计数判断；换了地图/读档中途会自行作废。
+        try { PatriarchalSystem.PumpPendingClanSweep(); }
+        catch (System.Exception) { }
     }
 
     [Hotfixable]

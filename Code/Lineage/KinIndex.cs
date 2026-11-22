@@ -30,10 +30,14 @@ namespace Chinese_Name.lineage
     ///     增量刷新用，不必每次比较整棵树；
     ///   - 祖先闭包缓存：证明层复用的 BFS 结果，按图版本失效。
     ///
-    /// 索引按 KinGraph.Revision 失效并在 GenealogyArchive / 证明层之间共享，
-    /// 语义与原 GenealogyRepository.BuildUp 完全一致（同一份 BFS，同一条路径选择）。
+    /// 索引在 GenealogyArchive / 证明层之间共享，语义与原 GenealogyRepository.BuildUp
+    /// 完全一致（同一份 BFS，同一条路径选择）。
+    ///
+    /// 失效方式（D207）：正常路径是写时增量——构造时把自己挂成 KinGraph 的观察者，
+    /// 之后每次 Set/Clear 只按 before/after 补那几条边与那几个缓存键；只有「缓存实例
+    /// 与图的版本对不上」（观察者被替换、索引没挂上）才整棵重建。版本号仍是对账凭据。
     /// </summary>
-    public sealed class KinIndex
+    public sealed class KinIndex : IKinGraphObserver
     {
         /// <summary>出生序未知时的取值；真实序次从 1 开始。</summary>
         public const int UnknownOrder = 0;
@@ -47,7 +51,6 @@ namespace Chinese_Name.lineage
 
         private sealed class Cache
         {
-            public int Revision = -1;
             public KinIndex Index;
         }
 
@@ -80,8 +83,8 @@ namespace Chinese_Name.lineage
         }
 
         private readonly KinGraph _graph;
-        private readonly int _revision;
-        private readonly int _count;
+        private int _revision;
+        private int _count;
 
         private readonly Dictionary<long, List<long>> _byFather = new Dictionary<long, List<long>>();
         private readonly Dictionary<long, List<long>> _byMother = new Dictionary<long, List<long>>();
@@ -109,44 +112,69 @@ namespace Chinese_Name.lineage
 
         private GenealogyRepository _repository;
 
+#if LEDGER_SIM
+        /// <summary>探针构建专用：重建分段累计毫秒。[0] 建表（邻接+证据+签名+世代） [1] 三表排序 [2] 出生序。</summary>
+        internal static readonly double[] PhaseMs = new double[3];
+        private static long _phaseStamp;
+
+        internal static void ResetPhases()
+        {
+            PhaseMs[0] = 0.0;
+            PhaseMs[1] = 0.0;
+            PhaseMs[2] = 0.0;
+        }
+
+        private static void PhaseMark(int pSlot)
+        {
+            long now = Stopwatch.GetTimestamp();
+            PhaseMs[pSlot] += (now - _phaseStamp) * 1000.0 / Stopwatch.Frequency;
+            _phaseStamp = now;
+        }
+#endif
+
         private KinIndex(KinGraph pGraph, int pRevision, KinIndex pPrevious)
         {
             _graph = pGraph;
             _revision = pRevision;
             _count = pGraph.Count;
 
+#if LEDGER_SIM
+            _phaseStamp = Stopwatch.GetTimestamp();
+#endif
             foreach (KinNode node in pGraph.All())
             {
-                if (node.father >= 0L) AddChild(_byFather, node.father, node.id);
-                if (node.mother >= 0L) AddChild(_byMother, node.mother, node.id);
-                if (node.father >= 0L) AddChild(_allChildren, node.father, node.id);
-                if (node.mother >= 0L) AddChild(_allChildren, node.mother, node.id);
-                if (node.parent1 >= 0L) AddChild(_allChildren, node.parent1, node.id);
-                if (node.parent2 >= 0L) AddChild(_allChildren, node.parent2, node.id);
+                Link(_byFather, node.father, node.id);
+                Link(_byMother, node.mother, node.id);
+                Link(_allChildren, node.father, node.id);
+                Link(_allChildren, node.mother, node.id);
+                Link(_allChildren, node.parent1, node.id);
+                Link(_allChildren, node.parent2, node.id);
 
                 _evidence[node.id] = Classify(node);
-                _parentSignature[node.id] = new ParentSignature
-                {
-                    Father = node.father,
-                    Mother = node.mother,
-                    Parent1 = node.parent1,
-                    Parent2 = node.parent2
-                };
-                _aliveSignature[node.id] = new AliveSignature
-                {
-                    Alive = node.alive,
-                    DeathYear = node.deathYear
-                };
+                _parentSignature[node.id] = SignatureOf(node);
+                _aliveSignature[node.id] = AliveSignatureOf(node);
                 _parentEpoch[node.id] = NextParentEpoch(pPrevious, node.id, _parentSignature[node.id]);
                 _aliveEpoch[node.id] = NextAliveEpoch(pPrevious, node.id, _aliveSignature[node.id]);
             }
+#if LEDGER_SIM
+            PhaseMark(0);
+#endif
 
             foreach (KeyValuePair<long, List<long>> pair in _byFather) pair.Value.Sort();
             foreach (KeyValuePair<long, List<long>> pair in _byMother) pair.Value.Sort();
             foreach (KeyValuePair<long, List<long>> pair in _allChildren) pair.Value.Sort();
+#if LEDGER_SIM
+            PhaseMark(1);
+#endif
 
-            Rank(_byFather, _orderByFather);
-            Rank(_byMother, _orderByMother);
+            // 出生序不在这里排：只有被查询的族才排序（见 OrderMapFor）。
+            // 30k 节点时这一步原本占构造器 38–43%（46k 节点 43%），而生产代码并不查它。
+#if LEDGER_SIM
+            PhaseMark(2);
+#endif
+
+            // 挂上写时观察者：此后这张图的每次 Set/Clear 走增量，不再整棵重建。
+            pGraph.AttachObserver(this);
         }
 
         // ------------------------------------------------------------ 取用
@@ -171,21 +199,26 @@ namespace Chinese_Name.lineage
             return ms;
         }
 
-        /// <summary>按图版本取索引；同一版本返回同一实例。</summary>
+        /// <summary>
+        /// 取这张图的索引。同一版本返回同一实例；正常路径下实例不会换，图变时它已经
+        /// 自己就地更新过了。只有版本对不上（观察者没挂上/被替换）才整棵重建。
+        /// </summary>
         public static KinIndex For(KinGraph pGraph)
         {
             KinGraph graph = pGraph ?? EmptyGraph;
             Cache cache = Caches.GetValue(graph, delegate { return new Cache(); });
 
-            int revision = graph.Revision;
-            if (cache.Index != null && cache.Revision == revision) return cache.Index;
+            KinIndex cached = cache.Index;
+            if (cached != null && cached._revision == graph.Revision) return cached;
 
             RebuildCount++;
             long rebuild_stamp = Stopwatch.GetTimestamp();
-            cache.Index = new KinIndex(graph, revision, cache.Index);
+            if (cached != null) graph.DetachObserver(cached);
+
+            KinIndex rebuilt = new KinIndex(graph, graph.Revision, cached);
             RebuildMs += (Stopwatch.GetTimestamp() - rebuild_stamp) * 1000.0 / Stopwatch.Frequency;
-            cache.Revision = revision;
-            return cache.Index;
+            cache.Index = rebuilt;
+            return rebuilt;
         }
 
         public KinGraph Graph { get { return _graph; } }
@@ -290,21 +323,21 @@ namespace Chinese_Name.lineage
             pOrder = UnknownOrder;
             if (pParentId < 0L || pChildId < 0L) return false;
 
-            Dictionary<long, Dictionary<long, int>> orders =
-                pDescent == DescentLaw.Matrilineal ? _orderByMother : _orderByFather;
             if (pDescent == DescentLaw.Bilateral)
             {
                 // 平权取较小序次：任何一条合法线认可即可靠前。
                 int best = UnknownOrder;
                 int candidate;
-                if (TryLookup(_orderByFather, pParentId, pChildId, out candidate)) best = candidate;
-                if (TryLookup(_orderByMother, pParentId, pChildId, out candidate) &&
+                if (TryGetOrder(_byFather, _orderByFather, pParentId, pChildId, out candidate)) best = candidate;
+                if (TryGetOrder(_byMother, _orderByMother, pParentId, pChildId, out candidate) &&
                     (best == UnknownOrder || candidate < best)) best = candidate;
                 pOrder = best;
                 return best != UnknownOrder;
             }
 
-            return TryLookup(orders, pParentId, pChildId, out pOrder);
+            if (pDescent == DescentLaw.Matrilineal)
+                return TryGetOrder(_byMother, _orderByMother, pParentId, pChildId, out pOrder);
+            return TryGetOrder(_byFather, _orderByFather, pParentId, pChildId, out pOrder);
         }
 
         /// <summary>仅供继承事实使用；展示用估算序不能冒充出生事件证据。</summary>
@@ -326,8 +359,10 @@ namespace Chinese_Name.lineage
 
             int best = UnknownOrder;
             int candidate;
-            if (node.father >= 0L && TryLookup(_orderByFather, node.father, pId, out candidate)) best = candidate;
-            if (node.mother >= 0L && TryLookup(_orderByMother, node.mother, pId, out candidate) &&
+            if (node.father >= 0L &&
+                TryGetOrder(_byFather, _orderByFather, node.father, pId, out candidate)) best = candidate;
+            if (node.mother >= 0L &&
+                TryGetOrder(_byMother, _orderByMother, node.mother, pId, out candidate) &&
                 (best == UnknownOrder || candidate < best)) best = candidate;
             return best;
         }
@@ -358,10 +393,260 @@ namespace Chinese_Name.lineage
             return closure;
         }
 
+        // ------------------------------------------------------------ 增量更新（写时）
+
+        /// <summary>
+        /// 图写入一个节点后的增量更新。只补这个节点牵扯到的东西：六个邻接槽、它自己与
+        /// 它子女的证据、两个世代号，以及以它的父/母为键的出生序与合法子女缓存。
+        /// </summary>
+        public void OnNodeChanged(KinNode pBefore, KinNode pAfter, bool pIsNew)
+        {
+            if (pIsNew || !_evidence.ContainsKey(pAfter.id)) AddNode(pAfter);
+            else UpdateNode(pBefore, pAfter);
+
+            _revision = _graph.Revision;
+        }
+
+        /// <summary>整张图被清空：派生数据全部作废。</summary>
+        public void OnCleared()
+        {
+            _byFather.Clear();
+            _byMother.Clear();
+            _allChildren.Clear();
+            _orderByFather.Clear();
+            _orderByMother.Clear();
+            _evidence.Clear();
+            _parentEpoch.Clear();
+            _aliveEpoch.Clear();
+            _parentSignature.Clear();
+            _aliveSignature.Clear();
+            for (int law = 0; law < _legalChildren.Length; law++)
+            {
+                if (_legalChildren[law] != null) _legalChildren[law].Clear();
+            }
+
+            DropClosures();
+            _count = 0;
+            _revision = _graph.Revision;
+        }
+
+        private void AddNode(KinNode pNode)
+        {
+            _count = _graph.Count;
+
+            Link(_byFather, pNode.father, pNode.id);
+            Link(_byMother, pNode.mother, pNode.id);
+            Link(_allChildren, pNode.father, pNode.id);
+            Link(_allChildren, pNode.mother, pNode.id);
+            Link(_allChildren, pNode.parent1, pNode.id);
+            Link(_allChildren, pNode.parent2, pNode.id);
+
+            _parentSignature[pNode.id] = SignatureOf(pNode);
+            _aliveSignature[pNode.id] = AliveSignatureOf(pNode);
+            _parentEpoch[pNode.id] = 1;
+            _aliveEpoch[pNode.id] = 1;
+
+            _evidence[pNode.id] = Classify(pNode);
+            // 这个节点可能是别人早就指向的「图外父/母」；它一进图，那些子女的证据就要升级。
+            RefreshChildEvidence(pNode.id);
+
+            DropClosures();
+            DropParentMemo(pNode.father);
+            DropParentMemo(pNode.mother);
+            DropParentMemo(pNode.parent1);
+            DropParentMemo(pNode.parent2);
+        }
+
+        private void UpdateNode(KinNode pBefore, KinNode pAfter)
+        {
+            long id = pAfter.id;
+            bool father_changed = pBefore.father != pAfter.father;
+            bool mother_changed = pBefore.mother != pAfter.mother;
+            bool dna_changed = pBefore.parent1 != pAfter.parent1 || pBefore.parent2 != pAfter.parent2;
+
+            if (father_changed)
+            {
+                Unlink(_byFather, pBefore.father, id);
+                Link(_byFather, pAfter.father, id);
+                DropParentMemo(pBefore.father);
+                DropParentMemo(pAfter.father);
+            }
+
+            if (mother_changed)
+            {
+                Unlink(_byMother, pBefore.mother, id);
+                Link(_byMother, pAfter.mother, id);
+                DropParentMemo(pBefore.mother);
+                DropParentMemo(pAfter.mother);
+            }
+
+            bool display_changed = SyncAllChildren(pBefore, pAfter);
+
+            if (pBefore.birth != pAfter.birth)
+            {
+                DropOrderMemo(_orderByFather, pBefore.father);
+                DropOrderMemo(_orderByFather, pAfter.father);
+                DropOrderMemo(_orderByMother, pBefore.mother);
+                DropOrderMemo(_orderByMother, pAfter.mother);
+            }
+
+            _evidence[id] = Classify(pAfter);
+
+            ParentSignature parent_now = SignatureOf(pAfter);
+            int parent_epoch = 1;
+            _parentEpoch.TryGetValue(id, out parent_epoch);
+            ParentSignature parent_before;
+            if (!_parentSignature.TryGetValue(id, out parent_before) ||
+                !SameSignature(parent_before, parent_now)) parent_epoch++;
+            _parentEpoch[id] = parent_epoch;
+            _parentSignature[id] = parent_now;
+
+            AliveSignature alive_now = AliveSignatureOf(pAfter);
+            int alive_epoch = 1;
+            _aliveEpoch.TryGetValue(id, out alive_epoch);
+            AliveSignature alive_before;
+            if (!_aliveSignature.TryGetValue(id, out alive_before) ||
+                alive_before.Alive != alive_now.Alive ||
+                alive_before.DeathYear != alive_now.DeathYear) alive_epoch++;
+            _aliveEpoch[id] = alive_epoch;
+            _aliveSignature[id] = alive_now;
+
+            if (display_changed || father_changed || mother_changed || dna_changed) DropClosures();
+        }
+
+        /// <summary>展示口径的父集合（四槽去重）比对后补边；返回是否有增删。</summary>
+        private bool SyncAllChildren(KinNode pBefore, KinNode pAfter)
+        {
+            long[] before = DistinctParents(pBefore);
+            long[] after = DistinctParents(pAfter);
+            bool changed = false;
+
+            for (int i = 0; i < before.Length; i++)
+            {
+                if (Holds(after, before[i])) continue;
+                Unlink(_allChildren, before[i], pAfter.id);
+                changed = true;
+            }
+
+            for (int i = 0; i < after.Length; i++)
+            {
+                if (Holds(before, after[i])) continue;
+                Link(_allChildren, after[i], pAfter.id);
+                changed = true;
+            }
+
+            return changed;
+        }
+
+        private static long[] DistinctParents(KinNode pNode)
+        {
+            long[] slots = { pNode.father, pNode.mother, pNode.parent1, pNode.parent2 };
+            long[] kept = new long[slots.Length];
+            int count = 0;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (slots[i] < 0L || Holds(kept, count, slots[i])) continue;
+                kept[count++] = slots[i];
+            }
+
+            if (count == kept.Length) return kept;
+
+            long[] trimmed = new long[count];
+            Array.Copy(kept, trimmed, count);
+            return trimmed;
+        }
+
+        private static bool Holds(long[] pValues, long pValue)
+        {
+            return Holds(pValues, pValues.Length, pValue);
+        }
+
+        private static bool Holds(long[] pValues, int pCount, long pValue)
+        {
+            for (int i = 0; i < pCount; i++)
+            {
+                if (pValues[i] == pValue) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>父指针指向图外时，重算它那些子女的证据（父入图会让 Unknown 升到 Estimated/Confirmed）。</summary>
+        private void RefreshChildEvidence(long pParentId)
+        {
+            if (pParentId < 0L) return;
+
+            List<long> children;
+            if (!_allChildren.TryGetValue(pParentId, out children)) return;
+
+            for (int i = 0; i < children.Count; i++)
+            {
+                KinNode child;
+                if (!_graph.TryGet(children[i], out child)) continue;
+                _evidence[child.id] = Classify(child);
+            }
+        }
+
+        /// <summary>这个父的子女集合变了：合法线视图与出生序表都要重算。</summary>
+        private void DropParentMemo(long pParentId)
+        {
+            if (pParentId < 0L) return;
+
+            for (int law = 0; law < _legalChildren.Length; law++)
+            {
+                if (_legalChildren[law] != null) _legalChildren[law].Remove(pParentId);
+            }
+
+            _orderByFather.Remove(pParentId);
+            _orderByMother.Remove(pParentId);
+        }
+
+        private static void DropOrderMemo(Dictionary<long, Dictionary<long, int>> pOrders, long pParentId)
+        {
+            if (pParentId >= 0L) pOrders.Remove(pParentId);
+        }
+
+        /// <summary>结构变了，祖先闭包全作废（只缓存 64 条，重建很便宜）。</summary>
+        private void DropClosures()
+        {
+            _closures.Clear();
+            _closureStamp.Clear();
+            _closureOrder.Clear();
+        }
+
+        private static ParentSignature SignatureOf(KinNode pNode)
+        {
+            return new ParentSignature
+            {
+                Father = pNode.father,
+                Mother = pNode.mother,
+                Parent1 = pNode.parent1,
+                Parent2 = pNode.parent2
+            };
+        }
+
+        private static AliveSignature AliveSignatureOf(KinNode pNode)
+        {
+            return new AliveSignature
+            {
+                Alive = pNode.alive,
+                DeathYear = pNode.deathYear
+            };
+        }
+
+        private static bool SameSignature(ParentSignature pLeft, ParentSignature pRight)
+        {
+            return pLeft.Father == pRight.Father && pLeft.Mother == pRight.Mother &&
+                   pLeft.Parent1 == pRight.Parent1 && pLeft.Parent2 == pRight.Parent2;
+        }
+
         // ------------------------------------------------------------ 建索引
 
-        private static void AddChild(Dictionary<long, List<long>> pMap, long pParentId, long pChildId)
+        /// <summary>挂一条边，保持升序（同年并列按 id、平权并集都靠这个次序）。重复边直接忽略。</summary>
+        private static void Link(Dictionary<long, List<long>> pMap, long pParentId, long pChildId)
         {
+            if (pParentId < 0L) return;
+
             List<long> list;
             if (!pMap.TryGetValue(pParentId, out list))
             {
@@ -369,23 +654,55 @@ namespace Chinese_Name.lineage
                 pMap[pParentId] = list;
             }
 
-            list.Add(pChildId);
+            int at = list.BinarySearch(pChildId);
+            if (at >= 0) return;
+            list.Insert(~at, pChildId);
         }
 
-        private void Rank(Dictionary<long, List<long>> pChildren,
-            Dictionary<long, Dictionary<long, int>> pOrders)
+        /// <summary>摘一条边；摘空了的父键直接移除，免得留下空表影响「有没有子女」的判断。</summary>
+        private static void Unlink(Dictionary<long, List<long>> pMap, long pParentId, long pChildId)
         {
-            foreach (KeyValuePair<long, List<long>> pair in pChildren)
-            {
-                List<long> ids = pair.Value;
-                List<long> ordered = new List<long>(ids);
-                ordered.Sort(CompareBirthOrder);
+            if (pParentId < 0L) return;
 
-                Dictionary<long, int> orders = new Dictionary<long, int>(ordered.Count);
-                for (int i = 0; i < ordered.Count; i++) orders[ordered[i]] = i + 1;
-                pOrders[pair.Key] = orders;
-                ids.Sort();
-            }
+            List<long> list;
+            if (!pMap.TryGetValue(pParentId, out list)) return;
+
+            int at = list.BinarySearch(pChildId);
+            if (at >= 0) list.RemoveAt(at);
+            if (list.Count == 0) pMap.Remove(pParentId);
+        }
+
+        // ------------------------------------------------------------ 出生序（按族惰性）
+
+        /// <summary>
+        /// 某族（同一父或同一母）的出生序表，1 基；第一次被查询时才排序并记住。
+        /// 邻接表本身已按 id 升序，所以同年并列的次序稳定，不必再排一次邻接表。
+        /// </summary>
+        private Dictionary<long, int> OrderMapFor(Dictionary<long, List<long>> pChildren,
+            Dictionary<long, Dictionary<long, int>> pOrders, long pParentId)
+        {
+            Dictionary<long, int> orders;
+            if (pOrders.TryGetValue(pParentId, out orders)) return orders;
+
+            List<long> ids;
+            if (!pChildren.TryGetValue(pParentId, out ids) || ids.Count == 0) return null;
+
+            List<long> ordered = new List<long>(ids);
+            ordered.Sort(CompareBirthOrder);
+
+            orders = new Dictionary<long, int>(ordered.Count);
+            for (int i = 0; i < ordered.Count; i++) orders[ordered[i]] = i + 1;
+            pOrders[pParentId] = orders;
+            return orders;
+        }
+
+        private bool TryGetOrder(Dictionary<long, List<long>> pChildren,
+            Dictionary<long, Dictionary<long, int>> pOrders,
+            long pParentId, long pChildId, out int pOrder)
+        {
+            pOrder = UnknownOrder;
+            Dictionary<long, int> orders = OrderMapFor(pChildren, pOrders, pParentId);
+            return orders != null && orders.TryGetValue(pChildId, out pOrder);
         }
 
         /// <summary>出生年已知的在前；同一年按 id；不知出生年的垫底。</summary>
@@ -447,9 +764,7 @@ namespace Chinese_Name.lineage
 
             int previous;
             if (!pPrevious._parentEpoch.TryGetValue(pId, out previous)) previous = 0;
-            bool same = before.Father == pNow.Father && before.Mother == pNow.Mother &&
-                        before.Parent1 == pNow.Parent1 && before.Parent2 == pNow.Parent2;
-            return same ? previous : previous + 1;
+            return SameSignature(before, pNow) ? previous : previous + 1;
         }
 
         private int NextAliveEpoch(KinIndex pPrevious, long pId, AliveSignature pNow)
@@ -589,15 +904,6 @@ namespace Chinese_Name.lineage
             }
 
             return false;
-        }
-
-        private static bool TryLookup(Dictionary<long, Dictionary<long, int>> pOrders,
-            long pParentId, long pChildId, out int pOrder)
-        {
-            pOrder = UnknownOrder;
-            Dictionary<long, int> orders;
-            if (!pOrders.TryGetValue(pParentId, out orders)) return false;
-            return orders.TryGetValue(pChildId, out pOrder);
         }
 
         private static int LawIndex(DescentLaw pDescent)

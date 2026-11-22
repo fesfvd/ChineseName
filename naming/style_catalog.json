@@ -1297,7 +1297,7 @@
           ]
         },
         "clan": {
-          "profileDir": "default",
+          "profileDir": "写实",
           "id": "elf_clan",
           "libraryUses": [
             "精灵城名"
@@ -1307,7 +1307,7 @@
           }
         },
         "family": {
-          "profileDir": "default",
+          "profileDir": "写实",
           "id": "family_name",
           "libraryUses": [
             "精灵城名"
@@ -2060,7 +2060,7 @@
           }
         },
         "family": {
-          "profileDir": "default",
+          "profileDir": "写实",
           "id": "family_name",
           "libraryUses": [
             "兽人城名"
@@ -2803,7 +2803,7 @@
           ]
         },
         "clan": {
-          "profileDir": "default",
+          "profileDir": "写实",
           "id": "dwarf_clan",
           "libraryUses": [
             "矮人城名"
@@ -2813,7 +2813,7 @@
           }
         },
         "family": {
-          "profileDir": "default",
+          "profileDir": "写实",
           "id": "family_name",
           "libraryUses": [
             "矮人城名"

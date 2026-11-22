@@ -1,0 +1,20 @@
+[
+    {
+        "id": "elf_clan",
+        "templates": [
+            {
+                "format": "$founder_family_name$#家族#",
+                "weight": 1
+            }
+        ]
+    },
+    {
+        "id": "dwarf_clan",
+        "templates": [
+            {
+                "format": "$founder_family_name$#家族#",
+                "weight": 1
+            }
+        ]
+    }
+]

@@ -34,7 +34,7 @@ public class CN_NameGeneratorLibrary : AssetLibrary<CN_NameGeneratorAsset>
         loaded_ids.Clear();
         profiles.Clear();
         string root = Path.Combine(ModClass.Instance.GetDeclaration().FolderPath, "name_generators");
-        foreach (string profile in new[] { "default", "W_西幻", "中式西幻" })
+        foreach (string profile in new[] { "default", "写实", "W_西幻", "中式西幻" })
         {
             var assets = new Dictionary<string, CN_NameGeneratorAsset>();
             profiles[profile] = assets;

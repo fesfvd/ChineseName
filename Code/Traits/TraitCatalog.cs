@@ -32,6 +32,11 @@ internal static class TraitCatalog
     private const string StatLifespan = "lifespan";
     private const string StatCritical = "critical_chance";
     private const string StatMultiplierHealth = "multiplier_health";
+    private const string StatMultiplierDamage = "multiplier_damage";
+    private const string StatMultiplierSpeed = "multiplier_speed";
+    // 体型：加法直值（Actor.cs:1867 target_scale = stats["scale"]；spawn 起步为资产基准 ×0.6）。
+    // 原版 giant 仅 +0.05、fat +0.02、tiny -0.02。
+    private const string StatScale = "scale";
 
     private static readonly string[] AllActorTraitIds =
     {
@@ -406,23 +411,36 @@ internal static class TraitCatalog
             AddOpposite(TraitIds.SUSPICIOUS, TraitIds.SAINT);
         }
 
-        // 天子气（宪法 5.8、分则 T3.6）：纯增益，不减免任何年限/比例（用户 m00210）。
+        // 天子气（宪法 5.8、分则 T3.6，2026-11-22 用户加强）：四维全给，体魄四项大增；
+        // 仍是纯增益，不减免任何年限/比例（用户 m00210）。
         AddNature(TraitIds.MANDATE, TraitIds.ICON_MANDATE, Rarity.R3_Legendary);
         if (library.get(TraitIds.MANDATE) != null)
         {
-            AddStat(TraitIds.MANDATE, StatDiplomacy, 6f);
-            AddStat(TraitIds.MANDATE, StatIntelligence, 4f);
-            AddStat(TraitIds.MANDATE, StatStewardship, 2f);
+            AddStat(TraitIds.MANDATE, StatDiplomacy, 8f);
+            AddStat(TraitIds.MANDATE, StatIntelligence, 6f);
+            AddStat(TraitIds.MANDATE, StatStewardship, 5f);
+            AddStat(TraitIds.MANDATE, StatWarfare, 5f);
+            AddStat(TraitIds.MANDATE, StatMultiplierHealth, 0.30f);
+            AddStat(TraitIds.MANDATE, StatMultiplierDamage, 0.25f);
+            AddStat(TraitIds.MANDATE, StatMultiplierSpeed, 0.15f);
+            AddStat(TraitIds.MANDATE, StatCritical, 0.10f);
             AddStat(TraitIds.MANDATE, StatLifespan, 3f);
         }
 
-        // 霸王（分则 T3.6）：全批最稀，纯武人。侵略 +2 档、暴击 +5%，外交 −2。
+        // 霸王（分则 T3.6，2026-11-22 用户加强）：全批最稀，纯武人。战争 15、体魄四项大增、
+        // 体型超原版巨人（giant 仅 +0.05）；侵略 +2 档、外交 −2（刚而无礼不改）。
         AddNature(TraitIds.HEGEMON, TraitIds.ICON_HEGEMON, Rarity.R3_Legendary);
         if (library.get(TraitIds.HEGEMON) != null)
         {
-            AddStat(TraitIds.HEGEMON, StatWarfare, 12f);
+            AddStat(TraitIds.HEGEMON, StatWarfare, 15f);
+            AddStat(TraitIds.HEGEMON, StatStewardship, 2f);
+            AddStat(TraitIds.HEGEMON, StatIntelligence, 2f);
+            AddStat(TraitIds.HEGEMON, StatMultiplierHealth, 0.40f);
+            AddStat(TraitIds.HEGEMON, StatMultiplierDamage, 0.40f);
+            AddStat(TraitIds.HEGEMON, StatMultiplierSpeed, 0.20f);
+            AddStat(TraitIds.HEGEMON, StatCritical, 0.15f);
+            AddStat(TraitIds.HEGEMON, StatScale, 0.15f);
             AddStat(TraitIds.HEGEMON, StatAggression, 2f * LineageRules.TRAIT_PERSONALITY_STEP);
-            AddStat(TraitIds.HEGEMON, StatCritical, 0.05f);
             AddStat(TraitIds.HEGEMON, StatDiplomacy, -2f);
         }
 

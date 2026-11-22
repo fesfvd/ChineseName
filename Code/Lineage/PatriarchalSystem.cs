@@ -1355,6 +1355,12 @@ namespace Chinese_Name.lineage
         // 不因为 HashSet 的固定桶序让同一批大族年年饿死后面的族。
         private static readonly Queue<long> DirtyClanQueue = new Queue<long>();
         private static readonly HashSet<long> DirtyClanSet = new HashSet<long>();
+
+        // 年度批内待办：年度 tick 只从脏队列里挑出这一年要巡检的族（上限见下），
+        // 逐族的重活（宗子刷新 + 分宗判定，单族约 10–15 ms）交给帧泵在随后几帧里做完。
+        // 旧做法在 tick 里连着跑完 24 族，实测 438–472 ms 主线程停顿（2026-11-21 巡检）。
+        private static readonly Queue<long> PendingClanSweeps = new Queue<long>();
+
         private static readonly HashSet<long> PendingKingdoms = new HashSet<long>();
 
         // 空悬国每年最多提前解封一次（P0-3）：出生、城主更替等事件一年里成百上千，
@@ -1412,6 +1418,7 @@ namespace Chinese_Name.lineage
         {
             DirtyClanQueue.Clear();
             DirtyClanSet.Clear();
+            PendingClanSweeps.Clear();
             PendingKingdoms.Clear();
             KingdomUnblockedThisYear.Clear();
             MagistrateService.ResetYear();
@@ -1476,7 +1483,8 @@ namespace Chinese_Name.lineage
         /// <summary>
         /// 每游戏年一次（MapBox.updateObjectAge postfix）：
         /// 清零 Pending 重试封锁；到巡检周期就把超软水位的族放进脏集；
-        /// 每 60 游戏年与每次读档后的第一年做一次全量复算；最后统一处理脏集。
+        /// 每 60 游戏年与每次读档后的第一年做一次全量复算；最后挑出今年要巡检的脏族
+        /// （逐族执行由帧泵 PumpPendingClanSweep 摊到随后几帧，不在这一个 tick 里跑完）。
         /// 不做每帧扫描（宪法 8.5.2 / 11.9.1(6)）。
         /// </summary>
         public static void OnGameYear()
@@ -1516,8 +1524,11 @@ namespace Chinese_Name.lineage
                 _lastSweepPeriod = ClanSweepCore.PeriodIndex(year, Config.ClanSweepIntervalYears);
             }
 
-            using (PerfProbe.Measure("Yearly.ProcessDirtyClans"))
-            using (YearlyPerfDump.Sub(YearlyPerfDump.SegKernelDirty)) ProcessDirtyClans();
+            // 这里只挑选、不算证明：逐族的宗子刷新与分宗判定交给帧泵（PumpPendingClanSweep）
+            // 在随后几帧摊开做。所以本段几乎为零，脏族耗时记在帧泵里；
+            // YearlyPerfDump 按年切行，帧泵的耗时因此落在下一年的那一行。
+            using (PerfProbe.Measure("Yearly.SelectDirtyClans"))
+            using (YearlyPerfDump.Sub(YearlyPerfDump.SegKernelDirty)) SelectDirtyClansForSweep();
         }
 
         /// <summary>
@@ -1568,44 +1579,86 @@ namespace Chinese_Name.lineage
             }
         }
 
-        private static void ProcessDirtyClans()
+        /// <summary>
+        /// 年度挑选：只把这一年要巡检的族从脏队列搬进待办（上限 MAX_DIRTY_CLANS_PER_YEAR），
+        /// 不在这里算证明。逐族的宗子刷新与分宗判定由 <see cref="PumpPendingClanSweep"/>
+        /// 在随后的帧里每帧一族做完——单族 10–15 ms，一次跑满 24 族就是 0.4 s 的主线程停顿
+        /// （2026-11-21 巡检实测 seg.kernel_dirty max 548 ms）。
+        /// 分宗年号取自当前游戏年，批跨的是帧不是年，分宗仍落在同一年。
+        /// </summary>
+        private static void SelectDirtyClansForSweep()
         {
+            // 上一年的批还没走完（暂停、掉帧、热重载）：原样退回脏队列，
+            // 由今年的挑选统一重排，避免两批同时占当年的名额。
+            while (PendingClanSweeps.Count > 0) RequeueDirtyClan(PendingClanSweeps.Dequeue());
+
             if (DirtyClanQueue.Count == 0) return;
 
             int limit = DirtyClanQueue.Count < MAX_DIRTY_CLANS_PER_YEAR
                 ? DirtyClanQueue.Count
                 : MAX_DIRTY_CLANS_PER_YEAR;
 
-            KingshipHolder shared_kingship = new KingshipHolder();
             for (int i = 0; i < limit; i++)
             {
-                long id = DirtyClanQueue.Dequeue();
-                DirtyClanSet.Remove(id);
-
-                Clan clan = World.world.clans.get(id);
-                if (clan == null || clan.data == null || clan.isRekt()) continue;
-                if (!IsUsableClan(clan)) continue;
-
-                // 单族失败不能吃掉当年剩下的名额：先出队再逐族 try，异常时把 id 放回队尾
-                // （下一年重试），记一次日志后继续处理下一族。
-                try
-                {
-                    YearlyPerfDump.NoteDirtyClan();
-                    using (YearlyPerfDump.Sub(YearlyPerfDump.SegKernelChief)) RefreshClanChief(clan);
-                    using (YearlyPerfDump.Sub(YearlyPerfDump.SegKernelSplit)) TrySplitBranches(clan, shared_kingship);
-                }
-                catch (Exception pError)
-                {
-                    if (DirtyFaultLogged.Add(id))
-                    {
-                        ModClass.LogWarning("[CN_Lineage] 处理脏族失败，" + clan.data.name + "（#" + id +
-                            "）：" + pError.GetType().Name + " " + pError.Message + "；下一年重试。");
-                    }
-                    MarkClanDirty(clan);
-                }
+                // id 留在 DirtyClanSet 里直到这一族真正处理完：待办期间再标脏不会重复入队
+                // （那一族本来马上要重算，重算的就是最新状态）。
+                PendingClanSweeps.Enqueue(DirtyClanQueue.Dequeue());
             }
 
             // 超预算的留在队列里，下一游戏年继续；不在一帧里把整张地图的证明跑完。
+        }
+
+        /// <summary>把 id 放回脏队列队尾（集合里已有也照样入队一次，出队时再清）。</summary>
+        private static void RequeueDirtyClan(long pId)
+        {
+            DirtyClanSet.Add(pId);
+            DirtyClanQueue.Enqueue(pId);
+        }
+
+        /// <summary>
+        /// 年度批的帧泵（before_mapbox_update 每帧一次）：取一族做宗子刷新 + 分宗判定。
+        /// 只在有待办时才有开销，其余帧是一次队列计数判断。
+        /// 君统快照按族现算，不跨帧复用：批跨多帧，复用会让后几族按上一帧的王位判定，
+        /// 而王位在帧间可能已经换了人。
+        /// </summary>
+        internal static void PumpPendingClanSweep()
+        {
+            if (PendingClanSweeps.Count == 0) return;
+
+            // 换图/读档中途：整批退回脏队列（不丢工作），世界就绪后由下一年的挑选重排；
+            // 换了世界时这些 id 查不到，出队时会自然丢弃。
+            if (World.world == null || World.world.clans == null)
+            {
+                while (PendingClanSweeps.Count > 0) RequeueDirtyClan(PendingClanSweeps.Dequeue());
+                return;
+            }
+
+            long id = PendingClanSweeps.Dequeue();
+            DirtyClanSet.Remove(id);
+
+            Clan clan = World.world.clans.get(id);
+            if (clan == null || clan.data == null || clan.isRekt()) return;
+            if (!IsUsableClan(clan)) return;
+
+            // 单族失败不能吃掉当年剩下的名额：异常时把 id 放回队尾（下一年重试）并记一次日志。
+            try
+            {
+                using (YearlyPerfDump.Sub(YearlyPerfDump.SegKernelDirty))
+                {
+                    YearlyPerfDump.NoteDirtyClan();
+                    using (YearlyPerfDump.Sub(YearlyPerfDump.SegKernelChief)) RefreshClanChief(clan);
+                    using (YearlyPerfDump.Sub(YearlyPerfDump.SegKernelSplit)) TrySplitBranches(clan);
+                }
+            }
+            catch (Exception pError)
+            {
+                if (DirtyFaultLogged.Add(id))
+                {
+                    ModClass.LogWarning("[CN_Lineage] 处理脏族失败，" + clan.data.name + "（#" + id +
+                        "）：" + pError.GetType().Name + " " + pError.Message + "；下一年重试。");
+                }
+                MarkClanDirty(clan);
+            }
         }
 
         // ------------------------------------------------------------------
@@ -2258,7 +2311,7 @@ namespace Chinese_Name.lineage
         {
             pNewChief = null;
             string ignored_reason;
-            return TrySplitBranchAt(pClan, pCandidate, 0, null, out pNewChief, out ignored_reason);
+            return TrySplitBranchAt(pClan, pCandidate, 0, out pNewChief, out ignored_reason);
         }
 
         /// <summary>
@@ -2266,16 +2319,6 @@ namespace Chinese_Name.lineage
         /// 循环与计数都留在门面里，补丁只负责转发。
         /// </summary>
         public static int TrySplitBranches(Clan pClan)
-        {
-            return TrySplitBranches(pClan, null);
-        }
-
-        /// <summary>
-        /// 带君统快照的分宗入口：一次巡检里各脏族共用同一份快照。
-        /// 同一帧内王位不会变（分宗只立小宗、不改君统），所以结果与逐族现算等价，
-        /// 只是把「每族各建一份候选池 + 逐人证明」降到「每次巡检一份」。
-        /// </summary>
-        internal static int TrySplitBranches(Clan pClan, KingshipHolder pShared)
         {
             if (!Config.EnableBranchSplit) return 0;
             if (!IsUsableClan(pClan) || pClan.data == null) return 0;
@@ -2301,7 +2344,7 @@ namespace Chinese_Name.lineage
             while (splits < budget)
             {
                 Actor new_chief;
-                if (!TrySplitBranchAt(pClan, null, splits, pShared, out new_chief, out reason)) break;
+                if (!TrySplitBranchAt(pClan, null, splits, out new_chief, out reason)) break;
                 splits++;
 
                 // 没到硬线就只分这一支，等下一个巡检周期（8.5.2）。
@@ -2335,14 +2378,8 @@ namespace Chinese_Name.lineage
                 "，成员=" + members + "）");
         }
 
-        /// <summary>一次巡检内共享的君统快照容器：第一个真正要用的人都现算一次，其余共用。</summary>
-        internal sealed class KingshipHolder
-        {
-            public KingshipFacts Facts;
-        }
-
         private static bool TrySplitBranchAt(Clan pClan, Actor pCandidate, int pSplitsUsed,
-            KingshipHolder pShared, out Actor pNewChief, out string pReason)
+            out Actor pNewChief, out string pReason)
         {
             pNewChief = null;
             pReason = string.Empty;
@@ -2407,17 +2444,11 @@ namespace Chinese_Name.lineage
                 }
             }
 
-            // 君统事实只收集一次：所有候选共用同一份国王/王储快照，避免逐候选预览王储。
-            // 君统快照只在真正要判分宗时才建：一次巡检共用一份（同帧等价），
-            // 逐族各建一份等于把「候选池 + 逐人血缘证明」重复 N 遍（实测每份 3–5 ms）。
-            KingshipFacts kingship = pShared == null ? null : pShared.Facts;
-            if (kingship == null)
-            {
-                long stamp_facts = YearlyPerfDump.Stamp();
-                kingship = CollectKingshipFacts();
-                YearlyPerfDump.Mark(YearlyPerfDump.SegKernelFacts, stamp_facts);
-                if (pShared != null) pShared.Facts = kingship;
-            }
+            // 君统事实只收集一次：本次巡检的所有候选共用同一份国王/王储快照，
+            // 避免逐候选预览王储。只在真正要判分宗时才建（王储预览有缓存，见 HeirPreviews）。
+            long stamp_facts = YearlyPerfDump.Stamp();
+            KingshipFacts kingship = CollectKingshipFacts();
+            YearlyPerfDump.Mark(YearlyPerfDump.SegKernelFacts, stamp_facts);
 
             Actor candidate = pCandidate;
             if (candidate == null)

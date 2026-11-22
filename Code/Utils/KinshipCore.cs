@@ -127,35 +127,68 @@ public struct KinshipResult
 }
 
 /// <summary>
+/// 谱系图的写时观察者。派生索引（KinIndex）用它把「图变了」变成就地增量更新，
+/// 不必每次改动都重扫整棵树。
+///
+/// 单观察者：同一张图只挂一个派生索引，后挂的顶掉先挂的（缓存只有一份，不会分叉）。
+/// 回调发生在 KinGraph 已经写入新值、版本号已经 +1 之后，观察者可以放心读图。
+/// </summary>
+public interface IKinGraphObserver
+{
+    /// <summary>某节点被写入。pIsNew 为 true 时 pBefore 是默认值，不要读。</summary>
+    void OnNodeChanged(KinNode pBefore, KinNode pAfter, bool pIsNew);
+
+    /// <summary>整张图被清空，派生数据全部作废。</summary>
+    void OnCleared();
+}
+
+/// <summary>
 /// 谱系图。只做「查祖先」这一件事，够算亲等即可。
 /// </summary>
 public sealed class KinGraph
 {
     private readonly Dictionary<long, KinNode> _nodes = new Dictionary<long, KinNode>();
     private int _revision;
+    private IKinGraphObserver _observer;
 
     public int Count { get { return _nodes.Count; } }
 
     /// <summary>
-    /// 图内容版本号。任何真正改变内容的 Set / Clear 都会 +1，供派生索引（KinIndex）
-    /// 判断缓存是否还能用。重复写入同一份节点不会推高版本，避免无谓重建。
+    /// 图内容版本号。任何真正改变内容的 Set / Clear 都会 +1。重复写入同一份节点不会推高版本。
     ///
-    /// 为什么不拆「结构版本 / 展示版本」（P0-4 评估后不做）：KinIndex 会把 birth 与
-    /// alive 定格在索引里，出生年修正与死亡都必须让索引重建，否则世次与出生序读到旧值；
-    /// 而新增节点本身就是结构变化——拆分只能省下「死亡触发的重建」，代价是一条
-    /// 语义分叉的第二版本线，不划算。
+    /// 现在它只承担两件事：给观察者（KinIndex）一个「我又变了」的序号，以及在观察者
+    /// 脱钩/被替换时让冷启动能把缓存判死。不再意味着「必须整棵重建」——正常路径下
+    /// KinIndex 收到 OnNodeChanged 就地更新，版本号只是它的对账凭据。
+    ///
+    /// 因此也不拆「结构版本 / 展示版本」（P0-4 评估后不做）：增量更新本身按槽位比较
+    /// before/after，拆成两条版本线只会多一条语义分叉，省不下任何工作。
     /// </summary>
     public int Revision { get { return _revision; } }
+
+    /// <summary>挂上唯一观察者；后挂的替换先挂的。</summary>
+    public void AttachObserver(IKinGraphObserver pObserver)
+    {
+        _observer = pObserver;
+    }
+
+    /// <summary>只摘掉自己；已被别人替换时什么也不做。</summary>
+    public void DetachObserver(IKinGraphObserver pObserver)
+    {
+        if (ReferenceEquals(_observer, pObserver)) _observer = null;
+    }
 
     public void Set(KinNode pNode)
     {
         if (pNode.id < 0L) return;
 
         KinNode existing;
-        if (_nodes.TryGetValue(pNode.id, out existing) && SameNode(existing, pNode)) return;
+        bool existed = _nodes.TryGetValue(pNode.id, out existing);
+        if (existed && SameNode(existing, pNode)) return;
 
         _nodes[pNode.id] = pNode;
         _revision++;
+
+        if (_observer != null) _observer.OnNodeChanged(existing, pNode, !existed);
     }
 
     private static bool SameNode(KinNode pLeft, KinNode pRight)
@@ -189,6 +222,8 @@ public sealed class KinGraph
         if (_nodes.Count == 0) return;
         _nodes.Clear();
         _revision++;
+
+        if (_observer != null) _observer.OnCleared();
     }
 
     public IEnumerable<KinNode> All()

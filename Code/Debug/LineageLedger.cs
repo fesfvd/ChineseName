@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using Chinese_Name.constants;
@@ -1690,6 +1691,122 @@ internal static class LineageLedger
         return data;
     }
 
+    /// <summary>
+    /// 正式账本的 JSON 正文（逐条直写）。字段名与顺序必须与 LedgerFileDto / KinNodeDto /
+    /// LineageContextDto 一字不差——导出与诊断快照仍走 BuildFileDto + Newtonsoft，
+    /// 两条路径必须产出同一个字节流（ledger-sim 的 PersistenceCases 有对应用例守着）。
+    /// 直写省掉的是每次存档 33k 个 DTO 分配和一份等长 string 的两次全量拷贝。
+    /// </summary>
+    private static void WriteLedgerBody(JsonTextWriter pWriter)
+    {
+        JsonSerializer serializer = JsonSerializer.CreateDefault();
+
+        pWriter.WriteStartObject();
+        pWriter.WritePropertyName("version");
+        pWriter.WriteValue(FILE_VERSION);
+        pWriter.WritePropertyName("nextReignId");
+        pWriter.WriteValue(_nextReignId);
+
+        pWriter.WritePropertyName("nodes");
+        pWriter.WriteStartObject();
+        foreach (KinNode node in _graph.All())
+        {
+            pWriter.WritePropertyName(node.id.ToString(CultureInfo.InvariantCulture));
+            pWriter.WriteStartObject();
+            WriteNodeFields(pWriter, in node);
+            pWriter.WriteEndObject();
+        }
+        pWriter.WriteEndObject();
+
+        pWriter.WritePropertyName("contexts");
+        pWriter.WriteStartObject();
+        foreach (KeyValuePair<long, LineageContext> pair in _contexts)
+        {
+            LineageContext context = pair.Value;
+            pWriter.WritePropertyName(context.ActorId.ToString(CultureInfo.InvariantCulture));
+            pWriter.WriteStartObject();
+            pWriter.WritePropertyName("actorId");
+            pWriter.WriteValue(context.ActorId);
+            pWriter.WritePropertyName("gender");
+            pWriter.WriteValue((int)context.Gender);
+            pWriter.WritePropertyName("descent");
+            pWriter.WriteValue((int)context.Descent);
+            pWriter.WritePropertyName("clanLine");
+            pWriter.WriteValue((int)context.ClanLine);
+            pWriter.WritePropertyName("lineParentId");
+            pWriter.WriteValue(context.LineParentId);
+            pWriter.WritePropertyName("evidenceVersion");
+            pWriter.WriteValue(context.EvidenceVersion);
+            pWriter.WriteEndObject();
+        }
+        pWriter.WriteEndObject();
+
+        WriteItems(pWriter, serializer, "kingdoms", _kingdoms.Values);
+        WriteItems(pWriter, serializer, "clanEvents", _clanEvents);
+        WriteItems(pWriter, serializer, "countries", _countries.Values);
+        WriteItems(pWriter, serializer, "countryEvents", _countryEvents);
+        WriteItems(pWriter, serializer, "wars", _wars);
+        WriteItems(pWriter, serializer, "clans", _clans.Values);
+        WriteItems(pWriter, serializer, "clanTies", _clanTies);
+        WriteItems(pWriter, serializer, "lordships", _lordships);
+        WriteItems(pWriter, serializer, "reignFacts", _reignFacts);
+
+        pWriter.WriteEndObject();
+    }
+
+    /// <summary>KinNodeDto 的字段序（与 DTO 声明顺序一致）。</summary>
+    private static void WriteNodeFields(JsonTextWriter pWriter, in KinNode pNode)
+    {
+        pWriter.WritePropertyName("id");
+        pWriter.WriteValue(pNode.id);
+        pWriter.WritePropertyName("father");
+        pWriter.WriteValue(pNode.father);
+        pWriter.WritePropertyName("mother");
+        pWriter.WriteValue(pNode.mother);
+        pWriter.WritePropertyName("parent1");
+        pWriter.WriteValue(pNode.parent1);
+        pWriter.WritePropertyName("parent2");
+        pWriter.WriteValue(pNode.parent2);
+        pWriter.WritePropertyName("partner");
+        pWriter.WriteValue(pNode.partner);
+        pWriter.WritePropertyName("lastPartner");
+        pWriter.WriteValue(pNode.lastPartner);
+        pWriter.WritePropertyName("birthEvidenceVersion");
+        pWriter.WriteValue(pNode.birthEvidenceVersion);
+        pWriter.WritePropertyName("fatherPrimaryPartnerAtBirth");
+        pWriter.WriteValue(pNode.fatherPrimaryPartnerAtBirth);
+        pWriter.WritePropertyName("motherPrimaryPartnerAtBirth");
+        pWriter.WriteValue(pNode.motherPrimaryPartnerAtBirth);
+        pWriter.WritePropertyName("fatherBirthOrder");
+        pWriter.WriteValue(pNode.fatherBirthOrder);
+        pWriter.WritePropertyName("motherBirthOrder");
+        pWriter.WriteValue(pNode.motherBirthOrder);
+        pWriter.WritePropertyName("female");
+        pWriter.WriteValue(pNode.female);
+        pWriter.WritePropertyName("birth");
+        pWriter.WriteValue(pNode.birth);
+        pWriter.WritePropertyName("generation");
+        pWriter.WriteValue(pNode.generation);
+        pWriter.WritePropertyName("name");
+        pWriter.WriteValue(pNode.name);
+        pWriter.WritePropertyName("alive");
+        pWriter.WriteValue(pNode.alive);
+        pWriter.WritePropertyName("deathYear");
+        pWriter.WriteValue(pNode.deathYear);
+    }
+
+    private static void WriteItems<T>(JsonTextWriter pWriter, JsonSerializer pSerializer, string pName,
+        IEnumerable<T> pItems)
+    {
+        pWriter.WritePropertyName(pName);
+        pWriter.WriteStartArray();
+        foreach (T item in pItems)
+        {
+            pSerializer.Serialize(pWriter, item);
+        }
+        pWriter.WriteEndArray();
+    }
+
     /// <summary>写正式账本。成功返回 true；_folder 由 Save 在成功后设置，写盘本身不改它。</summary>
     private static bool WriteTo(string pFolder)
     {
@@ -1698,7 +1815,11 @@ internal static class LineageLedger
             using (PerfProbe.Measure("Ledger.Save"))
             {
                 if (!Directory.Exists(pFolder)) Directory.CreateDirectory(pFolder);
-                WriteJsonFile(Path.Combine(pFolder, FILE_NAME), BuildFileDto(), true, true);
+                // 正式档逐条直写，不走 BuildFileDto：那份 DTO 是给导出/诊断快照用的镜像，
+                // 每次存档再造 33k 个对象只会把主线程拖长（两份 JSON 必须逐字节一致，
+                // ledger-sim 的 PersistenceCases 会拦住漂移）。
+                DurableJsonFile.WriteJson(Path.Combine(pFolder, FILE_NAME), WriteLedgerBody, true, true,
+                    BACKUP_SUFFIX);
             }
 
             return true;

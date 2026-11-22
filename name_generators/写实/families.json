@@ -1,0 +1,14 @@
+[
+  {
+    "id": "family_name",
+    "default_template": {
+      "format": "#家族#"
+    },
+    "templates": [
+      {
+        "format": "$family_home$$family_name$#一家#",
+        "weight": 1
+      }
+    ]
+  }
+]

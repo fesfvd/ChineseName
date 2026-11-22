@@ -34,8 +34,12 @@ internal static class TraitLifecycle
         if (!pActor.isSapient()) return;
         if (!TraitCatalog.IsReady) return;
 
-        // 稀有在前：天日之表 → 天纵之才 → 圣质 → 龙凤之姿 → 刚戾 → 沉猜。
+        // 稀有在前：霸王 → 天子气 → 天日之表 → 天纵之才 → 圣质 → 龙凤之姿 → 刚戾 → 沉猜。
         // 这样圣质先于沉猜落袋，互斥对天然按稀有度决胜。
+        // 2026-11-22 补接：TRAIT_CHANCE_MANDATE/HEGEMON_PER_2000 常量早已备好，
+        // 但此前从未进掷骰序列——天子气/霸王实际永不出世（D204 批次漏项）。
+        TryRoll(pActor, TraitIds.HEGEMON, LineageRules.TRAIT_CHANCE_HEGEMON_PER_2000 * 0.5f); // 1/2000 = 0.5‰
+        TryRoll(pActor, TraitIds.MANDATE, LineageRules.TRAIT_CHANCE_MANDATE);
         TryRoll(pActor, TraitIds.SUN_FACE, LineageRules.TRAIT_CHANCE_SUN_FACE);
         TryRoll(pActor, TraitIds.PRODIGY, LineageRules.TRAIT_CHANCE_PRODIGY);
         TryRoll(pActor, TraitIds.SAINT, LineageRules.TRAIT_CHANCE_SAINT);
@@ -44,7 +48,7 @@ internal static class TraitLifecycle
         TryRoll(pActor, TraitIds.SUSPICIOUS, LineageRules.TRAIT_CHANCE_SUSPICIOUS);
     }
 
-    private static void TryRoll(Actor pActor, string pId, int pPerMille)
+    private static void TryRoll(Actor pActor, string pId, float pPerMille)
     {
         if (pPerMille <= 0) return;
         if (pActor.hasTrait(pId)) return;

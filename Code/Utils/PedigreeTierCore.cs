@@ -123,4 +123,20 @@ internal static class PedigreeTierCore
         }
         return true;
     }
+
+    /// <summary>
+    /// 带帝室输入的峰值回放（分则 T5.5）：本族首次称帝之年即达帝室（压天潢），
+    /// 且帝室只增不减——称帝年前无论累积到什么档，峰值都是帝室、记称帝当年。
+    /// 帝室年不可考（&lt;0）时退回无帝室的两轴回放。只吃数据，不引用游戏类型。
+    /// </summary>
+    public static bool Peak(List<PedigreeEvent> pEvents, int pImperialYear, out int pTier, out int pYear)
+    {
+        if (pImperialYear >= 0)
+        {
+            pTier = Imperial;
+            pYear = pImperialYear;
+            return true;
+        }
+        return Peak(pEvents, out pTier, out pYear);
+    }
 }

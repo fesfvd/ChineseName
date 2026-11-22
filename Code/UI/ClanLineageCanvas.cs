@@ -2563,7 +2563,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
         // 性别挪到卡右上角（头像右侧那块空位）：姓名要独占整行 76 宽，挤在同一行会白白提前截断。
         // 画符号 ♂／♀（D203）：比「男／女」两个字省一半宽度，一眼就能分；Q31 的两个反对理由
         // （图标只够「像谁」、关系词冒充不了性别）对字形符号都不成立。字体缺字形时仍退回汉字。
-        node._sex = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 58f, 13f, 21f, 12f);
+        // 12 号档（2026-11-22 用户裁定放大，原 8 号）：盒高 18 压在头像带内（0–36），不碰姓名行。
+        node._sex = ClanLineageCanvas.Label(go.transform, string.Empty, 12, 58f, 11f, 21f, 18f);
         node._sex.alignment = TextAnchor.MiddleRight;
         node._sex.raycastTarget = false;
 

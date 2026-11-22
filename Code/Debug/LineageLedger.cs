@@ -3308,6 +3308,8 @@ internal static class LineageLedger
     /// <summary>
     /// 门第历史峰值的只读回放（分则 T5 口径，用户 2026-11-20 加的统计行）：
     /// 把本族的任职事实按年累计，取历史最高档与首次达成年。
+    /// 帝室（分则 T5.5，2026-11-22 用户报的漏项）在调用时现推：本族首次称帝年 =
+    /// 某帝国 imperialSinceYear 当年在位国王属本族的最早年份；不改 DTO，旧档 regime 缺省 0 不触发。
     /// 只读、不落盘、不改任何档案——峰值由事实层现算，账本里不多存一份结论。
     /// year &lt; 0（不可考）的事实进不了时间线，宁缺毋猜；旧档事实缺 clanId 时
     /// 与 <see cref="CountClanFacts"/> 同一套 ResolveClanId 回退（活人查得到才补，死者不猜）。
@@ -3328,7 +3330,27 @@ internal static class LineageLedger
             if (fact.year < 0 || ResolveClanId(fact.clanId, fact.actorId) != pClanId) continue;
             events.Add(new PedigreeEvent(fact.year, false));
         }
-        return PedigreeTierCore.Peak(events, out pTier, out pYear);
+        // 帝室回放输入：本族首次称帝年。在位者按该国最近一次就位事实的 clanId
+        // （就任时氏族，姓终身不变）判定；regime==1 即帝国（ImperialClaimCore.RegimeEmpire，
+        // 本文件不链该纯逻辑，沿用 :2460 的字面量惯例）。同国先后两帝分属两族时，
+        // imperialSinceYear 只留最新一帝，早者不可考——宁缺毋猜。
+        int imperial_year = -1;
+        foreach (KeyValuePair<long, CountryRecord> pair in _countries)
+        {
+            CountryRecord cr = pair.Value;
+            if (cr == null || cr.regime != 1 || cr.imperialSinceYear < 0) continue;
+            if (imperial_year >= 0 && cr.imperialSinceYear >= imperial_year) continue;
+            ReignFact king_fact = null;
+            for (int i = 0; i < _reignFacts.Count; i++)
+            {
+                ReignFact f = _reignFacts[i];
+                if (f.kingdomId != cr.kingdomId || f.year < 0 || f.year > cr.imperialSinceYear) continue;
+                if (king_fact == null || f.year > king_fact.year) king_fact = f;
+            }
+            if (king_fact != null && ResolveClanId(king_fact.clanId, king_fact.actorId) == pClanId)
+                imperial_year = cr.imperialSinceYear;
+        }
+        return PedigreeTierCore.Peak(events, imperial_year, out pTier, out pYear);
     }
 
     /// <summary>活人此刻的氏族 id；人已不在册或本无族返回 -1。只读，不写任何状态。</summary>

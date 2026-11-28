@@ -14,8 +14,10 @@ an AI coding assistant should read after entering this repository.
    generated projection; dynamic obligations control what must be proved next.
 4. Inspect current source, configuration, tests, and runtime evidence before
    deciding implementation details.
-5. Use the smallest route registered in `SQUADS.md`; read the relevant Skills
-   on demand when the host does not discover them automatically.
+5. Apply Adaptive Effort from `AI_ENGINEERING_PLAYBOOK.md`: choose light,
+   standard, or intensive work from difficulty, impact, and delivery intent;
+   reassess as evidence changes. Direct low-risk work needs no squad. Otherwise
+   use the smallest sufficient route in `SQUADS.md` and read Skills on demand.
 6. Require fresh verification evidence before claiming completion.
 7. Ask only for decisions that change behavior, data, privacy, permissions,
    cost, or irreversible effects. Never infer authorization for commit, push,

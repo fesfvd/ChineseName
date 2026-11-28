@@ -1,0 +1,20 @@
+{
+  "mcp": {
+    "servers": {
+      "idc_chinesename_local": {
+        "type": "stdio",
+        "command": "C:/Users/lz/AppData/Local/Python312/python.exe",
+        "args": [
+          "-m",
+          "idc_core",
+          "mcp",
+          "--project",
+          "E:/Game/WorldBox.God.Simulator/Mods/ChineseName"
+        ],
+        "cwd": "E:/Game/WorldBox.God.Simulator/Mods/ChineseName",
+        "enabled": true,
+        "timeoutMs": 30000
+      }
+    }
+  }
+}

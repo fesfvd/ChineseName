@@ -58,7 +58,51 @@ Attach each evidence item to the acceptance id it proves (`idc add-evidence --ac
 Evidence without an acceptance id satisfies no gate and will block closure; run `idc show` before
 `idc close` to list the ids still pending.
 
+## Adaptive Effort
+
+Assess difficulty (clarity, uncertainty, coupling), consequence (impact and
+reversibility), and delivery intent (exploration, quick result, maintained
+change) separately. A short diff is not proof of low risk. Use a compact note
+in the existing task record; no score sheet or extra approval is required.
+
+| Mode | Use when | Effort boundary |
+|---|---|---|
+| Light | The solution is clear, localized, reversible, and low impact | Direct change plus the smallest fresh check proving acceptance; no ceremonial squad, separate design document, or new test framework |
+| Standard | Maintained behavior or known component interactions need work | Inspect affected consumers; short plan when useful; focused regression or integration checks |
+| Intensive | Uncertainty, coupling, or high consequences require more proof | Add investigation, review, and checks only for the specific unresolved or consequential boundary |
+
+Choose the smallest mode supported by evidence; use standard while the path is
+unclear. Reassess after initial inspection, failed assumptions, and before
+substantially expanding work. Escalate for a failed reproduction, unresolved
+cause, or newly discovered consumer/data/trust boundary. Attribute failures
+before broadening checks. Downgrade when evidence isolates the change or proves
+existing checks sufficient; cancel optional work that is no longer useful.
+
+Every added check must cover acceptance, a plausible regression, a changed
+boundary, or a mandatory project rule. Read-back, manual inspection, or a
+representative local run can suffice for a simple correction. Add automated
+tests for meaningful maintained behavior or recurring failures, not merely to
+mirror the implementation. Run broader suites only when the affected boundary
+or project rules justify them.
+
+Every added guard, retry, fallback, compatibility layer, or abstraction must
+address a concrete failure or current requirement. Validate at real trust
+boundaries, reuse established error handling, and avoid duplicated internal
+checks, swallowed errors, or speculative generality. For a bounded prototype,
+state supported inputs and prove the useful path without silently dropping
+accepted behavior.
+
+Stop when acceptance and applicable obligations/checks are satisfied and no
+material contradiction remains. Repeat verification only for relevant changes,
+new evidence, or a required gate. If a time budget expires first, report the gap
+instead of weakening acceptance or claiming completion. Speed never waives
+authorization, recovery, security/privacy obligations, or required project
+checks. Record material effort changes and reasons through existing task events;
+report actual verification and material omissions concisely.
+
 ## Workflow By Risk
+
+Risk sets the required proof and gates. Effort mode controls the work needed to meet them.
 
 | Risk | Boundary | Workflow |
 |---|---|---|
@@ -80,9 +124,9 @@ Evidence without an acceptance id satisfies no gate and will block closure; run 
 2. Locate the production entry, direct call path, consumers, and existing tests.
 3. Define the smallest failing reproduction or acceptance condition.
 4. Change the fewest necessary files.
-5. Run focused checks after each logical unit.
+5. Run the focused checks needed to resolve current evidence gaps.
 6. Inspect the diff for unrelated changes and cross-file synchronization requirements.
-7. Run final verification freshly.
+7. Ensure fresh verification covers the final state. Repeat checks when relevant changes require them.
 8. Report evidence, omitted checks, residual risk, and gated external actions.
 9. Run `idc learn-check --project . --json` when closing a task group. If it returns `due`, run the
    learning-curation pass and close it with `idc learn-session`; a checkpoint without a recorded

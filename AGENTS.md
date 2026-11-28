@@ -11,6 +11,8 @@ This project uses Intent-Driven Coding (IDC). You MUST apply these rules to ever
 6. **Respect authorization.** Ask only for material unresolved decisions. Commit, push, PR creation, deployment, production writes, paid calls, external submissions, and destructive actions require explicit authorization for that effect. An IDC record or permission entry does not grant authorization.
 7. **Learn at checkpoints.** Run `idc learn-check --project . --json`. Keep `quiet` quiet; route `learning-curator` only when `due`. Apply learned changes to durable guidance only after explicit human disposition.
 
+**Adaptive Effort.** Assess difficulty, consequences, and delivery intent separately. Choose Light for clear, local, reversible, low-impact work; Standard for maintained behavior or known interactions; Intensive for substantial uncertainty, coupling, or high consequences. Direct low-risk work needs no squad. Escalate or downgrade as evidence changes. Each added test, guard, retry, fallback, or abstraction needs a concrete requirement or failure to address. Stop when acceptance, applicable checks, and obligations are satisfied. Speed never waives authorization, recovery, security/privacy, or mandatory project checks. The team Skill and playbook provide details.
+
 Use the project root as `--project` when working elsewhere. Read `IDC.md` and its references for details needed by the current task; these entry rules apply before those details are loaded.
 <!-- IDC:END -->
 

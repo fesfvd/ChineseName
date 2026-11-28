@@ -121,11 +121,38 @@ artifact will be shown to the user.
 
 ## Release Batch Rule
 
-When the user says “部署/上线/更新服务器/继续部署”, route first to a release-batch preflight. Freeze one `ReleaseBatch` containing the complete file set, update/news entry, frontend bundle/version, Dockerfile/Compose shape, maintenance scripts, target SHA, rollback SHA, and one remote transaction. Do not start a production update and then add missing release artifacts; any such change invalidates the batch and returns to preflight.
+When the user says “部署/上线/更新服务器/继续部署”, route first to a release-batch preflight. Freeze one `ReleaseBatch` containing the complete file set, target and rollback revisions, and the authorized execution scope. Include release artifacts that apply to this project and change, such as update/news entries, frontend bundles, Dockerfile/Compose changes, or maintenance scripts; do not create unrelated artifacts just to fill a checklist. Use the project's deployment procedure and transaction boundaries. Do not start a production update and then add missing release artifacts; any such change invalidates the batch and returns to preflight.
+
+## Adaptive Effort
+
+Assess difficulty (clarity, uncertainty, coupling), consequences (impact and
+reversibility), and delivery intent (exploration, quick result, maintained
+change) separately. Choose the smallest mode supported by current evidence:
+
+- **Light:** clear, local, reversible, low-impact work. Work directly without
+  a squad; a read-back, manual inspection, or representative local check may
+  suffice. Do not add a design document or test framework by default.
+- **Standard:** maintained behavior or known interactions. Inspect affected
+  consumers and use focused regression or integration checks.
+- **Intensive:** substantial uncertainty, coupling, or high consequences. Add investigation,
+  review, and failure-path checks only at the relevant boundary.
+
+Use Standard for ordinary work whose implementation path is not yet clear.
+Reassess after inspection, failed assumptions, and before expanding work.
+Escalate or downgrade with evidence; cancel checks made unnecessary by what
+you learn. Each added test, guard, retry, fallback, compatibility layer, or
+abstraction must address a concrete requirement or failure. Stop when acceptance,
+applicable checks, and obligations are satisfied with no material contradiction.
+Speed never waives authorization, recovery, security/privacy, or mandatory
+project checks. Keep the mode and material changes in the existing task record;
+no separate score sheet is needed. A project's playbook may add required checks.
+
+These rules are self-contained for plugin-only installation; a project
+`AI_ENGINEERING_PLAYBOOK.md`, when present, supplies additional local conventions.
 
 ## Squad Selection
 
-Read the project's `SQUADS.md` when present. Prefer two Skills: primary
+Read the project's `SQUADS.md` when present. For work needing a squad, prefer two Skills: primary
 judgment plus independent proof. A third Skill must guard a distinct domain or
 risk and must produce a distinct artifact. Do not load a long chain because
 many files are involved.

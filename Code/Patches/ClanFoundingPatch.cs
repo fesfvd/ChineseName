@@ -17,7 +17,7 @@ namespace Chinese_Name;
 /// 具体判定在 PatriarchalSystem.EvaluateClanFounding（宪法 DecideClanFounding），可被推演工程覆盖。
 ///
 /// 宪法 8.3.7（单入口）：原版那三条 newClan 路径也不得绕过礼制。无族国王不会再被
-/// 原版直接立成根氏族（苗修贤案的根因），而是先归宗/入别支；只有合法太祖能立根族。
+/// 原版直接立成根氏族（苗修贤案的根因），而是先归宗/入别支；太祖/补立资格与在任太守资格独立。
 /// </summary>
 public class ClanFoundingPatch : IPatch
 {
@@ -31,7 +31,7 @@ public class ClanFoundingPatch : IPatch
             postfix: new HarmonyMethod(GetType(), nameof(on_set_clan)));
 
         // 建族单入口（宪法 8.3.7）：所有 newClan 都先问礼制。
-        // 女性不得新建氏族；有本宗/别支者应先归宗；只有合法太祖能立根族。
+        // 女性不得新建氏族；有本宗/别支者应先归宗；根族另核太祖/补立或在任太守资格。
         // FoundSubline 由 postfix 补写宗支键：prefix 里再调一次 newClan 会递归，
         // 而且原方法被 prefix 取消后 postfix 仍会跑，重复处理同一个新族。
         harmony.Patch(AccessTools.Method(typeof(ClanManager), nameof(ClanManager.newClan)),
@@ -50,7 +50,7 @@ public class ClanFoundingPatch : IPatch
     /// 以及本模组自己的立族与分宗，全都从这里过一遍 DecideClanFounding。
     ///   · 归宗 / 入别支：这里直接改族籍并取消建族（国王顺手重设皇家氏族）；
     ///   · 别子立小宗：放行原版建族，postfix 写宗支键（tier 2 + parent + 支名）；
-    ///   · 立根族：只有合法太祖放行；
+    ///   · 立根族：太祖/补立资格或实际在任太守，仍受成年、男性等硬门约束；
     ///   · 其余：取消，保持无族（宪法 8.2.4 允许国王无族）。
     /// </summary>
     private static bool before_new_clan(Actor pFounder, ref Clan __result)
@@ -112,13 +112,18 @@ public class ClanFoundingPatch : IPatch
     /// 原版 newClan 建成后补写别子小宗的宗支键。只在 prefix 记下 FoundSubline 时生效；
     /// 写键用 KinUtils 的单一入口，和本模组自己的立族/分宗共用同一口径。
     /// </summary>
-    private static void after_new_clan(Clan __result, Actor pFounder)
+    private static void after_new_clan(Clan __result, Actor pFounder, bool __runOriginal)
     {
+        // 本次未执行建族时，即使归宗者就是旧始祖，也不能重记立族。
+        if (!__runOriginal)
+        {
+            ClearPendingSubline();
+            return;
+        }
         long founder_id = _pendingSublineFounderId;
         long origin_id = _pendingSublineOriginId;
 
-        // 氏族档案（D151）：只有真的新建出族才记立族年；前缀把建族改成「并入已有族」时
-        // __result 是别的族（始祖不是本人），不能记成这次立族。
+        // 氏族档案（D151）：执行标记已排除归宗，再核对结果始祖才记本次立族年。
         if (LineageLedger.WorldReady && __result != null && __result.data != null
             && pFounder != null && pFounder.data != null
             && __result.data.founder_actor_id == pFounder.data.id)
@@ -244,7 +249,7 @@ public class ClanFoundingPatch : IPatch
 
         // 廉价短路：父已亡且没有本宗记录，就没有可依附的宗。
         // 例外：开国君主（无父可考）必须放行到宪法判定，否则原版立族被拦后
-        // 他永远无族——开国之君正是唯一允许立根族的人（8.3.7）。
+        // 他会一直无族。在任无族太守另由原版 checkLeaderClan 的单入口结算。
         __instance.data.get(DataS.origin_clan, out long stored_origin, -1L);
         bool may_found_root = __instance.isKing() && __instance.hasKingdom() &&
                               __instance.kingdom != null && __instance.kingdom.isCiv();

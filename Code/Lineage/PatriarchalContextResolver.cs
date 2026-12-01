@@ -159,7 +159,7 @@ namespace Chinese_Name.lineage
             return to_mother ? pMother.data.id : pFather.data.id;
         }
 
-        private static bool IsEgalitarian(Actor pActor)
+        internal static bool IsEgalitarian(Actor pActor)
         {
             if (pActor == null || pActor.data == null || pActor.asset == null) return false;
             return LineageRules.EQUAL_SUCCESSION_SPECIES.Contains(pActor.asset.id);

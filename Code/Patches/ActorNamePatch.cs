@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection.Emit;
 using Chinese_Name.constants;
+using Chinese_Name.naming;
 using Chinese_Name.utils;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
@@ -83,6 +84,10 @@ public class ActorNamePatch : IPatch
             // 模板可能在没有传入姓氏时自行从词库抽一个，取回真正用掉的那个存下来
             para.TryGetValue(DataS.family_name_in_template, out family_name);
             __instance.data.set(DataS.family_name, family_name ?? string.Empty);
+
+            // 字辈（昭穆）：只在起名这一处拼一次，之后名字冻结——入继、改朝、换族都不重排。
+            GenerationName.Apply(__instance, GenerationName.ResolveClan(__instance, _pendingParent1, _pendingParent2),
+                _pendingParent1, _pendingParent2);
 
             return true;
         }

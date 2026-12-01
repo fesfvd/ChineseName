@@ -8,17 +8,16 @@ using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace Chinese_Name.ui;
 
 /// <summary>
-/// 「大宗小宗」整屏页：以本宗为中心的思维导图，而不是一张全图总览。
+/// 「大宗小宗」整屏页（UI 3.4 净面石雕全屏窗壳）：以本宗为中心的思维导图。
 ///
+/// 窗壳由 <see cref="UiWindow.OpenFullscreen"/> 统一承载（L0 净面石板框 + L+1 石楣 + L-2 居中嵌匾 + 统一窗栈与返回链）；
 /// 布局交给纯逻辑的 <see cref="ClanTreeRadialLayout"/>：本宗在中心，祖辈沿正上方一条线，
 /// 本宗的后代向下扇形发散，父辈的其它子女（兄弟支）挂在父辈两侧。
-/// 窗口只负责画卡片、画贝塞尔连线、处理拖动/缩放/点击换中心。
 ///
 /// 数据只认 parent_clan_id，失宗（父宗已灭）与父子成环都由布局器兜底；
 /// 这里不做法理判断，只展示「谁从属于谁」。
@@ -26,34 +25,32 @@ namespace Chinese_Name.ui;
 internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHandler,
     IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler
 {
-    private const float TitleHeight = 32f;
-    private const float Margin = 8f;
-    private const float SummaryHeight = 20f;
-    private const float FooterHeight = 16f;
+    private const float FooterHeight = 24f;
 
-    private const float FocusCardWidth = 210f;
-    private const float FocusCardHeight = 96f;
-    private const float CardWidth = 158f;
-    private const float CardHeight = 72f;
+    // 处于 UiWindow 880 设计空间下，卡片尺寸与字号按 3.4 石牌尺度定档，保证所有 Text 高 >= 字号 × 1.45。
+    private const float FocusCardWidth = 246f;
+    private const float FocusCardHeight = 104f;
+    private const float CardWidth = 196f;
+    private const float CardHeight = 84f;
 
-    private const float FitPadding = 18f;
-    private const float MinZoom = 0.12f;
+    private const float FitPadding = 22f;
+    private const float MinZoom = 0.14f;
     private const float MaxZoom = 2.2f;
-    // 初次打开固定 1:1，只看见本宗周围；不要为了塞下整棵树先缩到 0.85 以下。
-    // 卡片是整体缩放的，缩到 0.5 时 10 号字只剩 5px，族名根本读不出来。
+    // 初次打开固定 1:1，只看见本宗周围；不要为了塞下整棵树先缩到看不清族名。
     private const float DefaultZoomMin = 1f;
     private const float DefaultZoomMax = 1f;
 
+    private static readonly Color UpwardEdgeColor = new Color(0.90f, 0.77f, 0.49f, 0.78f);
+    private static readonly Color DownwardEdgeColor = new Color(0.74f, 0.71f, 0.61f, 0.46f);
+
     private static ClanTreeWindow _instance;
-    private static Sprite _card_skin;
-    private static bool _card_skin_loaded;
 
     private Clan _clan;
-    private ScrollWindow _owner;
+    private UiWindow _window;
     private Canvas _canvasRoot;
-    private Text _title;
     private Text _summary;
     private Text _footer;
+    private Text _zoomLabel;
     private RectTransform _viewport;
     private Transform _nodeHost;
     private ClanTreeGeometry _geometry;
@@ -86,7 +83,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
         if (_instance != null)
         {
-            if (_instance._clan == pClan && _instance._canvasRoot == canvas)
+            if (_instance._clan == pClan && _instance._canvasRoot == canvas && _instance._window != null)
             {
                 _instance.gameObject.SetActive(true);
                 _instance.transform.SetAsLastSibling();
@@ -97,181 +94,219 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             Close();
         }
 
-        GameObject host = new GameObject("cn_clan_tree_window", typeof(RectTransform));
-        host.transform.SetParent(canvas.transform, false);
-        host.transform.SetAsLastSibling();
+        UiWindow window = UiWindow.OpenFullscreen(pAnchor, Title(pClan), delegate { _instance = null; });
+        if (window == null) return;
 
-        RectTransform host_rect = host.transform as RectTransform;
-        host_rect.anchorMin = Vector2.zero;
-        host_rect.anchorMax = Vector2.one;
-        host_rect.offsetMin = Vector2.zero;
-        host_rect.offsetMax = Vector2.zero;
-
-        ClanTreeWindow window = host.AddComponent<ClanTreeWindow>();
-        _instance = window;
-        window._clan = pClan;
-        window._canvasRoot = canvas;
-        window._owner = pAnchor.GetComponentInParent<ScrollWindow>();
-        window._focusId = pClan.getID();
-        window.Build(pAnchor);
-        window.Show();
+        ClanTreeWindow shell = window.gameObject.AddComponent<ClanTreeWindow>();
+        _instance = shell;
+        shell._window = window;
+        shell._clan = pClan;
+        shell._canvasRoot = canvas;
+        shell._focusId = pClan.getID();
+        shell.Build();
+        shell.Show();
     }
 
     internal static void Close()
     {
-        if (_instance == null) return;
-        GameObject host = _instance.gameObject;
+        ClanTreeWindow shell = _instance;
         _instance = null;
-        Destroy(host);
+        if (shell != null && shell._window != null) shell._window.Close();
     }
 
-    /// <summary>取词统一走 UiKit.Localize（原先是转调画布，绕了一层）。</summary>
+    /// <summary>取词统一走 UiKit.Localize。</summary>
     private static string L(string pKey, string pFallback)
     {
         return UiKit.Localize(pKey, pFallback);
+    }
+
+    private static string Title(Clan pClan)
+    {
+        string name = pClan == null || pClan.data == null || string.IsNullOrEmpty(pClan.data.name)
+            ? L("cn_clan_tree_unknown", "未命名氏族")
+            : pClan.data.name;
+        return name + " · " + L("cn_clan_tree_title", "大宗小宗");
     }
 
     private void Show()
     {
         if (_clan == null || _clan.data == null) return;
         if (_focusId < 0L) _focusId = _clan.getID();
-        UpdateTitle();
+        if (_window != null) _window.SetTitle(Title(_clan));
         Render(true);
     }
 
-    private void UpdateTitle()
+    private void Build()
     {
-        if (_title == null) return;
-        string name = string.IsNullOrEmpty(_clan.data.name)
-            ? L("cn_clan_tree_unknown", "未命名氏族")
-            : _clan.data.name;
-        _title.text = name + " · " + L("cn_clan_tree_title", "大宗小宗");
+        float contentWidth = _window.ContentWidth;
+        float contentHeight = _window.ContentHeight;
+        Transform root = _window.Content;
+
+        BuildHeaderLegend();
+        float toolbarHeight = BuildToolbar(root, contentWidth);
+
+        float viewportTop = toolbarHeight + 6f;
+        float viewportHeight = Mathf.Max(140f, contentHeight - viewportTop - FooterHeight - 4f);
+
+        // L-1 凿深内凹石槽画布底
+        GameObject viewportObject = new GameObject("cn_clan_tree_viewport", typeof(RectTransform), typeof(Image));
+        viewportObject.transform.SetParent(root, false);
+        _viewport = viewportObject.transform as RectTransform;
+        UiKit.TopLeft(_viewport, 0f, viewportTop, contentWidth, viewportHeight);
+
+        Image viewportBg = viewportObject.GetComponent<Image>();
+        viewportBg.sprite = UiChrome.RecessWell(false);
+        viewportBg.type = Image.Type.Sliced;
+        viewportBg.color = Color.white;
+        viewportBg.raycastTarget = true;
+        viewportObject.AddComponent<RectMask2D>();
+
+        GameObject geometryObject = new GameObject("cn_clan_tree_geometry", typeof(RectTransform));
+        geometryObject.transform.SetParent(viewportObject.transform, false);
+        RectTransform geometryRect = geometryObject.transform as RectTransform;
+        UiKit.TopLeft(geometryRect, 0f, 0f, contentWidth, viewportHeight);
+        _geometry = geometryObject.AddComponent<ClanTreeGeometry>();
+        _geometry.raycastTarget = false;
+
+        GameObject nodeObject = new GameObject("cn_clan_tree_nodes", typeof(RectTransform));
+        nodeObject.transform.SetParent(viewportObject.transform, false);
+        RectTransform nodeRect = nodeObject.transform as RectTransform;
+        UiKit.TopLeft(nodeRect, 0f, 0f, contentWidth, viewportHeight);
+        _nodeHost = nodeObject.transform;
+
+        BuildFooter(root, contentWidth, viewportTop + viewportHeight + 4f);
+        UiKit.ApplyFont(_window.Frame);
     }
 
-    private void Build(Transform pAnchor)
+    /// <summary>宽屏时在顶栏左侧槽位放 6 档宗法色标图例，一眼对应左侧身份条。</summary>
+    private void BuildHeaderLegend()
     {
-        RectTransform host = transform as RectTransform;
-        float canvas_width = host.rect.width > 1f ? host.rect.width : 1280f;
-        float canvas_height = host.rect.height > 1f ? host.rect.height : 720f;
+        if (_window.HeaderLeft == null) return;
+        float slotW = _window.HeaderLeft.sizeDelta.x;
+        float slotH = _window.HeaderLeft.sizeDelta.y;
+        if (slotW < 240f) return;
 
-        GameObject backdrop = new GameObject("cn_clan_tree_backdrop", typeof(RectTransform));
-        backdrop.transform.SetParent(transform, false);
-        RectTransform backdrop_rect = backdrop.transform as RectTransform;
-        backdrop_rect.anchorMin = Vector2.zero;
-        backdrop_rect.anchorMax = Vector2.one;
-        backdrop_rect.offsetMin = Vector2.zero;
-        backdrop_rect.offsetMax = Vector2.zero;
-        Image dim = backdrop.AddComponent<Image>();
-        dim.color = new Color(0f, 0f, 0f, 0.72f);
-        Button dismiss = backdrop.AddComponent<Button>();
-        dismiss.transition = Selectable.Transition.None;
-        dismiss.onClick.AddListener(Close);
-
-        float frame_width = Mathf.Max(320f, canvas_width - 20f);
-        float frame_height = Mathf.Max(280f, canvas_height - 20f);
-
-        GameObject frame = new GameObject("cn_clan_tree_frame", typeof(RectTransform));
-        frame.transform.SetParent(transform, false);
-        RectTransform frame_rect = frame.transform as RectTransform;
-        frame_rect.anchorMin = frame_rect.anchorMax = new Vector2(0.5f, 0.5f);
-        frame_rect.pivot = new Vector2(0.5f, 0.5f);
-        frame_rect.anchoredPosition = Vector2.zero;
-        frame_rect.sizeDelta = new Vector2(frame_width, frame_height);
-
-        Image frame_image = frame.AddComponent<Image>();
-        Sprite skin = FrameSprite(pAnchor);
-        if (skin != null)
+        Color[] colors =
         {
-            frame_image.sprite = skin;
-            frame_image.type = Image.Type.Sliced;
-            frame_image.color = Color.white;
-            frame_image.raycastTarget = true;
+            ClanTierColor.Home, ClanTierColor.Royal, ClanTierColor.Major,
+            ClanTierColor.Minor, ClanTierColor.Lost, ClanTierColor.Ended
+        };
+        string[] labels =
+        {
+            L("cn_clan_tree_selected", "本宗"), L("cn_clan_tree_royal", "君统"),
+            L("cn_clan_tree_root", "大宗"), L("cn_clan_tree_branch", "小宗"),
+            L("cn_clan_tree_lost", "失宗"), L("cn_clan_tree_ended", "已灭")
+        };
+
+        const int fontSize = 11;
+        const float textH = 18f;
+        float x = 0f;
+        float centerY = (slotH - textH) * 0.5f;
+        for (int i = 0; i < colors.Length; i++)
+        {
+            float labelW = Mathf.Ceil(UiTextFit.Estimate(labels[i], fontSize)) + 4f;
+            float itemW = 10f + labelW + 8f;
+            if (x + itemW > slotW) break;
+
+            GameObject dotGo = new GameObject("cn_ct_leg_dot", typeof(RectTransform), typeof(Image));
+            dotGo.transform.SetParent(_window.HeaderLeft, false);
+            UiKit.TopLeft(dotGo.transform as RectTransform, x, (slotH - 8f) * 0.5f, 8f, 8f);
+            Image dotImg = dotGo.GetComponent<Image>();
+            dotImg.color = colors[i];
+            dotImg.raycastTarget = false;
+
+            Text text = UiKit.TextAt(_window.HeaderLeft, labels[i], fontSize, TextAnchor.MiddleLeft,
+                UiPalette.SlabInkMuted, x + 11f, centerY, labelW, textH, UiFontRole.Body);
+            text.supportRichText = false;
+            text.raycastTarget = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+
+            x += itemW;
+        }
+    }
+
+    /// <summary>单行 L-1 凹槽工具带（窄屏温和折两行，永不裁切）。</summary>
+    private float BuildToolbar(Transform pRoot, float pWidth)
+    {
+        RectTransform bar = UiToolbar.CreateBar(pRoot, 0f, 2f, pWidth, UiToolbar.BarHeight, "cn_clan_tree_toolbar");
+
+        UiToolbar.StoneButton btnOut = UiToolbar.SquareButton(bar, "cn_ct_zoom_out", "−", 0f, 0f,
+            delegate { ZoomAtViewportCenter(_zoom / 1.25f); });
+        UiToolbar.StoneButton btnIn = UiToolbar.SquareButton(bar, "cn_ct_zoom_in", "+", 0f, 0f,
+            delegate { ZoomAtViewportCenter(_zoom * 1.25f); });
+        UiToolbar.StoneButton btnFit = UiToolbar.CompactButton(bar, "cn_ct_fit", L("cn_clan_tree_fit", "全图"),
+            0f, 0f, FitAll, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 12);
+        UiToolbar.StoneButton btnHome = UiToolbar.CompactButton(bar, "cn_ct_home", L("cn_clan_tree_locate", "回到本宗"),
+            0f, 0f, ReturnHome, UiToolbar.ButtonTone.Gold, 0f, UiToolbar.ButtonHeight, 12);
+
+        const float padX = 12f;
+        float btnGroupW = btnOut.width + 4f + btnIn.width + 6f + btnFit.width + 6f + btnHome.width;
+        bool singleRow = pWidth - padX * 2f - btnGroupW >= 240f;
+
+        float barH;
+        if (singleRow)
+        {
+            barH = UiToolbar.BarHeight;
+            float btnY = (barH - UiToolbar.ButtonHeight) * 0.5f;
+            float rightX = pWidth - padX - btnGroupW;
+            float x = rightX;
+            btnOut.SetPosition(x, btnY); x += btnOut.width + 4f;
+            btnIn.SetPosition(x, btnY); x += btnIn.width + 6f;
+            btnFit.SetPosition(x, btnY); x += btnFit.width + 6f;
+            btnHome.SetPosition(x, btnY);
+
+            float sumW = Mathf.Max(80f, rightX - padX - 12f);
+            _summary = UiKit.TextAt(bar, string.Empty, 12, TextAnchor.MiddleLeft,
+                UiPalette.SlabInkMuted, padX, (barH - 20f) * 0.5f, sumW, 20f, UiFontRole.Body);
         }
         else
         {
-            frame_image.color = new Color(0.16f, 0.17f, 0.14f, 0.98f);
+            barH = 66f;
+            float btnY = 5f;
+            float x = Mathf.Max(padX, (pWidth - btnGroupW) * 0.5f);
+            btnOut.SetPosition(x, btnY); x += btnOut.width + 4f;
+            btnIn.SetPosition(x, btnY); x += btnIn.width + 6f;
+            btnFit.SetPosition(x, btnY); x += btnFit.width + 6f;
+            btnHome.SetPosition(x, btnY);
+
+            _summary = UiKit.TextAt(bar, string.Empty, 11, TextAnchor.MiddleCenter,
+                UiPalette.SlabInkMuted, padX, 39f, Mathf.Max(80f, pWidth - padX * 2f), 19f, UiFontRole.Body);
         }
 
-        float content_width = frame_width - Margin * 2f;
-        float title_width = Mathf.Max(80f, frame_width - 258f);
-        _title = ClanPanelUi.AnchoredText(frame.transform, string.Empty, 15, TextAnchor.MiddleLeft,
-            ClanPanelUi.GoldColor, Margin + 2f, 3f, title_width, TitleHeight - 6f);
-        _title.horizontalOverflow = HorizontalWrapMode.Wrap;
-        _title.verticalOverflow = VerticalWrapMode.Truncate;
-
-        // 按钮自右向左：关闭 / 回到本宗 / 全图 / 放大 / 缩小。
-        MakeButton(frame.transform, L("cn_clan_tree_close", "关闭"), frame_width - 62f, 5f, 54f, Close);
-        MakeButton(frame.transform, L("cn_clan_tree_locate", "回到本宗"), frame_width - 134f, 5f, 68f, ReturnHome);
-        MakeButton(frame.transform, L("cn_clan_tree_fit", "全图"), frame_width - 182f, 5f, 44f, FitAll);
-        MakeButton(frame.transform, "+", frame_width - 212f, 5f, 26f,
-            delegate { ZoomAtViewportCenter(_zoom * 1.25f); });
-        MakeButton(frame.transform, "-", frame_width - 242f, 5f, 26f,
-            delegate { ZoomAtViewportCenter(_zoom / 1.25f); });
-
-        _summary = ClanPanelUi.AnchoredText(frame.transform, string.Empty, 9, TextAnchor.MiddleLeft,
-            ClanPanelUi.MutedColor, Margin + 2f, -TitleHeight, content_width - 4f, SummaryHeight);
-
-        float viewport_top = TitleHeight + SummaryHeight;
-        float viewport_height = Mathf.Max(120f, frame_height - viewport_top - FooterHeight - 8f);
-
-        GameObject viewport_object = new GameObject("cn_clan_tree_viewport", typeof(RectTransform));
-        viewport_object.transform.SetParent(frame.transform, false);
-        _viewport = viewport_object.transform as RectTransform;
-        _viewport.anchorMin = new Vector2(0f, 1f);
-        _viewport.anchorMax = new Vector2(0f, 1f);
-        _viewport.pivot = new Vector2(0f, 1f);
-        _viewport.anchoredPosition = new Vector2(Margin, -viewport_top);
-        _viewport.sizeDelta = new Vector2(content_width, viewport_height);
-        Image viewport_background = viewport_object.AddComponent<Image>();
-        viewport_background.color = new Color(0.05f, 0.045f, 0.036f, 0.28f);
-        viewport_background.raycastTarget = true;
-        viewport_object.AddComponent<RectMask2D>();
-
-        GameObject geometry_object = new GameObject("cn_clan_tree_geometry", typeof(RectTransform));
-        geometry_object.transform.SetParent(viewport_object.transform, false);
-        RectTransform geometry_rect = geometry_object.transform as RectTransform;
-        geometry_rect.anchorMin = new Vector2(0f, 1f);
-        geometry_rect.anchorMax = new Vector2(0f, 1f);
-        geometry_rect.pivot = new Vector2(0f, 1f);
-        geometry_rect.anchoredPosition = Vector2.zero;
-        geometry_rect.sizeDelta = new Vector2(content_width, viewport_height);
-        _geometry = geometry_object.AddComponent<ClanTreeGeometry>();
-        _geometry.raycastTarget = false;
-
-        GameObject node_object = new GameObject("cn_clan_tree_nodes", typeof(RectTransform));
-        node_object.transform.SetParent(viewport_object.transform, false);
-        RectTransform node_rect = node_object.transform as RectTransform;
-        node_rect.anchorMin = new Vector2(0f, 1f);
-        node_rect.anchorMax = new Vector2(0f, 1f);
-        node_rect.pivot = new Vector2(0f, 1f);
-        node_rect.anchoredPosition = Vector2.zero;
-        node_rect.sizeDelta = new Vector2(content_width, viewport_height);
-        _nodeHost = node_object.transform;
-
-        GameObject footer_object = new GameObject("cn_clan_tree_footer", typeof(RectTransform));
-        footer_object.transform.SetParent(frame.transform, false);
-        RectTransform footer_rect = footer_object.transform as RectTransform;
-        footer_rect.anchorMin = new Vector2(0f, 0f);
-        footer_rect.anchorMax = new Vector2(1f, 0f);
-        footer_rect.pivot = new Vector2(0f, 0f);
-        footer_rect.offsetMin = new Vector2(Margin + 2f, 3f);
-        footer_rect.offsetMax = new Vector2(-(Margin + 2f), 3f + FooterHeight);
-
-        _footer = ClanPanelUi.Label(footer_object.transform, string.Empty, 8, TextAnchor.MiddleLeft,
-            ClanPanelUi.MutedColor, content_width - 4f, FooterHeight);
-        RectTransform footer_label_rect = _footer.rectTransform;
-        footer_label_rect.anchorMin = Vector2.zero;
-        footer_label_rect.anchorMax = Vector2.one;
-        footer_label_rect.offsetMin = Vector2.zero;
-        footer_label_rect.offsetMax = Vector2.zero;
-        _footer.raycastTarget = false;
+        bar.sizeDelta = new Vector2(pWidth, barH);
+        _summary.supportRichText = false;
+        _summary.raycastTarget = false;
+        _summary.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _summary.verticalOverflow = VerticalWrapMode.Truncate;
+        return barH;
     }
 
-    private static void MakeButton(Transform pParent, string pText, float pX, float pY, float pWidth,
-                                   UnityAction pAction)
+    private void BuildFooter(Transform pRoot, float pWidth, float pY)
     {
-        ClanPanelUi.Plate(pParent, "cn_clan_tree_button", pText, pX, pY, pWidth, 20f, pAction,
-            ClanPanelUi.TextColor, 9);
+        GameObject bar = new GameObject("cn_clan_tree_footer", typeof(RectTransform), typeof(Image));
+        bar.transform.SetParent(pRoot, false);
+        RectTransform rect = bar.transform as RectTransform;
+        UiKit.TopLeft(rect, 0f, pY, pWidth, FooterHeight);
+
+        Image bg = bar.GetComponent<Image>();
+        bg.color = UiPalette.SlabBase;
+        bg.raycastTarget = false;
+
+        UiKit.Hairline(bar.transform, 0f, 0f, pWidth, UiPalette.LipTop);
+
+        float zoomW = 74f;
+        float hintW = Mathf.Max(80f, pWidth - zoomW - 22f);
+        _footer = UiKit.TextAt(bar.transform, string.Empty, 11, TextAnchor.MiddleLeft,
+            UiPalette.SlabInkMuted, 10f, 3f, hintW, 18f, UiFontRole.Body);
+        _footer.supportRichText = false;
+        _footer.raycastTarget = false;
+        _footer.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _footer.verticalOverflow = VerticalWrapMode.Truncate;
+
+        _zoomLabel = UiKit.TextAt(bar.transform, "100%", 11, TextAnchor.MiddleRight,
+            UiPalette.SlabGold, pWidth - zoomW - 10f, 3f, zoomW, 18f, UiFontRole.Body);
+        _zoomLabel.supportRichText = false;
+        _zoomLabel.raycastTarget = false;
     }
 
     /// <summary>重新采集数据、生成布局与卡片。pResetZoom 为 true 时把镜头复位到「本宗居中」。</summary>
@@ -293,7 +328,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         if (_nodeHost == null || _viewport == null) return;
 
         // 卡片按族号复用：换焦点只重画身份变了的（原焦点降级、新焦点升级），其余只换位置。
-        // 旧版每次点击都把整棵树几十张卡片（每张十来个子物体）全销毁重建（审查 S18）。
         for (int i = _nodeHost.childCount - 1; i >= 0; i--) _nodeHost.GetChild(i).gameObject.SetActive(false);
         _cards.Clear();
         List<long> live = new List<long>();
@@ -324,12 +358,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             by_id.Add(entry.Id, entry);
         }
 
-        int roots = 0;
-        for (int i = 0; i < component.Count; i++)
-        {
-            if (IsRoot(component[i], by_id)) roots++;
-        }
-
         // 外圈先建、本宗最后建：中心卡片压在连线与远端卡片之上。
         List<long> ids = new List<long>(_layout.positions.Keys);
         ids.Sort(delegate(long pA, long pB)
@@ -358,13 +386,15 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         }
         ReleaseCards(live);
 
-        UpdateSummary(component, roots, by_id);
+        UpdateSummary(component, by_id);
         if (_footer != null)
         {
             _footer.text = component.Count == 0
                 ? L("cn_clan_tree_empty", "尚无氏族记录")
                 : L("cn_clan_tree_hint", "拖动平移 · 滚轮/双指缩放 · 点节点以其为中心 · 图钉打开氏族页");
         }
+
+        UiKit.ApplyFont(_nodeHost);
 
         if (pResetZoom) ResetView();
         else
@@ -374,26 +404,19 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         }
     }
 
-    private static bool IsRoot(ClanTreeEntry pEntry, Dictionary<long, ClanTreeEntry> pById)
-    {
-        if (pEntry == null) return false;
-        long parent = pEntry.ParentId;
-        return parent < 0L || parent == pEntry.Id || !pById.ContainsKey(parent);
-    }
-
     private int RingOf(long pId)
     {
         int ring;
         return _layout != null && _layout.rings.TryGetValue(pId, out ring) ? ring : 0;
     }
 
-    private void UpdateSummary(List<ClanTreeEntry> pComponent, int pRoots,
-                               Dictionary<long, ClanTreeEntry> pById)
+    private void UpdateSummary(List<ClanTreeEntry> pComponent, Dictionary<long, ClanTreeEntry> pById)
     {
         if (_summary == null) return;
         if (pComponent.Count == 0)
         {
             _summary.text = L("cn_clan_tree_empty", "尚无氏族记录");
+            if (_window != null) _window.SetSubtitle(string.Empty);
             return;
         }
 
@@ -402,40 +425,25 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         if (pById.TryGetValue(_focusId, out focus)) focus_name = focus.Name;
         if (string.IsNullOrEmpty(focus_name)) focus_name = L("cn_clan_tree_unknown", "未命名氏族");
 
-        // 2026-11-07：不能按「有没有父宗在表里」数大宗。父宗灭绝的小宗在树上
-        // 会变成一个根，但它仍然是 clan_tier=2 的小宗，不能冒充大宗。
+        // 不能按「有没有父宗在表里」数大宗；已灭的族不进大宗/小宗，防双计。
         int major = 0;
         int ended = 0;
         foreach (ClanTreeEntry entry in pComponent)
         {
             if (entry == null) continue;
-            // 已灭的族不进大类：它会同时被算进「已灭」，再按 tier 数一次就成了「大宗 + 已灭」双计。
             if (ClanTreeModel.IsMajor(entry)) major++;
             if (entry.Ended) ended++;
         }
 
+        string focusPart = string.Format(L("cn_clan_tree_focus", "以 {0} 为中心"), focus_name);
         _summary.text = string.Format(L("cn_clan_tree_summary", "大宗 {0} · 小宗 {1} · 已灭 {2} · 共 {3} 族"),
             major, pComponent.Count - major - ended, ended, pComponent.Count)
-            + " · " + string.Format(L("cn_clan_tree_focus", "以 {0} 为中心"), focus_name);
-    }
-
-    /// <summary>借原版统计行的行底 sprite 当卡片底：整页才和统计页同一套材质，不靠自绘色块。</summary>
-    private static Sprite CardSkin()
-    {
-        if (_card_skin_loaded) return _card_skin;
-        _card_skin_loaded = true;
-
-        KeyValueField prefab = Resources.Load<KeyValueField>("ui/KeyValueFieldStats");
-        if (prefab == null) return null;
-
-        Image image = prefab.GetComponent<Image>();
-        if (image != null) _card_skin = image.sprite;
-        return _card_skin;
+            + " · " + focusPart;
+        if (_window != null) _window.SetSubtitle(focusPart);
     }
 
     /// <summary>
     /// 取这一族的卡片：身份与数据都没变就复用上一张（只改位置），变了才重画这一张。
-    /// 换焦点时只有两张会动，其余几十张不再重建。
     /// </summary>
     private ClanTreeCard CardFor(ClanTreeEntry pEntry, bool pFocus, bool pHome, bool pMajor,
                                  bool pOrphan, bool pRoyal, List<long> pLive)
@@ -452,7 +460,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
         if (card != null && card.Rect != null)
         {
-            // Destroy 要到帧末才生效：先隐掉旧的，避免这一帧新旧两张重叠。
             card.Rect.gameObject.SetActive(false);
             UnityEngine.Object.Destroy(card.Rect.gameObject);
         }
@@ -492,6 +499,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
                + "|" + pEntry.Tier + "|" + pEntry.BranchLevel + "|" + pEntry.ParentName;
     }
 
+    /// <summary>UI 3.4 净面凸起宗族卡：L+1 RaisedPlinth + 左 4px 宗法身份条 + 零模糊硬边焦点金框 + L-2 右上图钉。</summary>
     private ClanTreeCard BuildCard(ClanTreeEntry pEntry, bool pFocus, bool pHome, bool pMajor,
                                    bool pOrphan, bool pRoyal)
     {
@@ -507,49 +515,47 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         rect.sizeDelta = new Vector2(width, height);
 
         Image background = go.GetComponent<Image>();
-        Sprite card_skin = CardSkin();
-        if (card_skin != null)
-        {
-            background.sprite = card_skin;
-            background.type = Image.Type.Sliced;
-        }
+        background.sprite = UiChrome.RaisedPlinth();
+        background.type = Image.Type.Sliced;
 
-        // 颜色只表示宗法身份，不再取每个氏族自己的随机色（D43 之后的配色统一）。
-        // 已灭压过一切身份：灰白底 + 身份条同灰，扫一眼就知道这族已经不在了。
+        // 颜色只表示宗法身份（D43 配色统一），融入 3.4 净面苍石/乌木体系。
         Color tier = ClanTierColor.Of(pHome, pRoyal, pMajor, pOrphan, pEntry.Ended);
-        background.color = ClanTierColor.Card(tier, pFocus);
+        Color baseStone = pFocus ? UiPalette.TabletFounder : (pEntry.Ended ? UiPalette.SlabRecess : UiPalette.SlabRowOdd);
+        background.color = Color.Lerp(baseStone, ClanTierColor.Card(tier, pFocus), 0.35f);
         background.raycastTarget = true;
-        Color ink = ClanPanelUi.TextColor;
-        Color detail_ink = new Color(ink.r, ink.g, ink.b, 0.78f);
 
-        // 左侧 3 单位身份条：颜色与图例一致，扫一眼就知道这是大宗还是小宗。
+        // 顶沿 1px 受光棱
+        UiKit.Hairline(go.transform, 1f, 1f, width - 2f, pFocus ? UiPalette.BronzeHi : UiPalette.LipTop);
+
+        // 左侧 4px 身份色条 + 1px 刻缝暗线
         GameObject band = new GameObject("cn_clan_tree_band", typeof(RectTransform), typeof(Image));
         band.transform.SetParent(go.transform, false);
-        RectTransform bandRect = band.transform as RectTransform;
-        ClanLineageCanvas.Place(bandRect, 0f, 0f, 3f, height);
+        UiKit.TopLeft(band.transform as RectTransform, 1f, 1f, 4f, height - 6f);
         Image bandImage = band.GetComponent<Image>();
         bandImage.color = ClanTierColor.Band(tier);
         bandImage.raycastTarget = false;
+        UiKit.VLine(go.transform, 5f, 1f, height - 6f, UiPalette.EdgeDark);
 
-        Outline outline = go.AddComponent<Outline>();
-        outline.effectDistance = pFocus ? new Vector2(2f, -2f) : new Vector2(1f, -1f);
-        outline.effectColor = pFocus ? ClanPanelUi.GoldColor : new Color(0f, 0f, 0f, 0.45f);
+        // 焦点卡四边 1px 清晰古铜金框（绝不用模糊 Outline）
+        if (pFocus)
+        {
+            UiKit.Hairline(go.transform, 0f, 0f, width, UiPalette.SlabGold);
+            UiKit.Hairline(go.transform, 0f, height - 4f, width, UiPalette.Bronze);
+            UiKit.VLine(go.transform, 0f, 0f, height - 3f, UiPalette.SlabGold);
+            UiKit.VLine(go.transform, width - 1f, 0f, height - 3f, UiPalette.SlabGold);
+        }
 
         Button button = go.AddComponent<Button>();
         button.targetGraphic = background;
         button.transition = Selectable.Transition.ColorTint;
-        ColorBlock colors = button.colors;
-        colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1.16f, 1.14f, 1.08f, 1f);
-        colors.pressedColor = new Color(0.82f, 0.80f, 0.74f, 1f);
-        colors.selectedColor = Color.white;
-        colors.fadeDuration = 0.08f;
-        button.colors = colors;
+        button.colors = UiPalette.StoneTint();
         long card_id = pEntry.Id;
         button.onClick.AddListener(delegate { FocusClan(card_id); });
 
-        float pin_space = pFocus ? 28f : 24f;
-        float text_width = Mathf.Max(24f, width - pin_space - 10f);
+        float pinSize = pFocus ? 26f : 22f;
+        float textLeft = 10f;
+        float textWidth = Mathf.Max(40f, width - textLeft - pinSize - 10f);
+        float detailWidth = Mathf.Max(40f, width - textLeft - 8f);
 
         string title = pEntry.Name;
         if (pHome) title += " · " + L("cn_clan_tree_selected", "本宗");
@@ -557,26 +563,47 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         if (pEntry.Acting) title += " · " + L("cn_clan_tree_acting", "摄理");
         if (pEntry.Ended) title += " · " + L("cn_clan_tree_ended", "已灭");
 
-        Text name_text = ClanPanelUi.AnchoredText(go.transform, title, pFocus ? 12 : 10,
-            TextAnchor.MiddleLeft, ink, 6f, pFocus ? -8f : -4f, text_width, pFocus ? 26f : 20f);
-        name_text.horizontalOverflow = HorizontalWrapMode.Wrap;
-        name_text.verticalOverflow = VerticalWrapMode.Truncate;
+        int titleSize = pFocus ? 15 : 12;
+        float titleH = pFocus ? 24f : 20f;
+        Color titleColor = pFocus
+            ? UiPalette.SlabGold
+            : (pEntry.Ended ? UiPalette.SlabInkMuted : UiPalette.SlabInk);
+        Text nameText = UiKit.TextAt(go.transform, UiTextFit.Truncate(title, textWidth, titleSize),
+            titleSize, TextAnchor.MiddleLeft, titleColor,
+            textLeft, pFocus ? 7f : 5f, textWidth, titleH,
+            pFocus ? UiFontRole.Title : UiFontRole.Body);
+        nameText.supportRichText = false;
+        nameText.raycastTarget = false;
+        nameText.horizontalOverflow = HorizontalWrapMode.Wrap;
+        nameText.verticalOverflow = VerticalWrapMode.Truncate;
 
-        float line_one_y = pFocus ? -38f : -25f;
-        Text line_one = ClanPanelUi.AnchoredText(go.transform, LineOne(pEntry),
-            pFocus ? 9 : 8, TextAnchor.MiddleLeft, detail_ink, 6f, line_one_y, text_width, 17f);
-        line_one.horizontalOverflow = HorizontalWrapMode.Wrap;
-        line_one.verticalOverflow = VerticalWrapMode.Truncate;
+        int detailSize = pFocus ? 11 : 10;
+        float detailH = pFocus ? 19f : 17f;
+        float lineOneY = pFocus ? 36f : 28f;
+        string lineOneRaw = LineOne(pEntry);
+        Text lineOne = UiKit.TextAt(go.transform, UiTextFit.Truncate(lineOneRaw, detailWidth, detailSize),
+            detailSize, TextAnchor.MiddleLeft, UiPalette.SlabInkMuted,
+            textLeft, lineOneY, detailWidth, detailH, UiFontRole.Body);
+        lineOne.supportRichText = false;
+        lineOne.raycastTarget = false;
+        lineOne.horizontalOverflow = HorizontalWrapMode.Wrap;
+        lineOne.verticalOverflow = VerticalWrapMode.Truncate;
 
-        Text line_two = ClanPanelUi.AnchoredText(go.transform, LineTwo(pEntry, pOrphan),
-            pFocus ? 9 : 8, TextAnchor.MiddleLeft, detail_ink,
-            6f, line_one_y - 17f, text_width, 17f);
-        line_two.horizontalOverflow = HorizontalWrapMode.Wrap;
-        line_two.verticalOverflow = VerticalWrapMode.Truncate;
+        string lineTwoRaw = LineTwo(pEntry, pOrphan);
+        Text lineTwo = UiKit.TextAt(go.transform, UiTextFit.Truncate(lineTwoRaw, detailWidth, detailSize),
+            detailSize, TextAnchor.MiddleLeft,
+            pOrphan ? UiPalette.BronzeHi : UiPalette.SlabInkMuted,
+            textLeft, lineOneY + detailH + 2f, detailWidth, detailH, UiFontRole.Body);
+        lineTwo.supportRichText = false;
+        lineTwo.raycastTarget = false;
+        lineTwo.horizontalOverflow = HorizontalWrapMode.Wrap;
+        lineTwo.verticalOverflow = VerticalWrapMode.Truncate;
 
-        // 已灭氏族没有原版氏族页可开，图钉不画，省一次注定落空的点击。
-        // 已灭的族也要有去处：原版氏族页已经不在了，图钉落到「往昔氏族」的档案窗。
-        MakePin(go.transform, pFocus ? 24f : 20f, pEntry.Id, pEntry.Ended);
+        // 悬停整张卡可读未截断全名与完整两行信息
+        UiRowTip.Attach(go, title, lineOneRaw + "\n" + lineTwoRaw);
+
+        // 图钉按活族/已灭分流：活族进原版氏族页，已灭族进「往昔氏族」档案窗。
+        MakePin(go.transform, pinSize, pEntry.Id, pEntry.Ended);
 
         ClanTreeCard card = new ClanTreeCard();
         card.Id = pEntry.Id;
@@ -588,13 +615,10 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     {
         string founder = string.IsNullOrEmpty(pEntry.Founder)
             ? L("cn_clan_tree_missing", "—") : pEntry.Founder;
-        // 档位只认 clan_tier（ClanTreeModel.IsMajor）：父宗灭绝的小宗仍在树上当根，
-        // 但绝不改称大宗；也不能靠「树根」判——那会在同一个页面上出现第三种说法。
         string tier = ClanTreeModel.IsMajor(pEntry)
             ? L("cn_clan_tree_root", "大宗")
             : L("cn_clan_tree_branch", "小宗");
         string text = tier;
-        // 分出层级：1 = 大宗直分；2 起是小宗再分出去的第几代支。根宗与断链不标。
         if (pEntry.Tier >= 2 && pEntry.BranchLevel >= 1)
         {
             text += " · " + (pEntry.BranchLevel == 1
@@ -609,7 +633,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         string text;
         if (pEntry.Ended)
         {
-            // 亡因词条与往昔氏族目录同源（cn_clan_index_end_*），不另造一套说法。
             text = L("cn_clan_tree_ended", "已灭") + " · " + ClanIndexData.EndKindText(pEntry.EndKind);
             if (pEntry.PeakSize > 0)
             {
@@ -618,10 +641,9 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         }
         else
         {
-            // 不要直接在「宗子 {0}」里塞「宗子空缺」，否则读成「宗子 宗子空缺」。
             string chief = string.IsNullOrEmpty(pEntry.Chief)
                 ? L("cn_clan_tree_missing", "—") : pEntry.Chief;
-            // 摄理只代行宗主权，不是宗子（宪法 6.4）：写「宗子 X」会让玩家以为承祀有人。
+            // 摄理只代行宗主权，不是宗子（宪法 6.4）。
             text = pEntry.Acting
                 ? string.Format(L("cn_clan_tree_card_acting", "摄理 {0} · {1} 人"), chief, pEntry.Members)
                 : string.Format(L("cn_clan_tree_card_chief", "宗子 {0} · {1} 人"), chief, pEntry.Members);
@@ -639,38 +661,39 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
     private void MakePin(Transform pParent, float pSize, long pClanId, bool pEnded)
     {
-        GameObject button_object = new GameObject("cn_clan_tree_pin",
+        GameObject buttonObject = new GameObject("cn_clan_tree_pin",
             typeof(RectTransform), typeof(Image), typeof(Button));
-        button_object.transform.SetParent(pParent, false);
+        buttonObject.transform.SetParent(pParent, false);
 
-        RectTransform rect = button_object.transform as RectTransform;
+        RectTransform rect = buttonObject.transform as RectTransform;
         rect.anchorMin = new Vector2(1f, 1f);
         rect.anchorMax = new Vector2(1f, 1f);
         rect.pivot = new Vector2(1f, 1f);
-        rect.anchoredPosition = new Vector2(-3f, -3f);
+        rect.anchoredPosition = new Vector2(-5f, -5f);
         rect.sizeDelta = new Vector2(pSize, pSize);
 
-        Image background = button_object.GetComponent<Image>();
-        background.color = new Color(1f, 1f, 1f, 0f);
+        Image background = buttonObject.GetComponent<Image>();
+        background.sprite = UiChrome.RecessWell(true);
+        background.type = Image.Type.Sliced;
+        background.color = Color.white;
         background.raycastTarget = true;
 
-        Button button = button_object.GetComponent<Button>();
+        Button button = buttonObject.GetComponent<Button>();
         button.transition = Selectable.Transition.ColorTint;
-        button.colors = UiPalette.IconTint();
-        long clan_id = pClanId;
-        button.onClick.AddListener(delegate { OpenClanPage(clan_id); });
+        button.colors = UiPalette.StoneTint();
+        long clanId = pClanId;
+        button.onClick.AddListener(delegate { OpenClanPage(clanId); });
 
-        GameObject icon_object = new GameObject("cn_clan_tree_pin_icon",
+        GameObject iconObject = new GameObject("cn_clan_tree_pin_icon",
             typeof(RectTransform), typeof(Image));
-        icon_object.transform.SetParent(button_object.transform, false);
-        RectTransform icon_rect = icon_object.transform as RectTransform;
-        icon_rect.anchorMin = Vector2.zero;
-        icon_rect.anchorMax = Vector2.one;
-        icon_rect.offsetMin = Vector2.zero;
-        icon_rect.offsetMax = Vector2.zero;
+        iconObject.transform.SetParent(buttonObject.transform, false);
+        RectTransform iconRect = iconObject.transform as RectTransform;
+        iconRect.anchorMin = Vector2.zero;
+        iconRect.anchorMax = Vector2.one;
+        iconRect.offsetMin = new Vector2(3f, 3f);
+        iconRect.offsetMax = new Vector2(-3f, -3f);
 
-        Image icon = icon_object.GetComponent<Image>();
-        // 已灭的族用「往昔之国」那颗图标：同一个「这族已经不在了」的语义，玩家在往昔目录里见过。
+        Image icon = iconObject.GetComponent<Image>();
         icon.sprite = pEnded
             ? SpriteTextureLoader.getSprite("ui/Icons/iconDeadKingdom")
             : SpriteTextureLoader.getSprite("ui/Icons/iconGPS");
@@ -679,7 +702,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         if (icon.sprite == null) icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconArrowDestination");
         icon.raycastTarget = false;
         icon.preserveAspect = true;
-        button.targetGraphic = icon;
+        button.targetGraphic = background;
     }
 
     private void FocusClan(long pId)
@@ -691,7 +714,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             return;
         }
         _focusId = pId;
-        // 从「全图」点进来时把镜头拉回可读的尺度，否则新中心也是一团小字。
         if (_zoom < DefaultZoomMin) _zoom = DefaultZoomMin;
         Render(false);
     }
@@ -731,7 +753,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         float view_height = rect.height > 1f ? rect.height : 720f;
         float content_width = Mathf.Max(1f, _layout.width) + FocusCardWidth + FitPadding * 2f;
         float content_height = Mathf.Max(1f, _layout.height) + FocusCardHeight + FitPadding * 2f;
-        float zoom = Mathf.Min((view_width - 12f) / content_width, (view_height - 12f) / content_height);
+        float zoom = Mathf.Min((view_width - 16f) / content_width, (view_height - 16f) / content_height);
         return Mathf.Clamp(zoom, MinZoom, MaxZoom);
     }
 
@@ -777,6 +799,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
                 _pan.x + point.X * _zoom, -(_pan.y + point.Y * _zoom));
             card.Rect.localScale = new Vector3(_zoom, _zoom, 1f);
         }
+        if (_zoomLabel != null) _zoomLabel.text = Mathf.RoundToInt(_zoom * 100f) + "%";
         RebuildLines();
     }
 
@@ -802,13 +825,9 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         Vector2 a = new Vector2(_pan.x + start.x * _zoom, _pan.y + start.y * _zoom);
         Vector2 b = new Vector2(_pan.x + end.x * _zoom, _pan.y + end.y * _zoom);
 
-        Color color = pEdge.Upward
-            ? new Color(0.95f, 0.82f, 0.55f, 0.55f)
-            : new Color(0.86f, 0.86f, 0.86f, 0.34f);
-
         if (pEdge.Upward)
         {
-            _geometry.Line(a, b, color, 1.4f);
+            _geometry.Line(a, b, UpwardEdgeColor, 1.8f);
             return;
         }
 
@@ -824,7 +843,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             float t = (float)i / steps;
             float u = 1f - t;
             Vector2 point = u * u * a + 2f * u * t * control + t * t * b;
-            _geometry.Line(previous, point, color, 1.2f);
+            _geometry.Line(previous, point, DownwardEdgeColor, 1.4f);
             previous = point;
         }
     }
@@ -850,11 +869,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     }
 
     /// <summary>
-    /// 图钉打开卡片所属氏族的原版氏族页，而不是宗子的人物页。
-    ///
-    /// 已灭的族没有原版氏族页（World.clans 里已经没有它），旧版在这里直接 return，
-    /// 于是上宗/下宗一灭，那颗图钉就成了死键。现在改落「往昔氏族」的档案窗：
-    /// 账本里还有它的立族、终年、峰值与族际关系，档案窗的「返回」再进往昔目录。
+    /// 图钉打开卡片所属氏族的原版氏族页；已灭的族落到「往昔氏族」档案窗。
     /// </summary>
     private void OpenClanPage(long pClanId)
     {
@@ -869,32 +884,20 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         }
 
         if (LineageLedger.FindClan(pClanId) == null) return;
-        // 先开后关：档案窗拿本窗的视口当锚点定尺寸，把它销毁之前必须先建出来。
-        ClanArchiveWindow.Open(pClanId, _viewport);
+        Transform anchor = _window != null ? (Transform)_window.Content : _viewport;
+        ClanArchiveWindow.Open(pClanId, anchor);
         Close();
     }
 
     private void Update()
     {
-        if (_clan == null || _canvasRoot == null)
-        {
-            Close();
-            return;
-        }
-
-        if (_owner != null && !_owner.gameObject.activeInHierarchy)
+        if (_clan == null || _canvasRoot == null || _window == null)
         {
             Close();
             return;
         }
 
         if (SelectedMetas.selected_clan != _clan)
-        {
-            Close();
-            return;
-        }
-
-        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(1))
         {
             Close();
             return;
@@ -910,8 +913,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         Touch first;
         Touch second;
         int held;
-        // 两指都必须在视口内起手才算捏合（2026-11-21 审查 S8）：旧版取任意两指，
-        // 两指落在工具条或窗外也会缩放平移，与谱面页/世系画布的口径不一致。
         if (!_pinchTouches.Sample(_viewport, camera, out first, out second, out held))
         {
             _pinching = false;
@@ -930,7 +931,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         {
             _pan += center - _pinchCenter;
             float next = Mathf.Clamp(_zoom * distance / _pinchDistance, MinZoom, MaxZoom);
-            // ZoomAt 自己在倍率没变时提前返回，纯平移就漏一次重摆，所以分开判。
             if (Mathf.Abs(next - _zoom) < 0.0001f) ApplyView();
             else ZoomAt(center, next);
         }
@@ -1008,7 +1008,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
     /// <summary>
     /// 把当前世界的活氏族拍成扁平数据，再并上账本里已记终年的氏族。
     /// 父宗已灭时保留 parent_clan_id 原值（失宗），不在这里改写，否则「上宗已灭」就看不出来了。
-    /// 覆灭宗从账本档案进图（D151 起档案永不裁剪），与往昔氏族同一数据源。
     /// </summary>
     private static List<ClanTreeEntry> CollectEntries()
     {
@@ -1025,7 +1024,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             clan.data.get(DataS.parent_clan_id, out entry.ParentId, -1L);
             clan.data.get(DataS.parent_clan_name, out entry.ParentName, string.Empty);
 
-            // 旧档没有 parent_clan_name：父宗对象若还在（哪怕已灭绝），先把名字补出来。
             if (string.IsNullOrEmpty(entry.ParentName) && entry.ParentId >= 0L)
             {
                 Clan parent = World.world.clans.get(entry.ParentId);
@@ -1035,8 +1033,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
                 }
             }
             clan.data.get(DataS.clan_tier, out entry.Tier, 1);
-            // 旧档没有 clan_tier 键：有父宗必然是分出去的小宗（派生态与账本侧 AppendEndedEntries 同口径），
-            // 缺键默认 1 会把已分出百年的支当大宗。
             if (entry.ParentId >= 0L && entry.ParentId != entry.Id && entry.Tier < 2) entry.Tier = 2;
             clan.data.get(DataS.founder_generation, out entry.Generation, 0);
 
@@ -1059,7 +1055,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             {
                 entry.ChiefId = chief.data.id;
                 entry.Chief = chief.getName();
-                // 宗子位是摄理时如实标出来：NoChief 标记 + acting_chief_id 是唯一口径。
                 entry.Acting = PatriarchalSystem.IsActingChief(clan, chief);
             }
             else
@@ -1073,7 +1068,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             Kingdom kingdom = KinUtils.FindRoyalKingdom(clan);
             if (kingdom != null && kingdom.data != null) entry.Kingdom = kingdom.data.name;
 
-            // CloseClan 落笔到对象移除之间可能有几帧窗口期：账本说已终年就照灰白画。
             ClanRecord record;
             if (LineageLedger.TryGetClan(entry.Id, out record) && record != null && record.ended)
             {
@@ -1091,11 +1085,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         return result;
     }
 
-    /// <summary>
-    /// 账本里已记终年、活表又没有的氏族补进图：彻底移除的族与 isRekt 的漏项都从这里进来。
-    /// Tier 按 parentClanId 派生（≥0 即小宗）；旧档没记父宗的按大宗显示，不猜（旧档未知不补）。
-    /// 宗子、在册人数无从考，留空由 LineTwo 走已灭口径。
-    /// </summary>
     private static void AppendEndedEntries(List<ClanTreeEntry> pResult, HashSet<long> pSeen)
     {
         IReadOnlyList<ClanRecord> records = LineageLedger.Clans();
@@ -1125,10 +1114,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         }
     }
 
-    /// <summary>
-    /// 补父宗名：账本侧条目只记 parentClanId，名字从图内其它条目（含已灭父宗自己）回填，
-    /// 失宗卡片才能写「上宗已灭（某某）」。图里没有的父宗不查账本，保持空。
-    /// </summary>
     private static void ResolveParentNames(List<ClanTreeEntry> pEntries)
     {
         Dictionary<long, string> names = new Dictionary<long, string>();
@@ -1145,14 +1130,6 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             string parent_name;
             if (names.TryGetValue(entry.ParentId, out parent_name)) entry.ParentName = parent_name;
         }
-    }
-
-    private static Sprite FrameSprite(Transform pAnchor)
-    {
-        ScrollWindow window = pAnchor == null ? null : pAnchor.GetComponentInParent<ScrollWindow>();
-        if (window == null || window._bg_rect == null) return null;
-        Image image = window._bg_rect.GetComponent<Image>();
-        return image == null ? null : image.sprite;
     }
 }
 

@@ -251,6 +251,8 @@ namespace Chinese_Name.lineage
     {
         public long ActorId;
         public bool Female;
+        public bool HasClan;
+        public bool EverHadClan;
         public bool HasOriginClan;
         public bool OriginFull;
         public bool HasBranchClan;
@@ -258,10 +260,16 @@ namespace Chinese_Name.lineage
         public bool EligibleAsFounder;
 
         /// <summary>
-        /// 该人是否为合法太祖（宪法 8.3.7）：只有开国之君能立根族（tier 1）；
-        /// 其余人本宗已满时只能立小宗（tier 2），不得另起一个与新宗同名的根氏族。
+        /// 该人是否为合法太祖或可补立根族的现任国王（宪法 8.3.7）。
+        /// 太守的立根族资格由 IsCityLeader 独立传递，不改变本字段含义。
         /// </summary>
         public bool IsLegitFounder;
+
+        /// <summary>当前国王；即使还留有城主指针，也不能借太守资格另立根族。</summary>
+        public bool IsKing;
+
+        /// <summary>实际在任太守，不含候选或曾任；仍须先过立族硬门及归宗/入支分流。</summary>
+        public bool IsCityLeader;
     }
 
     public sealed class ClanFoundingDecision

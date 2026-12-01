@@ -45,11 +45,19 @@ internal static class DeathFacts
             War war = !same && victimKnown && enemyKnown ? FindWar(pKingdom, enemy) : null;
             fact.cause = DeathClassification.Classify(pAttackType, attacker != null, actorAttacker,
                 civilized, victimKnown, enemyKnown, same, war != null, plagued);
+            fact.scene = SceneOf(pVictim, pAttackType);
             // 不把旧 attackedBy 的姓名与政权附到年龄、疫病等清攻击者的死亡上。
             if (attacker != null && civilized)
             {
                 fact.killer = killer.getName() ?? string.Empty;
                 fact.force = enemyKnown ? (enemy.name ?? string.Empty) : string.Empty;
+            }
+            // D213：凶手是非文明单位时，记下资产 id 与类别，供兽害细分成句。
+            // 文明凶手（兵、太守、叛军）不走这条路；它们由 force/killer 成句。
+            if (actorAttacker && !civilized)
+            {
+                fact.foeId = killer != null && killer.asset != null ? (killer.asset.id ?? string.Empty) : string.Empty;
+                fact.foe = DeathClassification.FoeOf(fact.foeId);
             }
             fact.war = war == null || war.data == null ? string.Empty : (war.data.name ?? string.Empty);
         }
@@ -59,6 +67,35 @@ internal static class DeathFacts
             Debug.LogWarning("[CN_Chronicle] 死亡取证不全，死因保持未知：" + e.Message);
         }
         return fact;
+    }
+
+    /// <summary>
+    /// 同一死因下的现场差别（D214）。只认当场能证的：
+    /// Gravity 分「掉出地图」与「被方块压死」，船毁另算；Explosion 分船毁与其余。
+    /// 取不到就留空串，成句退回「暴崩」，不猜。
+    /// </summary>
+    private static string SceneOf(Actor pVictim, string pAttackType)
+    {
+        if (pVictim == null || pVictim.asset == null) return string.Empty;
+        try
+        {
+            switch (pAttackType)
+            {
+                case "Gravity":
+                    if (pVictim.asset.is_boat) return "wreck";
+                    if (!pVictim.inMapBorder()) return "void";
+                    return pVictim.current_tile != null && pVictim.current_tile.Type != null
+                           && pVictim.current_tile.Type.block ? "crush" : string.Empty;
+                case "Explosion":
+                    return pVictim.asset.is_boat ? "wreck" : "blast";
+                default:
+                    return string.Empty;
+            }
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
     }
 
     private static bool IsCountry(Kingdom pKingdom)

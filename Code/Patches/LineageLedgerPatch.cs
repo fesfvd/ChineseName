@@ -73,6 +73,7 @@ public class LineageLedgerPatch : IPatch
 
     private static void after_remove_king(Kingdom __instance, Actor __state)
     {
+        if (SuccessionEffects.ActiveCoupInProgress(__instance)) return;
         if (__state == null || __state.data == null || __instance.king == __state) return;
         try { LineageLedger.EndReign(__instance, __state, __state.isAlive() ? ReignEndKind.Abdicated : ReignEndKind.Death); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 去位入账失败：" + e.Message); }
@@ -118,6 +119,7 @@ public class LineageLedgerPatch : IPatch
 
     private static void after_set_king(Kingdom __instance, Actor pActor, bool pFromLoad, PreviousKing __state)
     {
+        if (SuccessionEffects.ActiveCoupInProgress(__instance)) return;
         try
         {
             // setKing 闸门拦截时原方法没有执行，王位没有易主，不能记成一次交接。
@@ -126,7 +128,9 @@ public class LineageLedgerPatch : IPatch
 
             if (!pFromLoad && __state.actor != null && __state.id != pActor.data.id)
                 LineageLedger.EndReign(__instance, __state.actor, ReignEndKind.Replaced);
-            LineageLedger.RecordAccession(__instance, __state.id, __state.name, pActor, pFromLoad);
+            LineageLedger.RecordAccession(__instance, __state.id, __state.name, pActor, pFromLoad,
+                !pFromLoad && RestorationSystem.IsUprisingLeader(__instance, pActor),
+                accept => RealmNamer.GenerateName(__instance, accept));
 
             // setKing 内部先 trySetRoyalClan() 再返回；公族新建/更替的播报早于新王记录。
             // 记录建好后把即位瞬间挂起的几条落到新王名下；读档时这些旧播报一律丢弃。
@@ -173,6 +177,8 @@ public class LineageLedgerPatch : IPatch
         GenealogyArchive.Load(pPath);
         GenealogyArchive.BeginWorldChange();
         ImperialSystem.ResetWorldState();
+        UsurpationSystem.ResetWorldState();
+        DynastyPhaseSystem.ResetWorldState();
         SuccessionEffects.ResetWorld();
         PatriarchalSystem.ResetWorldState();
         ChronicleEvents.ResetWorldState();
@@ -250,6 +256,8 @@ public class LineageLedgerPatch : IPatch
         GenealogyArchive.Reset();
         GenealogyArchive.BeginWorldChange();
         ImperialSystem.ResetWorldState();
+        UsurpationSystem.ResetWorldState();
+        DynastyPhaseSystem.ResetWorldState();
         SuccessionEffects.ResetWorld();
         PatriarchalSystem.ResetWorldState();
         ChronicleEvents.ResetWorldState();
@@ -262,7 +270,13 @@ public class LineageLedgerPatch : IPatch
         try { GenealogyArchive.FinishWorldChange(); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 世界就绪补录失败：" + e); }
 
-        // P5 旧档迁移：账本已经证明即位过的人补回 reigned_ids，避免读档后回池。
+        if (LineageLedger.WorldReady)
+        {
+            try { DynastyPhaseSystem.Annual(); }
+            catch (Exception e) { Debug.LogWarning("[CN_DynastyPhase] 世界就绪刷新失败：" + e); }
+        }
+
+        // P5 旧档迁移：账本已经证明即位过的人补回 reigned_ids，仅保留历史事实，不排除复位。
         try
         {
             foreach (Kingdom kingdom in World.world.kingdoms)

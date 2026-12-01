@@ -15,7 +15,7 @@ namespace Chinese_Name;
 /// 王国窗口的「传承」页入口。
 ///
 /// 挂两个点，因为王国窗口的布局和氏族窗口不同：
-///   - <c>KingdomWindow.showStatsRows</c>：统计行容器启用时触发，顺手加一行文字入口；
+///   - <c>KingdomWindow.showStatsRows</c>：统计行容器启用时触发，加入传承及史书礼制入口；
 ///   - <c>StatsWindow.OnEnable</c>：窗口一打开就触发，用来注入左侧页签。
 /// 统计行那条路在"卡片式"王国布局里可能没有容器可加，所以页签才是主入口，且用 OnEnable 兜住。
 ///
@@ -96,9 +96,6 @@ public class KingdomWindowLedgerPatch : IPatch
         MethodInfo method = ResolveShowStatRow();
         if (method == null) return;
 
-        AddEraRow(pWindow, method);
-        int custom_rows = AddStatusRow(pWindow, method) ? 3 : 2;
-
         object[] args =
         {
             "传承纪略",             // pLocalize = false，直接当文字用
@@ -119,9 +116,25 @@ public class KingdomWindowLedgerPatch : IPatch
         row.transform.SetSiblingIndex(0);
         row.on_click_value = delegate { KingdomLineageTab.Activate(); };
 
-        // 斑马纹（Q27）：原版是建行时按当时的序号定深/浅的。我们把两行从末尾挪到最前，
-        // 创建时的序号与挪过去后的序号不再同奇偶，这两行就会和上/下邻居同档，看上去「没有深色」。
-        // 后面那些原版行整体挪了 2 位，奇偶不变，不用动；只要把最前两行照着第三、第四行重新上色。
+        // 四个快捷入口固定在顶部，不受君主纪略的历史任数影响；页内原入口仍保留。
+        int custom_rows = 1;
+        custom_rows += AddWindowEntry(pWindow, method, custom_rows,
+            "cn_kingdom_lineage_chronicle", "本纪", "iconClock",
+            delegate(Kingdom selected, Transform anchor) { ChronicleWindow.Open(selected, anchor); });
+        custom_rows += AddWindowEntry(pWindow, method, custom_rows,
+            "cn_kingdom_lineage_country", "国史", "iconKingdomList",
+            delegate(Kingdom selected, Transform anchor) { CountryHistoryWindow.Open(selected.getID(), anchor); });
+        custom_rows += AddWindowEntry(pWindow, method, custom_rows,
+            "cn_temple_title", "太庙", "iconClanList",
+            delegate(Kingdom selected, Transform anchor) { TempleHallWindow.Open(selected.getID(), anchor); });
+        custom_rows += AddWindowEntry(pWindow, method, custom_rows,
+            "cn_lingyan_title", "凌烟阁", "iconKings",
+            delegate(Kingdom selected, Transform anchor) { LingyanGalleryWindow.Open(selected.getID(), anchor); });
+        if (AddEraRow(pWindow, method, custom_rows)) custom_rows++;
+        if (AddStatusRow(pWindow, method, custom_rows)) custom_rows++;
+
+        // 斑马纹（Q27）：先排好连续的自定义行，再从下面的原版行倒推深浅，
+        // 兼容有无王位状态行的两种行数，不复制原版色号。
         MatchStripes(pWindow, custom_rows);
 
         if (!_logged_row)
@@ -131,14 +144,45 @@ public class KingdomWindowLedgerPatch : IPatch
         }
     }
 
+    /// <summary>沿用原版行池、图标和数值按钮；每次点击都重取当前国家。</summary>
+    private static int AddWindowEntry(KingdomWindow pWindow, MethodInfo pShowStatRow, int pSiblingIndex,
+        string pTitleKey, string pTitleFallback, string pIcon, Action<Kingdom, Transform> pOpen)
+    {
+        object[] args =
+        {
+            UiKit.Localize(pTitleKey, pTitleFallback),
+            "查看",
+            UiPalette.GoldHex,
+            MetaType.None,
+            -1L,
+            false,
+            pIcon,
+            null,
+            null,
+            false
+        };
+
+        KeyValueField row = pShowStatRow.Invoke(pWindow, args) as KeyValueField;
+        if (row == null) return 0;
+
+        row.transform.SetSiblingIndex(pSiblingIndex);
+        row.on_click_value = delegate
+        {
+            Kingdom selected = SelectedMetas.selected_kingdom;
+            if (selected == null || selected.data == null || pWindow == null) return;
+            pOpen(selected, pWindow.transform);
+        };
+        return 1;
+    }
+
     /// <summary>
-    /// 「年号」行（Q26）：插在「传承纪略」与「创立于」之间。只显示当今国王的年号。
+    /// 「年号」行（Q26）：插在快捷入口与原版统计之间。只显示当今国王的年号。
     /// 没有年号（新王未即位记录 / 旧档 / 无氏族）就写「—」，整行不吞（Q28）。
     /// </summary>
-    private static void AddEraRow(KingdomWindow pWindow, MethodInfo pShowStatRow)
+    private static bool AddEraRow(KingdomWindow pWindow, MethodInfo pShowStatRow, int pSiblingIndex)
     {
         Kingdom kingdom = SelectedMetas.selected_kingdom;
-        if (kingdom == null || kingdom.data == null) return;
+        if (kingdom == null || kingdom.data == null) return false;
 
         string era = LineageReport.CurrentEraText(kingdom);
         if (string.IsNullOrEmpty(era)) era = "—";
@@ -158,15 +202,16 @@ public class KingdomWindowLedgerPatch : IPatch
         };
 
         KeyValueField row = pShowStatRow.Invoke(pWindow, args) as KeyValueField;
-        if (row == null) return;
+        if (row == null) return false;
 
-        row.transform.SetSiblingIndex(1);
+        row.transform.SetSiblingIndex(pSiblingIndex);
+        return true;
     }
 
     /// <summary>
     /// 王位状态行（P6）：空位 / 幼主辅政。没有异常状态就不加行，不占版面。
     /// </summary>
-    private static bool AddStatusRow(KingdomWindow pWindow, MethodInfo pShowStatRow)
+    private static bool AddStatusRow(KingdomWindow pWindow, MethodInfo pShowStatRow, int pSiblingIndex)
     {
         Kingdom kingdom = SelectedMetas.selected_kingdom;
         if (kingdom == null || kingdom.data == null) return false;
@@ -210,7 +255,7 @@ public class KingdomWindowLedgerPatch : IPatch
         KeyValueField row = pShowStatRow.Invoke(pWindow, args) as KeyValueField;
         if (row == null) return false;
 
-        row.transform.SetSiblingIndex(2);
+        row.transform.SetSiblingIndex(pSiblingIndex);
         return true;
     }
 

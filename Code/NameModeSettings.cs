@@ -1,5 +1,6 @@
 using System;
 using Chinese_Name.constants;
+using Chinese_Name.lineage;
 using NeoModLoader.api;
 
 namespace Chinese_Name;
@@ -12,7 +13,10 @@ public static class NameModeSettings
     {
         DataS.name_style_human, DataS.name_style_elf, DataS.name_style_orc, DataS.name_style_dwarf
     };
-    private static readonly string[] Groups = { "命名模式", "词库风格", "编年与史官", "Modset" };
+    // 开机要读的开关可能分布在任意配置组里；漏一组，ReadSwitch 就会静默回落缺省值。
+    // 这张表必须与 default_config.json 里所有回调本类的 SWITCH 所在组一致（Tools/scripts/validate-assets.ps1 有门）；
+    // "Modset" 是旧版遗留组名，仅用于读回老配置。
+    private static readonly string[] Groups = { "命名模式", "词库风格", "编年与史官", "寿命与人口", "Modset" };
     private static readonly string[] Styles = { "realistic", "realistic", "realistic", "realistic" };
     private static ModConfig _config;
 
@@ -59,7 +63,10 @@ public static class NameModeSettings
             migrated = true;
         }
         LineageRules.CHRONICLE_TAKEOVER = ReadSwitch(DataS.chronicle_takeover_config, true);
+        LineageRules.HEAVENLY_PEN_ENABLED = ReadSwitch(DataS.heavenly_pen_config, false);
+        LineageRules.IMPERIAL_VISUALS_ENABLED = ReadSwitch(DataS.imperial_visuals_config, true);
         LineageRules.REALISTIC_LIFESPAN = ReadSwitch(DataS.realistic_lifespan_config, true);
+        LineageRules.GENERATION_CHAR = ReadSwitch(DataS.generation_char_config, true);
         if (migrated) _config.Save();
         if (changed) Version++;
     }
@@ -137,6 +144,24 @@ public static class NameModeSettings
     public static void SetChronicleTakeover(bool value)
     {
         LineageRules.CHRONICLE_TAKEOVER = value;
+    }
+
+    public static void SetHeavenlyPen(bool value)
+    {
+        LineageRules.HEAVENLY_PEN_ENABLED = value;
+    }
+
+    public static void SetImperialVisuals(bool value)
+    {
+        LineageRules.IMPERIAL_VISUALS_ENABLED = value;
+        ImperialCeremonyEvents.NotifyVisualsEnabledChanged(value);
+        ImperialCeremonyEvents.NotifyMapVisualDirty();
+    }
+
+    /// <summary>字辈开关：只影响之后生成的名称，既有名字不追改。</summary>
+    public static void SetGenerationChar(bool value)
+    {
+        LineageRules.GENERATION_CHAR = value;
     }
 
     /// <summary>真实寿命开关：切换后当前世界的亚种立刻重算，不用重开存档。</summary>

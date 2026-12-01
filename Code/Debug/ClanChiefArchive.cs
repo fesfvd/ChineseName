@@ -48,7 +48,7 @@ internal sealed class ClanChiefFileDto
 ///   - 诊断快照按写盘耗时自适应（与 D161 同一套公式），不随世界规模吃帧；
 ///   - 不裁剪：任期一旦落表就留到族灭之后，导出与页签都读这一份。
 ///
-/// 旧档边界：文件缺失按空表读入，不猜；从 past_chiefs 回填只补最近 30 位，
+/// 旧档边界：正档、备份与临时文件均缺失才按空表读入，不猜；从 past_chiefs 回填只补最近 30 位，
 /// 更早的任期在旧档里已经不存在，任何重建都是编造。
 /// </summary>
 internal static class ClanChiefArchive
@@ -102,7 +102,7 @@ internal static class ClanChiefArchive
     /// 摄理转正算换一种身份，把摄理任期到此为止，再开一条合法任期。
     /// </summary>
     public static void Record(long pClanId, string pClanName, long pChiefId, string pChiefName,
-        int pYear, string pAccession, string pRelation)
+        int pYear, string pAccession, string pRelation, int pPreviousDeathYear = -1)
     {
         if (pClanId < 0L || pChiefId < 0L) return;
 
@@ -124,7 +124,7 @@ internal static class ClanChiefArchive
                         IsActing(open.accession) && !IsActing(pAccession)
             ? "转正"
             : "交接";
-        if (open != null) CloseOpen(open, pYear, reason);
+        if (open != null) CloseOpen(open, pYear, reason, pPreviousDeathYear);
 
         bucket.Add(new ClanChiefTerm
         {
@@ -141,13 +141,13 @@ internal static class ClanChiefArchive
     }
 
     /// <summary>结束该族当前的任期。没有在位的任期时什么也不做。</summary>
-    public static void Close(long pClanId, int pYear, string pReason)
+    public static void Close(long pClanId, int pYear, string pReason, int pDeathYear = -1)
     {
         List<ClanChiefTerm> bucket;
         if (!_byClan.TryGetValue(pClanId, out bucket)) return;
         ClanChiefTerm open = LastOpen(bucket);
         if (open == null) return;
-        CloseOpen(open, pYear, pReason);
+        CloseOpen(open, pYear, pReason, pDeathYear);
         _dirty = true;
     }
 
@@ -191,8 +191,8 @@ internal static class ClanChiefArchive
     }
 
     /// <summary>
-    /// 读该存档槽的宗子表。文件缺失按空表；版本更高时**拒绝装载**并保持只读——
-    /// 未来的字段本版读不懂，装进来再存回去就是静默丢任期。
+    /// 读该存档槽的宗子表。正档缺失先还原上一代备份；仅余未提交的临时文件、
+    /// 还原失败或正文损坏时保持只读。版本更高时拒绝装载，避免回写丢失未知字段。
     /// </summary>
     public static void Load(string pFolder)
     {
@@ -201,7 +201,35 @@ internal static class ClanChiefArchive
         _folder = pFolder;
 
         string path = Path.Combine(pFolder, FILE_NAME);
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path))
+        {
+            string backup = path + BACKUP_SUFFIX;
+            if (File.Exists(backup))
+            {
+                try
+                {
+                    // 与主账本相同：备份是上一代已提交历史，tmp 尚未提交，不越过它取新一代。
+                    DurableJsonFile.CopyFile(backup, path, true);
+                    ModClass.LogWarning("宗子表正档缺失，已从上一代备份还原：" + FILE_NAME);
+                }
+                catch (Exception e)
+                {
+                    // 复制失败可能留下不完整目标；立即只读返回，不再尝试装载这个目标。
+                    _foreignVersion = int.MaxValue;
+                    ModClass.LogWarning("宗子表备份还原失败，本次不写盘（备份与临时文件保留）：" + e.Message);
+                    return;
+                }
+            }
+            else
+            {
+                if (File.Exists(path + ".tmp"))
+                {
+                    _foreignVersion = int.MaxValue;
+                    ModClass.LogWarning("宗子表正档与备份缺失，仅余未提交的临时文件，本次保持只读并保留该文件。");
+                }
+                return;
+            }
+        }
 
         string text;
         try
@@ -228,7 +256,12 @@ internal static class ClanChiefArchive
             return;
         }
 
-        if (data == null) return;
+        if (data == null || data.terms == null)
+        {
+            _foreignVersion = int.MaxValue;
+            ModClass.LogWarning("宗子表正文为空或缺少任期表，本次不写盘（原文件未改动）。");
+            return;
+        }
         if (data.version > FILE_VERSION)
         {
             _foreignVersion = data.version;
@@ -237,7 +270,6 @@ internal static class ClanChiefArchive
             return;
         }
 
-        if (data.terms == null) return;
         for (int i = 0; i < data.terms.Count; i++)
         {
             ClanChiefTerm term = data.terms[i];
@@ -360,8 +392,10 @@ internal static class ClanChiefArchive
         return null;
     }
 
-    private static void CloseOpen(ClanChiefTerm pTerm, int pYear, string pReason)
+    private static void CloseOpen(ClanChiefTerm pTerm, int pYear, string pReason, int pDeathYear = -1)
     {
+        // 迟到的巡检/交接不能把已故宗子的任期延长；缺证、冲突与未来死亡年不猜。
+        if (pDeathYear >= 0 && pDeathYear >= pTerm.startYear && pDeathYear <= pYear) pYear = pDeathYear;
         pTerm.endYear = pYear < pTerm.startYear ? pTerm.startYear : pYear;
         pTerm.endReason = pReason ?? "未记";
     }

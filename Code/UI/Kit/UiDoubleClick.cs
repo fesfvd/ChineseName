@@ -58,5 +58,10 @@ namespace Chinese_Name.ui.kit
             _pending = false;
             if (_single != null) _single();
         }
+
+        private void OnDisable()
+        {
+            _pending = false;
+        }
     }
 }

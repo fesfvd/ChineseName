@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Chinese_Name.debug;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.lineage
@@ -43,7 +44,8 @@ namespace Chinese_Name.lineage
             long king_id = king != null ? king.data.id : -1L;
 
             Actor leader = pCity.hasLeader() ? pCity.leader : null;
-            if (leader != null && leader.data != null && leader.isAdult() &&
+            bool leader_in_kingdom = leader != null && leader.city == pCity && leader.kingdom == kingdom;
+            if (leader_in_kingdom && leader.data != null && !leader.isRekt() && leader.isAdult() &&
                 leader.data.id != king_id && leader.data.sex != ActorSex.Female)
             {
                 // 成年男子既合父系也合平权，不必读法度（稳态快路径，每 tick 只做几次判断）。
@@ -59,7 +61,8 @@ namespace Chinese_Name.lineage
             if (leader != null && leader.data != null)
             {
                 bool leader_is_king = leader.data.id == king_id;
-                if (MagistrateCore.KeepsSeat(leader.isAdult(), leader.data.sex == ActorSex.Female,
+                if (leader_in_kingdom && !leader.isRekt() &&
+                    MagistrateCore.KeepsSeat(leader.isAdult(), leader.data.sex == ActorSex.Female,
                         equal_law, leader_is_king))
                 {
                     return true;
@@ -101,30 +104,53 @@ namespace Chinese_Name.lineage
             return false;
         }
 
-        /// <summary>候选池 = 本国各城在世居民；本城优先只体现在 MagistrateCore 的次序里。</summary>
+        /// <summary>从本国收集王族、直接姻亲及本城居民；分档与排序只在纯规则里做。</summary>
         private static List<MagistrateCandidate> CollectCandidates(Kingdom pKingdom, City pCity,
             Actor pKing, long pLeaderId)
         {
             List<MagistrateCandidate> candidates = new List<MagistrateCandidate>();
+            Clan royal = World.world.clans.get(pKingdom.data.royal_clan_id);
+            long royal_id = royal != null && !royal.isRekt() ? royal.getID() : -1L;
+            HashSet<long> in_law_clans = CollectRoyalInLaws(royal_id);
             foreach (City city in pKingdom.getCities())
             {
                 if (city == null || city.data == null || city.isRekt()) continue;
                 foreach (Actor actor in city.units)
                 {
                     if (actor == null || actor.data == null || actor.isRekt()) continue;
+                    if (actor.kingdom != pKingdom) continue;
                     if (actor == pKing || actor.isKing()) continue;
                     // 别城的太守不能调任：原版同样排除，否则一座城会把另一座城的城主挖空。
                     if (actor.isCityLeader()) continue;
                     long actor_id = actor.data.id;
                     if (actor_id == pLeaderId) continue;
 
+                    long clan_id = actor.hasClan() && !actor.clan.isRekt() ? actor.clan.getID() : -1L;
+                    bool royal_member = royal_id > 0L && clan_id == royal_id;
+                    bool in_law = !royal_member && in_law_clans.Contains(clan_id);
                     candidates.Add(new MagistrateCandidate(actor_id, actor.isAdult(),
-                        actor.data.sex == ActorSex.Female, city == pCity, actor.hasClan(),
-                        actor.getAge()));
+                        actor.data.sex == ActorSex.Female, actor.city == pCity, royal_member,
+                        in_law, actor.stewardship, actor.getAge()));
                 }
             }
 
             return candidates;
+        }
+
+        private static HashSet<long> CollectRoyalInLaws(long pRoyalClanId)
+        {
+            HashSet<long> result = new HashSet<long>();
+            if (pRoyalClanId <= 0L) return result;
+            IReadOnlyList<ClanTie> ties = LineageLedger.ClanTies(pRoyalClanId);
+            for (int i = 0; i < ties.Count; i++)
+            {
+                ClanTie tie = ties[i];
+                if (tie == null || tie.kind != ClanTieKind.Marriage) continue;
+                long other_id = MagistrateCore.DirectMarriageClan(pRoyalClanId,
+                    tie.fromClanId, tie.toClanId);
+                if (other_id > 0L) result.Add(other_id);
+            }
+            return result;
         }
     }
 }

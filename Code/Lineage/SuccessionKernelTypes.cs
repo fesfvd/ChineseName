@@ -89,7 +89,6 @@ namespace Chinese_Name.lineage
         public bool Female;
         public bool Adult;
         public bool Alive;
-        public bool Reigned;
     }
 
     /// <summary>
@@ -108,7 +107,6 @@ namespace Chinese_Name.lineage
         public bool Adult;
         public bool Alive;
         public bool InKingdom;
-        public bool Reigned;
     }
 
     /// <summary>
@@ -117,6 +115,7 @@ namespace Chinese_Name.lineage
     public sealed class KingdomSuccessionRequest
     {
         public long PreviousId = -1L;
+        public long DesignatedHeirId = -1L;
         public string OutgoingClanSurname = string.Empty;
         public long PrimaryPartnerId = -1L;
         public int PreviousGeneration;
@@ -128,9 +127,6 @@ namespace Chinese_Name.lineage
         public IReadOnlyList<KingdomCandidate> Candidates;
         public IReadOnlyList<LordCandidate> Lords;
         public IReadOnlyList<SageCandidate> Sages;
-
-        /// <summary>一生一次即位：历次已即位者，永不再次入选。</summary>
-        public IReadOnlyList<long> ReignedIds;
 
         /// <summary>断统分地的冻结快照（宪法 5.7.2）：全境含首都，不含忠诚。</summary>
         public IReadOnlyList<VacancyCity> VacancyCities;

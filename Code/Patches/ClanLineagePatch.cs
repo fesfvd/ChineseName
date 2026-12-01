@@ -3,6 +3,7 @@ using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
+using Chinese_Name.naming;
 using Chinese_Name.utils;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
@@ -33,8 +34,11 @@ public class ClanLineagePatch : IPatch
     }
 
     [Hotfixable]
-    private static void on_clan_created(Clan __result, Actor pFounder, bool pAddDefaultTraits)
+    private static void on_clan_created(Clan __result, Actor pFounder, bool pAddDefaultTraits,
+        bool __runOriginal)
     {
+        // 归宗前缀会返回已有族，原始祖本人归宗时始祖 ID 也相同。
+        if (!__runOriginal) return;
         try
         {
             SettleClanCreated(__result, pFounder);
@@ -50,6 +54,8 @@ public class ClanLineagePatch : IPatch
     {
         if (__result == null || __result.data == null) return;
         if (pFounder == null || pFounder.data == null) return;
+        // 执行标记已排除归宗；再核对结果的始祖身份，防止其他补丁替换建族结果。
+        if (__result.data.founder_actor_id != pFounder.data.id) return;
 
         // 名字是懒生成的，氏族名要用始祖的姓，这里必须先落名
         pFounder.getName();
@@ -76,6 +82,8 @@ public class ClanLineagePatch : IPatch
         // 始祖代数与宗支层级：新族默认是大宗；别子小宗的 parent_clan_id 由
         // ClanFoundingPatch 的 postfix 写，若已写就保留 tier=2（两个 postfix 顺序不确定）。
         __result.data.set(DataS.founder_generation, pFounder.data.generation);
+        // 字辈诗：始祖定一次，写在氏族上，此后全族按代际取字（昭穆）。缺词库时留空哨兵。
+        GenerationName.AssignPoem(__result);
         long parent_clan_id = -1L;
         __result.data.get(DataS.parent_clan_id, out parent_clan_id, -1L);
         if (parent_clan_id < 0L) __result.data.set(DataS.clan_tier, 1);

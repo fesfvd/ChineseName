@@ -58,8 +58,12 @@ public class KingdomWarPatch : IPatch
         {
             // 其它 Harmony prefix 可取消原方法；只有原参战国确已离开才结算。
             if (!IsMember(__state.war, __state.kingdom))
+            {
                 LineageLedger.RecordWarDeparture(__state.kingdom, __state.war, __state.outcome);
+                LineageLedger.ObserveKingdomWarBoundary(__state.kingdom.getID());
+            }
             if (__state.closed && __state.war.hasEnded()) LineageLedger.RecordWarClosed(__state.war);
+            RestorationSystem.AfterWarFacts(__state.war);
         }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 逐国离战入账失败：" + e.Message); }
         finally
@@ -70,9 +74,10 @@ public class KingdomWarPatch : IPatch
         return __exception;
     }
 
-    private static void before_close(War pWar, out bool __state)
+    private static void before_close(War pWar, WarWinner pWinner, bool __runOriginal, out bool __state)
     {
-        __state = LineageLedger.WorldReady && pWar != null && pWar.data != null
+        __state = __runOriginal && OrthodoxWarPatch.AllowEnd(pWar, pWinner)
+            && LineageLedger.WorldReady && pWar != null && pWar.data != null
             && pWar.isAlive() && !pWar.hasEnded();
         if (!__state) return;
         // 宪法 5.8.7：收场前取「谁占着谁的首都、各剩几城」，收场后再算就晚了。
@@ -88,7 +93,16 @@ public class KingdomWarPatch : IPatch
         if (_departures != null)
             foreach (Departure departure in _departures)
                 if (ReferenceEquals(departure.war, pWar)) { departure.closed = true; return; }
-        try { LineageLedger.RecordWarClosed(pWar); }
+        try
+        {
+            LineageLedger.RecordWarClosed(pWar);
+            RestorationSystem.AfterWarFacts(pWar);
+            if (pWar.data != null)
+            {
+                if (pWar.data.list_attackers != null) foreach (long kid in pWar.data.list_attackers) LineageLedger.ObserveKingdomWarBoundary(kid);
+                if (pWar.data.list_defenders != null) foreach (long kid in pWar.data.list_defenders) LineageLedger.ObserveKingdomWarBoundary(kid);
+            }
+        }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 整战终结入账失败：" + e.Message); }
     }
 
@@ -105,7 +119,11 @@ public class KingdomWarPatch : IPatch
     {
         if (!LineageLedger.WorldReady || __instance == null || __instance.data == null
             || pKingdom == null || !IsMember(__instance, pKingdom)) return;
-        try { LineageLedger.RecordWarParticipation(pKingdom, __instance); }
+        try
+        {
+            LineageLedger.RecordWarParticipation(pKingdom, __instance);
+            LineageLedger.ObserveKingdomWarBoundary(pKingdom.getID());
+        }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 参战入账失败：" + e.Message); }
     }
 }

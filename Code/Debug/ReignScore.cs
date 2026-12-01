@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using Chinese_Name.utils;   // KinDegree
+using Chinese_Name.utils;
+using Chinese_Name.constants;   // KinDegree
 
 namespace Chinese_Name.debug;
 
@@ -59,6 +60,7 @@ internal struct ReignMetrics
     public int madnessRite;    // 狂悖仪轨次数（v14 起落快照；此前只是局部计数）
     public int revolts;
     public int disasters;
+    public int newCities;
     public int famines;
     public int plagues;
     public bool violentDeath;  // 战殁 / 横死 / 被弑 / 兵害：短祚分流（R8）用
@@ -480,6 +482,32 @@ internal static class ReignScore
         return -1;
     }
 
+    /// <summary>只分类冻结自动谥号；有典双谥优先，其余仅认既有文治派生规则。</summary>
+    internal static bool IsLiteraryPosthumous(string automaticWord)
+    {
+        if (string.IsNullOrEmpty(automaticWord) || automaticWord.Length > 2) return false;
+        if (automaticWord.Length == 1)
+        {
+            foreach (PosthumousWord word in Words)
+                if (word.Word == automaticWord) return word.Grade == Upper && word.Family == FamilyCivil;
+            return false;
+        }
+        foreach (PosthumousPair pair in Pairs)
+            if (pair.Text == automaticWord) return pair.Grade == Upper && pair.Family == FamilyCivil;
+
+        string prefix = automaticWord[0].ToString();
+        string suffix = automaticWord[1].ToString();
+        if (prefix == suffix || IsFaultPair(automaticWord) || !Contains(CivilSuffixes, suffix)) return false;
+        foreach (PosthumousWord word in Words)
+        {
+            if (word.Word != suffix) continue;
+            if (word.Grade != Upper || word.Family != FamilyCivil) return false;
+            string[] prefixes = PrefixesFor(suffix, Upper);
+            return prefixes != null && Contains(prefixes, prefix);
+        }
+        return false;
+    }
+
     internal static int UpperCount { get { return Count(Upper); } }
     internal static int MiddleCount { get { return Count(Middle); } }
     internal static int LowerCount { get { return Count(Lower); } }
@@ -647,90 +675,7 @@ internal static class ReignScore
         verdict.forcedWord = string.Empty;
         verdict.evidence = string.Empty;
 
-        ReignMetrics m = new ReignMetrics();
-        int years = pRecord.Duration(pEndYear);
-        m.years = years;
-        m.tenure = Clamp(years / 25f, 0f, 1f);
-
-        // 功按峰值（v1.41）：疆域取任内最高城数，不拿首尾两次快照相减——
-        // 首尾相减会把「打到十七城、晚年丢回十城」读成「一寸未拓」。
-        int peak = pRecord.peakCities >= 0 ? pRecord.peakCities : pRecord.endCities;
-        // 峰值不会低于即位时的规模：旧档缺逐年快照时，不能把「丢了大半疆土」读成「疆域纹丝未动」。
-        if (pRecord.reignCities > peak) peak = pRecord.reignCities;
-        // 也不会低于卸任时的规模：卸任那年落的城赶不上年度快照（save4 有 4 例），
-        // 读成「峰值小于末值」会同时把疆域记成负、把失地记成正。
-        if (pRecord.endCities > peak) peak = pRecord.endCities;
-        m.peakCities = peak;
-        m.reignCities = pRecord.reignCities;
-        int cityDelta = peak - pRecord.reignCities;
-        m.realm = Clamp(cityDelta / Math.Max(2f, pRecord.reignCities * 0.5f), -1f, 1f);
-        m.loss = peak > 0 ? Clamp((peak - pRecord.endCities) / (float)peak, 0f, 1f) : 0f;
-
-        int popDelta = pRecord.endPopulation - pRecord.reignPopulation;
-        m.people = Clamp(popDelta / Math.Max(50f, pRecord.reignPopulation), -1f, 1f);
-
-        // 「战」是净胜率（胜 1、败 -1.25），和局只说明打过、不折算胜绩。
-        int wars = pRecord.warWon + pRecord.warLost + pRecord.warPeace;
-        m.war = wars > 0
-            ? Clamp((pRecord.warWon - 1.25f * pRecord.warLost) / wars, -1f, 1f)
-            : 0f;
-
-        int dead = pRecord.deadOurs + pRecord.deadTheirs;
-        m.casualty = dead > 0
-            ? Clamp(2f * pRecord.deadTheirs / dead - 1f, -1f, 1f)
-            : 0f;
-
-        m.peace = wars > 0
-            ? Clamp((float)pRecord.warPeace / wars, 0f, 1f)
-            : (years >= 5 ? 0.5f : 0f);
-
-        // 法统只取正分：得位不正是不利条件，不是「失德」；不再由它直接判恶谥。
-        float legitimacy;
-        if (pRecord.dynastyGeneration <= 1 && !pRecord.restored) legitimacy = 1.0f;
-        else
-        {
-            switch ((KinDegree)pRecord.degree)
-            {
-                case KinDegree.Direct: legitimacy = 0.8f; break;
-                case KinDegree.Sibling: legitimacy = 0.5f; break;
-                case KinDegree.Collateral: legitimacy = 0.2f; break;
-                case KinDegree.Ancestor: legitimacy = 0.3f; break;
-                case KinDegree.Unrelated: legitimacy = 0f; break;
-                default: legitimacy = 0f; break;
-            }
-        }
-        if (pRecord.restored && legitimacy > 0.2f) legitimacy = 0.2f;
-        m.legitimacy = legitimacy;
-
-        float popRatio = pRecord.reignPopulation > 0
-            ? (float)popDelta / pRecord.reignPopulation
-            : 0f;
-        m.disaster = popRatio < 0f
-            ? Clamp((wars > 0 ? -popRatio * 0.4f : -popRatio), 0f, 1f)
-            : 0f;
-
-        m.personalKills = pRecord.personalKills;
-        m.personalLoot = pRecord.personalLoot;
-        m.traitMask = pRecord.traitMask;
-        CountEvents(pRecord, ref m, years);
-        if (m.calamity <= 0f && m.disaster > 0f) m.calamity = Clamp(m.disaster * 0.5f, 0f, 1f);
-
-        m.ageAtDeath = pRecord.deathAge;
-        m.ageKnown = pRecord.deathAge > 0;
-        m.minor = m.ageKnown && pRecord.deathAge < 20;
-        m.ageAtAccession = m.ageKnown && years > 0 ? pRecord.deathAge - years + 1 : -1;
-        // 冲只给「幼少而在位未长成」：成年后死的幼主不再称冲。
-        m.child = m.ageKnown && m.ageAtAccession > 0 && m.ageAtAccession <= 12
-            && pRecord.deathAge > 0 && pRecord.deathAge < 20;
-        m.countryEnded = ReignEndKind.IsCountryEnd(pRecord.endKind);
-        // 死因只有文本，没有枚举：R8 的短祚分流要分「战死」与「善终」两类。
-        m.violentDeath = pRecord.deathCause == ChronicleText.DeathCauseBattle
-            || pRecord.deathCause == ChronicleText.DeathCauseViolent
-            || pRecord.deathCause == ChronicleText.DeathCauseSlain
-            || pRecord.deathCause == ChronicleText.DeathCauseRaid
-            || pRecord.deathCause == ChronicleText.DeathCauseBeast;
-
-        m.known = true;
+        ReignMetrics m = Measure(pRecord, pEndYear, null);
 
         // 定谥的判断全部交给 TitlingAxes（设计单 §3）：A 定谥等、B 定能不能落恶字、C 判弱主。
         // 这里只做一次映射与一次分派，不再自己算功德、也不再自己判恶字。
@@ -950,7 +895,7 @@ internal static class ReignScore
     /// 从事件流一次统计。新事件看 tag；旧档 tag=0 时按 kind/text 回退，
     /// 不把 v13 旧账本误判成「无内乱、无灾异」。
     /// </summary>
-    private static void CountEvents(ReignRecord pRecord, ref ReignMetrics m, int pYears)
+    private static void CountEvents(ReignRecord pRecord, ref ReignMetrics m, int pYears, PosthumousInput input)
     {
         if (pRecord == null || pRecord.events == null) return;
         int cityRevolt = 0, civil = 0, schism = 0;
@@ -977,6 +922,7 @@ internal static class ReignScore
                 if (ReignTag.Has(tag, ReignTag.Plague)) plague++;
                 if (ReignTag.Has(tag, ReignTag.OtherDisaster)) otherDisaster++;
                 if (ReignTag.Has(tag, ReignTag.Book)) books++;
+                if (ReignTag.Has(tag, ReignTag.NewCity)) m.newCities++;
                 if (ReignTag.Has(tag, ReignTag.AllianceCreate) || ReignTag.Has(tag, ReignTag.AllianceJoin)) alliances++;
                 if (ReignTag.Has(tag, ReignTag.AllianceDestroy)) broken++;
                 if (ReignTag.Has(tag, ReignTag.StopWar)) stop++;
@@ -1066,6 +1012,26 @@ internal static class ReignScore
         bool madness = TraitMask.Has(traits, TraitMask.Madness);
 
         int creates = newLang + newRel + newCul;
+        if (input != null)
+        {
+            input.cityRevolt = cityRevolt;
+            input.civilWar = civil;
+            input.schism = schism;
+            input.famine = famine;
+            input.plague = plague;
+            input.otherDisaster = otherDisaster;
+            input.builds = buildCount;
+            input.newCities = m.newCities;
+            input.books = books;
+            input.cultureCreated = creates;
+            input.cultureChanged = changeLang + changeCul + changeRel;
+            input.diplomacy = Math.Max(diplomacyCount, alliances + stop);
+            input.mercifulRites = merciful;
+            input.ascensions = ascension;
+            input.destructiveRites = destructive;
+            input.brokenAlliances = broken;
+            input.madnessRite = madnessRite;
+        }
         m.letters = Clamp((books + creates * 2f + m.cultureChanges * 0.5f) / 6f, 0f, 1f);
         m.benevolence = Clamp((merciful + (content ? 1 : 0) + (honest ? 1 : 0) + (peaceful ? 1 : 0)) / 3f, 0f, 1f);
         m.atrocity = Clamp((destructive + causeRebellion + ascension + (evil && pRecord.personalKills >= 10 ? 1 : 0)) / 3f, 0f, 1f);
@@ -1073,6 +1039,147 @@ internal static class ReignScore
         m.deceit = Clamp((broken + (deceitful ? 1 : 0)) / 2f, 0f, 1f);
         m.chaos = Clamp(((madness ? 1 : 0) + (madnessRite > 0 ? 0.5f : 0)
             + (paranoid && m.unrest >= 0.3f ? 0.5f : 0)) / 2f, 0f, 1f);
+    }
+
+    internal static TitlingAxes.Facts TempleAxes(ReignRecord record, int endYear)
+    {
+        return ToFacts(record, Measure(record, endYear, null));
+    }
+
+    internal static PosthumousInput PosthumousFacts(ReignRecord record, int endYear)
+    {
+        var input = new PosthumousInput();
+        if (record == null)
+        {
+            input.statsKnown = false;
+            return input;
+        }
+        ReignMetrics m = Measure(record, endYear, input);
+        input.reignId = record.reignId;
+        input.reignWorldLand = record.reignWorldLand;
+        input.reignWorldPop = record.reignWorldPop;
+        input.endWorldLand = record.endWorldLand;
+        input.endWorldPop = record.endWorldPop;
+        input.reignLand = record.reignLand;
+        input.peakLand = record.peakLand;
+        input.endLand = record.endLand;
+        input.reignCities = record.reignCities;
+        input.peakCities = m.peakCities;
+        input.endCities = record.endCities;
+        input.reignPopulation = record.reignPopulation;
+        input.endPopulation = record.endPopulation;
+        input.offspringCount = record.offspringCount;
+        input.livingOffspringCount = record.livingOffspringCount;
+        input.years = Math.Max(0, m.years);
+        input.deathAge = record.deathAge;
+        input.accessionAge = record.deathAge > 0 && record.deathYear > 0 && record.year > 0
+            ? record.deathAge - (record.deathYear - record.year) : m.ageAtAccession;
+        input.deathCause = record.deathCause;
+        input.traitMask = record.traitMask;
+        input.legitimacy = m.legitimacy;
+        input.warWon = record.warWon;
+        input.warLost = record.warLost;
+        input.warPeace = record.warPeace;
+        input.deadOurs = record.deadOurs;
+        input.deadTheirs = record.deadTheirs;
+        input.personalKills = record.personalKills;
+        input.personalLoot = record.personalLoot;
+        input.isUsurper = AccessionKinds.IsUsurpation(record.accessionKind);
+        input.imperial = record.imperial;
+        input.restored = record.restored;
+        input.countryEnded = record.endKind == ReignEndKind.CountryEnded;
+        input.statsKnown = record.statsKnown;
+        return input;
+    }
+
+    private static ReignMetrics Measure(ReignRecord pRecord, int pEndYear, PosthumousInput input)
+    {
+        ReignMetrics m = new ReignMetrics();
+        int years = pRecord.Duration(pEndYear);
+        m.years = years;
+        m.tenure = Clamp(years / 25f, 0f, 1f);
+
+        // 功按峰值（v1.41）：疆域取任内最高城数，不拿首尾两次快照相减——
+        // 首尾相减会把「打到十七城、晚年丢回十城」读成「一寸未拓」。
+        int peak = pRecord.peakCities >= 0 ? pRecord.peakCities : pRecord.endCities;
+        // 峰值不会低于即位时的规模：旧档缺逐年快照时，不能把「丢了大半疆土」读成「疆域纹丝未动」。
+        if (pRecord.reignCities > peak) peak = pRecord.reignCities;
+        // 也不会低于卸任时的规模：卸任那年落的城赶不上年度快照（save4 有 4 例），
+        // 读成「峰值小于末值」会同时把疆域记成负、把失地记成正。
+        if (pRecord.endCities > peak) peak = pRecord.endCities;
+        m.peakCities = peak;
+        m.reignCities = pRecord.reignCities;
+        int cityDelta = peak - pRecord.reignCities;
+        m.realm = Clamp(cityDelta / Math.Max(2f, pRecord.reignCities * 0.5f), -1f, 1f);
+        m.loss = peak > 0 ? Clamp((peak - pRecord.endCities) / (float)peak, 0f, 1f) : 0f;
+
+        int popDelta = pRecord.endPopulation - pRecord.reignPopulation;
+        m.people = Clamp(popDelta / Math.Max(50f, pRecord.reignPopulation), -1f, 1f);
+
+        // 「战」是净胜率（胜 1、败 -1.25），和局只说明打过、不折算胜绩。
+        int wars = pRecord.warWon + pRecord.warLost + pRecord.warPeace;
+        m.war = wars > 0
+            ? Clamp((pRecord.warWon - 1.25f * pRecord.warLost) / wars, -1f, 1f)
+            : 0f;
+
+        int dead = pRecord.deadOurs + pRecord.deadTheirs;
+        m.casualty = dead > 0
+            ? Clamp(2f * pRecord.deadTheirs / dead - 1f, -1f, 1f)
+            : 0f;
+
+        m.peace = wars > 0
+            ? Clamp((float)pRecord.warPeace / wars, 0f, 1f)
+            : (years >= 5 ? 0.5f : 0f);
+
+        // 法统只取正分：得位不正是不利条件，不是「失德」；不再由它直接判恶谥。
+        float legitimacy;
+        if (pRecord.dynastyGeneration <= 1 && !pRecord.restored) legitimacy = 1.0f;
+        else
+        {
+            switch ((KinDegree)pRecord.degree)
+            {
+                case KinDegree.Direct: legitimacy = 0.8f; break;
+                case KinDegree.Sibling: legitimacy = 0.5f; break;
+                case KinDegree.Collateral: legitimacy = 0.2f; break;
+                case KinDegree.Ancestor: legitimacy = 0.3f; break;
+                case KinDegree.Unrelated: legitimacy = 0f; break;
+                default: legitimacy = 0f; break;
+            }
+        }
+        if (pRecord.restored && legitimacy > 0.2f) legitimacy = 0.2f;
+        m.legitimacy = legitimacy;
+
+        float popRatio = pRecord.reignPopulation > 0
+            ? (float)popDelta / pRecord.reignPopulation
+            : 0f;
+        m.disaster = popRatio < 0f
+            ? Clamp((wars > 0 ? -popRatio * 0.4f : -popRatio), 0f, 1f)
+            : 0f;
+
+        m.personalKills = pRecord.personalKills;
+        m.personalLoot = pRecord.personalLoot;
+        m.traitMask = pRecord.traitMask;
+        CountEvents(pRecord, ref m, years, input);
+        if (m.calamity <= 0f && m.disaster > 0f) m.calamity = Clamp(m.disaster * 0.5f, 0f, 1f);
+
+        m.ageAtDeath = pRecord.deathAge;
+        m.ageKnown = pRecord.deathAge > 0;
+        m.minor = m.ageKnown && pRecord.deathAge < 20;
+        m.ageAtAccession = m.ageKnown && years > 0 ? pRecord.deathAge - years + 1 : -1;
+        // 冲只给「幼少而在位未长成」：成年后死的幼主不再称冲。
+        m.child = m.ageKnown && m.ageAtAccession > 0 && m.ageAtAccession <= 12
+            && pRecord.deathAge > 0 && pRecord.deathAge < 20;
+        m.countryEnded = ReignEndKind.IsCountryEnd(pRecord.endKind);
+        // 死因只有文本，没有枚举：R8 的短祚分流要分「战死」与「善终」两类。
+        m.violentDeath = pRecord.deathCause == ChronicleText.DeathCauseBattle
+            || pRecord.deathCause == ChronicleText.DeathCauseViolent
+            || pRecord.deathCause == ChronicleText.DeathCauseSlain
+            || pRecord.deathCause == ChronicleText.DeathCauseRaid
+            || pRecord.deathCause == ChronicleText.DeathCauseBeast;
+
+        m.known = true;
+
+        return m;
     }
 
     private static int PositiveFamily(ReignMetrics m)
@@ -1751,6 +1858,12 @@ internal static class ReignScore
     {
         if (string.IsNullOrEmpty(pWord)) return false;
         return IsBadFamily(FamilyOfWord(pWord[pWord.Length - 1].ToString()));
+    }
+
+    internal static bool IsLegacyTempleRebuke(string word)
+    {
+        return !string.IsNullOrEmpty(word)
+            && "哀悼怀愍湣殇伤冲".IndexOf(word[word.Length - 1]) < 0 && IsBadForTemple(word);
     }
 
     /// <summary>贬族四类。弱主族（隐/声）不算恶谥：那是「无为」，不是过失。</summary>

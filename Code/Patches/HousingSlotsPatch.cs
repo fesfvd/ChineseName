@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 
 namespace Chinese_Name;
@@ -16,11 +17,13 @@ namespace Chinese_Name;
 /// 都是 clone("house_human_N") 出来的同一套床位数（BuildingLibrary.cs:2068-2338），
 /// 只改 human 会让矮人、精灵、兽人城照旧零空床（save4 就是矮人局，2679 个矮人）。
 ///
-/// 按「床位数→新床位数」查表，不按 id 查表、也不用 +=：init 重跑（Reload）不会叠加，
+/// 按「床位数→新床位数」查表，按资产对象记已应用值，重复回调不会叠加，
 /// 后续新增的种族民居只要床位数落在 3-7 也自动跟着抬。
 /// </summary>
 public class HousingSlotsPatch : IPatch
 {
+    private sealed class AppliedSlots { public int Value; }
+    private static readonly ConditionalWeakTable<BuildingAsset, AppliedSlots> Applied = new();
     /// <summary>原版床位数 → 抬后床位数（+2）。3/4/5/6/7 依次是帐篷、0-1 级、2-3 级、4 级、5 级。</summary>
     private static readonly Dictionary<int, int> Raised = new Dictionary<int, int>
     {
@@ -33,9 +36,11 @@ public class HousingSlotsPatch : IPatch
 
     public void Initialize()
     {
-        new Harmony(nameof(HousingSlotsPatch)).Patch(
-            AccessTools.Method(typeof(BuildingLibrary), "init"),
-            postfix: new HarmonyMethod(GetType(), nameof(Postfix)));
+        Harmony harmony = new Harmony(nameof(HousingSlotsPatch));
+        var target = AccessTools.Method(typeof(BuildingLibrary), "init");
+        if (Harmony.GetPatchInfo(target)?.Owners.Contains(harmony.Id) != true)
+            harmony.Patch(target, postfix: new HarmonyMethod(GetType(), nameof(Postfix)));
+        Postfix(AssetManager.buildings);
     }
 
     private static void Postfix(BuildingLibrary __instance)
@@ -49,9 +54,12 @@ public class HousingSlotsPatch : IPatch
             // 蜂巢、火塔、冰塔这些也写 housing_slots = 5（BuildingLibrary.cs:1463/1582/1608…），
             // 但它们是生物巢穴/塔，不是民居，不能按床位数一概而论。
             if (!asset.id.StartsWith("house_") && !asset.id.StartsWith("tent_")) continue;
+            if (Applied.TryGetValue(asset, out var applied) && asset.housing_slots == applied.Value) continue;
             int slots;
             if (!Raised.TryGetValue(asset.housing_slots, out slots)) continue;
             asset.setHousingSlots(slots);
+            Applied.Remove(asset);
+            Applied.Add(asset, new AppliedSlots { Value = slots });
         }
     }
 }

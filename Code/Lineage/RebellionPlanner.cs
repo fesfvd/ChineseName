@@ -89,7 +89,8 @@ namespace Chinese_Name.lineage
 
         public static string Gate(long kingdom, long term, RebellionCause cause)
         {
-            return "1|" + kingdom.ToString(CultureInfo.InvariantCulture) + "|" +
+            // v2 的 term 是稳定 reignId；v1 的人物 id 不能冒充同数值的新任期。
+            return "2|" + kingdom.ToString(CultureInfo.InvariantCulture) + "|" +
                 term.ToString(CultureInfo.InvariantCulture) + "|" + ((int)cause).ToString(CultureInfo.InvariantCulture);
         }
 

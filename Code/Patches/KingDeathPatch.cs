@@ -17,6 +17,7 @@ public class KingDeathPatch : IPatch
         public Actor actor;
         public DeathFact fact;
         public bool wasAlive;
+        public long generalshipId = -1L;
     }
     [ThreadStatic] private static Stack<DeathAttempt> _attempts;
 
@@ -36,7 +37,7 @@ public class KingDeathPatch : IPatch
         Debug.Log("[CN_Chronicle] 死亡取证已挂接：Actor.die / Kingdom.logKingDead");
     }
 
-    private static void before_die(Actor __instance, AttackType pType, out DeathAttempt __state)
+    private static void before_die(Actor __instance, AttackType __1, out DeathAttempt __state)
     {
         __state = null;
         if (!LineageLedger.WorldReady || __instance == null || __instance.data == null
@@ -44,7 +45,8 @@ public class KingDeathPatch : IPatch
         try
         {
             __state = new DeathAttempt { actor = __instance, wasAlive = true,
-                fact = DeathFacts.Collect(__instance.kingdom, __instance, pType.ToString()) };
+                generalshipId = LineageLedger.ActiveGeneralshipId(__instance.data.id),
+                fact = DeathFacts.Collect(__instance.kingdom, __instance, __1.ToString()) };
             if (_attempts == null) _attempts = new Stack<DeathAttempt>();
             _attempts.Push(__state);
         }
@@ -57,7 +59,11 @@ public class KingDeathPatch : IPatch
         {
             if (__state != null && __state.wasAlive && __instance != null && !__instance.isAlive()
                 && LineageLedger.WorldReady)
+            {
+                try { LineageLedger.RecordGeneralshipDeath(__instance, __state.fact, __state.generalshipId); }
+                catch (Exception e) { Debug.LogWarning("[CN_Lineage] 将领死亡结任失败：" + e.Message); }
                 LineageLedger.FreezeHistoricalDeath(__instance, __state.fact);
+            }
         }
         catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 历任君主死亡补录失败：" + e.Message); }
         finally

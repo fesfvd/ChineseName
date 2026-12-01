@@ -129,13 +129,7 @@ namespace Chinese_Name.ui
         /// </summary>
         private static int SpanYears(PolityView pPolity, int pRowFirstSeen, int pCurrentYear)
         {
-            int start = pPolity.foundedYear > 0
-                ? pPolity.foundedYear
-                : (pPolity.firstSeenYear > 0 ? pPolity.firstSeenYear : pRowFirstSeen);
-            if (start <= 0) return -1;
-            int end = pPolity.endedKnown && pPolity.endedYear > 0 ? pPolity.endedYear : pCurrentYear;
-            if (end < start) end = start;
-            return end - start + 1;
+            return CountryHistoryReport.PolityYears(pPolity, pCurrentYear);
         }
 
         /// <summary>

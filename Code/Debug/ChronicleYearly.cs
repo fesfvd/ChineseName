@@ -35,6 +35,8 @@ internal static class ChronicleYearly
         if (World.world == null || World.world.kingdoms == null) return;
 
         int year = Date.getCurrentYear();
+        int worldLand = LineageLedger.WorldLand();
+        int worldPopulation = LineageLedger.WorldSapientPopulation();
 
         foreach (Kingdom kingdom in World.world.kingdoms)
         {
@@ -53,7 +55,7 @@ internal static class ChronicleYearly
             }
 
             // 疆域峰值（v20）：每年取一次，供定谥的「功」按峰值算。
-            try { LineageLedger.ObserveReignCities(kingdom); }
+            try { LineageLedger.ObserveReignCities(kingdom, worldLand, worldPopulation); }
             catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 年度疆域峰值观察失败：" + e.Message); }
         }
     }

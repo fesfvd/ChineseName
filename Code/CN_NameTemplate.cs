@@ -18,6 +18,8 @@ public class CN_NameTemplate
     private readonly List<CN_NameTemplateAtom> atoms = new();
 
     private readonly HashSet<string>           required_parameters   = new();
+    private IReadOnlyCollection<string> required_parameters_view = Array.Empty<string>();
+    private IReadOnlyCollection<string> declared_tags_view = Array.Empty<string>();
     private          List<CN_NameTemplateAtom> atoms_before_generate = new();
     private          bool                      has_parsed            = false;
 
@@ -35,6 +37,16 @@ public class CN_NameTemplate
     [JsonProperty("format")] public string raw_format { get; private set; }
 
     [JsonProperty("weight")] public float weight { get; private set; } = 1;
+
+    internal IReadOnlyCollection<string> RequiredParameters
+    {
+        get { Parse(); return required_parameters_view; }
+    }
+
+    internal IReadOnlyCollection<string> DeclaredTags
+    {
+        get { Parse(); return declared_tags_view; }
+    }
 
     /// <summary>
     /// 创建器
@@ -59,12 +71,14 @@ public class CN_NameTemplate
 
     internal string GenerateName(Dictionary<string, string> pParameters, NameContext context)
     {
+        Parse();
         StringBuilder builder = new();
 
         foreach (var atom in atoms_before_generate)
         {
             if (pParameters.TryGetValue(atom.Tag, out string para) && !string.IsNullOrEmpty(para)) continue;
             pParameters[atom.Tag] = WordLibraryManager.GetRandomWord(atom.GetFilledTemplate(pParameters), context);
+            if (atom.AllParametersRequired && string.IsNullOrEmpty(pParameters[atom.Tag])) return string.Empty;
         }
 
         foreach (var atom in atoms)
@@ -107,16 +121,17 @@ public class CN_NameTemplate
     internal void ReParse()
     {
         has_parsed = false;
-        atoms.Clear();
-        atoms_before_generate.Clear();
-        required_parameters.Clear();
         Parse();
     }
 
     internal void Parse()
     {
         if (has_parsed) return;
-        has_parsed = true;
+        atoms.Clear();
+        atoms_before_generate.Clear();
+        required_parameters.Clear();
+        required_parameters_view = Array.Empty<string>();
+        declared_tags_view = Array.Empty<string>();
 
         bool requiring_right_bracket = false;
 
@@ -246,6 +261,7 @@ public class CN_NameTemplate
                             atom_in_recog.Tag = tag_builder.ToString();
                             atom_in_recog.AllParametersRequired = true;
                             atom_in_recog.ParametersKey = new string[1] { para_builder.ToString() };
+                            required_parameters.UnionWith(atom_in_recog.ParametersKey);
                             atom_in_recog.ParametersValue = new string[atom_in_recog.ParametersKey.Length];
                             atom_in_recog.Type = AtomType.Parameter;
                             atoms.Add(atom_in_recog);
@@ -359,6 +375,9 @@ public class CN_NameTemplate
                                 $"Missing right bracket('>' or '}}') in format '{raw_format}'. (Maybe you forget to close a atom block?)");
         }
 
+        if (reading_parameters || reading_raw_text)
+            throw new Exception($"Unclosed parameter or raw text block in format '{raw_format}'.");
+
         Dictionary<string, AtomNode> atom_nodes = new();
         foreach (CN_NameTemplateAtom atom in atoms.Where(atom => !string.IsNullOrEmpty(atom.Tag)))
         {
@@ -409,7 +428,13 @@ public class CN_NameTemplate
             }
         }
 
+        if (sorted_atoms.Count != atom_nodes.Count)
+            throw new Exception($"Circular parameter dependency in format '{raw_format}'.");
+
         atoms_before_generate = sorted_atoms;
+        required_parameters_view = Array.AsReadOnly(required_parameters.ToArray());
+        declared_tags_view = Array.AsReadOnly(atom_nodes.Keys.ToArray());
+        has_parsed = true;
     }
 
     private enum AtomType

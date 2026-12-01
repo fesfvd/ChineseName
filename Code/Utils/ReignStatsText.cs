@@ -33,11 +33,22 @@ public static class ReignStatsText
         return (delta > 0 ? "+" : "−") + Math.Abs(delta);
     }
 
+    /// <summary>
+    /// 史书虚数：只有「民」「兵」按 <see cref="ChronicleScale"/> 放大。
+    /// 城、疆是实数——把 22 座城写成 880 座，对着地图一眼就穿帮。
+    /// </summary>
+    private static int Scaled(string pLabel, int pValue)
+    {
+        return pLabel == "民" || pLabel == "兵" ? ChronicleScale.Of(pValue) : pValue;
+    }
+
     /// <summary>「城 12 座 → 17 座（+5）」；任一端缺载整格写「城 —」，不拿 0 顶替。</summary>
     public static string Metric(string pLabel, string pUnit, int pStart, int pEnd)
     {
         if (!Known(pStart) || !Known(pEnd)) return pLabel + " " + Dash;
-        return pLabel + " " + pStart + " " + pUnit + " → " + pEnd + " " + pUnit + "（" + Delta(pStart, pEnd) + "）";
+        int start = Scaled(pLabel, pStart);
+        int end = Scaled(pLabel, pEnd);
+        return pLabel + " " + start + " " + pUnit + " → " + end + " " + pUnit + "（" + Delta(start, end) + "）";
     }
 
     public static string Cities(int pStart, int pEnd)
@@ -145,7 +156,7 @@ public static class ReignStatsText
     /// <summary>一项实况：「城 5 座」。缺载不写（整项省略），零照写——零是真数。</summary>
     public static string Item(string pLabel, string pUnit, int pValue)
     {
-        return pLabel + " " + pValue + " " + pUnit;
+        return pLabel + " " + Scaled(pLabel, pValue) + " " + pUnit;
     }
 
     /// <summary>
@@ -183,7 +194,7 @@ public static class ReignStatsText
     {
         if (!Known(pEnd)) return;
         string text = Item(pLabel, pUnit, pEnd);
-        if (Known(pStart)) text += "（" + Delta(pStart, pEnd) + "）";
+        if (Known(pStart)) text += "（" + Delta(Scaled(pLabel, pStart), Scaled(pLabel, pEnd)) + "）";
         pParts.Add(text);
     }
 
@@ -244,7 +255,7 @@ public static class ReignStatsText
         int pStartCities, int pEndCities, int pStartLand, int pEndLand)
     {
         List<string> parts = new List<string>();
-        if (pDead > 0) parts.Add(pDeadLabel + " " + pDead);
+        if (pDead > 0) parts.Add(pDeadLabel + " " + ChronicleScale.Of(pDead));
         AddMove(parts, pGainVerb, "城", "座", pStartCities, pEndCities, false);
         AddMove(parts, pGainVerb, "疆", "格", pStartLand, pEndLand, false);
         AddMove(parts, pLostVerb, "城", "座", pStartCities, pEndCities, true);
@@ -275,8 +286,10 @@ public static class ReignStatsText
     {
         if (!Known(pEnd)) return string.Empty;
         if (!Known(pStart) || pStart == pEnd) return Item(pLabel, pUnit, pEnd);
-        return pLabel + "由 " + pStart + " " + pUnit + "至 " + pEnd + " " + pUnit
-               + "（" + Delta(pStart, pEnd) + "）";
+        int start = Scaled(pLabel, pStart);
+        int end = Scaled(pLabel, pEnd);
+        return pLabel + "由 " + start + " " + pUnit + "至 " + end + " " + pUnit
+               + "（" + Delta(start, end) + "）";
     }
 
     /// <summary>两项一行，缺项不占位：「城由 3 座至 4 座（+1），疆由 3200 格至 3600 格（+400）」。</summary>

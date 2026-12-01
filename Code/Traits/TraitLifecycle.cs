@@ -34,18 +34,20 @@ internal static class TraitLifecycle
         if (!pActor.isSapient()) return;
         if (!TraitCatalog.IsReady) return;
 
-        // 稀有在前：霸王 → 天子气 → 天日之表 → 天纵之才 → 圣质 → 龙凤之姿 → 刚戾 → 沉猜。
-        // 这样圣质先于沉猜落袋，互斥对天然按稀有度决胜。
-        // 2026-11-22 补接：TRAIT_CHANCE_MANDATE/HEGEMON_PER_2000 常量早已备好，
+        // 稀有在前：霸王 0.25‰ → 天子气 0.5‰ → 天日之表 0.5‰ → 天纵之才 1.5‰ →
+        // 龙凤之姿 2‰ → 圣质 8‰ → 刚戾 40‰ → 沉猜 40‰。
+        // 这样圣质先于刚戾与沉猜落袋，互斥对天然按稀有度决胜。
+        // 2026-11-22 补接：TRAIT_CHANCE_MANDATE/HEGEMON 常量早已备好，
         // 但此前从未进掷骰序列——天子气/霸王实际永不出世（D204 批次漏项）。
-        TryRoll(pActor, TraitIds.HEGEMON, LineageRules.TRAIT_CHANCE_HEGEMON_PER_2000 * 0.5f); // 1/2000 = 0.5‰
-        TryRoll(pActor, TraitIds.MANDATE, LineageRules.TRAIT_CHANCE_MANDATE);
-        TryRoll(pActor, TraitIds.SUN_FACE, LineageRules.TRAIT_CHANCE_SUN_FACE);
-        TryRoll(pActor, TraitIds.PRODIGY, LineageRules.TRAIT_CHANCE_PRODIGY);
-        TryRoll(pActor, TraitIds.SAINT, LineageRules.TRAIT_CHANCE_SAINT);
-        TryRoll(pActor, TraitIds.PHOENIX, LineageRules.TRAIT_CHANCE_PHOENIX);
-        TryRoll(pActor, TraitIds.FIERCE, LineageRules.TRAIT_CHANCE_FIERCE);
-        TryRoll(pActor, TraitIds.SUSPICIOUS, LineageRules.TRAIT_CHANCE_SUSPICIOUS);
+        // 2026-11-24：四维上调后全体减半，霸王改用 TRAIT_CHANCE_HEGEMON 直读（不再乘 0.5）。
+        TryRoll(pActor, TraitIds.HEGEMON, LineageRules.TRAIT_CHANCE_HEGEMON);   // 0.25‰ = 1/4000
+        TryRoll(pActor, TraitIds.MANDATE, LineageRules.TRAIT_CHANCE_MANDATE);   // 0.5‰
+        TryRoll(pActor, TraitIds.SUN_FACE, LineageRules.TRAIT_CHANCE_SUN_FACE); // 0.5‰
+        TryRoll(pActor, TraitIds.PRODIGY, LineageRules.TRAIT_CHANCE_PRODIGY);   // 1.5‰
+        TryRoll(pActor, TraitIds.PHOENIX, LineageRules.TRAIT_CHANCE_PHOENIX);   // 2‰
+        TryRoll(pActor, TraitIds.SAINT, LineageRules.TRAIT_CHANCE_SAINT);       // 8‰
+        TryRoll(pActor, TraitIds.FIERCE, LineageRules.TRAIT_CHANCE_FIERCE);     // 40‰
+        TryRoll(pActor, TraitIds.SUSPICIOUS, LineageRules.TRAIT_CHANCE_SUSPICIOUS); // 40‰
     }
 
     private static void TryRoll(Actor pActor, string pId, float pPerMille)
@@ -58,7 +60,7 @@ internal static class TraitLifecycle
 
     // ── 身份：事件同步 ──────────────────────────────────────────
 
-    /// <summary>国君：确实即位才授，临时法统不授（分则 T2.2）。</summary>
+    /// <summary>君主：按本国帝制事实授国君或皇帝，临时法统不授（分则 T2.2/T2.9）。</summary>
     internal static void SyncKing(Kingdom pKingdom, Actor pKing)
     {
         if (!TraitCatalog.IsReady) return;
@@ -70,9 +72,12 @@ internal static class TraitLifecycle
         // 反序会让新王在即位当年「国君、储君」两个身份都没有，要等次年对账才补上；
         // 人若在次年巡检前死去，账本里这一任的 sovereign 事实就再也补不回来（T2.3）。
         Revoke(pKing, TraitIds.HEIR);
+        Revoke(pKing, TraitIds.CROWN_PRINCE);
         // 国君高于太守：同一个人只显示国君（T2.5，2026-11-15 用户裁决）。
         Revoke(pKing, TraitIds.GOVERNOR);
-        Grant(pKing, TraitIds.SOVEREIGN);
+        bool imperial = IsImperial(pKingdom, out _);
+        Revoke(pKing, imperial ? TraitIds.SOVEREIGN : TraitIds.EMPEROR);
+        Grant(pKing, imperial ? TraitIds.EMPEROR : TraitIds.SOVEREIGN);
 
         List<Actor> units = pKingdom.units;
         for (int i = 0; i < units.Count; i++)
@@ -80,7 +85,32 @@ internal static class TraitLifecycle
             Actor actor = units[i];
             if (actor == null || actor == pKing) continue;
             Revoke(actor, TraitIds.SOVEREIGN);
+            Revoke(actor, TraitIds.EMPEROR);
         }
+    }
+
+    internal static void ReconcileKingdomHeir(Kingdom pKingdom)
+    {
+        if (!TraitCatalog.IsReady) return;
+        PatriarchalSystem.TryPreviewKing(pKingdom, null, out Actor heir);
+        bool imperial = IsImperial(pKingdom, out _);
+        List<Actor> units = pKingdom.units;
+        for (int i = 0; i < units.Count; i++)
+        {
+            Actor actor = units[i];
+            if (actor == null || actor.kingdom != pKingdom || actor == heir) continue;
+            Revoke(actor, TraitIds.HEIR);
+            Revoke(actor, TraitIds.CROWN_PRINCE);
+        }
+        if (heir == null) return;
+        Revoke(heir, imperial ? TraitIds.HEIR : TraitIds.CROWN_PRINCE);
+        Grant(heir, imperial ? TraitIds.CROWN_PRINCE : TraitIds.HEIR);
+    }
+
+    private static bool IsImperial(Kingdom pKingdom, out CountryRecord pCountry)
+    {
+        return LineageLedger.TryGetCountry(pKingdom.getID(), out pCountry)
+            && pCountry != null && pCountry.regime == ImperialClaimCore.RegimeEmpire;
     }
 
     /// <summary>
@@ -181,9 +211,7 @@ internal static class TraitLifecycle
 
             // 帝制身份（5.8）：帝号读账本；后妃读配偶；太子沿用同一份继承预览。
             // 先判帝号再入集合：帝不兼国君、太子不兼储君（互斥对，先得者胜会让后来者被静默丢弃）。
-            CountryRecord country;
-            bool imperial = LineageLedger.TryGetCountry(kingdom.getID(), out country)
-                           && country != null && country.regime == ImperialClaimCore.RegimeEmpire;
+            bool imperial = IsImperial(kingdom, out CountryRecord country);
             if (!imperial) sovereigns.Add(king_id);
 
             // 储君与真实继承同源（分则 T2.3）：内核预览，口径不会与即位分叉。
@@ -209,7 +237,7 @@ internal static class TraitLifecycle
             // 僭主（T2.12）：看现任来路，不要求已经称帝。
             ReignRecord reign;
             if (LineageLedger.TryGetReigningRecord(kingdom, out reign) && reign != null
-                && reign.accessionKind == AccessionKinds.Usurped)
+                && AccessionKinds.IsUsurpation(reign.accessionKind))
                 usurpers.Add(king_id);
         }
 
@@ -249,6 +277,7 @@ internal static class TraitLifecycle
             if (!heirs.Contains(id)) Revoke(actor, TraitIds.HEIR);
             if (!chiefs.Contains(id)) Revoke(actor, TraitIds.CLAN_HEAD);
             if (!governors.Contains(id)) Revoke(actor, TraitIds.GOVERNOR);
+            MilitaryOfficerIdentity.Sync(actor);
             if (!emperors.Contains(id)) Revoke(actor, TraitIds.EMPEROR);
             if (!empresses.Contains(id)) Revoke(actor, TraitIds.EMPRESS);
             if (!crown_princes.Contains(id)) Revoke(actor, TraitIds.CROWN_PRINCE);
@@ -297,6 +326,7 @@ internal static class TraitLifecycle
         long pedigree = YearlyPerfDump.Stamp();
         ReconcilePedigree();
         YearlyPerfDump.Mark(YearlyPerfDump.SegPedigree, pedigree);
+        ReconcileEthos();
 
         // 婚姻身份（T5.8/T5.9）排在门第之后：读的就是刚对齐过的门第。
         ReconcileConsort();
@@ -395,6 +425,32 @@ internal static class TraitLifecycle
             if (want) pClan.addTrait(trait, false);
             else pClan.removeTrait(trait);
         }
+    }
+
+    /// <summary>家风只读已对账的持久决定；先摘其余三条，再授目标，不触碰门第。</summary>
+    internal static void ReconcileEthos()
+    {
+        if (!TraitCatalog.IsReady || !LineageLedger.ReconcileClanEthos()) return;
+        foreach (Clan clan in World.world.clans.list)
+        {
+            if (clan == null || clan.data == null || clan.isRekt()) continue;
+            ClanRecord record;
+            if (!LineageLedger.TryGetClan(clan.getID(), out record) || record == null || record.ended) continue;
+            RemoveOtherEthos(clan, TraitIds.ETHOS_MARTIAL, record.ethos);
+            RemoveOtherEthos(clan, TraitIds.ETHOS_SCHOLAR, record.ethos);
+            RemoveOtherEthos(clan, TraitIds.ETHOS_CIVIC, record.ethos);
+            RemoveOtherEthos(clan, TraitIds.ETHOS_WARLORD, record.ethos);
+            if (!TraitIds.IsEthos(record.ethos) || clan.hasTrait(record.ethos)) continue;
+            ClanTrait trait = TraitCatalog.GetClan(record.ethos);
+            if (trait != null) clan.addTrait(trait, false);
+        }
+    }
+
+    private static void RemoveOtherEthos(Clan clan, string id, string want)
+    {
+        if (id == want || !clan.hasTrait(id)) return;
+        ClanTrait trait = TraitCatalog.GetClan(id);
+        if (trait != null) clan.removeTrait(trait);
     }
 
     /// <summary>

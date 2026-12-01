@@ -13,7 +13,11 @@ internal sealed class WorldChronicleEntry
 {
     internal int year;
     internal int rank;
+    internal long restorationOrder;
     internal string text = string.Empty;
+    // 成句时留下可证关联，只在只读视图中存在；不按正文同名词或同年无关事件猜链接。
+    internal long kingdomId = -1L;
+    internal long relatedKingdomId = -1L;
 }
 
 /// <summary>世界全史的一年：标题即纪年，条目按 <see cref="WorldChronicleEntry.rank"/> 排。</summary>
@@ -94,9 +98,10 @@ internal static class WorldChronicle
     internal const int RankWarStart = 3;
     internal const int RankWarEnd = 4;
     internal const int RankEnded = 5;
+    internal const int RankImperial = 6;
 
     /// <summary>按账本现算一本世界全史。无事件时返回空书（sections 为空、itemCount=0）。</summary>
-    internal static WorldChronicleBook Build()
+    internal static WorldChronicleBook Build(int pCasualtyFactor = 1)
     {
         List<WorldChronicleEntry> entries = new List<WorldChronicleEntry>();
 
@@ -128,7 +133,8 @@ internal static class WorldChronicle
             AddCountryEntry(entries, events[i], splitChildren);
         }
 
-        AddWarEntries(entries);
+        AddWarEntries(entries, pCasualtyFactor > 0 ? pCasualtyFactor : 1);
+        AddRestorationPersonalEntries(entries, countries);
 
         WorldChronicleBook book = new WorldChronicleBook();
         book.itemCount = entries.Count;
@@ -174,6 +180,8 @@ internal static class WorldChronicle
     {
         if (pLeft.year != pRight.year) return pLeft.year.CompareTo(pRight.year);
         if (pLeft.rank != pRight.rank) return pLeft.rank.CompareTo(pRight.rank);
+        if (pLeft.restorationOrder != pRight.restorationOrder)
+            return pLeft.restorationOrder.CompareTo(pRight.restorationOrder);
         // 同档用正文 Ordinal 定序：账本是插入序，重开/重算要拿到同一本书（§零.4 稳定性）。
         return string.CompareOrdinal(pLeft.text, pRight.text);
     }
@@ -182,29 +190,55 @@ internal static class WorldChronicle
                                         HashSet<string> pSplitChildren)
     {
         if (pEvent == null || pEvent.year <= 0) return;
+        pEvent = LineageLedger.ReadRestorationEvent(pEvent);
 
         switch (pEvent.kind)
         {
+            case CountryEventKind.ImperialClaimed:
+            case CountryEventKind.ImperialWarStarted:
+            case CountryEventKind.ImperialWarWon:
+            case CountryEventKind.ImperialLostMandate:
+            case CountryEventKind.ImperialRestoredMandate:
+            case CountryEventKind.ImperialDethroned:
+                Add(pEntries, pEvent.year, RankImperial, ImperialText(pEvent), pEvent.kingdomId,
+                    pEvent.relatedKingdomId, pEvent.id);
+                return;
             case CountryEventKind.Founded:
                 // 裂国子国同年已有 SplitFrom，不再写「子国立国」。
                 if (pSplitChildren.Contains(SplitKey(pEvent.year, pEvent.kingdomId))) return;
-                Add(pEntries, pEvent.year, RankFounded, FoundedText(pEvent));
+                if (LineageLedger.TryGetCountry(pEvent.kingdomId, out CountryRecord faction) &&
+                    faction.restoration?.year == pEvent.year) return;
+                Add(pEntries, pEvent.year, RankFounded, FoundedText(pEvent), pEvent.kingdomId);
                 return;
 
             case CountryEventKind.SplitFrom:
-                Add(pEntries, pEvent.year, RankSplit, SplitText(pEvent));
+                Add(pEntries, pEvent.year, RankSplit, SplitText(pEvent), pEvent.kingdomId, pEvent.relatedKingdomId);
                 return;
 
             case CountryEventKind.DynastyChanged:
-                Add(pEntries, pEvent.year, RankDynasty, DynastyText(pEvent));
+                Add(pEntries, pEvent.year, RankDynasty, DynastyText(pEvent), pEvent.kingdomId);
                 return;
 
             case CountryEventKind.Usurped:
-                Add(pEntries, pEvent.year, RankDynasty, UsurpedText(pEvent));
+                Add(pEntries, pEvent.year, RankDynasty, UsurpedText(pEvent), pEvent.kingdomId);
+                return;
+
+            case CountryEventKind.RestorationClaimed:
+            case CountryEventKind.RestorationConfirmed:
+            case CountryEventKind.RestorationFailed:
+            case CountryEventKind.RestorationWithdrawn:
+            case CountryEventKind.RestorationPeace:
+                // 两国各有一条关联事实，全史只取复国新国视角；不用同名国号去重。
+                CountryRecord restored;
+                if (!LineageLedger.TryGetCountry(pEvent.kingdomId, out restored) || restored.restoration == null ||
+                    restored.restoration.sourceKingdomId != pEvent.relatedKingdomId) return;
+                Add(pEntries, pEvent.year, RankDynasty, RestorationText(pEvent, restored),
+                    pEvent.kingdomId, pEvent.relatedKingdomId,
+                    pEvent.kind == CountryEventKind.RestorationClaimed ? 0L : long.MaxValue - 1L);
                 return;
 
             case CountryEventKind.Annexed:
-                Add(pEntries, pEvent.year, RankEnded, AnnexedText(pEvent));
+                Add(pEntries, pEvent.year, RankEnded, AnnexedText(pEvent), pEvent.kingdomId, pEvent.relatedKingdomId);
                 return;
 
             case CountryEventKind.Ended:
@@ -212,13 +246,13 @@ internal static class WorldChronicle
                 CountryRecord ended;
                 if (!LineageLedger.TryGetCountry(pEvent.kingdomId, out ended) || ended == null) return;
                 if (ended.EndKind() != CountryEndKind.Removed) return;
-                Add(pEntries, pEvent.year, RankEnded, EndedText(pEvent, ended));
+                Add(pEntries, pEvent.year, RankEnded, EndedText(pEvent, ended), pEvent.kingdomId);
                 return;
         }
         // SplitOff / Renamed / CityLost / CityTaken / Note 一律不进全史。
     }
 
-    private static void AddWarEntries(List<WorldChronicleEntry> pEntries)
+    private static void AddWarEntries(List<WorldChronicleEntry> pEntries, int pCasualtyFactor)
     {
         IReadOnlyList<WarRecord> wars = LineageLedger.Wars();
         for (int i = 0; i < wars.Count; i++)
@@ -228,27 +262,101 @@ internal static class WorldChronicle
 
             if (war.startYear > 0 && !war.startUnknown)
             {
-                Add(pEntries, war.startYear, RankWarStart, WarStartText(war));
+                Add(pEntries, war.startYear, RankWarStart, WarStartText(war), war.attackerKingdomId, war.defenderKingdomId);
             }
 
             // 起年失载不影响收场：有真实结束年就写一条，但不补假的开战年。
             if (war.ended && war.endYear > 0)
             {
-                Add(pEntries, war.endYear, RankWarEnd, WarEndText(war));
+                Add(pEntries, war.endYear, RankWarEnd, WarEndText(war, pCasualtyFactor), war.attackerKingdomId, war.defenderKingdomId);
             }
         }
     }
 
-    private static void Add(List<WorldChronicleEntry> pEntries, int pYear, int pRank, string pText)
+    /// <summary>继领与追尊各据本朝显式事实成条，不从战争归功之任推定接统者。</summary>
+    private static void AddRestorationPersonalEntries(List<WorldChronicleEntry> pEntries,
+        IReadOnlyList<CountryRecord> pCountries)
+    {
+        foreach (CountryRecord country in pCountries)
+        {
+            RestorationClaim claim = country?.restoration;
+            if (claim == null) continue;
+            string name = CountryHistoryReport.RestorationHistoricalName(claim, country.Name());
+            KingdomLedger ledger;
+            if (LineageLedger.TryGet(country.kingdomId, out ledger) && ledger.records != null)
+                foreach (ReignRecord reign in ledger.records)
+                    if (reign != null && reign.dynastyIndex == claim.claimedDynastyIndex
+                        && reign.restorationRole == "继领" && reign.year > 0)
+                        Add(pEntries, reign.year, RankDynasty, name + "，"
+                            + (string.IsNullOrWhiteSpace(reign.toName) ? "继领者失载。" : reign.toName + "继领义军。"),
+                            country.kingdomId, claim.sourceKingdomId, reign.seq > 0 ? reign.seq : 1L);
+            string honor = CountryHistoryReport.RestorationHonorText(claim);
+            if (claim.honor != null && claim.honor.year > 0 && honor.Length > 0)
+                Add(pEntries, claim.honor.year, RankDynasty, name + "，" + honor,
+                    country.kingdomId, claim.sourceKingdomId, long.MaxValue);
+        }
+    }
+
+    private static void Add(List<WorldChronicleEntry> pEntries, int pYear, int pRank, string pText,
+                            long pKingdomId = -1L, long pRelatedKingdomId = -1L, long pRestorationOrder = 0L)
     {
         if (string.IsNullOrEmpty(pText)) return;
-        pEntries.Add(new WorldChronicleEntry { year = pYear, rank = pRank, text = pText });
+        pEntries.Add(new WorldChronicleEntry { year = pYear, rank = pRank, text = pText,
+            kingdomId = pKingdomId, relatedKingdomId = pRelatedKingdomId, restorationOrder = pRestorationOrder });
+    }
+
+    private static string ImperialText(CountryEvent pEvent)
+    {
+        string name = Trim(pEvent.newName);
+        if (name.Length == 0) return string.Empty;
+        string other = Trim(pEvent.relatedKingdomName);
+        switch (pEvent.kind)
+        {
+            case CountryEventKind.ImperialClaimed:
+                return name + (other.Length > 0 ? "夺" + other + "帝号，称帝。" : "称帝。");
+            case CountryEventKind.ImperialWarStarted:
+                return other.Length > 0 ? name + "伐" + other + "，争天下正统。" : name + "举兵争天下正统。";
+            case CountryEventKind.ImperialWarWon:
+                string victory = name + (other.Length > 0 ? "胜" + other : "战胜") + "，";
+                if (pEvent.oldName == "usurped") return victory + "夺其帝号。";
+                if (pEvent.oldName == "defended") return victory + "帝号如故。";
+                if (pEvent.oldName == "vacant") return victory + "帝号暂悬。";
+                return string.Empty;
+            case CountryEventKind.ImperialLostMandate: return name + "失鼎。";
+            case CountryEventKind.ImperialRestoredMandate: return name + "复鼎。";
+            case CountryEventKind.ImperialDethroned:
+                return pEvent.oldName == "ended" ? name + "亡，帝号绝。"
+                    : pEvent.oldName == "defeated" ? name + "去帝号，复称王。" : string.Empty;
+            default: return string.Empty;
+        }
     }
 
     private static string FoundedText(CountryEvent pEvent)
     {
         string name = EventName(pEvent);
         return name.Length == 0 ? string.Empty : name + "立国。";
+    }
+
+    private static string RestorationText(CountryEvent pEvent, CountryRecord pCountry)
+    {
+        RestorationClaim pClaim = pCountry.restoration;
+        string name = CountryHistoryReport.RestorationHistoricalName(pClaim, EventName(pEvent));
+        if (name.Length == 0) return string.Empty;
+        if (pEvent.kind == CountryEventKind.RestorationConfirmed)
+        {
+            RestorationAccession accession = LineageLedger.ReadRestorationAccession(pCountry, pClaim.claimedDynastyIndex);
+            return accession == null ? string.Empty : name + "复国，故统复续。"
+                + accession.SourceText() + accession.SuccessorText();
+        }
+        if (pEvent.kind == CountryEventKind.RestorationFailed) return name + "复国未成。";
+        if (pEvent.kind == CountryEventKind.RestorationWithdrawn) return name + "，" + pEvent.note + "。";
+        if (pEvent.kind == CountryEventKind.RestorationPeace) return name + ChronicleEvents.RestorationPeaceText + "。";
+        string source = Trim(pEvent.relatedKingdomName);
+        string subject = string.IsNullOrEmpty(pClaim?.naming?.claimantName) ? name : name + "首领" + pClaim.naming.claimantName;
+        string origin = string.IsNullOrEmpty(pClaim?.naming?.originName) ? string.Empty : "于" + pClaim.naming.originName;
+        return subject + origin + "起兵，奉" + (source.Length == 0 ? "故朝" : source) + "故统。"
+            + CountryHistoryReport.RestorationIdentityText(pClaim, EventName(pEvent))
+            + pClaim?.naming?.PurposeText();
     }
 
     private static string SplitText(CountryEvent pEvent)
@@ -359,12 +467,15 @@ internal static class WorldChronicle
         string attacker = WarSide(pWar.attackerName, pWar.attackerKingdomId);
         string defender = WarSide(pWar.defenderName, pWar.defenderKingdomId);
         string title = WarTitle(pWar);
-        return title.Length == 0
+        string text = title.Length == 0
             ? attacker + "伐" + defender + "。"
             : attacker + "伐" + defender + "，役曰" + title + "。";
+        // 收场标记：未结束的战争在开战条就标明「兵连不解」，已结束的靠结案条写胜负。
+        if (!pWar.ended) text = text.TrimEnd('。') + "，" + ChronicleText.WarUnsettled + "。";
+        return text;
     }
 
-    private static string WarEndText(WarRecord pWar)
+    private static string WarEndText(WarRecord pWar, int pCasualtyFactor)
     {
         string attacker = WarSide(pWar.attackerName, pWar.attackerKingdomId);
         string defender = WarSide(pWar.defenderName, pWar.defenderKingdomId);
@@ -393,7 +504,7 @@ internal static class WorldChronicle
         // 双方伤亡都可考、且确实有人死亡时才写；人口/伤亡用阿拉伯数字（§五）。
         if (pWar.deadAttackers >= 0 && pWar.deadDefenders >= 0)
         {
-            int dead = pWar.deadAttackers + pWar.deadDefenders;
+            long dead = ((long)pWar.deadAttackers + pWar.deadDefenders) * pCasualtyFactor;
             if (dead > 0) text += "两国死者" + dead.ToString() + "人。";
         }
 

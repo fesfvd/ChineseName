@@ -1,6 +1,7 @@
 using System.Reflection;
 using Chinese_Name.constants;
 using Chinese_Name.diagnostics;
+using Chinese_Name.debug;
 using Chinese_Name.lineage;
 using Chinese_Name.traits;
 using Chinese_Name.utils;
@@ -88,6 +89,7 @@ public class KingdomSuccessionPatch : IPatch
     private static bool takeover_execute(Kingdom pKingdom)
     {
         if (pKingdom == null || pKingdom.data == null) return true;
+        if (SuccessionEffects.ActiveCoupInProgress(pKingdom) || LineageLedger.CoupOwnsVacancy(pKingdom)) return false;
         if (pKingdom.data.timer_new_king > 0f) return true;
         if (pKingdom.hasKing() && pKingdom.king.isAlive()) return true;
 
@@ -136,6 +138,9 @@ public class KingdomSuccessionPatch : IPatch
     [Hotfixable]
     private static bool guard_set_king(Kingdom __instance, Actor pActor, bool pFromLoad)
     {
+        if (SuccessionEffects.ActiveCoupInProgress(__instance))
+            return SuccessionEffects.InTransaction(__instance, pActor);
+        if (!pFromLoad && LineageLedger.CoupOwnsVacancy(__instance)) return false;
         try
         {
             return PatriarchalSystem.AllowSetKing(__instance, pActor, pFromLoad);
@@ -275,11 +280,13 @@ public class KingdomSuccessionPatch : IPatch
         if (!__instance.hasKing() || __instance.king == null || __instance.king.data == null ||
             __instance.king.data.id != pActor.data.id) return;
 
+        if (SuccessionEffects.ActiveCoupInProgress(__instance)) return;
+
         // 王位已落定：解除 Pending 的年度节流，下一轮绝嗣重新算。
         PatriarchalSystem.MarkKingdomForRetry(__instance);
 
-        // 一生一次即位：开国、读档恢复、受控放行的直接 setKing 与内核事务一视同仁；
-        // 只在内核事务里记会漏掉其余路径，等到选人时又会把已经即位过的人放回池子。
+        // 「曾即位」历史集合覆盖开国、读档恢复、直接 setKing 与内核事务；
+        // 旧键只保留事实，不参与复位资格；每任身份与次数由账本分别保存。
         // 临时法统（旧档遗留）不算正常即位（方案 3.5），内核事务稍后由 Effects 补记。
         if (!PatriarchalSystem.IsProvisional(__instance))
         {

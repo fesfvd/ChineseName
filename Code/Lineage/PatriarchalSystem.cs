@@ -3,10 +3,21 @@ using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.diagnostics;
+using Chinese_Name.traits;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.lineage
 {
+    internal struct DesignatedHeirOption
+    {
+        internal long actorId;
+        internal string name;
+        internal string tierName;
+        internal int naturalRank;
+        internal bool isDesignated;
+        internal bool isEffectiveHeir;
+    }
+
     /// <summary>
     /// 宗法门面：生产代码只允许通过这里问礼制问题。
     ///
@@ -193,81 +204,16 @@ namespace Chinese_Name.lineage
             pResult = null;
             if (pKingdom == null || pKingdom.data == null) return false;
 
+            if (!TryBuildKingdomRequest(pKingdom, pExcludeActor, true, out var request, out long previous_id))
+                return false;
+            if (previous_id <= 0L) return TryPickSeniorClanMember(pKingdom, out pResult);
+
             Actor previous = ResolvePreviousActor(pKingdom, pExcludeActor);
-            long previous_id = previous != null && previous.data != null
-                ? previous.data.id
-                : ReadLong(pKingdom, DataS.last_king_id);
+            if (previous?.data?.id != previous_id) previous = null;
+            if (!TryResolveBloodHeir(request, out Actor pick))
+                return TryExtinction(pKingdom, previous, previous_id, request.Gender, request.Descent, out pResult);
 
-            // D62：临时摄理者只保住王座，不改变宗祧。锚点仍是上一个合法在位者，
-            // 否则「女王在位 → 按她的血亲与城主再挑女王」会无限续期。
-            DynasticAnchor anchor = ChooseAnchor(pKingdom);
-            if (anchor.IsUsable && anchor.Id != previous_id)
-            {
-                previous = null;
-                previous_id = anchor.Id;
-            }
-
-            if (previous_id <= 0L)
-            {
-                // 旧档/新国没有前任可锚定：只能从皇家氏族里按宗法长幼取，
-                // 但这种情况下无法证明法统，Provisional 一律不碰。
-                return TryPickSeniorClanMember(pKingdom, out pResult);
-            }
-
-            GenderLaw gender;
-            DescentLaw descent;
-            ResolveLaws(pKingdom, previous, out gender, out descent);
-
-            SeedPrevious(previous_id, previous, pKingdom, anchor);
-
-            long partner = previous != null ? KinUtils.GetPrimaryPartnerId(previous) : -1L;
-            if (partner < 0L && anchor.IsUsable) partner = anchor.Partner;
-            if (partner < 0L) partner = ReadLong(pKingdom, DataS.last_king_partner);
-
-            List<SuccessionCandidate> candidates =
-                CollectCandidates(pKingdom, previous_id, partner, descent);
-
-            if (candidates.Count == 0)
-            {
-                return TryExtinction(pKingdom, previous, previous_id, gender, descent, out pResult);
-            }
-
-            SuccessionRequest request = new SuccessionRequest();
-            request.PreviousId = previous_id;
-            request.PreviousFatherId = previous != null
-                ? KinUtils.GetFatherId(previous)
-                : (anchor.IsUsable ? anchor.Father : ReadLong(pKingdom, DataS.last_king_father));
-            request.PreviousMotherId = previous != null
-                ? KinUtils.GetMotherId(previous)
-                : (anchor.IsUsable ? anchor.Mother : ReadLong(pKingdom, DataS.last_king_mother));
-            request.PreviousPartnerId = partner;
-            request.PreviousGeneration = previous != null && previous.data != null
-                ? previous.data.generation
-                : (anchor.IsUsable ? anchor.Generation : (int)ReadLong(pKingdom, DataS.last_king_generation));
-            request.Gender = gender;
-            request.Descent = descent;
-            request.Scope = SuccessionScope.Kingship;
-            // C21（2026-11-05）：君统只在法度许可的本性别内产生，取消异性承接这一档。
-            // 无本性别继承人时交 TryExtinction：绝嗣搜索也只认同性别血亲，
-            // 再往下才是城主摄政（临时执政）与国除，见 11.7.3。
-            request.AllowOppositeSex = false;
-            request.Candidates = candidates;
-
-            SuccessionDecision decision = PatriarchalConstitution.SelectSuccessor(request,
-                delegate(long pId) { return GenealogyArchive.Prove(previous_id, pId, descent); });
-
-            if (decision.Kind != SuccessionDecisionKind.Selected || decision.CandidateId <= 0L)
-            {
-                return TryExtinction(pKingdom, previous, previous_id, gender, descent, out pResult);
-            }
-
-            Actor pick = World.world.units.get(decision.CandidateId);
-            if (pick == null || pick.data == null)
-            {
-                return TryExtinction(pKingdom, previous, previous_id, gender, descent, out pResult);
-            }
-
-            ApplyBloodHeir(pKingdom, pick, gender);
+            ApplyBloodHeir(pKingdom, pick, request.Gender);
             pResult = pick;
             return true;
         }
@@ -281,25 +227,18 @@ namespace Chinese_Name.lineage
             pResult = null;
             if (pKingdom == null || pKingdom.data == null) return false;
 
-            Actor previous = ResolvePreviousActor(pKingdom, null);
-            long previous_id = previous != null && previous.data != null
-                ? previous.data.id
-                : ReadLong(pKingdom, DataS.last_king_id);
+            if (!TryBuildKingdomRequest(pKingdom, null, true, out var request, out long previous_id)
+                || previous_id <= 0L) return false;
 
-            DynasticAnchor anchor = ChooseAnchor(pKingdom);
-            if (anchor.IsUsable && anchor.Id != previous_id)
+            if (TryResolveBloodHeir(request, out pResult))
             {
-                previous = null;
-                previous_id = anchor.Id;
+                ApplyBloodHeir(pKingdom, pResult, request.Gender);
+                return true;
             }
 
-            if (previous_id <= 0L) return false;
-
-            GenderLaw gender;
-            DescentLaw descent;
-            ResolveLaws(pKingdom, previous, out gender, out descent);
-
-            return TryExtinction(pKingdom, previous, previous_id, gender, descent, out pResult);
+            Actor previous = ResolvePreviousActor(pKingdom, null);
+            if (previous?.data?.id != previous_id) previous = null;
+            return TryExtinction(pKingdom, previous, previous_id, request.Gender, request.Descent, out pResult);
         }
 
         /// <summary>绝嗣立后：血亲永远高于城主；城主继位只能写入临时法统。</summary>
@@ -408,62 +347,6 @@ namespace Chinese_Name.lineage
             }
 
             return PolityStateMachine.ApplyProvisionalHeir(pCurrent, pHeir.data.id, same_sex);
-        }
-
-        /// <summary>
-        /// 候选池 = 皇家氏族成员 + 本国全部存活血亲。血缘判定一律走 GenealogyArchive，
-        /// 族籍只是线索；Unknown/Unrelated 绝不进候选。
-        /// </summary>
-        private static List<SuccessionCandidate> CollectCandidates(Kingdom pKingdom, long pPreviousId,
-            long pPartner, DescentLaw pDescent)
-        {
-            List<SuccessionCandidate> result = new List<SuccessionCandidate>();
-            HashSet<long> seen = new HashSet<long>();
-
-            Clan royal = GetRoyalClan(pKingdom);
-            if (royal != null && royal.units != null)
-            {
-                foreach (Actor member in royal.units)
-                {
-                    AddCandidate(result, seen, member, pKingdom, pPreviousId, pPartner, pDescent);
-                }
-            }
-
-            List<Actor> alive = World.world.units.units_only_alive;
-            for (int i = 0; i < alive.Count; i++)
-            {
-                AddCandidate(result, seen, alive[i], pKingdom, pPreviousId, pPartner, pDescent);
-            }
-
-            return result;
-        }
-
-        private static void AddCandidate(List<SuccessionCandidate> pResult, HashSet<long> pSeen,
-            Actor pActor, Kingdom pKingdom, long pPreviousId, long pPartner, DescentLaw pDescent)
-        {
-            if (pActor == null || pActor.data == null) return;
-
-            long id = pActor.data.id;
-            if (id <= 0L || id == pPreviousId) return;
-            if (!pSeen.Add(id)) return;
-            if (pActor.kingdom != pKingdom) return;
-
-            if (!IsBloodRelative(pPreviousId, id, pDescent))
-            {
-                // 皇家氏族里的无血缘成员（联姻、收族）不是宗亲，不能继承。
-                return;
-            }
-
-            bool eligible = pActor.isAlive() && !pActor.isRekt() &&
-                            pActor.isUnitFitToRule() && !pActor.isKing();
-
-            pResult.Add(LineageRanker.ToSuccessionCandidate(pActor, pPartner, pDescent, eligible));
-        }
-
-        private static bool IsBloodRelative(long pRootId, long pCandidateId, DescentLaw pDescent)
-        {
-            GenealogyProof proof = GenealogyArchive.Prove(pRootId, pCandidateId, pDescent);
-            return proof.Kind == RelationKind.Direct || proof.Kind == RelationKind.Collateral;
         }
 
         /// <summary>
@@ -842,7 +725,7 @@ namespace Chinese_Name.lineage
 
         /// <summary>
         /// 只读预览：给 SuccessionTool 适配器与 UI 的「下一任继承人」。
-        /// 不写法统、不掷群雄、不记一生一次——只有 execute 接管里的 Commit 才有副作用。
+        /// 不写法统、不掷群雄、不记即位流水——只有 execute 接管里的 Commit 才有副作用。
         /// </summary>
         public static bool TryPreviewKing(Kingdom pKingdom, Actor pExcludeActor, out Actor pResult)
         {
@@ -881,19 +764,157 @@ namespace Chinese_Name.lineage
                 return false;
             }
 
-            KingdomDecision decision = SuccessionKernel.SelectKing(request);
-            if (decision.Outcome != KingdomOutcome.Heir || decision.KingId <= 0L)
+            bool found = TryResolveBloodHeir(request, out pResult);
+            if (pExcludeActor == null) StoreHeir(pKingdom, pResult);
+            return found;
+        }
+
+        private static bool TryResolveBloodHeir(KingdomSuccessionRequest pRequest, out Actor pHeir)
+        {
+            pHeir = null;
+            KingdomDecision decision = SuccessionKernel.SelectKing(pRequest);
+            if (decision.Outcome != KingdomOutcome.Heir || decision.KingId <= 0L) return false;
+            Actor actor = World.world.units.get(decision.KingId);
+            if (actor == null || actor.data == null) return false;
+            pHeir = actor;
+            return true;
+        }
+
+        internal static bool CanDesignateHeir(Kingdom pKingdom)
+        {
+            return LineageLedger.HeavenlyPenAvailable && HasLegalReigningKing(pKingdom);
+        }
+
+        internal static List<DesignatedHeirOption> ListEligibleHeirOptions(Kingdom pKingdom, out long pDesignatedActorId)
+        {
+            pDesignatedActorId = -1L;
+            var options = new List<DesignatedHeirOption>();
+            if (!CanDesignateHeir(pKingdom)
+                || !TryBuildKingdomRequest(pKingdom, null, true, out var request, out _, pSeedPrevious: false))
+                return options;
+
+            var pool = SuccessionKernel.RankKingPool(request);
+            if (pool.Exists(entry => entry.Candidate.Id == request.DesignatedHeirId))
+                pDesignatedActorId = request.DesignatedHeirId;
+            long effectiveId = SuccessionKernel.SelectKing(request).KingId;
+            for (int i = 0; i < pool.Count; i++)
             {
-                if (pExcludeActor == null) StoreHeir(pKingdom, null);
+                var entry = pool[i];
+                long id = entry.Candidate.Id;
+                options.Add(new DesignatedHeirOption
+                {
+                    actorId = id,
+                    name = World.world.units.get(id)?.data?.name ?? string.Empty,
+                    tierName = SuccessionKernel.KingTierName(entry.Tier),
+                    naturalRank = i + 1,
+                    isDesignated = id == pDesignatedActorId,
+                    isEffectiveHeir = id == effectiveId
+                });
+            }
+            return options;
+        }
+
+        internal static bool TryDesignateHeir(Kingdom pKingdom, long pActorId, out string pError)
+        {
+            if (!CheckHeirDecreeTarget(pKingdom, out pError)) return false;
+            if (!TryBuildKingdomRequest(pKingdom, null, true, out var request, out _)
+                || !HasEligibleHeir(request, pActorId))
+            {
+                pError = "heavenly_pen_target_changed";
                 return false;
             }
 
-            Actor pick = World.world.units.get(decision.KingId);
-            if (pick == null || pick.data == null) return false;
-
-            pResult = pick;
-            if (pExcludeActor == null) StoreHeir(pKingdom, pick);
+            if (request.DesignatedHeirId == pActorId) return true;
+            pKingdom.data.set(DataS.designated_heir_king_id, request.PreviousId);
+            pKingdom.data.set(DataS.designated_heir_id, pActorId);
+            FinishHeirDecree(pKingdom, "HeirDesignated", request.PreviousId, pActorId, "敕立储君");
             return true;
+        }
+
+        private static bool HasEligibleHeir(KingdomSuccessionRequest pRequest, long pActorId)
+        {
+            foreach (KingdomCandidate candidate in pRequest.Candidates)
+                if (candidate.Id == pActorId && SuccessionKernel.EligibleKingTier(candidate, pRequest) > 0)
+                    return true;
+            return false;
+        }
+
+        internal static bool TryClearDesignatedHeir(Kingdom pKingdom, out string pError)
+        {
+            if (!CheckHeirDecreeTarget(pKingdom, out pError)) return false;
+            long heirId = ReadLong(pKingdom, DataS.designated_heir_id);
+            if (ClearHeirDesignation(pKingdom))
+                FinishHeirDecree(pKingdom, "HeirRevoked", pKingdom.king.data.id, heirId, "废除敕储");
+            return true;
+        }
+
+        private static bool CheckHeirDecreeTarget(Kingdom pKingdom, out string pError)
+        {
+            pError = "heavenly_pen_unavailable";
+            if (!LineageLedger.HeavenlyPenAvailable) return false;
+            pError = "heavenly_pen_target_changed";
+            if (!HasLegalReigningKing(pKingdom)) return false;
+            pError = string.Empty;
+            return true;
+        }
+
+        private static bool HasLegalReigningKing(Kingdom pKingdom)
+        {
+            if (pKingdom == null || pKingdom.data == null || pKingdom.isRekt() || !pKingdom.isAlive()
+                || World.world?.kingdoms?.get(pKingdom.data.id) != pKingdom || IsProvisional(pKingdom))
+                return false;
+
+            Actor king = pKingdom.king;
+            return king != null && king.data != null && king.data.id > 0L
+                && king.isAlive() && !king.isRekt() && king.kingdom == pKingdom
+                && SuccessionKernel.SexAllowed(king.data.sex == ActorSex.Female, ResolveKingdomGender(pKingdom, king));
+        }
+
+        private static void FinishHeirDecree(Kingdom pKingdom, string pKind, long pKingId, long pHeirId, string pNote)
+        {
+            InvalidateHeirPreview(pKingdom);
+            LineageLedger.RecordLedgerEvent(pKingdom, pKind, pKingId, pHeirId, pNote);
+            LineageLedger.RequestChronicleFlush();
+            TraitLifecycle.ReconcileKingdomHeir(pKingdom);
+        }
+
+        internal static bool ClearHeirDesignation(Kingdom pKingdom)
+        {
+            if (ReadLong(pKingdom, DataS.designated_heir_id) == -1L
+                && ReadLong(pKingdom, DataS.designated_heir_king_id) == -1L) return false;
+            pKingdom.data.set(DataS.designated_heir_id, -1L);
+            pKingdom.data.set(DataS.designated_heir_king_id, -1L);
+            InvalidateHeirPreview(pKingdom);
+            return true;
+        }
+
+        internal static void SweepHeirDesignations()
+        {
+            if (!LineageLedger.WorldReady || LineageLedger.ReadOnly || World.world?.kingdoms == null) return;
+            foreach (Kingdom kingdom in World.world.kingdoms)
+            {
+                if (kingdom == null || kingdom.data == null || kingdom.isRekt()) continue;
+                long heirId = ReadLong(kingdom, DataS.designated_heir_id);
+                long boundKingId = ReadLong(kingdom, DataS.designated_heir_king_id);
+                if (heirId == -1L && boundKingId == -1L) continue;
+
+                // 空悬仍可能在等待本次即位，继续用故王快照核对敕令。
+                long currentOrOutgoingId = kingdom.king?.data?.id ?? ReadLong(kingdom, DataS.last_king_id);
+                long boundHeir = SuccessionKernel.ResolveDesignatedHeirId(
+                    PolityStateStore.Read(kingdom), currentOrOutgoingId, boundKingId, heirId);
+                Actor heir = boundHeir > 0L ? World.world.units.get(boundHeir) : null;
+                if (boundHeir > 0L)
+                {
+                    ResolveLaws(kingdom, kingdom.king, out GenderLaw gender, out DescentLaw descent);
+                    KingdomCandidate candidate = BuildKingdomCandidate(heir, kingdom, currentOrOutgoingId, descent, gender);
+                    var request = new KingdomSuccessionRequest { PreviousId = currentOrOutgoingId, Gender = gender, Descent = descent };
+                    if (SuccessionKernel.EligibleKingTier(candidate, request) > 0) continue;
+                }
+
+                ClearHeirDesignation(kingdom);
+                LineageLedger.RecordLedgerEvent(kingdom, "HeirRevoked", boundKingId, heirId, "敕储失效");
+                LineageLedger.RequestChronicleFlush();
+            }
         }
 
         // ── 王储预览缓存（P0-2）────────────────────────────────────
@@ -975,7 +996,7 @@ namespace Chinese_Name.lineage
 
         /// <summary>
         /// setKing 闸门（方案 8.3）：只放行事务内的立君、读档恢复与开国；
-        /// 其余调用一律按礼制审查——法度性别不合或已即位过的人，写入被拒，
+        /// 其余调用一律按礼制审查——法度性别不合的人，写入被拒，
         /// 王位继续空悬，等 execute 的下一轮接管。
         /// </summary>
         public static bool AllowSetKing(Kingdom pKingdom, Actor pActor, bool pFromLoad)
@@ -998,13 +1019,6 @@ namespace Chinese_Name.lineage
                 return false;
             }
 
-            if (SuccessionEffects.HasReigned(pKingdom, pActor.data.id))
-            {
-                UnityEngine.Debug.Log("[CN_Lineage] 未经审查的即位已阻止（一生一次）：" +
-                    pActor.getName() + " → " + pKingdom.name + "，王位空悬等内核重选。");
-                return false;
-            }
-
             return true;
         }
 
@@ -1014,7 +1028,7 @@ namespace Chinese_Name.lineage
         /// pPreview 时不查群雄逐鹿门、不落标记。
         /// </summary>
         private static bool TryBuildKingdomRequest(Kingdom pKingdom, Actor pExcludeActor, bool pPreview,
-            out KingdomSuccessionRequest pRequest, out long pPreviousId)
+            out KingdomSuccessionRequest pRequest, out long pPreviousId, bool pSeedPrevious = true)
         {
             pRequest = null;
             pPreviousId = -1L;
@@ -1045,7 +1059,7 @@ namespace Chinese_Name.lineage
                 // 旧档的现任国王可能是模组安装前即位的，没有 last_king_* 快照。
                 // 不在这里补写，Pending 清空 king 引用后下一 tick 就再也找不到前任锚点。
                 if (!pPreview) PersistPreviousSnapshot(pKingdom, previous_id, previous);
-                SeedPrevious(previous_id, previous, pKingdom, anchor);
+                if (pSeedPrevious) SeedPrevious(previous_id, previous, pKingdom, anchor);
             }
 
             GenderLaw gender;
@@ -1065,16 +1079,19 @@ namespace Chinese_Name.lineage
             request.Gender = gender;
             request.Descent = descent;
             request.Polity = PolityStateStore.Read(pKingdom);
+            long reigningId = pKingdom.king?.data?.id ?? previous_id;
+            if (reigningId == previous_id)
+                request.DesignatedHeirId = SuccessionKernel.ResolveDesignatedHeirId(request.Polity, previous_id,
+                    ReadLong(pKingdom, DataS.designated_heir_king_id), ReadLong(pKingdom, DataS.designated_heir_id));
             request.Candidates = previous_id > 0L
-                ? CollectKingdomCandidates(pKingdom, previous_id, partner, descent, gender)
+                ? CollectKingdomCandidates(pKingdom, previous_id, descent, gender)
                 : new List<KingdomCandidate>();
 
-            // 即位流水只解析一次：候选池里逐人读字符串会把 O(单位数) 放大成
-            // O(单位数 × 历代国王数)，Pending 每 tick 重试时尤其明显。
-            List<long> reigned = ReignedIds.Parse(ReadReignedRaw(pKingdom));
-            request.Lords = CollectLords(pKingdom, reigned);
-            request.Sages = CollectSages(pKingdom, reigned);
-            request.ReignedIds = reigned;
+            if (!pPreview)
+            {
+                request.Lords = CollectLords(pKingdom);
+                request.Sages = CollectSages(pKingdom);
+            }
 
             // v1.35：绝嗣不再在即位 tick 裂国（宪法 5.5）。空悬到期由 ApplyVacancyLimit 统一
             // 决定分地／摄政／并入，旧的一次门只保留给那一条路径。
@@ -1091,7 +1108,7 @@ namespace Chinese_Name.lineage
         /// 本来就在「本国活人」里，叠加只会多跑一遍证明。
         /// </summary>
         private static List<KingdomCandidate> CollectKingdomCandidates(Kingdom pKingdom,
-            long pPreviousId, long pPartner, DescentLaw pDescent, GenderLaw pGender)
+            long pPreviousId, DescentLaw pDescent, GenderLaw pGender)
         {
             List<KingdomCandidate> result = new List<KingdomCandidate>();
             HashSet<long> seen = new HashSet<long>();
@@ -1099,32 +1116,29 @@ namespace Chinese_Name.lineage
             List<Actor> alive = World.world.units.units_only_alive;
             for (int i = 0; i < alive.Count; i++)
             {
-                AddKingdomCandidate(result, seen, alive[i], pKingdom, pPreviousId, pPartner,
-                    pDescent, pGender);
+                KingdomCandidate candidate = BuildKingdomCandidate(alive[i], pKingdom, pPreviousId, pDescent, pGender);
+                if (candidate != null && seen.Add(candidate.Id)) result.Add(candidate);
             }
 
             return result;
         }
 
-        private static void AddKingdomCandidate(List<KingdomCandidate> pResult, HashSet<long> pSeen,
-            Actor pActor, Kingdom pKingdom, long pPreviousId, long pPartner, DescentLaw pDescent,
-            GenderLaw pGender)
+        private static KingdomCandidate BuildKingdomCandidate(Actor pActor, Kingdom pKingdom,
+            long pPreviousId, DescentLaw pDescent, GenderLaw pGender)
         {
-            if (pActor == null || pActor.data == null) return;
+            if (pActor == null || pActor.data == null) return null;
 
             long id = pActor.data.id;
-            if (id <= 0L || id == pPreviousId) return;
-            if (!pSeen.Add(id)) return;
-            if (pActor.kingdom != pKingdom) return;
+            if (id <= 0L || id == pPreviousId || pActor.kingdom != pKingdom) return null;
 
             // 纯字段前置筛：这几条在 KingEligible 里与档位无关地必判不合格，证明再好也进不了池。
             // 幼主不在这里挡——KingTier 明确「不因未成年降档」，成年只是同档并列时的次序。
-            if (!pActor.isAlive() || pActor.isRekt()) return;
-            if (!pActor.isUnitFitToRule() || pActor.isKing()) return;
-            if (!SuccessionKernel.SexAllowed(pActor.data.sex == ActorSex.Female, pGender)) return;
+            if (!pActor.isAlive() || pActor.isRekt()) return null;
+            if (!pActor.isUnitFitToRule() || pActor.isKing()) return null;
+            if (!SuccessionKernel.SexAllowed(pActor.data.sex == ActorSex.Female, pGender)) return null;
 
             GenealogyProof proof = GenealogyArchive.Prove(pPreviousId, id, pDescent);
-            if (proof.Kind != RelationKind.Direct && proof.Kind != RelationKind.Collateral) return;
+            if (proof.Kind != RelationKind.Direct && proof.Kind != RelationKind.Collateral) return null;
 
             KingdomCandidate candidate = new KingdomCandidate();
             candidate.Id = id;
@@ -1137,7 +1151,7 @@ namespace Chinese_Name.lineage
             candidate.Proof = proof;
             FillPathFacts(candidate);
 
-            pResult.Add(candidate);
+            return candidate;
         }
 
         /// <summary>旧档宗子占位：只补身份与父母快照，不猜姓名、不猜性别。</summary>
@@ -1267,7 +1281,7 @@ namespace Chinese_Name.lineage
         }
 
         /// <summary>领主候选 = 本国各城现任城主（一人至多领一城，排序键退化为 id）。</summary>
-        private static List<LordCandidate> CollectLords(Kingdom pKingdom, IReadOnlyList<long> pReigned)
+        private static List<LordCandidate> CollectLords(Kingdom pKingdom)
         {
             List<LordCandidate> lords = new List<LordCandidate>();
 
@@ -1287,7 +1301,6 @@ namespace Chinese_Name.lineage
                 lord.Female = leader.data.sex == ActorSex.Female;
                 lord.Adult = leader.isAdult();
                 lord.Alive = true;
-                lord.Reigned = ContainsId(pReigned, lord.Id);
                 lords.Add(lord);
             }
 
@@ -1298,7 +1311,7 @@ namespace Chinese_Name.lineage
         /// 择贤候选 = 本国存活成年文明成员。四维一律取 Actor.stats 原值，
         /// 公式与平票次序在内核里（宪法 11.10.2/11.10.3）。
         /// </summary>
-        private static List<SageCandidate> CollectSages(Kingdom pKingdom, IReadOnlyList<long> pReigned)
+        private static List<SageCandidate> CollectSages(Kingdom pKingdom)
         {
             List<SageCandidate> sages = new List<SageCandidate>();
 
@@ -1322,29 +1335,10 @@ namespace Chinese_Name.lineage
                 sage.Adult = true;
                 sage.Alive = true;
                 sage.InKingdom = true;
-                sage.Reigned = ContainsId(pReigned, sage.Id);
                 sages.Add(sage);
             }
 
             return sages;
-        }
-
-        private static bool ContainsId(IReadOnlyList<long> pIds, long pId)
-        {
-            if (pIds == null) return false;
-            for (int i = 0; i < pIds.Count; i++)
-            {
-                if (pIds[i] == pId) return true;
-            }
-            return false;
-        }
-
-        private static string ReadReignedRaw(Kingdom pKingdom)
-        {
-            if (pKingdom == null || pKingdom.data == null) return string.Empty;
-            string raw;
-            pKingdom.data.get(DataS.reigned_ids, out raw, string.Empty);
-            return raw ?? string.Empty;
         }
 
         // ------------------------------------------------------------------
@@ -1686,6 +1680,9 @@ namespace Chinese_Name.lineage
 
             request.ActorId = pActor.data.id;
             request.Female = pActor.data.sex == ActorSex.Female;
+            request.HasClan = pActor.hasClan();
+            pActor.data.get(DataS.ever_clan, out int ever_clan, 0);
+            request.EverHadClan = ever_clan != 0;
 
             GenderLaw gender = GenderLaw.MaleOnly;
             LineageContext context;
@@ -1698,8 +1695,10 @@ namespace Chinese_Name.lineage
             request.EligibleAsFounder = CanFoundClan(pActor) && sex_matches && pActor.isAdult() &&
                                         pActor.hasKingdom() && pActor.kingdom != null &&
                                         pActor.kingdom.isCiv();
-            // 宪法 8.3.7：根族只给合法太祖立；其余人最多立 tier 2 小宗。
+            // 宪法 8.3.7：实际在任太守另有立根族资格，不冒充太祖；本宗/别支仍先分流。
             request.IsLegitFounder = IsLegitFounder(pActor);
+            request.IsKing = pActor.isKing();
+            request.IsCityLeader = pActor.isCityLeader() && pActor.city.kingdom == pActor.kingdom;
 
             return PatriarchalConstitution.DecideClanFounding(request);
         }
@@ -3069,7 +3068,8 @@ namespace Chinese_Name.lineage
         }
 
         /// <summary>
-        /// 合法太祖（宪法 8.3.7）：开国之君本人，只有他能立根族（tier 1）。
+        /// 王朝来源的根族资格（宪法 8.3.7）：开国之君本人或现任国王补立。
+        /// 太守资格另由建族请求传递，不在这里授予太祖身份。
         /// 旧档没有太祖记录（dynasty_founder_id&lt;=0）时，只放行现任国王补立根族，
         /// 其他人保持无族——不猜祖先、不伪造太祖。
         /// </summary>

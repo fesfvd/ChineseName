@@ -13,12 +13,14 @@ public static class TraitIds
     public const string GROUP_VIRTUE = "cn_virtue";
     public const string GROUP_PEDIGREE = "cn_pedigree";
     public const string GROUP_BOUNTY = "cn_bounty";
+    public const string GROUP_ETHOS = "cn_ethos";
 
     // ── 身份（分则 T2，随职位授予/摘除）──────────────────────────
     public const string SOVEREIGN = "cn_sovereign";
     public const string HEIR = "cn_heir";
     public const string CLAN_HEAD = "cn_clan_head";
     public const string GOVERNOR = "cn_governor";
+    public const string MILITARY_OFFICER = "cn_military_officer";
 
     // ── 婚姻身份（分则 T1.8 / T5.8 / T5.9，2026-11-20）：随配偶的身份授予 ──
     // 命妇两档按夫家门第分：望之妻为 cn_consort，卿/天潢之妻为 cn_consort_high；
@@ -50,6 +52,16 @@ public static class TraitIds
     public const string THRIFTY = "cn_thrifty";
     public const string REBEL = "cn_rebel";
     public const string STRATEGIST = "cn_strategist";
+    public const string COVETOUS = "cn_covetous";
+    public const string LOYAL = "cn_loyal";
+    public const string DOMINEERING = "cn_domineering";
+    public const string ORDERLY = "cn_orderly";
+    public const string DELIBERATE = "cn_deliberate";
+    public const string RISK_TAKING = "cn_risk_taking";
+    public const string STRENGTH_ADMIRING = "cn_strength_admiring";
+    public const string MERCIFUL = "cn_merciful";
+    public const string VANILLA_CRUEL = "evil";
+    public const string VANILLA_BLOODLUST = "bloodlust";
 
     // ── 氏族门第与生育（分则 T5/T6，ClanTrait）───────────────────
     public const string TIER_HUMBLE = "cn_tier_humble";
@@ -58,6 +70,12 @@ public static class TraitIds
     public const string TIER_ROYAL = "cn_tier_royal";
     public const string TIER_IMPERIAL = "cn_tier_imperial";
     public const string FRUITFUL = "cn_fruitful";
+
+    // ── 氏族家风（分则 T8，与门第正交，四条互斥）──────────────
+    public const string ETHOS_MARTIAL = "cn_ethos_martial";
+    public const string ETHOS_SCHOLAR = "cn_ethos_scholar";
+    public const string ETHOS_CIVIC = "cn_ethos_civic";
+    public const string ETHOS_WARLORD = "cn_ethos_warlord";
 
     // ── 图标（GameResources/ui/Icons/actor_traits/，不带扩展名）──
     private const string IconDir = "ui/Icons/actor_traits/";
@@ -75,6 +93,8 @@ public static class TraitIds
     public const string ICON_THRIFTY = IconDir + "iconThrifty";
     public const string ICON_REBEL = IconDir + "iconRebel";
     public const string ICON_STRATEGIST = IconDir + "iconStrategist";
+    // 都尉复用现有军令图案，身份资产独立，不追加未经审定的图档。
+    public const string ICON_MILITARY_OFFICER = ICON_STRATEGIST;
     public const string ICON_TIER_HUMBLE = IconDir + "iconTierHumble";
     public const string ICON_TIER_NOTED = IconDir + "iconTierNoted";
     public const string ICON_TIER_MINISTER = IconDir + "iconTierMinister";
@@ -92,6 +112,26 @@ public static class TraitIds
     public const string ICON_HEGEMON = IconDir + "iconHegemon";            // §27 执戟武士
     public const string ICON_USURPER = IconDir + "iconUsurper";            // §28 黑手举玺
     public const string ICON_LOST_MANDATE = IconDir + "iconLostMandate";   // §29 倾覆之鼎
+    public const string ICON_ETHOS_MARTIAL = IconDir + "iconEthosMartial";
+    public const string ICON_ETHOS_SCHOLAR = IconDir + "iconEthosScholar";
+    public const string ICON_ETHOS_CIVIC = IconDir + "iconEthosCivic";
+    public const string ICON_ETHOS_WARLORD = IconDir + "iconEthosWarlord";
+    // 后天性格图标。
+    public const string ICON_COVETOUS = IconDir + "iconCovetous";
+    public const string ICON_LOYAL = IconDir + "iconLoyal";
+    public const string ICON_DOMINEERING = IconDir + "iconDomineering";
+    public const string ICON_ORDERLY = IconDir + "iconOrderly";
+    public const string ICON_DELIBERATE = IconDir + "iconDeliberate";
+    public const string ICON_RISK_TAKING = IconDir + "iconRiskTaking";
+    public const string ICON_STRENGTH_ADMIRING = IconDir + "iconStrengthAdmiring";
+    public const string ICON_MERCIFUL = IconDir + "iconMerciful";
+
+    /// <summary>四种氏族家风；空串与其他特质不属于家风。</summary>
+    public static bool IsEthos(string pId)
+    {
+        return pId == ETHOS_MARTIAL || pId == ETHOS_SCHOLAR ||
+               pId == ETHOS_CIVIC || pId == ETHOS_WARLORD;
+    }
 
     /// <summary>婚姻身份：由配偶的职位/门第决定，成婚即授、失位或丧偶即摘（分则 T1.8、T5.8、T5.9）。</summary>
     public static bool IsConsort(string pId)
@@ -110,6 +150,7 @@ public static class TraitIds
     public static bool IsIdentity(string pId)
     {
         return pId == SOVEREIGN || pId == HEIR || pId == CLAN_HEAD || pId == GOVERNOR ||
+               pId == MILITARY_OFFICER ||
                pId == EMPEROR || pId == EMPRESS || pId == CROWN_PRINCE ||
                pId == USURPER || pId == LOST_MANDATE;
     }
@@ -127,6 +168,10 @@ public static class TraitIds
     {
         return pId == FILIAL || pId == THRIFTY || pId == REBEL || pId == STRATEGIST;
     }
+
+    public static bool IsUsurpationPersonality(string pId) =>
+        pId == COVETOUS || pId == LOYAL || pId == DOMINEERING || pId == ORDERLY ||
+        pId == DELIBERATE || pId == RISK_TAKING || pId == STRENGTH_ADMIRING || pId == MERCIFUL;
 
     /// <summary>门第四档（氏族特质）。</summary>
     public static bool IsPedigreeTier(string pId)

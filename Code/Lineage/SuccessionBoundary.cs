@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Chinese_Name.lineage
 {
     /// <summary>
-    /// P3 边界层的纯逻辑：一生一次即位的流水字符串（群雄逐鹿一次门自 v1.16 起由 RebellionPlanner 版本化门负责）。
+    /// P3 边界层的纯逻辑：已即位者的历史集合（不参与资格过滤，允许复位）。
     /// 只做字符串与数值比较，不碰 DataS / 游戏对象（守门脚本把本文件列为纯规则）；
     /// 落盘键的读写在 SuccessionEffects，分号分隔流水与 ActingChiefs 同格式；注意 ActingChiefs 自 D117（2026-11-09）起条目带 @起始年（"id@年"），本类仍是纯 id（"id;id;..."）。
     /// </summary>
@@ -12,7 +12,7 @@ namespace Chinese_Name.lineage
     {
         /// <summary>
         /// 追加一次即位记录。同一人重复追加只留一条（读档补记、复位不应撑大流水）；
-        /// 不设上限：一生一次是终身事实，丢了就有人能二次即位。
+        /// 不设上限：保留旧键中「曾即位」的事实；各次任期由账本分别记录。
         /// </summary>
         public static string Append(string pRaw, long pId)
         {

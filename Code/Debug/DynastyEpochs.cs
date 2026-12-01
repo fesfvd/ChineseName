@@ -149,8 +149,7 @@ internal static class DynastyEpochs
     }
 
     /// <summary>
-    /// 朝界：宪法 10.8.5 起只认 accessionKind ∈ {DynastyFounded, Usurped}——
-    /// 异姓／择贤改朝与篡位都切朝，篡位切朝但不换国号。
+    /// 朝界只认AccessionKinds.StartsDynasty；旧Usurped保留旧义，主动宗室夺位不切朝。
     /// P5 前旧档没有这个字段，退回旧代码实际重算世次的条件：
     /// 无共同祖先、异姓、非复辟、世次归 1。同族入继不切朝。
     /// </summary>
@@ -158,7 +157,7 @@ internal static class DynastyEpochs
     {
         pInferred = false;
         if (pRecord == null) return false;
-        if (pRecord.restored) return false;
+        if (pRecord.restored && !AccessionKinds.IsActiveCoup(pRecord.accessionKind)) return false;
 
         if (!string.IsNullOrEmpty(pRecord.accessionKind))
             return AccessionKinds.StartsDynasty(pRecord.accessionKind);

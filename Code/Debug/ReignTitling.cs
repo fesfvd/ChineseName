@@ -5,17 +5,7 @@ using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
 
-/// <summary>
-/// 名号系统：年号（即位即定）、庙号（随世系定）、谥号（下一任即位时按在位事实定）。
-///
-/// 三条原则：
-///   1. 只由「已发生的事实」推，不猜。数据缺失给「平」，不给恶谥。
-///   2. 判据文字与谥号一起落盘——日后有人问「凭什么是武」，答案在同一行存档里。
-///   3. 纯函数、不碰游戏类型，于是推演工程能逐条断言，不需要开游戏。
-///
-/// 年号、庙号、谥号三样都**一国内不重名**：年号按字池定序取空位，庙号按世系偏好序取空位，
-/// 谥号先取有典双谥、再取派生双谥、最后才单字。一个王朝几十位君主也撞不上号。
-/// </summary>
+/// <summary>即位发年号，身后依事功与法统定庙号，死亡初谥交 PosthumousModelCore。</summary>
 internal static class ReignTitling
 {
     /// <summary>年号首字（偏「承天景命」一路）。</summary>
@@ -171,13 +161,38 @@ internal static class ReignTitling
                  (first != null && item.dynastyIndex != first.dynastyIndex))) continue;
             string value = item == null ? null : pField(item);
             if (!string.IsNullOrEmpty(value)) used.Add(value);
+            // 敕号保留原评，后任取号也须给恢复自动留位。
+            if (item != null && pField == EraOf && !string.IsNullOrEmpty(item.era)) used.Add(item.era);
+            if (item != null && pField == PosthumousOf && !string.IsNullOrEmpty(item.posthumous)) used.Add(item.posthumous);
         }
+        if (hasDynastyFacts && first != null && first.dynastyIndex > 0)
+            foreach (PolityView stage in RestorationContinuity.RelatedStages(pLedger.kingdomId, first.dynastyIndex))
+            {
+                if (stage.kingdomId == pLedger.kingdomId && stage.index == first.dynastyIndex) continue;
+                foreach (ReignRecord item in RestorationContinuity.Slice(stage).records)
+                {
+                    string value = pField(item);
+                    if (!string.IsNullOrEmpty(value)) used.Add(value);
+                    if (pField == EraOf && !string.IsNullOrEmpty(item.era)) used.Add(item.era);
+                    if (pField == PosthumousOf && !string.IsNullOrEmpty(item.posthumous)) used.Add(item.posthumous);
+                }
+            }
+        if (pField == TempleOf && first != null)
+            foreach (PolityView stage in RestorationContinuity.RelatedStages(pLedger.kingdomId, first.dynastyIndex))
+                if (LineageLedger.TryGetCountry(stage.kingdomId, out CountryRecord country))
+                {
+                    DynastyRecord dynasty = country.dynasties.Find(d => d != null && d.index == stage.index);
+                    if (dynasty?.templeDecrees == null) continue;
+                    foreach (TempleDecree command in dynasty.templeDecrees)
+                        if (command != null && command.mode == TempleDecreeMode.Decreed && !string.IsNullOrEmpty(command.temple))
+                            used.Add(command.temple);
+                }
         return used;
     }
 
-    private static readonly Func<ReignRecord, string> EraOf = pRecord => pRecord.era;
-    private static readonly Func<ReignRecord, string> TempleOf = pRecord => pRecord.temple;
-    private static readonly Func<ReignRecord, string> PosthumousOf = pRecord => pRecord.posthumous;
+    private static readonly Func<ReignRecord, string> EraOf = pRecord => pRecord.EffectiveEra;
+    private static readonly Func<ReignRecord, string> TempleOf = pRecord => pRecord.EffectiveTemple;
+    private static readonly Func<ReignRecord, string> PosthumousOf = pRecord => pRecord.EffectivePosthumous;
 
     /// <summary>某一朝区间 [pStart, pEnd) 内已用过的年号。</summary>
     internal static HashSet<string> UsedEras(KingdomLedger pLedger, int pStart, int pEnd)
@@ -244,6 +259,8 @@ internal static class ReignTitling
         internal bool hasDynasties;
         private Dictionary<long, int> _rebellionWins;
         private List<Annexation> _annexations;
+        private readonly Dictionary<long, List<(WarParticipantRecord Part, bool Rebellion)>> _settlements =
+            new Dictionary<long, List<(WarParticipantRecord Part, bool Rebellion)>>();
 
         internal DynastyEpoch EpochOf(ReignRecord pRecord)
         {
@@ -262,10 +279,39 @@ internal static class ReignTitling
             return CountAnnexed(_annexations, pFromYear, pToYear);
         }
 
-        internal void SetWars(Dictionary<long, int> pRebellionWins, List<Annexation> pAnnexations)
+        internal void SetWars(IReadOnlyList<WarRecord> wars)
         {
-            _rebellionWins = pRebellionWins;
-            _annexations = pAnnexations;
+            _rebellionWins = RebellionWinsByReign(wars);
+            _annexations = AnnexationsOf(wars, LineageLedger.Countries(), ledger.kingdomId);
+            foreach (WarRecord war in wars)
+            {
+                WarParticipantRecord part = war?.ParticipantOf(ledger.kingdomId);
+                if (part == null || !part.settled || part.reignId < 0L) continue;
+                if (!_settlements.TryGetValue(part.reignId, out List<(WarParticipantRecord Part, bool Rebellion)> terms))
+                {
+                    terms = new List<(WarParticipantRecord Part, bool Rebellion)>();
+                    _settlements.Add(part.reignId, terms);
+                }
+                terms.Add((part, IsRebellion(war.warType)));
+            }
+        }
+
+        internal void ExcludeLaterWarResults(ReignRecord record, PosthumousInput input)
+        {
+            if (record.deathYear <= 0 || !_settlements.TryGetValue(record.reignId, out List<(WarParticipantRecord Part, bool Rebellion)> terms))
+                return;
+            foreach (var term in terms)
+            {
+                WarParticipantRecord part = term.Part;
+                if (part.endYear <= record.deathYear) continue;
+                if (part.outcome == LineageLedger.WAR_WON && part.stance == STANCE_DEFENDER
+                    && term.Rebellion)
+                    input.rebDefWins = Math.Max(0, input.rebDefWins - 1);
+                if (!part.credited) continue;
+                if (part.outcome == LineageLedger.WAR_WON) input.warWon = Math.Max(0, input.warWon - 1);
+                if (part.outcome == LineageLedger.WAR_LOST) input.warLost = Math.Max(0, input.warLost - 1);
+                if (part.outcome == LineageLedger.WAR_PEACE) input.warPeace = Math.Max(0, input.warPeace - 1);
+            }
         }
     }
 
@@ -286,9 +332,7 @@ internal static class ReignTitling
         scope.epochs = DynastyEpochs.Build(pLedger, polities);
         if (pLedger == null || pLedger.kingdomId <= 0L) return scope;
 
-        IReadOnlyList<WarRecord> wars = LineageLedger.Wars();
-        scope.SetWars(RebellionWinsByReign(wars),
-            AnnexationsOf(wars, LineageLedger.Countries(), pLedger.kingdomId));
+        scope.SetWars(LineageLedger.Wars());
         return scope;
     }
 
@@ -430,6 +474,21 @@ internal static class ReignTitling
         return PassesVirtue(facts) ? "宗" : string.Empty;
     }
 
+    /// <summary>别录只解释与自动判号共用的否决门，不复制门槛，也不重新发号。</summary>
+    internal static string TempleAbsenceReason(TitleScope pScope, ReignRecord pRecord)
+    {
+        TempleFacts facts;
+        if (!TryTempleFacts(pScope, pRecord, out facts)) return "NotGranted";
+        string reason = CommonFailure(facts);
+        if (reason == "GrassKing")
+        {
+            DynastyEpoch epoch = pScope != null && pScope.hasDynasties ? pScope.EpochOf(pRecord) : null;
+            // 展示起年的回退不能证明真实朝祚；别录不据此称旧档亡君为草头王。
+            if (epoch == null || epoch.foundedYear <= 0) return "NotGranted";
+        }
+        return reason.Length == 0 ? "NotGranted" : reason;
+    }
+
     /// <summary>
     /// 庙号判定的全部入参：由任期事实与朝表填一次，判定本身是纯函数。
     /// 失载字段各自带 *Known 标志，判定里不拿 0 冒充事实。
@@ -438,6 +497,7 @@ internal static class ReignTitling
     {
         public bool statsKnown;      // 任期统计可知（宗号与开拓/定乱的前置）
         public string posthumous;
+        public PosthumousNature posthumousNature;
         public float merit;
         public float gong;
         public float de;
@@ -496,11 +556,19 @@ internal static class ReignTitling
     /// <summary>祖、宗共用的前置门：草头王、恶谥、亡国、幼主一概无号。</summary>
     private static bool PassesCommon(TempleFacts pFacts)
     {
+        return CommonFailure(pFacts).Length == 0;
+    }
+
+    private static string CommonFailure(TempleFacts pFacts)
+    {
         // 草头王：朝祚不足十年且没有继任者——史书不为草头王立庙。
-        if (!pFacts.hasSuccessor && pFacts.dynastyYears < MiniDynastyYears) return false;
-        if (ReignScore.IsBadForTemple(pFacts.posthumous)) return false;
-        if (ReignEndKind.IsCountryEnd(pFacts.endKind)) return false;
-        return pFacts.deathAge <= 0 || pFacts.deathAge >= AdultAge;
+        if (!pFacts.hasSuccessor && pFacts.dynastyYears < MiniDynastyYears) return "GrassKing";
+        bool rebuke = pFacts.posthumousNature == PosthumousNature.Unknown
+            ? ReignScore.IsLegacyTempleRebuke(pFacts.posthumous)
+            : PosthumousModelCore.VetoTemple(pFacts.posthumousNature);
+        if (rebuke) return "Evil";
+        if (ReignEndKind.IsCountryEnd(pFacts.endKind)) return "CountryFall";
+        return pFacts.deathAge > 0 && pFacts.deathAge < AdultAge ? "Minor" : string.Empty;
     }
 
     /// <summary>祖号三事，返回池下标；不成立返回 -1。复辟不称祖。</summary>
@@ -645,10 +713,11 @@ internal static class ReignTitling
             ? (pRecord.endLand - pRecord.reignLand) / (float)pRecord.reignLand
             : 0f;
 
-        TitlingAxes.Facts score = ReignScore.Evaluate(pRecord, end).facts;
+        TitlingAxes.Facts score = ReignScore.TempleAxes(pRecord, end);
 
         pFacts.statsKnown = statsKnown;
         pFacts.posthumous = pRecord.posthumous;
+        pFacts.posthumousNature = (PosthumousNature)pRecord.posthumousNature;
         pFacts.merit = TitlingAxes.Merit(score);
         pFacts.gong = TitlingAxes.MeritGong(score);
         pFacts.de = TitlingAxes.MeritDe(score);
@@ -665,9 +734,16 @@ internal static class ReignTitling
         bool firstOfFirstDynasty = hasDynasties && epoch != null && epoch.index == 1 && epoch.start == 0;
         bool openedByThisReign = epoch != null && epoch.foundedYear > 0 && epoch.foundedYear == pRecord.year;
         bool countryFirst = firstOfFirstDynasty && (epoch.foundedYear <= 0 || openedByThisReign);
-        pFacts.isFounder = index == 0
+        CountryRecord country;
+        RestorationClaim claim = pLedger != null && LineageLedger.TryGetCountry(pLedger.kingdomId, out country)
+            ? country.restoration : null;
+        // 奉故统起兵不是再次创业；未决时先阻止早卒首领获太祖，成功后亦不另认太祖。
+        // 失败则按独立新朝旧规判断；只约束所绑朝次，不借个人复辟标记封掉开拓/定乱。
+        bool continuingClaim = claim != null && claim.claimedDynastyIndex == pRecord.dynastyIndex &&
+            (claim.status == RestorationStatus.Claimed || claim.status == RestorationStatus.Confirmed);
+        pFacts.isFounder = !continuingClaim && index == 0
             && (countryFirst || AccessionKinds.StartsDynasty(pRecord.accessionKind));
-        pFacts.isUsurper = pRecord.accessionKind == AccessionKinds.Usurped;
+        pFacts.isUsurper = AccessionKinds.IsUsurpation(pRecord.accessionKind);
         pFacts.isRestored = pRecord.restored;
         pFacts.dynastyYears = dynastyYears;
         pFacts.hasSuccessor = index + 1 < count;
@@ -712,56 +788,123 @@ internal static class ReignTitling
         return pWarType == "rebellion" || pWarType == "inspire";
     }
 
-    /// <summary>
-    /// 谥号 + 判据。真正的判定在 ReignScore：先算八项事功与功德分，再按档位匹配谥字库。
-    /// 这里只负责「什么时候不能给谥」——数据失载就给平，不拿缺失当恶政。
-    /// pUsed 传本王朝已用过的谥号，避免重号。
-    /// </summary>
-    internal static string Posthumous(ReignRecord pRecord, int pEndYear, HashSet<string> pUsed, out string pReason)
+    private static PosthumousInput PosthumousFacts(TitleScope scope, ReignRecord record, int endYear)
     {
-        return Posthumous(pRecord, pEndYear, pUsed, null, out pReason);
-    }
+        PosthumousInput input = ReignScore.PosthumousFacts(record, endYear);
+        if (scope?.ledger == null || record == null) return input;
+        input.kingdomId = scope.ledger.kingdomId;
 
-    /// <summary>
-    /// pUsage 传全图已定谥的字频（末字计数），用于 R7 跨朝去重：贴合度并列时取全世界用得最少的那个字。
-    /// 账本逐段定谥时传现扫计数；读档重算（审计）传 null，保持结果与次序无关。
-    /// </summary>
-    internal static string Posthumous(ReignRecord pRecord, int pEndYear, HashSet<string> pUsed,
-        Dictionary<string, int> pUsage, out string pReason)
-    {
-        pReason = string.Empty;
-        if (pRecord == null) return "平";
+        DynastyEpoch epoch = scope.EpochOf(record);
+        IReadOnlyList<ReignRecord> reigns = scope.ledger.records;
+        bool first = epoch != null && epoch.start < epoch.end && ReferenceEquals(reigns[epoch.start], record);
+        input.isFounder = first && !record.IsRebelLeader && record.accessionKind != AccessionKinds.Provisional
+            && (AccessionKinds.StartsDynasty(record.accessionKind)
+                || epoch.index == 1 && epoch.foundedYear == record.year);
+        input.annexed = scope.Annexed(record.year, endYear);
+        input.rebDefWins = scope.RebellionWins(record.reignId);
+        scope.ExcludeLaterWarResults(record, input);
 
-        if (!pRecord.statsKnown)
+        if (LineageLedger.TryGetCountry(scope.ledger.kingdomId, out CountryRecord country)
+            && country.restoration is RestorationClaim claim && claim.status == RestorationStatus.Confirmed
+            && claim.claimedDynastyIndex == record.dynastyIndex
+            && claim.confirmedYear >= record.year && claim.confirmedYear <= endYear)
+            input.restored = true;
+
+        foreach (CountryEvent item in LineageLedger.CountryEvents(scope.ledger.kingdomId))
         {
-            int unknownYears = pRecord.Duration(pEndYear);
-            int age = pRecord.deathAge;
-            int accessionAge = age > 0 && unknownYears > 0 ? age - unknownYears + 1 : -1;
-            string ageWord = string.Empty;
-            if (age > 0 && age < 18) ageWord = "殇";
-            else if (age > 0 && age < 20) ageWord = "伤";
-            else if (accessionAge > 0 && accessionAge <= 12) ageWord = "冲";
-            if (ageWord.Length > 0 && pUsed != null && pUsed.Contains(ageWord)) ageWord = string.Empty;
-            if (ageWord.Length > 0)
-            {
-                pReason = "享年" + age + "，疆域战事失载，依年龄称" + ageWord + "。";
-                return ageWord;
-            }
-            pReason = "在位" + unknownYears + "年，疆域战事失载，依例称平";
-            return "平";
+            if (item.dynastyIndex != record.dynastyIndex || item.year < record.year || item.year > endYear) continue;
+            if (item.kind == CountryEventKind.ImperialClaimed) input.imperial = true;
+            if (item.kind == CountryEventKind.ImperialLostMandate) input.lostMandate = true;
         }
-
-        ReignVerdict verdict = ReignScore.Evaluate(pRecord, pEndYear);
-        string phrase;
-        string source;
-        string word = ReignScore.Pick(verdict, pUsed, pUsage, out phrase, out source);
-        pReason = ReignScore.Explain(verdict, phrase, source);
-        return word;
+        return input;
     }
 
-    internal static string Posthumous(ReignRecord pRecord, int pEndYear, out string pReason)
+    private static void AddTitleCount(Dictionary<string, int> counts, string title)
     {
-        return Posthumous(pRecord, pEndYear, null, out pReason);
+        if (string.IsNullOrEmpty(title)) return;
+        counts.TryGetValue(title, out int used);
+        counts[title] = used + 1;
+    }
+
+    private static void AddPosthumousCounts(Dictionary<string, int> counts, ReignRecord record)
+    {
+        AddTitleCount(counts, record.posthumous);
+        if (record.EffectivePosthumous != record.posthumous)
+            AddTitleCount(counts, record.EffectivePosthumous);
+    }
+
+    internal static PosthumousOutcome Posthumous(TitleScope scope, ReignRecord record, int endYear,
+        PosthumousGlobalUsage globalUsage)
+    {
+        PosthumousInput input = PosthumousFacts(scope, record, endYear);
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var priorGong = new List<double>();
+        DynastyEpoch epoch = scope?.EpochOf(record);
+        if (scope?.ledger != null)
+            for (int i = epoch?.start ?? 0; i < (epoch?.end ?? scope.ledger.records.Count); i++)
+            {
+                ReignRecord prior = scope.ledger.records[i];
+                if (prior == null || ReferenceEquals(prior, record)) continue;
+                AddPosthumousCounts(counts, prior);
+                if (epoch != null && prior.seq < record.seq && prior.deathYear > 0
+                    && prior.deathYear < record.deathYear && prior.posthumousFinalized && prior.statsKnown)
+                    priorGong.Add(PosthumousModelCore.Evaluate(PosthumousFacts(scope, prior, prior.EndYear(prior.deathYear))).Gong);
+            }
+        if (epoch != null)
+            foreach (PolityView stage in RestorationContinuity.RelatedStages(scope.ledger.kingdomId, epoch.index))
+            {
+                if (stage.kingdomId == scope.ledger.kingdomId && stage.index == epoch.index) continue;
+                foreach (ReignRecord prior in RestorationContinuity.Slice(stage).records)
+                    AddPosthumousCounts(counts, prior);
+            }
+        if (priorGong.Count >= 2)
+        {
+            priorGong.Sort();
+            int middle = priorGong.Count / 2;
+            input.dynastyPriorCount = priorGong.Count;
+            input.dynastyMedianGong = (priorGong[middle] + priorGong[(priorGong.Count - 1) / 2]) / 2;
+        }
+        return PosthumousModelCore.Pick(input, null, counts, globalUsage);
+    }
+
+    internal static PosthumousRevisionInput RevisionSubject(TitleScope scope, ReignRecord record, int year, string issuer)
+    {
+        PosthumousInput input = PosthumousFacts(scope, record, record.EndYear(record.deathYear));
+        PosthumousOutcome initial = PosthumousModelCore.Evaluate(input);
+        initial.Word = record.posthumous;
+        if (record.posthumousNature != 0)
+            initial.Nature = (PosthumousNature)record.posthumousNature;
+        else if (ReignScore.IsLegacyTempleRebuke(record.posthumous))
+            initial.Nature = PosthumousNature.Rebuke;
+        return new PosthumousRevisionInput
+        {
+            subject = input,
+            initial = initial,
+            dead = record.deathYear > 0 && record.deathYear <= year,
+            priorUsurperRevision = record.revisedPosthumousKind == 3,
+            year = year,
+            issuer = issuer ?? string.Empty
+        };
+    }
+
+    internal static string Posthumous(ReignRecord record, int endYear, HashSet<string> used, out string reason)
+    {
+        return Posthumous(record, endYear, used, (PosthumousGlobalUsage)null, out reason);
+    }
+
+    internal static string Posthumous(ReignRecord record, int endYear, HashSet<string> used,
+        PosthumousGlobalUsage usage, out string reason, long kingdomId = -1)
+    {
+        PosthumousInput input = PosthumousFacts(null, record, endYear);
+        input.kingdomId = kingdomId;
+        PosthumousOutcome outcome = PosthumousModelCore.Pick(input, used, null, usage);
+        reason = outcome.ReasonText;
+        return outcome.Word;
+    }
+
+    internal static string Posthumous(ReignRecord record, int endYear, out string reason)
+    {
+        return Posthumous(record, endYear, null, out reason);
     }
 
     /// <summary>
@@ -779,9 +922,7 @@ internal static class ReignTitling
         int newStart = newEpoch != null ? newEpoch.start : 0;
         int newEnd = newEpoch != null ? newEpoch.end : pLedger.records.Count;
 
-        HashSet<string> usedEras = UsedIn(scope, newStart, newEnd, EraOf);
-        int seed = (int)(pRecord.toId & 0xFFFF) * 31 + pRecord.seq * 17 + pRecord.dynastyGeneration * 7;
-        pRecord.era = NextEra(seed, usedEras);
+        if (!pRecord.IsRebelLeader) SetEra(scope, pRecord, newStart, newEnd);
 
         // 本朝已故而空号者补庙号：旧档可能停在「朝祚不足十年」判空的那一刻，
         // 如今朝已延续，判据该重看。一次只扫本朝记录，O(本朝任数)。
@@ -794,11 +935,27 @@ internal static class ReignTitling
             string filled = Temple(scope, item, usedTemples);
             if (string.IsNullOrEmpty(filled)) continue;
             item.temple = filled;
-            usedTemples.Add(filled);
+            if (!string.IsNullOrEmpty(item.EffectiveTemple)) usedTemples.Add(item.EffectiveTemple);
         }
 
         pRecord.events.Add(new ReignEvent(pRecord.year, ReignEvent.ACCESSION,
             AccessionText(pRecord)));
+    }
+
+    private static void SetEra(TitleScope scope, ReignRecord record, int start, int end)
+    {
+        int seed = (int)(record.toId & 0xFFFF) * 31 + record.seq * 17 + record.dynastyGeneration * 7;
+        record.era = NextEra(seed, UsedIn(scope, start, end, EraOf));
+    }
+
+    internal static void GrantRestorationEra(KingdomLedger ledger, ReignRecord record, int year)
+    {
+        if (!record.IsRebelLeader || !string.IsNullOrEmpty(record.era)) return;
+        TitleScope scope = Scope(ledger);
+        DynastyEpoch epoch = scope.EpochOf(record);
+        SetEra(scope, record, epoch?.start ?? 0, epoch?.end ?? ledger.records.Count);
+        record.eraStartYear = year;
+        record.events.Add(new ReignEvent(year, ReignEvent.LAW, "复国接统，改元" + record.era + "。"));
     }
 
     internal static void CompleteAccessionName(ReignRecord record)
@@ -811,14 +968,23 @@ internal static class ReignTitling
 
     /// <summary>
     /// 即位一行的来路。旧档事件文本不改；这里只给新写的记录用。
-    /// 顺序：幼主 → 复国 → 改朝 → 开国 → 旁支入继 → 普通即位。
+    /// 顺序：幼主 → 复辟 → 改朝 → 开国 → 旁支入继 → 普通即位。
     /// </summary>
     private static string AccessionText(ReignRecord pRecord)
     {
+        if (!string.IsNullOrEmpty(pRecord.restorationRole))
+            return pRecord.restorationRole == "首领" ? "举兵为首领。" : pRecord.restorationRole == "摄政" ? "摄理义军。" : "继领义军。";
         string era = string.IsNullOrEmpty(pRecord.era) ? string.Empty : "，改元" + pRecord.era;
 
+        if (AccessionKinds.IsActiveCoup(pRecord.accessionKind))
+        {
+            LineageLedger.TryGetCoupAttempt(pRecord.coupAttemptId, out CoupAttempt attempt);
+            return ChronicleText.ActiveCoupAccession(attempt?.instigatorName ?? pRecord.toName,
+                attempt?.instigatorIdentity, attempt?.targetTitle,
+                pRecord.accessionKind == AccessionKinds.CoupFoundedDynasty, pRecord.realm, pRecord.era);
+        }
         if (pRecord.regentId > 0L) return "幼主即位" + era + "，设辅政。";
-        if (pRecord.restored) return "复国" + era + "。";
+        if (pRecord.restored) return "复辟" + era + "。";
         if (pRecord.accessionKind == AccessionKinds.DynastyFounded)
         {
             string realm = string.IsNullOrEmpty(pRecord.realm) ? string.Empty : "，国号" + ChronicleText.Quoted(pRecord.realm);
@@ -868,7 +1034,8 @@ internal static class ReignTitling
         // ReignTag.AfterDeath，渲染层与统计都不必解析中文。
         bool afterEnd = pRecord.reignEndYear > 0 && pYear > pRecord.reignEndYear;
         string prefix = afterEnd
-            ? (DiedInOffice(pRecord) ? "王崩后，" : "王去位后，")
+            ? (pRecord.IsRebelLeader ? pRecord.restorationRole + (DiedInOffice(pRecord) ? "卒后，" : "卸领后，")
+                : DiedInOffice(pRecord) ? "王崩后，" : "王去位后，")
             : string.Empty;
         string text;
         if (pOutcome == LineageLedger.WAR_PEACE)
@@ -908,9 +1075,21 @@ internal static class ReignTitling
     /// </summary>
     internal static string Regnal(ReignRecord pRecord)
     {
-        if (pRecord == null) return string.Empty;
+        if (pRecord == null || pRecord.IsRebelLeader && string.IsNullOrEmpty(pRecord.revisedPosthumous))
+            return string.Empty;
+        return Regnal(pRecord, pRecord.EffectivePosthumous);
+    }
+
+    internal static string RegnalFromInitial(ReignRecord record)
+    {
+        return Regnal(record, record?.posthumous);
+    }
+
+    private static string Regnal(ReignRecord pRecord, string word)
+    {
+        if (pRecord == null || (pRecord.IsRebelLeader && string.IsNullOrEmpty(word))) return string.Empty;
         string realm = (pRecord.realm ?? string.Empty).Trim();
-        string posthumous = (pRecord.posthumous ?? string.Empty).Trim();
+        string posthumous = (word ?? string.Empty).Trim();
         if (posthumous.Length == 0) return string.Empty;
         char last = posthumous[posthumous.Length - 1];
         // 帝号随国（5.8.8）：在位时该国已称帝，王号收尾写「帝」，否则仍写「王」。

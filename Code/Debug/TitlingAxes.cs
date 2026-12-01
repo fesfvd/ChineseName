@@ -497,7 +497,7 @@ internal static class TitlingAxes
             Add(candidates, rites, "抗", "乱祭毁庙 " + pFacts.destructiveRites + " 次");
         // 幽：猜忌致乱。
         if (paranoia > 0f)
-            Add(candidates, paranoia, "幽", "paranoid + revolt " + F(pFacts.unrest));
+            Add(candidates, paranoia, "幽", "沉猜致乱 " + F(pFacts.unrest));
         // 携 / 缪：背盟两次以上为携，一次为缪。
         if (deceit > 0f && pFacts.brokenAlliances >= 2)
             Add(candidates, alliance, "携", "背盟 " + pFacts.brokenAlliances + " 次");

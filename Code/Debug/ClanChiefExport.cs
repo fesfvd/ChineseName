@@ -67,6 +67,19 @@ internal static class ClanChiefExport
         return text.ToString();
     }
 
+    /// <summary>单族阅读篇与总表共用排版；只有任期的孤档也保留逐任原文。</summary>
+    internal static string BuildClan(ClanRecord pRecord, long pClanId)
+    {
+        StringBuilder text = new StringBuilder();
+        if (pRecord != null) AppendClan(text, pRecord);
+        else
+        {
+            AppendOrphans(text, new List<long> { pClanId });
+            AppendTerms(text, ClanChiefArchive.Terms(pClanId));
+        }
+        return text.ToString();
+    }
+
     private static void AppendClan(StringBuilder pText, ClanRecord pRecord)
     {
         IReadOnlyList<ClanChiefTerm> terms = ClanChiefArchive.Terms(pRecord.clanId);
@@ -83,6 +96,11 @@ internal static class ClanChiefExport
         if (pRecord.ended) pText.Append("　终 第 ").Append(pRecord.endedYear).Append(" 年");
         pText.Append("　宗子 ").Append(CountChiefs(terms)).Append(" 任\n");
 
+        AppendTerms(pText, terms);
+    }
+
+    private static void AppendTerms(StringBuilder pText, IReadOnlyList<ClanChiefTerm> terms)
+    {
         if (terms.Count == 0)
         {
             pText.Append("　（旧档未留下宗子记录）\n");

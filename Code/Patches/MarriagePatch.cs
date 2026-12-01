@@ -17,13 +17,14 @@ public class MarriagePatch : IPatch
 {
     public void Initialize()
     {
-        new Harmony(nameof(MarriagePatch)).Patch(
-            AccessTools.Method(typeof(Actor), nameof(Actor.becomeLoversWith)),
-            postfix: new HarmonyMethod(GetType(), nameof(on_become_lovers)));
+        Harmony harmony = new Harmony(nameof(MarriagePatch));
+        var becomeLovers = AccessTools.Method(typeof(Actor), nameof(Actor.becomeLoversWith));
+        if (Harmony.GetPatchInfo(becomeLovers)?.Owners.Contains(harmony.Id) != true)
+            harmony.Patch(becomeLovers, postfix: new HarmonyMethod(GetType(), nameof(on_become_lovers)));
 
-        new Harmony(nameof(MarriagePatch)).Patch(
-            AccessTools.Method(typeof(Actor), nameof(Actor.canFallInLoveWith)),
-            postfix: new HarmonyMethod(GetType(), nameof(on_can_fall_in_love_with)));
+        var canFallInLove = AccessTools.Method(typeof(Actor), nameof(Actor.canFallInLoveWith));
+        if (Harmony.GetPatchInfo(canFallInLove)?.Owners.Contains(harmony.Id) != true)
+            harmony.Patch(canFallInLove, postfix: new HarmonyMethod(GetType(), nameof(on_can_fall_in_love_with)));
     }
 
     /// <summary>

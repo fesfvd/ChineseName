@@ -15,8 +15,8 @@ namespace Chinese_Name.ui;
 /// 没有按钮类型，跳转入口无法在设置 schema 里声明，只能在 <see cref="ModConfigureWindow"/>
 /// 打开后注入一枚自绘按钮——挂法与 <see cref="NameStyleWindow"/> 相同。
 ///
-/// 页面是随模组分发的离线单文件 <c>介绍/index.html</c>，交给系统默认浏览器打开；
-/// 游戏内没有浏览器控件，也不该为一张说明书引入一个。
+/// 页面是随模组分发的离线单文件 <c>介绍/index.html</c>，点击直开系统默认浏览器；
+/// 仅在缺页或打开失败时弹出 UI 3.4 紧凑石板弹层（<see cref="UiWindow.OpenModal"/>）给出路径与提示。
 /// </summary>
 public sealed class ModGuideEntry : IPatch
 {
@@ -110,7 +110,7 @@ public sealed class ModGuideEntry : IPatch
         return Path.Combine(declaration.FolderPath, PageFolder, PageFile);
     }
 
-    private static void OpenGuide(Transform anchor)
+    internal static void OpenGuide(Transform anchor)
     {
         string path = null;
         try
@@ -122,7 +122,8 @@ public sealed class ModGuideEntry : IPatch
                 Explain(anchor, path == null
                     ? UiKit.Localize("cn_mod_guide_no_folder", "未能定位模组目录，无法打开介绍页。")
                     : UiKit.Localize("cn_mod_guide_no_page", "未找到介绍页：") + path + "\n" +
-                      UiKit.Localize("cn_mod_guide_no_page_hint", "请检查模组目录下的「" + PageFolder + "」是否完整。"));
+                      UiKit.Localize("cn_mod_guide_no_page_hint", "请检查模组目录下的「" + PageFolder + "」是否完整。"),
+                    true);
                 return;
             }
             // 不走 Application.OpenURL：file:/// 加百分号编码的中文路径在 Windows Shell 下会静默失败，
@@ -138,20 +139,75 @@ public sealed class ModGuideEntry : IPatch
         }
         catch (Exception error)
         {
-            Explain(anchor, UiKit.Localize("cn_mod_guide_open_failed", "打开介绍页失败。"));
+            Explain(anchor, UiKit.Localize("cn_mod_guide_open_failed", "打开介绍页失败。"), false);
             if (!string.IsNullOrEmpty(path)) Debug.Log("介绍页路径：" + path);
             Debug.LogException(error);
         }
     }
 
-    /// <summary>打开失败时的可见反馈：只写日志等于玩家什么都没看见。</summary>
-    private static void Explain(Transform anchor, string message)
+    /// <summary>打开失败或缺页时的 UI 3.4 紧凑石板弹层反馈（UiWindow.OpenModal）。</summary>
+    private static void Explain(Transform anchor, string message, bool isMissing)
     {
         UnityEngine.Debug.Log("[CN_Guide] 模组介绍：" + message.Replace("\n", " "));
-        UiWindow window = UiWindow.OpenCardDesign(anchor,
-            UiKit.Localize("cn_mod_guide_title", "模组介绍"), 560f, 190f, null);
+        UiWindow window = UiWindow.OpenModal(anchor,
+            UiKit.Localize("cn_mod_guide_title", "模组介绍"), 520f, 250f, null);
         if (window == null) return;
-        UiKit.TextAt(window.Content, message, UiPalette.ReaderBodySize, TextAnchor.UpperLeft,
-            UiPalette.Text, 24f, 18f, window.ContentWidth - 48f, 130f);
+
+        float width = window.ContentWidth;
+        float footH = UiToolbar.ButtonHeight + 8f;
+        float wellH = Mathf.Max(100f, window.ContentHeight - footH - 8f);
+
+        // L-1 内凹提示槽
+        GameObject wellGo = new GameObject("cn_mod_guide_well", typeof(RectTransform), typeof(Image));
+        wellGo.transform.SetParent(window.Content, false);
+        RectTransform wellRect = wellGo.transform as RectTransform;
+        UiKit.TopLeft(wellRect, 0f, 4f, width, wellH);
+        Image wellImg = wellGo.GetComponent<Image>();
+        wellImg.sprite = UiChrome.RecessWell(false);
+        wellImg.type = Image.Type.Sliced;
+        wellImg.color = Color.white;
+        wellImg.raycastTarget = false;
+
+        // 左侧 28×28 镂空朱砂印
+        const float sealSize = 28f;
+        GameObject sealGo = new GameObject("cn_mod_guide_seal", typeof(RectTransform), typeof(Image));
+        sealGo.transform.SetParent(wellRect, false);
+        RectTransform sealRect = sealGo.transform as RectTransform;
+        UiKit.TopLeft(sealRect, 14f, 14f, sealSize, sealSize);
+        Image sealBg = sealGo.GetComponent<Image>();
+        sealBg.sprite = UiChrome.RecessWell(true);
+        sealBg.type = Image.Type.Sliced;
+        sealBg.color = Color.white;
+        sealBg.raycastTarget = false;
+
+        GameObject frameGo = new GameObject("cn_mod_guide_seal_frame", typeof(RectTransform), typeof(Image));
+        frameGo.transform.SetParent(sealRect, false);
+        UiKit.TopLeft(frameGo.transform as RectTransform, 0f, 0f, sealSize, sealSize);
+        Image frameImg = frameGo.GetComponent<Image>();
+        frameImg.sprite = UiChrome.HollowSealFrame();
+        frameImg.type = Image.Type.Sliced;
+        frameImg.color = UiPalette.SealInk;
+        frameImg.raycastTarget = false;
+
+        Text sealChar = UiKit.TextAt(sealRect, isMissing ? "缺" : "误", 14, TextAnchor.MiddleCenter,
+            UiPalette.MartialInk, 0f, 3f, sealSize, 22f, UiFontRole.Title);
+        sealChar.supportRichText = false;
+        sealChar.raycastTarget = false;
+
+        float textX = 14f + sealSize + 12f;
+        float textW = Mathf.Max(80f, width - textX - 14f);
+        Text body = UiKit.TextAt(wellRect, message, 14, TextAnchor.UpperLeft,
+            UiPalette.SlabInk, textX, 14f, textW, 24f, UiFontRole.Body);
+        body.supportRichText = false;
+        body.raycastTarget = false;
+        ReaderParagraph.Place(body, textX, 14f, textW);
+
+        // 底部右对齐紧凑关闭钮
+        UiToolbar.StoneButton closeBtn = UiToolbar.CompactButton(window.Content, "cn_mod_guide_close",
+            UiKit.Localize("cn_window_close", "关闭"), 0f, 0f,
+            delegate { window.Close(); }, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 13);
+        closeBtn.SetPosition(Mathf.Max(0f, width - closeBtn.width), wellH + 10f);
+
+        UiKit.ApplyFont(window.Frame);
     }
 }

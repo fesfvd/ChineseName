@@ -9,6 +9,8 @@ namespace Chinese_Name.debug;
 /// <summary>一行可显示、可导出的传承记录。UI 与导出共用同一份数据，避免两处判定不一致。</summary>
 internal sealed class LedgerRow
 {
+    public long kingdomId = -1L;
+    public string sourceStage = string.Empty;
     public int index;
     public int year;
     public string fromName = string.Empty;
@@ -44,6 +46,10 @@ internal sealed class LedgerRow
     /// <summary>朝标题用：有王室姓写朝代名，旧档无姓退回国号（10.8.7）。</summary>
     public string DynastyLabel { get { return string.IsNullOrEmpty(dynastyName) ? dynastyRealm : dynastyName; } }
 
+    internal bool StartsSection(DynastyScope scope, LedgerRow previous) => recorded && dynastyFirst
+        && (scope == DynastyScope.All || !string.IsNullOrEmpty(sourceStage))
+        && (previous == null || previous.kingdomId != kingdomId || previous.dynastyIndex != dynastyIndex);
+
     public bool restored;       // 同一人第二次在位
     public string accessionKind = string.Empty;   // P5：LawfulAccession / DynastyFounded
     public long regentId = -1L;                   // P5：幼主辅政（只记录）
@@ -52,6 +58,9 @@ internal sealed class LedgerRow
     public string regnal = string.Empty;  // 庙号 + 谥号 + 王，如「太祖昭襄王」
     public string realm = string.Empty;   // 国号：一朝一号，改朝换号（见 RealmName）
     public string era = string.Empty;     // 年号
+    public int eraStartYear = -1;
+    public string restorationRole = string.Empty;
+    internal int EventEraYear(int eventYear) => ReignRecord.EventEraStart(year, eraStartYear, eventYear);
     public string posthumous = string.Empty;  // 谥号：即位时定年号，卸任时定谥（与 era 分列显示）
     public bool imperial;                     // 卸任当年该国已称帝：谥号收尾写「帝」不写「王」
     public string temple = string.Empty;      // 庙号（太祖、太宗…）：与谥号、年号三者并列显示（D66/Q20）
@@ -88,6 +97,10 @@ internal sealed class LedgerRow
     {
         get
         {
+            if (!string.IsNullOrEmpty(restorationRole))
+                return ChronicleText.Year(year) + restorationRole
+                    + (eraStartYear >= 0 ? " · " + ChronicleText.Year(eraStartYear) + "接统" :
+                        reigning ? " · 仍统领" : " · " + ChronicleText.Year(reignUntil) + "止");
             if (reigning) return ChronicleText.Year(year) + "起在位";
 
             int years = ChronicleText.ReignYears(year, reignUntil);
@@ -106,7 +119,7 @@ internal sealed class LedgerRow
         {
             if (!recorded) return "补录";
             if (accessionKind == AccessionKinds.Provisional) return "摄政";
-            if (accessionKind == AccessionKinds.Usurped) return "篡位";
+            if (AccessionKinds.IsUsurpation(accessionKind)) return "篡位";
             if (accessionKind == AccessionKinds.DynastyFounded) return "改朝";
             if (regentId > 0L || regentKind == RegentKinds.RecordedCounsel) return "幼主";
             if (isFirst) return "开国";
@@ -128,6 +141,55 @@ internal sealed class LedgerRow
     public string KingText
     {
         get { return restored ? toName + "（复辟）" : toName; }
+    }
+
+    /// <summary>
+    /// 法统徽记（宪法 10.10.1）：只在非常之君出现，合法继位留空。
+    /// 表内、悬停与导出共用这一份判定，优先级：补录 &gt; 复辟 &gt; 摄政 &gt; 篡位 &gt; 改朝 &gt; 幼主。
+    /// </summary>
+    public string LawBadge
+    {
+        get
+        {
+            if (!recorded) return "补录";
+            if (restored) return "复辟";
+            if (accessionKind == AccessionKinds.Provisional) return "摄政";
+            if (AccessionKinds.IsUsurpation(accessionKind)) return "篡位";
+            if (accessionKind == AccessionKinds.DynastyFounded) return "改朝";
+            if (regentId > 0L || regentKind == RegentKinds.RecordedCounsel) return "幼主";
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// 法统事实（宪法 10.10.1 悬停 / 10.10.2 导出）：即位性质 + 复辟 + 辅政，两处共用。
+    /// 只读账本已有字段，证据另见 <see cref="detail"/>，两处不得各算一套。
+    /// </summary>
+    public string LawFacts
+    {
+        get
+        {
+            StringBuilder facts = new StringBuilder();
+            facts.Append("即位：").Append(AccessionText);
+            if (restored) facts.Append("\n复辟：同人二次在位");
+            if (regentId > 0L || !string.IsNullOrEmpty(regentKind))
+                facts.Append("\n辅政：").Append(LineageReport.RegentText(regentKind));
+            return facts.ToString();
+        }
+    }
+
+    private string AccessionText
+    {
+        get
+        {
+            if (!recorded) return "补录（无族谱快照）";
+            if (accessionKind == AccessionKinds.Provisional) return "摄政（空悬期满临时执政）";
+            if (AccessionKinds.IsUsurpation(accessionKind)) return "篡位";
+            if (accessionKind == AccessionKinds.DynastyFounded) return isFirst ? "开国" : "改朝";
+            if (accessionKind == AccessionKinds.LawfulAccession)
+                return isFirst ? "开国" : "合法继位";
+            return isFirst ? "开国" : "旧档未记";
+        }
     }
 
     /// <summary>谥号全称：单字补「王」，已带王/帝/君/后的不再叠。没有谥号返回空串。</summary>
@@ -166,6 +228,7 @@ internal sealed class LedgerRow
         get
         {
             string honorific = Honorific;
+            if (honorific.Length == 0 && !string.IsNullOrEmpty(restorationRole) && eraStartYear < 0) return restorationRole;
             if (honorific.Length == 0) return string.Empty;
 
             string head = !string.IsNullOrEmpty(temple) ? temple : (realm ?? string.Empty).Trim();
@@ -250,6 +313,29 @@ internal sealed class LedgerSummary
 /// </summary>
 internal static class LineageReport
 {
+    /// <summary>只读谥议：初谥与自动追改分别留痕，敕定只改变通称，不抹去史官原评。</summary>
+    internal static string PosthumousReason(ReignRecord record)
+    {
+        if (record == null) return string.Empty;
+        string initial = record.posthumous ?? string.Empty;
+        string revised = record.revisedPosthumous ?? string.Empty;
+        string originalReason = record.posthumousReason ?? string.Empty;
+        string reason;
+        if (revised.Length == 0) reason = originalReason;
+        else if (initial.Length == 0) reason = record.revisedPosthumousReason ?? string.Empty;
+        else
+        {
+            reason = "初谥" + ChronicleText.Quoted(initial) + "；" + (record.revisedPosthumousReason ?? string.Empty);
+            if (originalReason.Length > 0) reason += "初议：" + originalReason;
+        }
+        if (!record.HasPosthumousDecree) return reason;
+        if (revised.Length == 0 && initial.Length > 0)
+            reason = "初谥" + ChronicleText.Quoted(initial)
+                + (originalReason.Length == 0 ? string.Empty : "；史官原评：" + originalReason);
+        string decree = "敕定" + ChronicleText.Quoted(record.EffectivePosthumous);
+        return reason.Length == 0 ? decree : decree + "（原评：" + reason + "）";
+    }
+
     /// <summary>
     /// 当今国王的年号（Q26/Q28）。按在位记录取最后一条属于现任的记录；
     /// 旧档没有即位记录、或国王不是记过位的人，返回空串——调用方写「—」，不要抛。
@@ -257,7 +343,7 @@ internal static class LineageReport
     public static string CurrentEra(Kingdom pKingdom)
     {
         ReignRecord record = CurrentReign(pKingdom);
-        return record == null ? string.Empty : (record.era ?? string.Empty);
+        return record == null ? string.Empty : record.EffectiveEra;
     }
 
     /// <summary>
@@ -267,9 +353,9 @@ internal static class LineageReport
     public static string CurrentEraText(Kingdom pKingdom)
     {
         ReignRecord record = CurrentReign(pKingdom);
-        if (record == null || string.IsNullOrEmpty(record.era)) return string.Empty;
+        if (record == null || string.IsNullOrEmpty(record.EffectiveEra)) return string.Empty;
 
-        return record.era + ChronicleText.YearLabel(Date.getCurrentYear(), record.year);
+        return record.EffectiveEra + ChronicleText.YearLabel(Date.getCurrentYear(), record.EraYear);
     }
 
     private static ReignRecord CurrentReign(Kingdom pKingdom)
@@ -330,7 +416,7 @@ internal static class LineageReport
 
     private static List<LedgerRow> BuildCore(long pKingdomId, List<LeaderEntry> pPast,
         Kingdom pLiveKingdom, long pLiveKingId, DynastyScope pScope, int pCurrentYear,
-        out LedgerSummary pSummary)
+        out LedgerSummary pSummary, int pOnlyDynasty = 0, bool pContinue = true)
     {
         pSummary = new LedgerSummary();
 
@@ -342,6 +428,7 @@ internal static class LineageReport
             ? DynastyEpochs.Build(ledger)
             : new List<DynastyEpoch>();
         DynastyEpoch current = epochs.Find(epoch => epoch.current);
+        if (pOnlyDynasty > 0) current = epochs.Find(epoch => epoch.index == pOnlyDynasty);
         bool hasDynastyFacts = LineageLedger.PolitiesOf(pKingdomId).Count > 0;
 
         int from = 0;
@@ -376,6 +463,7 @@ internal static class LineageReport
 
                 rows.Add(new LedgerRow
                 {
+                    kingdomId = pKingdomId,
                     index = rows.Count + 1,
                     volume = 0,
                     year = Math.Max(0, pCurrentYear - Date.getYearsSince(entry.timestamp_ago)),
@@ -406,6 +494,7 @@ internal static class LineageReport
 
                 rows.Add(new LedgerRow
                 {
+                    kingdomId = pKingdomId,
                     index = rows.Count + 1,
                     // 帝系任数按朝代段从 1 重计（宪法 10.8.2/10.8.3「每朝重置卷次与任数」）。
                     // epoch.start 即该朝首任在 records 里的下标；朝界推不出（旧档）视作一朝，
@@ -440,11 +529,13 @@ internal static class LineageReport
                     title = record.Title,
                     regnal = record.Regnal,
                     realm = record.realm,
-                    era = record.era,
-                    posthumous = record.posthumous,
+                    era = record.EffectiveEra,
+                    eraStartYear = record.eraStartYear,
+                    restorationRole = record.restorationRole,
+                    posthumous = record.EffectivePosthumous,
                     imperial = record.imperial,
-                    temple = record.temple,
-                    posthumousReason = record.posthumousReason,
+                    temple = record.EffectiveTemple,
+                    posthumousReason = PosthumousReason(record),
                     events = ChronicleEventsFor(record, pCurrentYear),
                     toId = record.toId,
                     hasReignStats = record.statsKnown,
@@ -513,7 +604,47 @@ internal static class LineageReport
             row.warsOngoing = CountOngoingWars(pLiveKingdom);
         }
 
+        List<PolityView> predecessors = pContinue
+            ? RestorationContinuity.Predecessors(pKingdomId, pScope) : new List<PolityView>();
+        if (predecessors.Count > 0)
+        {
+            List<PolityView> localStages = LineageLedger.PolitiesOf(pKingdomId);
+            foreach (LedgerRow row in rows)
+            {
+                PolityView stage = localStages.Find(p => p.index == row.dynastyIndex);
+                if (stage == null) continue;
+                row.sourceStage = RestorationContinuity.Label(stage);
+                row.dynastyName = row.sourceStage;
+            }
+            var preceding = new List<LedgerRow>();
+            foreach (PolityView stage in predecessors)
+            {
+                int end = stage.endedKnown && stage.endedYear > 0 ? stage.endedYear : pCurrentYear;
+                List<LedgerRow> old = BuildCore(stage.kingdomId, null, null, -1L,
+                    DynastyScope.Current, end, out _, stage.index, false);
+                foreach (LedgerRow row in old)
+                {
+                    row.sourceStage = RestorationContinuity.Label(stage);
+                    row.dynastyName = row.sourceStage;
+                    row.dynastyCurrent = false;
+                    row.reigning = false;
+                }
+                preceding.AddRange(old);
+            }
+            preceding.AddRange(rows);
+            rows = preceding;
+            for (int i = 0; i < rows.Count; i++) rows[i].index = i + 1;
+        }
+
         pSummary.total = rows.Count;
+        if (predecessors.Count > 0)
+            foreach (LedgerRow row in rows)
+                if (row.recorded && LineageLedger.TryGet(row.kingdomId, out KingdomLedger source))
+                {
+                    ReignRecord reign = source.records.Find(r => r != null && r.reignId == row.reignId);
+                    if (reign != null) row.temple = RestorationContinuity.Temple(pKingdomId,
+                        RestorationContinuity.ViewDynasty(pKingdomId, row.kingdomId, row.dynastyIndex), reign);
+                }
         pSummary.recorded = 0;
         pSummary.currentKing = CurrentKingText(pLiveKingdom, rows);
         pSummary.totalDynasties = epochs.Count;
@@ -527,19 +658,21 @@ internal static class LineageReport
         pSummary.years = pScope == DynastyScope.All && epochs.Count > 0
             ? pCurrentYear + 1 - epochs[0].startYear
             : pSummary.dynastyYears;
-
-        int event_from = pScope == DynastyScope.Current && current != null ? current.startYear : int.MinValue;
-        int event_to = pScope == DynastyScope.Current && current != null && current.endYearExclusive > 0
-            ? current.endYearExclusive
-            : int.MaxValue;
+        if (predecessors.Count > 0)
+        {
+            var spans = new List<PolityView>(predecessors);
+            List<PolityView> local = LineageLedger.PolitiesOf(pKingdomId);
+            spans.AddRange(pScope == DynastyScope.All ? local : local.FindAll(p => p.current));
+            pSummary.years = RestorationContinuity.Years(spans, pCurrentYear);
+            if (pScope == DynastyScope.Current) pSummary.dynastyYears = pSummary.years;
+        }
 
         // P5：法统事件计数（裂国 / 空位）进入统计行，UI 与导出共用。
-        IReadOnlyList<LedgerEvent> ledger_events = LineageLedger.LedgerEvents(pKingdomId);
+        IReadOnlyList<LedgerEvent> ledger_events = RestorationContinuity.Events(pKingdomId, pScope, pOnlyDynasty, pContinue);
         for (int i = 0; i < ledger_events.Count; i++)
         {
             LedgerEvent item = ledger_events[i];
             if (item == null) continue;
-            if (item.year < event_from || item.year >= event_to) continue;
             if (item.kind == "DynasticSchism") pSummary.schisms++;
             else if (item.kind == "SuccessionPending") pSummary.pendings++;
         }
@@ -618,8 +751,7 @@ internal static class LineageReport
         if (pRecord.reignEndYear > 0 && pRecord.endKind != ReignEndKind.Death)
         {
             int years = ChronicleText.ReignYears(pRecord.year, pRecord.reignEndYear);
-            string leave = ChronicleText.AbdicationSentence("王", ChronicleText.AbdicationSeed(
-                pRecord.toId, pRecord.reignEndYear, pRecord.endKind));
+            string leave = ChronicleText.DepartureSentence("王", pRecord.toId, pRecord.reignEndYear, pRecord.endKind == ReignEndKind.Deposed, pRecord.endKind);
             if (years > 0) leave = leave.TrimEnd('。') + "，在位 " + years + " 年。";
             if (!events.Exists(entry => entry != null && entry.year == pRecord.reignEndYear
                 && ((entry.text ?? string.Empty).Contains("去位") || (entry.text ?? string.Empty).Contains("退位"))))
@@ -677,7 +809,9 @@ internal static class LineageReport
             pRecord.relation, pRecord.lcaName, pRecord.fromDistance, pRecord.toDistance,
             pRecord.fromPath, pRecord.toPath, pRecord.pathVersion,
             pRecord.accessionKind == AccessionKinds.Usurped,
-            pRecord.accessionKind == AccessionKinds.Provisional);
+            pRecord.accessionKind == AccessionKinds.Provisional,
+            pRecord.accessionKind == AccessionKinds.CoupWithinDynasty,
+            pRecord.accessionKind == AccessionKinds.CoupFoundedDynasty);
     }
 
     /// <summary>
@@ -729,30 +863,30 @@ internal static class LineageReport
                 ? ChronicleText.Count(summary.dynastyYears) + "年" : "—"));
             text.AppendLine("统计：\t" + summary.Text());
             text.AppendLine("体例：\t「关系」只写继任者相对前任的称谓：直系＝子/女/孙；同辈＝兄终弟及；旁支＝侄/堂/族；无血缘＝异姓或同族疏属。");
-            text.AppendLine("\t「状态」记继位来路（开国/改朝/复辟/幼主/补录等），谱系证据写在「判定」列。");
+            text.AppendLine("\t「状态」按承继档位记直系/同辈/旁支/长辈/入继，另标开国/改朝/摄政/篡位/幼主/补录；「法统」记即位性质、复辟与辅政，与行悬停同源；谱系证据写在「判定」列。");
             text.AppendLine("\t「序号」本朝视图为本朝内任次，全史视图为通任序号（跨朝连续）；补录行没有任次，写「—」。");
             text.AppendLine();
 
             // 「判定」列是谱系证据（共祖、代距、路径），给核对用；玩家叙述另见「承继叙述」。
-            text.AppendLine("序号\t在位\t前任\t继任\t关系\t世\t状态\t名号\t判定（谱系证据）");
-            text.AppendLine("----\t----\t----\t----\t----\t--\t----\t----\t----");
+            text.AppendLine("序号\t在位\t前任\t继任\t关系\t世\t状态\t法统\t名号\t判定（谱系证据）");
+            text.AppendLine("----\t----\t----\t----\t----\t--\t----\t----\t----\t----");
 
-            int last_dynasty = 0;
+            LedgerRow previous = null;
             foreach (LedgerRow row in rows)
             {
-                if (pScope == DynastyScope.All && row.recorded && row.dynastyFirst
-                    && row.dynastyIndex != last_dynasty)
+                if (row.StartsSection(pScope, previous))
                 {
                     text.AppendLine();
                     text.AppendLine("【" + (row.dynastyCurrent ? "本朝" : "前朝") + " · "
                         + row.DynastyLabel
                         + (row.dynastyStartYear > 0 ? "（第 " + row.dynastyStartYear + " 年起）" : string.Empty)
                         + "】");
-                    last_dynasty = row.dynastyIndex;
                 }
+                previous = row;
 
                 string detail = row.detail.Replace("\n", " ");
                 string state = row.recorded ? row.Marker : "—";
+                string law = row.LawFacts.Replace("\n", "；");
 
                 text.Append(SeqText(row)).Append('\t')
                     .Append(row.ReignText).Append('\t')
@@ -761,12 +895,13 @@ internal static class LineageReport
                     .Append(row.RelationText).Append('\t')
                     .Append(row.GenerationText).Append('\t')
                     .Append(state).Append('\t')
+                    .Append(law).Append('\t')
                     .Append(string.IsNullOrEmpty(row.title) ? "—" : row.title).Append('\t')
                     .Append(detail).AppendLine();
             }
 
             // P5：法统事件流水——正常继位 / 改朝 / 裂国 / 空位 / 幼主辅政。
-            IReadOnlyList<LedgerEvent> ledger_events = LineageLedger.LedgerEvents(pKingdom.getID());
+            IReadOnlyList<LedgerEvent> ledger_events = RestorationContinuity.Events(pKingdom.getID(), pScope);
             if (ledger_events.Count > 0)
             {
                 text.AppendLine();
@@ -782,6 +917,9 @@ internal static class LineageReport
                     text.Append('[').Append(item.seq).Append("] 第 ")
                         .Append(item.year).Append(" 年\t")
                         .Append(KindText(item.kind));
+                    if (item.kingdomId != pKingdom.getID() &&
+                        LineageLedger.TryGetCountry(item.kingdomId, out CountryRecord source))
+                        text.Append("　前承　").Append(source.Name());
 
                     if (!string.IsNullOrEmpty(item.note)) text.Append("　").Append(item.note);
                     if (item.wars > 0) text.Append("　开战家数=").Append(item.wars);
@@ -860,7 +998,7 @@ internal static class LineageReport
 
                     if (!string.IsNullOrEmpty(row.posthumousReason))
                     {
-                        text.AppendLine("      谥法：" + row.posthumousReason);
+                        text.AppendLine("      " + ChronicleText.Posthumous(row.posthumousReason));
                     }
 
                     if (row.events.Count == 0)
@@ -872,9 +1010,10 @@ internal static class LineageReport
                         bool eraShown = false;
                         foreach (ReignEvent item in row.events)
                         {
-                            bool annotate = !eraShown && item.year >= row.year && item.year <= row.reignUntil;
+                            int eraYear = row.EventEraYear(item.year);
+                            bool annotate = !eraShown && eraYear > 0 && item.year >= eraYear && item.year <= row.reignUntil;
                             text.AppendLine("      "
-                                + ChronicleText.DatedYear(row.era, item.year, row.year, row.reignUntil, annotate)
+                                + ChronicleText.DatedYear(row.era, item.year, eraYear, row.reignUntil, annotate)
                                 + "，" + item.text);
                             if (annotate) eraShown = true;
                         }
@@ -940,6 +1079,10 @@ internal static class LineageReport
         {
             case AccessionKinds.LawfulAccession: return "正常继位";
             case AccessionKinds.Provisional: return "摄政";
+            case AccessionKinds.CoupWithinDynasty: return "宗室夺位";
+            case AccessionKinds.CoupFoundedDynasty: return "夺位改朝";
+            case "CoupSucceeded": return "谋位成功";
+            case "CoupFailed": return "谋位失败";
             case AccessionKinds.Usurped: return "篡位";
             case AccessionKinds.DynastyFounded: return "改朝";
             case "DynastyEnded": return "旧朝结束";

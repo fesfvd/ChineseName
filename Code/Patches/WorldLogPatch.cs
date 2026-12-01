@@ -1,5 +1,6 @@
 using System;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
@@ -14,13 +15,28 @@ namespace Chinese_Name;
 /// </summary>
 public class WorldLogPatch : IPatch
 {
+    private sealed class RebellionFounding
+    {
+        internal string city, formerRealm, era, initiator;
+        internal long initiatorId;
+        internal bool used;
+    }
+
+    [ThreadStatic] private static RebellionFounding _rebellion;
+
     public void Initialize()
     {
         Harmony harmony = new Harmony(nameof(WorldLogPatch));
 
         harmony.Patch(
             AccessTools.Method(typeof(WorldLogMessageExtensions), "add", new Type[] { typeof(WorldLogMessage) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_add)),
             postfix: new HarmonyMethod(GetType(), nameof(after_add)));
+
+        harmony.Patch(AccessTools.Method(typeof(City), "makeOwnKingdom"),
+            prefix: new HarmonyMethod(GetType(), nameof(before_founding))
+                { priority = Priority.First, before = new[] { nameof(RestorationPatch) } },
+            finalizer: new HarmonyMethod(GetType(), nameof(after_founding)));
 
         harmony.Patch(
             AccessTools.Method(typeof(WorldLogMessageExtensions), "getFormatedText",
@@ -28,6 +44,47 @@ public class WorldLogPatch : IPatch
             prefix: new HarmonyMethod(GetType(), nameof(before_format)));
 
         Debug.Log("[CN_Chronicle] 播报接管已挂接：add / getFormatedText");
+    }
+
+    private static void before_founding(City __instance, Actor pActor, bool pRebellion, out RebellionFounding __state)
+    {
+        __state = _rebellion;
+        _rebellion = null;
+        if (!pRebellion || __instance?.kingdom == null || pActor?.data == null) return;
+        try
+        {
+            Kingdom formerKingdom = __instance.kingdom;
+            _rebellion = new RebellionFounding
+            {
+                city = __instance.name, formerRealm = formerKingdom.name,
+                era = ChronicleFeed.RebellionEra(formerKingdom, Date.getCurrentYear()),
+                initiator = pActor.getName(), initiatorId = pActor.getID()
+            };
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 起事现场采集失败：" + e); }
+    }
+
+    private static Exception after_founding(RebellionFounding __state, Exception __exception)
+    {
+        _rebellion = __state;
+        return __exception;
+    }
+
+    private static void before_add(WorldLogMessage __0)
+    {
+        if (_rebellion == null || _rebellion.used || __0?.asset_id != "kingdom_new") return;
+        try
+        {
+            Kingdom kingdom = __0.kingdom;
+            Actor founder = kingdom?.king;
+            if (founder?.data == null) return;
+            long founderId = founder.getID();
+            ChronicleFeed.AttachRebellionFounding(__0, _rebellion.city, _rebellion.formerRealm,
+                _rebellion.era, _rebellion.initiator, founder.getName(), _rebellion.initiatorId == founderId,
+                RestorationSystem.IsUprisingLeader(kingdom, founder));
+            _rebellion.used = true;
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 叛乱建国播报取证失败：" + e); }
     }
 
     /// <summary>播报落库之后补记一笔——此时 HistoryHud 已排好版，账本晚一步也无妨。</summary>

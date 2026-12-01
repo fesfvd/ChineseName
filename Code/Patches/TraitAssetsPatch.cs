@@ -1,5 +1,6 @@
 using System;
 using Chinese_Name.traits;
+using Chinese_Name.constants;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
 
@@ -20,8 +21,11 @@ namespace Chinese_Name;
 /// </summary>
 public class TraitAssetsPatch : IPatch
 {
+    private static bool _initialized;
+
     public void Initialize()
     {
+        if (_initialized) return;
         Harmony harmony = new Harmony(nameof(TraitAssetsPatch));
 
         harmony.Patch(AccessTools.Method(typeof(AssetManager), nameof(AssetManager.init)),
@@ -30,9 +34,28 @@ public class TraitAssetsPatch : IPatch
             postfix: new HarmonyMethod(GetType(), nameof(on_traits_linked)));
         harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.checkTraitMutationOnBirth)),
             postfix: new HarmonyMethod(GetType(), nameof(on_trait_mutation_birth)));
+        harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.addTrait), new[] { typeof(ActorTrait), typeof(bool) }),
+            prefix: new HarmonyMethod(GetType(), nameof(BeforeAddTrait)));
 
         // 模组晚于资源初始化加载时，资源已经建好，直接补一次。
         EnsureAssets();
+        _initialized = true;
+    }
+
+    private static bool BeforeAddTrait(Actor __instance, ActorTrait __0, ref bool __result)
+    {
+        // 原版只看待添加资产的互斥表。反向保护宽仁，同时保留原版资产及其互斥组合。
+        bool conflicts = __0.id switch
+        {
+            TraitIds.VANILLA_CRUEL or TraitIds.VANILLA_BLOODLUST => __instance.hasTrait(TraitIds.MERCIFUL),
+            TraitIds.MERCIFUL => __instance.hasTrait(TraitIds.VANILLA_CRUEL) || __instance.hasTrait(TraitIds.VANILLA_BLOODLUST),
+            TraitIds.DELIBERATE => __instance.hasTrait(TraitIds.RISK_TAKING),
+            TraitIds.RISK_TAKING => __instance.hasTrait(TraitIds.DELIBERATE),
+            _ => false
+        };
+        if (!conflicts) return true;
+        __result = false;
+        return false;
     }
 
     [Hotfixable]

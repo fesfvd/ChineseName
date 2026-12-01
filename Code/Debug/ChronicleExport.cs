@@ -27,9 +27,9 @@ internal static class ChronicleExport
     // ── 出口 ──────────────────────────────────────────────────────
 
     /// <summary>纯文本本纪。逐行排好、不带任何标记符号，手机记事本读得懂。</summary>
-    internal static string BuildPlainText(KingdomLedger pLedger)
+    internal static string BuildPlainText(KingdomLedger pLedger, int pCasualtyFactor = 1)
     {
-        return Build(pLedger, false);
+        return Build(pLedger, false, pCasualtyFactor);
     }
 
     /// <summary>Markdown 本纪。给会渲染的地方用：标题分卷、每任一段。</summary>
@@ -39,10 +39,10 @@ internal static class ChronicleExport
     }
 
     /// <summary>按国 id 取账本再排纯文本；账本没记过这个国家时给一句提示，不抛异常。</summary>
-    internal static string BuildPlainText(long pKingdomId)
+    internal static string BuildPlainText(long pKingdomId, int pCasualtyFactor = 1)
     {
         KingdomLedger ledger = Find(pKingdomId);
-        return ledger == null ? MissingText(pKingdomId) : Build(ledger, false);
+        return ledger == null ? MissingText(pKingdomId) : Build(ledger, false, pCasualtyFactor);
     }
 
     /// <summary>按国 id 取账本再排 Markdown；同上。</summary>
@@ -67,8 +67,11 @@ internal static class ChronicleExport
             pMarkdown ? "md" : "txt");
         try
         {
-            return ExportCenter.Write(ExportCenter.Kind.Chronicle, file, Build(ledger, pMarkdown),
-                out pPath) != null;
+            string text;
+            int saved = ChronicleScale.Push(ChronicleScale.ExportFactor);
+            try { text = Build(ledger, pMarkdown, ChronicleScale.ExportFactor); }
+            finally { ChronicleScale.Pop(saved); }
+            return ExportCenter.Write(ExportCenter.Kind.Chronicle, file, text, out pPath) != null;
         }
         catch (Exception error)
         {
@@ -93,10 +96,11 @@ internal static class ChronicleExport
     /// 按政体排国家史（D109）：pPolityIndex 自 1 起，0/越界取本朝。
     /// 前朝只写那一朝的纪年；国号沿革与朝代总表仍按整国铺。
     /// </summary>
-    internal static string BuildCountryHistory(long pKingdomId, bool pMarkdown, int pPolityIndex)
+    internal static string BuildCountryHistory(long pKingdomId, bool pMarkdown, int pPolityIndex,
+                                               int pCasualtyFactor = 1)
     {
         int[] ignored;
-        return BuildCountryHistory(pKingdomId, pMarkdown, pPolityIndex, out ignored);
+        return BuildCountryHistory(pKingdomId, pMarkdown, pPolityIndex, out ignored, pCasualtyFactor);
     }
 
     /// <summary>
@@ -104,7 +108,7 @@ internal static class ChronicleExport
     /// 阅读窗按这份结构排版，不去数行首的全角空格——缩进只是给纯文本导出看的版式，不是数据通道。
     /// </summary>
     internal static string BuildCountryHistory(long pKingdomId, bool pMarkdown, int pPolityIndex,
-                                               out int[] pDetailByLine)
+                                               out int[] pDetailByLine, int pCasualtyFactor = 1)
     {
         pDetailByLine = null;
         CountryHistoryReport report = CountryHistoryReport.Build(pKingdomId, Date.getCurrentYear(),
@@ -114,6 +118,7 @@ internal static class ChronicleExport
         string name = string.IsNullOrEmpty(report.polityName)
             ? (string.IsNullOrEmpty(report.lastName) ? report.firstName : report.lastName)
             : report.polityName;
+        if (!string.IsNullOrEmpty(report.restorationHistoricalName)) name = report.restorationHistoricalName;
         if (string.IsNullOrEmpty(name)) name = "第 " + pKingdomId + " 国";
         if (report.polityCount > 1 && report.polityIndex > 0)
             name = name + "（第 " + report.polityIndex + " 朝）";
@@ -125,12 +130,13 @@ internal static class ChronicleExport
         else text.Append("《").Append(name).Append("》").Append(ChronicleSections.TitleSuffix).Append("\n\n");
 
         AppendCountryPreamble(text, pMarkdown, report);
+        AppendCountryRestoration(text, pMarkdown, report);
         AppendCountryNames(text, pMarkdown, report);
         AppendCountryDynasties(text, pMarkdown, report);
         List<KeyValuePair<int, int>> detailRows = new List<KeyValuePair<int, int>>();
         AppendCountryTimeline(text, pMarkdown, report, detailRows);
         AppendCountryRelations(text, pMarkdown, report);
-        AppendCountrySummary(text, pMarkdown, report);
+        AppendCountrySummary(text, pMarkdown, report, pCasualtyFactor > 0 ? pCasualtyFactor : 1);
         pDetailByLine = DetailByLine(text.ToString(), detailRows);
         return text.ToString();
     }
@@ -167,8 +173,11 @@ internal static class ChronicleExport
 
             string file = ExportCenter.FileName("国史_" + (name ?? string.Empty) + reign,
                 Date.getCurrentYear(), pMarkdown ? "md" : "txt");
-            return ExportCenter.Write(ExportCenter.Kind.History, file,
-                BuildCountryHistory(pKingdomId, pMarkdown, pPolityIndex), out pPath) != null;
+            string text;
+            int saved = ChronicleScale.Push(ChronicleScale.ExportFactor);
+            try { text = BuildCountryHistory(pKingdomId, pMarkdown, pPolityIndex, ChronicleScale.ExportFactor); }
+            finally { ChronicleScale.Pop(saved); }
+            return ExportCenter.Write(ExportCenter.Kind.History, file, text, out pPath) != null;
         }
         catch (Exception error)
         {
@@ -203,8 +212,12 @@ internal static class ChronicleExport
         string opening = firstName.Length == 0
             ? "初号失载"
             : "初号" + ChronicleText.Quoted(RealmName.Derive(firstName));
+        if (!string.IsNullOrEmpty(pReport.restorationStatus))
+            opening = "初称" + ChronicleText.Quoted(firstName) + "，" + pReport.restorationIdentityText;
         string founding;
-        if (pReport.foundedKnown && pReport.foundedYear > 0)
+        if (pReport.restoration != null && pReport.restorationYear > 0)
+            founding = ChronicleEvents.YearText(pReport.restorationYear) + "起兵";
+        else if (pReport.foundedKnown && pReport.foundedYear > 0)
             // 立国来源（v19，CountryOrigins）：开国那一年就写明怎么来的。旧档没有这个字段，
             // 写「来源失载」，不拿「受封建国」冒充（原版没有封建，这句话一直是错的）。
             founding = pReport.polityIndex > 1
@@ -217,8 +230,8 @@ internal static class ChronicleExport
         // 初号只称国号：国名带「王朝」时「初号魏王朝」一句两个通名（§四 A4）。
         AppendProse(pText, "《" + name + "》者，" + founding + "，" + opening + "。");
 
-        string rulers = pReport.reigns.Count > 0
-            ? "传" + ChronicleEvents.CountText(pReport.reigns.Count) + "主" : "世系失载";
+        string rulers = pReport.RulerCount > 0
+            ? "传" + ChronicleEvents.CountText(pReport.RulerCount) + "主" : "世系失载";
         string span = pReport.SpanYears > 0
             ? "凡" + ChronicleEvents.CountText(pReport.SpanYears) + "年" : "国祚失载";
         AppendProse(pText, rulers + "，" + span + "。");
@@ -239,7 +252,8 @@ internal static class ChronicleExport
             if (!string.IsNullOrEmpty(lastKing) && lastKing != "失载") end += "，末王" + lastKing;
             if (pReport.endStatsKnown)
                 // 量词不可省：只写「城 0，民 0」不成句，也不合《文风》§五的「城 N 座，民 N 口」。
-                end += "，城 " + pReport.endCities + " 座，民 " + pReport.endPopulation + " 口";
+                // 民数走 ReignStatsText.Item，导出时才会带上史书虚数倍率；城数是实数，不受影响。
+                end += "，城 " + pReport.endCities + " 座，" + ReignStatsText.Item("民", "口", pReport.endPopulation);
             AppendProse(pText, end + "。");
         }
         else
@@ -256,6 +270,82 @@ internal static class ChronicleExport
         if (!string.IsNullOrEmpty(pReport.polityName)) return pReport.polityName;
         string name = string.IsNullOrEmpty(pReport.lastName) ? pReport.firstName : pReport.lastName;
         return string.IsNullOrEmpty(name) ? "无名之国" : name;
+    }
+
+    /// <summary>接统独立成段，各段国祚和君任仍据原国原朝；中断年不计作在位。</summary>
+    private static void AppendCountryRestoration(StringBuilder pText, bool pMarkdown,
+                                                  CountryHistoryReport pReport)
+    {
+        if (string.IsNullOrEmpty(pReport.restorationStatus)) return;
+        bool confirmed = pReport.restorationStatus == RestorationStatus.Confirmed;
+        string heading = confirmed ? ChronicleSections.Restoration
+            : pReport.restorationStatus == RestorationStatus.Peace ? ChronicleSections.RestorationPeace
+            : pReport.restorationStatus == RestorationStatus.Failed || pReport.restorationStatus == RestorationStatus.Withdrawn
+                ? ChronicleSections.RestorationFailed : ChronicleSections.RestorationClaim;
+        AppendHeading(pText, pMarkdown, 2, heading);
+        string claimant = string.IsNullOrEmpty(pReport.restorationClaimantName)
+            ? "首领失载，宗室" : "首领" + pReport.restorationClaimantName;
+        string source = string.IsNullOrEmpty(pReport.restorationSourceName)
+            ? "故朝" : pReport.restorationSourceName;
+        string origin = string.IsNullOrEmpty(pReport.restorationOriginName)
+            ? string.Empty : "于" + pReport.restorationOriginName;
+        AppendProse(pText, ChronicleEvents.YearText(pReport.restorationYear) + "，"
+            + claimant + origin + "起兵，奉" + source + "故统。" + pReport.restorationPurposeText);
+        AppendProse(pText, pReport.restorationIdentityText);
+        foreach (ReignRecord reign in pReport.reigns)
+            if (reign != null && reign.dynastyIndex == pReport.polityIndex && reign.restorationRole == "继领")
+                AppendProse(pText, (reign.year > 0 ? ChronicleEvents.YearText(reign.year) : "继领年失载")
+                    + "，" + NameOf(reign.toName) + "继领义军。");
+        if (!confirmed)
+        {
+            if (pReport.restorationStatus == RestorationStatus.Failed)
+                AppendProse(pText, ChronicleEvents.YearText(pReport.restorationResolvedYear) + "，复国未成，故统不续。");
+            else if (pReport.restorationStatus == RestorationStatus.Withdrawn)
+                AppendProse(pText, ChronicleEvents.YearText(pReport.restorationResolvedYear) + "，" + pReport.restorationWithdrawalText + "。");
+            else if (pReport.restorationStatus == RestorationStatus.Peace)
+                AppendProse(pText, ChronicleEvents.YearText(pReport.restorationResolvedYear) + "，" + ChronicleEvents.RestorationPeaceText + "。");
+            pText.Append('\n');
+            return;
+        }
+        if (pReport.restorationStages.Count == 0)
+        {
+            if (pReport.restoration != null) AppendProse(pText, pReport.restoration.DatedText());
+            AppendProse(pText, "接统前段失载，兴次不考。");
+        }
+        for (int i = 0; i < pReport.restorationStages.Count; i++)
+        {
+            RestorationStage stage = pReport.restorationStages[i];
+            PolityView polity = stage.polity;
+            string ordinal = i == 0 ? "初兴" : ChronicleEvents.CountText(i + 1) + "兴";
+            AppendProse(pText, ordinal + "，" + (string.IsNullOrEmpty(stage.historicalName) ? polity.name : stage.historicalName) + "，"
+                + CountryHistoryReport.SpanText(polity, pReport.currentYear) + "。");
+            if (polity.restoration != null)
+                AppendProse(pText, polity.restoration.DatedText());
+            if (!string.IsNullOrEmpty(stage.honorText))
+                AppendProse(pText, (stage.honorYear > 0 ? ChronicleEvents.YearText(stage.honorYear) : "追尊年失载")
+                    + "，" + stage.honorText);
+            if (i > 0)
+            {
+                PolityView previous = pReport.restorationStages[i - 1].polity;
+                int start = previous.endedYear + 1;
+                int end = polity.foundedYear - 1;
+                if (previous.endedKnown && previous.endedYear >= 0 && polity.foundedYear > 0 && end >= start)
+                    AppendProse(pText, ChronicleEvents.YearText(start) + "至"
+                        + ChronicleEvents.YearText(end) + "，国统中断。");
+            }
+            // 本段君主已在下文，前段君主任期独立列出；不把异国同朝次并入当前世系。
+            if (i == pReport.restorationStages.Count - 1) continue;
+            if (stage.reigns.Count == 0) AppendProse(pText, "前段君任失载。");
+            foreach (ReignRecord reign in stage.reigns)
+            {
+                string who = NameOf(reign.toName);
+                string span = reign.year > 0 ? ChronicleEvents.YearText(reign.year) : "起年失载";
+                int end = reign.reignEndYear > 0 ? reign.reignEndYear : polity.endedYear;
+                if (end > 0) span += "至" + ChronicleEvents.YearText(end);
+                AppendProse(pText, who + "在位，" + span + "。");
+            }
+        }
+        pText.Append('\n');
     }
 
     /// <summary>某年时的国名：按改名事件回溯；没有年份就退回最后记录的国名。</summary>
@@ -331,6 +421,11 @@ internal static class ChronicleExport
                 : "，朝代名" + polity.dynastyName;
             AppendProse(pText, "第" + ChronicleEvents.CountText(polity.index) + "朝" + dynasty +
                 "，国号" + RealmQuoted(realm) + "，国名" + name + "，" + span + "。");
+            foreach (CountryEvent item in pReport.events)
+            {
+                if (item == null || item.kind != CountryEventKind.HeavenlyRealm || item.dynastyIndex != polity.index) continue;
+                AppendProse(pText, ChronicleEvents.YearText(item.year) + "，天赐国号" + RealmQuoted(item.newName) + "。");
+            }
         }
         pText.Append('\n');
     }
@@ -366,12 +461,21 @@ internal static class ChronicleExport
     {
         List<ChronicleLine> lines = new List<ChronicleLine>();
         int order = 0;
+        foreach (RestorationStage stage in pReport.restorationStages)
+        {
+            if (stage.polity.kingdomId == pReport.kingdomId && stage.polity.index == pReport.polityIndex) continue;
+            CountryHistoryReport preceding = CountryHistoryReport.Build(stage.polity.kingdomId,
+                pReport.currentYear, stage.polity.index);
+            CollectCountryAccessions(lines, preceding, ref order);
+            CollectCountryWars(lines, preceding, ref order);
+            CollectCountryAbdications(lines, preceding, ref order);
+        }
         CollectCountryAccessions(lines, pReport, ref order);
         CollectCountryWars(lines, pReport, ref order);
         CollectCountryAbdications(lines, pReport, ref order);
         if (lines.Count == 0) return;
 
-        // 纪年只列四类时刻：即位（元年）、去位/崩、开战、收场（2026-11-18 用户裁决）。
+        // 正文纪年列即位（元年）、去位/崩、开战、收场；谥议附注按授谥年排序。
         // 得失城与备注不再逐年进纪年——它们与战事那两条讲的是同一件事，逐年列会把时间轴淹掉。
         // 全序交给 CompareChronicle（year→seq→rank→order），不裸按字段排，同键才不会被排乱。
         lines.Sort(CompareChronicle);
@@ -424,11 +528,11 @@ internal static class ChronicleExport
             if (record == null || record.year <= 0
                 || (pReport.polityIndex > 0 && record.dynastyIndex != pReport.polityIndex)) continue;
 
-            string who = CountryKingText(pReport, record);
+            string who = string.IsNullOrEmpty(record.restorationRole) ? CountryKingText(pReport, record) : string.Empty;
             string name = (record.toName ?? string.Empty).Trim();
             if (name.Length > 0 && !who.Contains(name)) who += name;
             if (who.Length == 0) who = "王";
-            string era = string.IsNullOrEmpty(record.era) ? string.Empty : "，改元" + record.era;
+            string era = string.IsNullOrEmpty(record.EffectiveEra) || record.eraStartYear >= 0 ? string.Empty : "，改元" + record.EffectiveEra;
             AddCountryLine(pLines, record.year, i, RANK_ACCESSION, pOrder++,
                 who + AccessionPhrase(record) + era, AccessionData(record), DETAIL_REIGN);
         }
@@ -556,6 +660,8 @@ internal static class ChronicleExport
         }
 
         if (pIncludeOutcome) line += "，" + CountryWarOutcomeText(pWar, pAttacker, pReport.currentYear, pReport.kingdomId);
+        // 与全史同口径：未收场的战事在开战条就标出来，不留给读者一个悬空的役名。
+        else if (!pWar.ended) line += "，" + ChronicleText.WarUnsettled;
         return line;
     }
 
@@ -693,8 +799,7 @@ internal static class ChronicleExport
             if (who.Length == 0) who = "王";
             if (endYear > 0 && record.endKind != ReignEndKind.Death)
             {
-                string leave = ChronicleText.AbdicationSentence(who,
-                    ChronicleText.AbdicationSeed(record.toId, endYear, record.endKind));
+                string leave = ChronicleText.DepartureSentence(who, record.toId, endYear, record.endKind == ReignEndKind.Deposed, record.endKind);
                 int years = ChronicleText.ReignYears(record.year, endYear);
                 if (years > 0)
                     leave = leave.TrimEnd('。') + "，在位" + ChronicleEvents.CountText(years) + "年。";
@@ -704,7 +809,8 @@ internal static class ChronicleExport
             {
                 string death = record.deathNarrative;
                 if (string.IsNullOrEmpty(death)) death = ChronicleText.DeathSentence(who, string.Empty,
-                    DeathFact.Of(record.deathCause), record.deathCity, record.deathAge, 0);
+                    new DeathFact { cause = record.deathCause, foe = record.deathFoe },
+                    record.deathCity, record.deathAge, 0);
                 if (record.endKind == ReignEndKind.Death)
                 {
                     int years = ChronicleText.ReignYears(record.year, endYear);
@@ -716,6 +822,11 @@ internal static class ChronicleExport
                 AddCountryLine(pLines, record.deathYear, i, RANK_DEATH, pOrder++, death,
                     record.endKind == ReignEndKind.Death ? AbdicationData(record) : null, DETAIL_REIGN);
             }
+            string discussion = ChronicleText.Posthumous(LineageReport.PosthumousReason(record));
+            if (discussion.Length > 0)
+                AddDetailLine(pLines, !string.IsNullOrEmpty(record.revisedPosthumous) && record.revisedPosthumousYear > 0
+                    ? record.revisedPosthumousYear : record.deathYear > 0 ? record.deathYear : record.year,
+                    i, RANK_DEATH, pOrder++, discussion, DETAIL_REIGN);
         }
     }
 
@@ -726,6 +837,7 @@ internal static class ChronicleExport
     private static string CountryKingText(CountryHistoryReport pReport, ReignRecord pRecord)
     {
         if (pRecord == null) return string.Empty;
+        if (pRecord.IsRebelLeader) return pRecord.restorationRole;
         string country = CountryNameAt(pReport, pRecord.year);
         if (country == "无名之国") country = string.Empty;
         return ChronicleText.WorldTitle(pRecord.Regnal, country, pRecord.realm, pRecord.imperial);
@@ -855,13 +967,18 @@ internal static class ChronicleExport
         return -1;
     }
 
-    /// <summary>即位来路：开国、复国、改朝、旁支、以某亲继位；没有记录就只写「继位」。</summary>
-    private static string AccessionPhrase(ReignRecord pRecord)
+    /// <summary>即位来路：开国、复辟、改朝、旁支、以某亲继位；没有记录就只写「继位」。</summary>
+    internal static string AccessionPhrase(ReignRecord pRecord)
     {
+        if (pRecord.accessionKind == AccessionKinds.CoupWithinDynasty) return "宗室夺位";
+        if (pRecord.accessionKind == AccessionKinds.CoupFoundedDynasty) return "夺位改朝";
+        if (pRecord.restorationRole == "首领") return "起兵领众";
+        if (pRecord.restorationRole == "继领") return "继领义军";
+        if (pRecord.restorationRole == "摄政") return "摄理义军";
         if (pRecord.fromId < 0L) return "开国即位";
-        if (pRecord.restored) return "复国";
+        if (pRecord.restored) return "复辟";
         if (pRecord.accessionKind == AccessionKinds.Provisional) return "摄政";
-        if (pRecord.accessionKind == AccessionKinds.Usurped) return "篡位";
+        if (AccessionKinds.IsUsurpation(pRecord.accessionKind)) return "篡位";
         if (pRecord.accessionKind == AccessionKinds.DynastyFounded) return "改朝";
         if (pRecord.degree == (int)KinDegree.Collateral) return "以旁支入继";
         if (!string.IsNullOrEmpty(pRecord.relation))
@@ -947,15 +1064,13 @@ internal static class ChronicleExport
     }
 
     private static void AppendCountrySummary(StringBuilder pText, bool pMarkdown,
-                                              CountryHistoryReport pReport)
+                                              CountryHistoryReport pReport, int pCasualtyFactor)
     {
         if (pReport.events.Count == 0 && pReport.reigns.Count == 0) return;
 
         AppendHeading(pText, pMarkdown, 2, ChronicleSections.Power);
         // 逐战表存在时按「役」计；旧档按胜败和合计，不再把 start/outcome 两条事件当两场战争。
-        int warCount = pReport.warRecords != null && pReport.warRecords.Count > 0
-            ? pReport.warRecords.Count
-            : pReport.warWon + pReport.warLost + pReport.warPeace;
+        int warCount = pReport.historyWarCount;
         if (warCount > 0)
         {
             AppendProse(pText, "凡战" + ChronicleEvents.CountText(warCount) + "役，"
@@ -967,7 +1082,8 @@ internal static class ChronicleExport
         }
 
         if (pReport.deadOurs > 0 || pReport.deadTheirs > 0)
-            AppendProse(pText, "我折 " + pReport.deadOurs + "，彼折 " + pReport.deadTheirs + "。");
+            AppendProse(pText, "我折 " + ((long)pReport.deadOurs * pCasualtyFactor)
+                + "，彼折 " + ((long)pReport.deadTheirs * pCasualtyFactor) + "。");
 
         ReignRecord first = FirstReign(pReport);
         ReignRecord last = LastReign(pReport);
@@ -1052,10 +1168,15 @@ internal static class ChronicleExport
 
     // ── 排版主体 ──────────────────────────────────────────────────
 
-    private static string Build(KingdomLedger pLedger, bool pMarkdown)
+    private static string Build(KingdomLedger pLedger, bool pMarkdown, int pCasualtyFactor = 1)
     {
         StringBuilder text = new StringBuilder(1024);
         string name = NameOf(pLedger);
+        CountryRecord namedCountry;
+        if (pLedger != null && LineageLedger.TryGetCountry(pLedger.kingdomId, out namedCountry)
+            && namedCountry.restoration != null && namedCountry.Current() != null
+            && namedCountry.Current().index == namedCountry.restoration.claimedDynastyIndex)
+            name = CountryHistoryReport.RestorationHistoricalName(namedCountry.restoration, name);
 
         if (pMarkdown) text.Append("# 《").Append(name).Append("》本纪\n\n");
         else text.Append("《").Append(name).Append("》本纪\n\n");
@@ -1073,7 +1194,27 @@ internal static class ChronicleExport
         }
 
         AppendPreamble(text, pMarkdown, pLedger, endYear, ended);
-        AppendReigns(text, pMarkdown, pLedger, endYear, ended);
+        CountryRecord restorationCountry;
+        if (pLedger != null && LineageLedger.TryGetCountry(pLedger.kingdomId, out restorationCountry)
+            && restorationCountry.restoration != null)
+        {
+            List<PolityView> polities = LineageLedger.PolitiesOf(pLedger.kingdomId);
+            int position = polities.FindIndex(p => p.index == restorationCountry.restoration.claimedDynastyIndex);
+            if (position >= 0)
+                AppendCountryRestoration(text, pMarkdown, CountryHistoryReport.Build(pLedger.kingdomId, endYear, position + 1));
+        }
+        if (IsRegisteredLedger(pLedger))
+            foreach (PolityView stage in RestorationContinuity.Predecessors(pLedger.kingdomId, DynastyScope.All))
+            {
+                if (!LineageLedger.TryGet(stage.kingdomId, out KingdomLedger original)) continue;
+                int stageEnd = stage.endedKnown && stage.endedYear > 0 ? stage.endedYear : endYear;
+                AppendHeading(text, pMarkdown, 2, "前承　" + RestorationContinuity.Label(stage));
+                AppendReigns(text, pMarkdown, original, stageEnd, stage.endedKnown, pCasualtyFactor, stage.index,
+                    pLedger.kingdomId, RestorationContinuity.ViewDynasty(pLedger.kingdomId, stage.kingdomId, stage.index));
+                AppendSupplement(text, pMarkdown, original, stageEnd, stage.index);
+                AppendLineage(text, pMarkdown, original, stage.index);
+            }
+        AppendReigns(text, pMarkdown, pLedger, endYear, ended, pCasualtyFactor > 0 ? pCasualtyFactor : 1);
         AppendSupplement(text, pMarkdown, pLedger, endYear);
         AppendLineage(text, pMarkdown, pLedger);
         return text.ToString();
@@ -1091,24 +1232,49 @@ internal static class ChronicleExport
         List<DynastyEpoch> epochs = ExportEpochs(pLedger);
 
         StringBuilder head = new StringBuilder();
+        List<PolityView> predecessors = IsRegisteredLedger(pLedger)
+            ? RestorationContinuity.Predecessors(pLedger.kingdomId, DynastyScope.All) : new List<PolityView>();
+        var allRecords = new List<ReignRecord>();
+        foreach (PolityView stage in predecessors) allRecords.AddRange(RestorationContinuity.Slice(stage).records);
+        allRecords.AddRange(records);
         head.Append(NameOf(pLedger)).Append("，国号").Append(RealmQuoted(LastRealm(records)));
         if (epochs.Count > 0)
             head.Append("，历").Append(ChronicleEvents.CountText(epochs.Count)).Append("朝");
-        if (records.Count > 0)
-            head.Append("，传").Append(ChronicleEvents.CountText(records.Count)).Append("主");
+        if (allRecords.Count > 0)
+            head.Append("，传").Append(ChronicleEvents.CountText(allRecords.Count)).Append("主");
         // 国祚并入同一句：「一年至二十九年。」是半句，接在「传四主」后面才成话。
         string span = SpanText(records, pEndYear);
+        var stageDurations = new List<string>();
+        if (predecessors.Count > 0)
+        {
+            List<PolityView> local = LineageLedger.PolitiesOf(pLedger.kingdomId);
+            if (local.Count == 1)
+            {
+                int years = RestorationContinuity.Years(RestorationContinuity.Stages(pLedger.kingdomId, local[0].index), pEndYear);
+                span += years > 0 ? "，法统累计" + ChronicleEvents.CountText(years) + "年（不计中断）" : "，法统总年失载";
+            }
+            else foreach (PolityView polity in local)
+            {
+                List<PolityView> stages = RestorationContinuity.Stages(pLedger.kingdomId, polity.index);
+                int years = RestorationContinuity.Years(stages, pEndYear);
+                string duration = years > 0 ? (stages.Count > 1 ? "法统累计" : "凡")
+                    + ChronicleEvents.CountText(years) + "年" : "年数失载";
+                stageDurations.Add(RestorationContinuity.Label(polity) + "，" + duration + "。");
+            }
+        }
         if (span != "未有记录") head.Append("，").Append(span);
         head.Append('。');
         AppendProse(pText, head.ToString());
+        foreach (string duration in stageDurations) AppendProse(pText, duration);
 
-        AppendProse(pText, TallyText(records) + "；" + FinalTerritory(records) + "。");
+        AppendProse(pText, TallyText(allRecords) + "；" + FinalTerritory(records) + "。");
         pText.Append('\n');
     }
 
     /// <summary>每任一卷：名讳、名号、庙谥、在位年数、疆域与战事、该任编年。</summary>
     private static void AppendReigns(StringBuilder pText, bool pMarkdown, KingdomLedger pLedger,
-                                     int pEndYear, bool pEnded)
+                                     int pEndYear, bool pEnded, int pCasualtyFactor, int pOnlyDynasty = 0,
+                                     long pTempleKingdomId = -1, int pTempleDynastyIndex = 0)
     {
         List<ReignRecord> records = Records(pLedger);
         AppendHeading(pText, pMarkdown, 2, ChronicleSections.Kings);
@@ -1128,6 +1294,8 @@ internal static class ChronicleExport
         {
             ReignRecord record = records[i];
             if (record == null) continue;
+
+            if (pOnlyDynasty > 0 && record.dynastyIndex != pOnlyDynasty) continue;
 
             if (hasDynastyFacts && record.dynastyIndex < 1)
             {
@@ -1153,11 +1321,15 @@ internal static class ChronicleExport
             AppendHeading(pText, pMarkdown, 3, "第" + ChronicleEvents.CountText(ordinal) + "任　" + NameOf(record.toName));
             AppendItem(pText, pMarkdown, "名讳：" + NameOf(record.toName));
             AppendItem(pText, pMarkdown, "名号：" + OrFallback(record.Title, "名号失载"));
-            AppendItem(pText, pMarkdown, "庙号：" + OrFallback(record.temple, "无庙号"));
+            string temple = pTempleKingdomId > 0
+                ? RestorationContinuity.Temple(pTempleKingdomId, pTempleDynastyIndex, record) : record.EffectiveTemple;
+            AppendItem(pText, pMarkdown, "庙号：" + OrFallback(temple, "无庙号"));
             AppendItem(pText, pMarkdown, "王号：" + KingTitle(record, NameOf(pLedger)));
+            string discussion = ChronicleText.Posthumous(LineageReport.PosthumousReason(record));
+            if (discussion.Length > 0) AppendItem(pText, pMarkdown, discussion);
             AppendItem(pText, pMarkdown, "在位：" + ReignYears(records, i, pEndYear, legacy));
             AppendItem(pText, pMarkdown, "疆域：" + TerritoryText(record));
-            AppendItem(pText, pMarkdown, "战事：" + WarText(record));
+            AppendItem(pText, pMarkdown, "战事：" + WarText(record, pCasualtyFactor));
             AppendEvents(pText, pMarkdown, record, EndYear(records, i, pEndYear, legacy));
             pText.Append('\n');
         }
@@ -1168,9 +1340,10 @@ internal static class ChronicleExport
     /// 卷一已经写过的事件不再出现；补编用绝对纪年，与卷一互不复制。
     /// </summary>
     private static void AppendSupplement(StringBuilder pText, bool pMarkdown, KingdomLedger pLedger,
-                                          int pEndYear)
+                                          int pEndYear, int pOnlyDynasty = 0)
     {
         List<ReignRecord> records = Records(pLedger);
+        if (pOnlyDynasty > 0) records = records.FindAll(r => r != null && r.dynastyIndex == pOnlyDynasty);
         AppendHeading(pText, pMarkdown, 2, ChronicleSections.Supplement);
 
         List<ChronicleEntry> lines = ChronicleLayout.SupplementEntries(records, pEndYear,
@@ -1191,9 +1364,10 @@ internal static class ChronicleExport
     }
 
     /// <summary>附卷：世系表。只看账本已有的证据，缺什么写什么失载，不替史书编故事。</summary>
-    private static void AppendLineage(StringBuilder pText, bool pMarkdown, KingdomLedger pLedger)
+    private static void AppendLineage(StringBuilder pText, bool pMarkdown, KingdomLedger pLedger, int pOnlyDynasty = 0)
     {
         List<ReignRecord> records = Records(pLedger);
+        if (pOnlyDynasty > 0) records = records.FindAll(r => r != null && r.dynastyIndex == pOnlyDynasty);
         AppendHeading(pText, pMarkdown, 2, ChronicleSections.Genealogy);
 
         ReignRecord founder = FirstRecord(records);
@@ -1244,7 +1418,7 @@ internal static class ChronicleExport
             marks.Add("摄政");
         }
         else if (pRecord.degree == (int)KinDegree.Ancestor) marks.Add("夺位");
-        else if (pRecord.accessionKind == AccessionKinds.Usurped) marks.Add("篡位");
+        else if (AccessionKinds.IsUsurpation(pRecord.accessionKind)) marks.Add("篡位");
         else if (pRecord.accessionKind == AccessionKinds.DynastyFounded)
         {
             // 亲疏栏已写「改朝」时不重复；异姓但非改朝的才补「改朝」。
@@ -1276,7 +1450,7 @@ internal static class ChronicleExport
 
     // ── 该任编年 ──────────────────────────────────────────────────
 
-    private static void AppendEvents(StringBuilder pText, bool pMarkdown, ReignRecord pRecord, int pEndYear)
+    internal static void AppendEvents(StringBuilder pText, bool pMarkdown, ReignRecord pRecord, int pEndYear)
     {
         List<ChronicleEntry> events = ChronicleLayout.ReignEntries(pRecord, pEndYear);
         if (events.Count == 0)
@@ -1294,8 +1468,9 @@ internal static class ChronicleExport
                 continue;
             }
 
-            bool annotate = !eraShown && events[i].year >= pRecord.year && events[i].year <= pEndYear;
-            AppendEraDatedLine(pText, pMarkdown, pRecord.era, events[i].year, pRecord.year, pEndYear,
+            int eraYear = pRecord.EventEraYear(events[i].year);
+            bool annotate = !eraShown && eraYear > 0 && events[i].year >= eraYear && events[i].year <= pEndYear;
+            AppendEraDatedLine(pText, pMarkdown, pRecord.EffectiveEra, events[i].year, eraYear, pEndYear,
                 events[i].text, annotate);
             if (annotate) eraShown = true;
         }
@@ -1425,13 +1600,15 @@ internal static class ChronicleExport
     }
 
     /// <summary>
-    /// 本纪「王号」信息位：有 Regnal 用 Regnal；未定谥的亡王/未亡王按体例回退
+    /// 本纪「王号」信息位：按有效谥号组王号；未定谥的亡王/未亡王按体例回退
     /// 「国名 + 王」，不写「王号未定」占位（D107/P2）。国史世系用同一套回退。
     /// </summary>
-    private static string KingTitle(ReignRecord pRecord, string pCountryName)
+    internal static string KingTitle(ReignRecord pRecord, string pCountryName)
     {
         if (pRecord == null) return "王号未定";
-        if (!string.IsNullOrEmpty(pRecord.Regnal)) return pRecord.Regnal.Trim();
+        string regnal = KingTitles.Compose(string.Empty, pRecord.realm, pRecord.EffectivePosthumous, pRecord.imperial);
+        if (regnal.Length > 0) return regnal;
+        if (pRecord.IsRebelLeader) return pRecord.restorationRole;
         // 没有谥号的亡王退回「国号 + 王」，不是「国名 + 王」：秦国 → 秦王，不写「秦国王」。
         string title = ChronicleText.WorldTitle(string.Empty, pCountryName, pRecord.realm, pRecord.imperial);
         return title.Length == 0 ? "王号未定" : title;
@@ -1544,25 +1721,26 @@ internal static class ChronicleExport
             string.IsNullOrEmpty(pRecord.endCapital) ? pRecord.reignCapital : pRecord.endCapital);
     }
 
-    private static string WarText(ReignRecord pRecord)
+    private static string WarText(ReignRecord pRecord, int pCasualtyFactor)
     {
         if (!pRecord.statsKnown) return ReignStatsText.MissingStats;
         return WarText(pRecord.warWon, pRecord.warLost, pRecord.warPeace,
-            pRecord.deadOurs, pRecord.deadTheirs);
+            pRecord.deadOurs, pRecord.deadTheirs, pCasualtyFactor);
     }
 
     /// <summary>
     /// 战事行的唯一文案（导出与本纪窗口共用）：零不记，胜负用汉字，折损只报非零。
     /// 与卷首、国势同口径。
     /// </summary>
-    internal static string WarText(int pWon, int pLost, int pPeace, int pDeadOurs, int pDeadTheirs)
+    internal static string WarText(int pWon, int pLost, int pPeace, int pDeadOurs, int pDeadTheirs,
+                                  int pCasualtyFactor = 1)
     {
         if (pWon + pLost + pPeace == 0) return "未交兵";
         string text = WarTallyText(pWon, pLost, pPeace, "胜负失载");
         // 双方都未折兵或折损失载时不写「我折 0，彼折 0」——零不是史料。
         if (pDeadOurs >= 0 && pDeadTheirs >= 0
             && pDeadOurs + pDeadTheirs > 0)
-            text += "；我折 " + pDeadOurs + "，彼折 " + pDeadTheirs;
+            text += "；我折 " + ((long)pDeadOurs * pCasualtyFactor) + "，彼折 " + ((long)pDeadTheirs * pCasualtyFactor);
         return text;
     }
 

@@ -2,6 +2,16 @@ namespace Chinese_Name.constants;
 
 public static class DataS
 {
+    // 宪法5.8.7：随原版 WarData 保存，定鼎与终战分开；旧账本 DTO 不变。
+    public const string orthodox_war = "chinese_orthodox_war";
+    public const string orthodox_war_settled = "chinese_orthodox_war_settled";
+    public const string orthodox_war_emperor_id = "chinese_orthodox_war_emperor_id";
+    public const string orthodox_war_challenger_id = "chinese_orthodox_war_challenger_id";
+
+    // 都尉考课排期落在 ArmyData，独立于史料拆任；旧档缺键为 -1。
+    public const string military_review_actor = "chinese_military_review_actor";
+    public const string military_review_year = "chinese_military_review_year";
+
     public const string family_name = "chinese_family_name";
     internal const string family_name_in_template = "family_name";
 
@@ -17,6 +27,9 @@ public static class DataS
     public const string name_legacy_realistic = "name_mode.word_style_realistic";
     public const string chronicle_takeover_config = "chronicle.takeover";
     public const string realistic_lifespan_config = "realistic.lifespan";
+    public const string generation_char_config = "naming.generation_char";
+    public const string heavenly_pen_config = "heavenly_pen.enabled";
+    public const string imperial_visuals_config = "imperial.visuals";
 
     // 宗法：父系亲属谱，用于继承与收族
     public const string father_id = "chinese_father_id";
@@ -46,6 +59,11 @@ public static class DataS
     public const string parent_clan_id = "chinese_parent_clan_id";
     public const string founder_generation = "chinese_founder_generation";
     public const string clan_tier = "chinese_clan_tier";
+    // 宗法：氏族字辈诗（昭穆）。建族时从词库「字辈」抽一首落盘，族人名首按代际取一字。
+    // 旧档没有此键＝哨兵：第一次有新生命降生时才补抽，既有名字不追改。
+    public const string clan_generation_poem = "chinese_clan_generation_poem";
+    // 玩家定诗不参与旧诗前缀补全；旧档缺键按 false。
+    public const string clan_generation_poem_custom = "chinese_clan_generation_poem_custom";
 
     // 宗法：入继（宪法 6.6，v1.41）。记「从哪一支入继而来」= 源氏族 id，只作史笔与展示；
     // 不改 father_id / parent 槽 / founder_actor_id。旧档没有此键 = 未曾入继。
@@ -99,6 +117,8 @@ public static class DataS
 
     // 宗法：上一任国王，用于继承（国王对象被销毁后仍能算出血缘）
     public const string last_king_id = "chinese_last_king_id";
+    public const string designated_heir_id = "chinese_designated_heir_id";
+    public const string designated_heir_king_id = "chinese_designated_heir_king_id";
     public const string last_king_father = "chinese_last_king_father";
     public const string last_king_mother = "chinese_last_king_mother";
     public const string last_king_partner = "chinese_last_king_partner";
@@ -112,8 +132,8 @@ public static class DataS
     public const string last_dynastic_partner = "chinese_last_dynastic_partner";
     public const string last_dynastic_generation = "chinese_last_dynastic_generation";
 
-    // 宗法（P3）：一生一次即位。格式 "id;id;..."，按国累积，事务提交时追加；
-    // 正常 Dynastic 继位与改朝新太祖都计入，读档恢复与群雄逐鹿不计。
+    // 宗法（P3）：曾即位者历史集合。格式 "id;id;..."，按国累积，事务提交时追加；
+    // 历史兼容保留，不再用作候选排除或一次门；实际任期身份以账本 reignId 为准。
     public const string reigned_ids = "chinese_reigned_ids";
 
     // 宗法（P3）：旧版群雄逐鹿「一次门」（宪法 11.11.3c 的历史实现）。旧档里记「已为哪个前任掷过骰」，
@@ -130,6 +150,10 @@ public static class DataS
     // 绝嗣那条旧清君侧路径随 v1.38 删除，不再有 Extinction 门键；只剩下面两把。
     public const string rebellion_regency_v1 = "chinese_rebellion_regency_v1";
     public const string rebellion_reform_v1 = "chinese_rebellion_reform_v1";
+
+    // 宪法9.6：真实reignId的一次门；旧v1人物门原值保留，不改旧键语义。
+    public const string rebellion_regency_v2 = "chinese_rebellion_regency_v2";
+    public const string rebellion_reform_v2 = "chinese_rebellion_reform_v2";
 
     // 宗法（P5）：幼主辅政记录（设立摄理时的 id/类型/理由）。只作记录，不改变法统与行政权（11.9.1(3)）。
     public const string regent_id = "chinese_regent_id";

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Chinese_Name.utils;
 using UnityEngine;
 
 namespace Chinese_Name.debug;
@@ -52,9 +53,50 @@ internal static class ExportRun
             Debug.LogWarning("[CN_Lineage] 整档导出中断：" + e);
         }
 
+        // 阅读件独立失败边界：原件已经落盘；只在本动作结束前写入并登记一次。
+        try
+        {
+            HistoryHtmlDocument book = HistoryHtml.Capture(WorldLabel(), year, ExportCenter.ReadRunArtifacts());
+            string path;
+            if (ExportCenter.WriteRoot(ExportCenter.HISTORY_HTML_FILE, HistoryHtml.Build(book), out path) != null)
+                files++;
+        }
+        catch (Exception error)
+        {
+            Debug.LogWarning("[CN_Lineage] 离线史书生成失败，原件已保留：" + error.Message);
+        }
+
         pRoot = ExportCenter.EndRun(WorldLabel());
         pFiles = files;
         return pRoot != null;
+    }
+
+    internal static bool TryWriteVolume(long pKingdomId, bool pBiography, DynastyScope pScope,
+        out string pPath)
+    {
+        pPath = null;
+        CountryRecord country;
+        if (!LineageLedger.TryGetCountry(pKingdomId, out country) || country == null) return false;
+        string kind = pBiography ? ExportCenter.Kind.Biographies : ExportCenter.Kind.Annals;
+        string title = (pBiography ? "列传_" : "实录_") + CountryLabel(country);
+        try
+        {
+            string text;
+            int saved = ChronicleScale.Push(ChronicleScale.ExportFactor);
+            try
+            {
+                text = pBiography ? ChronicleVolumes.BuildBiographies(pKingdomId, ChronicleScale.ExportFactor)
+                    : ChronicleVolumes.BuildAnnals(pKingdomId, pScope);
+            }
+            finally { ChronicleScale.Pop(saved); }
+            return ExportCenter.Write(kind, ExportCenter.FileName(title, Date.getCurrentYear(), "txt"),
+                text, out pPath) != null;
+        }
+        catch (Exception error)
+        {
+            ModClass.LogWarning("史书导出失败：" + error.Message);
+            return false;
+        }
     }
 
     private static int ExportCountries(int pYear)
@@ -87,7 +129,8 @@ internal static class ExportRun
                     files += Write(ExportCenter.Kind.History,
                         ExportCenter.UniqueFileName(ExportCenter.Kind.History, "国史_" + title, pYear, "txt",
                             polity.founderName, id),
-                        ChronicleExport.BuildCountryHistory(id, false, polity.index));
+                        BuildNarrative(() => ChronicleExport.BuildCountryHistory(id, false, polity.index,
+                            ChronicleScale.ExportFactor)));
                 }
 
                 // 本纪只对「有继位流水」的国家出；只有档案没有流水的国家不写空本纪。
@@ -97,8 +140,17 @@ internal static class ExportRun
                     files += Write(ExportCenter.Kind.Chronicle,
                         ExportCenter.UniqueFileName(ExportCenter.Kind.Chronicle, "本纪_" + country, pYear, "txt",
                             polities.Count > 0 ? polities[0].founderName : string.Empty, id),
-                        ChronicleExport.BuildPlainText(id));
+                        BuildNarrative(() => ChronicleExport.BuildPlainText(id, ChronicleScale.ExportFactor)));
                 }
+
+                files += Write(ExportCenter.Kind.Annals,
+                    ExportCenter.UniqueFileName(ExportCenter.Kind.Annals, "实录_" + country, pYear, "txt",
+                        polities.Count > 0 ? polities[0].founderName : string.Empty, id),
+                    ChronicleVolumes.BuildAnnals(id, DynastyScope.All));
+                files += Write(ExportCenter.Kind.Biographies,
+                    ExportCenter.UniqueFileName(ExportCenter.Kind.Biographies, "列传_" + country, pYear, "txt",
+                        polities.Count > 0 ? polities[0].founderName : string.Empty, id),
+                    BuildNarrative(() => ChronicleVolumes.BuildBiographies(id, ChronicleScale.ExportFactor)));
 
                 Kingdom live = LiveKingdom(id);
                 if (live != null)
@@ -134,8 +186,16 @@ internal static class ExportRun
     /// <summary>世界全史正文：只读账本，与 <see cref="WorldChronicle.Build"/> 同一本书。</summary>
     private static string WorldChronicleText()
     {
-        WorldChronicleBook book = WorldChronicle.Build();
+        WorldChronicleBook book = WorldChronicle.Build(ChronicleScale.ExportFactor);
         return book.IsEmpty ? WorldChronicle.EmptyNotice : book.PlainText();
+    }
+
+    /// <summary>仅叙事正文临时换算人口、兵力；核查表与结构化原件保留原口径。</summary>
+    private static string BuildNarrative(Func<string> pBuild)
+    {
+        int saved = ChronicleScale.Push(ChronicleScale.ExportFactor);
+        try { return pBuild(); }
+        finally { ChronicleScale.Pop(saved); }
     }
 
     private static int Write(string pKind, string pFile, string pText)

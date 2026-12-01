@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
@@ -16,8 +17,8 @@ namespace Chinese_Name.ui;
 internal static class KingdomLineageTable
 {
     internal const float RowHeight = 26f;
-    internal const float HeaderHeight = 24f;
-    internal const float FooterHeight = 26f;
+    internal const float HeaderHeight = 22f;
+    internal const float FooterHeight = 22f;
     // 右列不再顶到裁切边：所有右对齐文本统一停在这里，给覆盖式滚动条留 10px 呼吸。
     internal const float RightTextPad = 10f;
     // 右列按内容上限收紧，把宽度让给帝系：承继最长「无共同祖先」5 字 = 40px；
@@ -26,6 +27,9 @@ internal static class KingdomLineageTable
     internal const float RelationWidth = 42f;
     internal const float ReignPad = 4f;
     internal const float MinStyleWidth = 40f;
+    // 「法统」列（宪法 10.10.1）：只设于独立宽窗，页面窄栏不设（10.10.3 把宽度让给帝系）。
+    // 宽窗字号大，列宽取 40px；页签窄栏列宽为 0，法统事实改由整行悬停读出。
+    internal const float WideLawWidth = 40f;
     internal const float IndexWidth = 12f;
     internal const float IconSize = 16f;
     internal const float IconSlot = 18f;
@@ -43,6 +47,8 @@ internal static class KingdomLineageTable
         public float StyleWidth;
         public float ReignX;
         public float ReignWidth;
+        public float LawX;
+        public float LawWidth;
         public float RelationX;
         public float RelationWidth;
     }
@@ -62,6 +68,18 @@ internal static class KingdomLineageTable
             case KinDegree.Unrelated: return ClanPanelUi.MutedColor;
             default: return ClanPanelUi.MutedColor;
         }
+    }
+
+    /// <summary>法统徽记的颜色：复辟金、篡位印色、摄政/幼主青灰，其余（补录/改朝）退回弱化色。</summary>
+    internal static Color LawColor(LedgerRow pRow)
+    {
+        if (pRow == null) return ClanPanelUi.MutedColor;
+        if (pRow.restored) return ClanPanelUi.GoldColor;
+        if (AccessionKinds.IsUsurpation(pRow.accessionKind)) return UiPalette.Seal;
+        if (pRow.accessionKind == AccessionKinds.Provisional
+            || pRow.regentId > 0L || pRow.regentKind == RegentKinds.RecordedCounsel)
+            return UiPalette.IdentityActing;
+        return ClanPanelUi.MutedColor;
     }
 
     /// <summary>行首图标：开国王冠 / 复辟回环 / 断代改朝与异姓夺位用战火，同族内继空着。</summary>
@@ -114,6 +132,7 @@ internal static class KingdomLineageTable
     {
         private readonly Transform _column;
         private readonly float _width;
+        private readonly bool _wide;
         private readonly int _fontSize;
         private readonly float _rowHeight;
         private readonly float _headerHeight;
@@ -123,6 +142,8 @@ internal static class KingdomLineageTable
         private readonly float _indexWidth;
         private readonly float _rightPad;
         private readonly float _relationWidth;
+        private readonly float _lawWidth;
+        private readonly bool _showLaw;
         private readonly float _reignNeed;
         private int _rowIndex;
 
@@ -142,15 +163,19 @@ internal static class KingdomLineageTable
         {
             _column = pColumn;
             _width = pWidth;
+            _wide = pWide;
             _fontSize = pWide ? UiPalette.ReaderDetailSize : PageFontSize;
-            _rowHeight = pWide ? 38f : RowHeight;
-            _headerHeight = pWide ? 32f : HeaderHeight;
+            _rowHeight = pWide ? 40f : RowHeight;
+            _headerHeight = pWide ? 34f : HeaderHeight;
             _footerHeight = pWide ? 40f : FooterHeight;
             _iconSize = pWide ? 24f : IconSize;
             _iconSlot = pWide ? 30f : IconSlot;
             _indexWidth = pWide ? 20f : IndexWidth;
             _rightPad = pWide ? 14f : RightTextPad;
             _relationWidth = pWide ? 110f : RelationWidth;
+            // 法统列只属于宽窗：页签窄栏把这一列整列让给帝系（宪法 10.10.1／10.10.3）。
+            _showLaw = pWide;
+            _lawWidth = WideLawWidth;
             _reignNeed = Mathf.Max(
                 UiTextFit.Estimate(UiKit.Localize("cn_ledger_header_reign", "在位"), _fontSize),
                 WidestReign(pRows, _fontSize));
@@ -166,12 +191,17 @@ internal static class KingdomLineageTable
             // 在位列按内容给：四位数年份写成「9999 年」约 30px，五位数就要 34px 以上，
             // 按窗口比例给死宽会在长局里把「10000 年」顶进承继列。两道闸防它反噬帝系：
             // 不超过窗口 28%，且给帝系留足 MinStyleWidth。
+            columns.LawWidth = _showLaw
+                ? Mathf.Clamp(_lawWidth, 0f, Mathf.Max(0f, _width * 0.14f))
+                : 0f;
             float ceiling = Mathf.Min(_width * 0.28f,
-                _width - _rightPad - columns.RelationWidth - columns.StyleX - MinStyleWidth - 4f);
+                _width - _rightPad - columns.RelationWidth
+                - columns.StyleX - columns.LawWidth - MinStyleWidth - 4f);
             columns.ReignWidth = Mathf.Clamp(_reignNeed + ReignPad, 0f, Mathf.Max(0f, ceiling));
             columns.RelationX = _width - _rightPad - columns.RelationWidth;
             columns.ReignX = columns.RelationX - columns.ReignWidth;
-            columns.StyleWidth = Mathf.Max(MinStyleWidth, columns.ReignX - columns.StyleX - 4f);
+            columns.LawX = columns.ReignX - columns.LawWidth;
+            columns.StyleWidth = Mathf.Max(MinStyleWidth, columns.LawX - columns.StyleX - 4f);
             return columns;
         }
 
@@ -179,64 +209,121 @@ internal static class KingdomLineageTable
 
         internal void Header(string pName, string pRight)
         {
-            RectTransform rect = NewRow(_headerHeight, HeaderBandColor, null);
+            RectTransform rect = NewRow(_headerHeight, _wide ? UiPalette.SlabBase : UiPalette.SlabRecess, null);
             Columns columns = Metrics();
+            Color goldColor = UiPalette.SlabGold;
+            Color mutedColor = UiPalette.SlabInkMuted;
+
+            if (_wide) Line(rect, 0f, 0f, _width, UiPalette.LipTop);
 
             Text left = ClanPanelUi.AnchoredText(rect, pName, _fontSize, TextAnchor.MiddleLeft,
-                ClanPanelUi.GoldColor, columns.StyleX, 0f, columns.StyleWidth, _headerHeight);
+                goldColor, columns.StyleX, 0f, columns.StyleWidth, _headerHeight);
             left.horizontalOverflow = HorizontalWrapMode.Overflow;
+            left.supportRichText = false;
 
             Text reign_head = ClanPanelUi.AnchoredText(rect,
                 UiKit.Localize("cn_ledger_header_reign", "在位"), _fontSize, TextAnchor.MiddleRight,
-                ClanPanelUi.MutedColor, columns.ReignX, 0f, columns.ReignWidth, _headerHeight);
+                mutedColor, columns.ReignX, 0f, columns.ReignWidth, _headerHeight);
             reign_head.horizontalOverflow = HorizontalWrapMode.Overflow;
+            reign_head.supportRichText = false;
+
+            if (_showLaw)
+            {
+                Text law_head = ClanPanelUi.AnchoredText(rect,
+                    UiKit.Localize("cn_ledger_header_law", "法统"), _fontSize, TextAnchor.MiddleCenter,
+                    mutedColor, columns.LawX, 0f, columns.LawWidth, _headerHeight);
+                law_head.horizontalOverflow = HorizontalWrapMode.Overflow;
+                law_head.supportRichText = false;
+            }
 
             Text right = ClanPanelUi.AnchoredText(rect, pRight, _fontSize, TextAnchor.MiddleRight,
-                ClanPanelUi.MutedColor, columns.RelationX, 0f, columns.RelationWidth, _headerHeight);
+                mutedColor, columns.RelationX, 0f, columns.RelationWidth, _headerHeight);
             right.horizontalOverflow = HorizontalWrapMode.Overflow;
+            right.supportRichText = false;
 
-            Line(rect, 0f, _headerHeight - 1f, Mathf.Max(8f, _width - _rightPad),
-                UiPalette.TableRule);
+            Line(rect, 0f, _headerHeight - 1f, _wide ? _width : Mathf.Max(8f, _width - _rightPad),
+                _wide ? UiPalette.Bronze : UiPalette.Alpha(UiPalette.Bronze, 0.72f));
         }
 
         internal void Empty(string pText)
         {
-            RectTransform empty = NewRow(_rowHeight, RowBandColor, null);
-            ClanPanelUi.AnchoredText(empty, pText, _fontSize, TextAnchor.MiddleLeft,
-                ClanPanelUi.MutedColor, _iconSlot, 0f, _width - _iconSlot - 4f, _rowHeight);
+            if (_wide)
+            {
+                UiCompactRow.EmptyRow(_column, _width, pText, 0f, 0f, 64f);
+                return;
+            }
+            RectTransform empty = NewRow(_rowHeight, UiPalette.SlabRowOdd, null);
+            Text label = ClanPanelUi.AnchoredText(empty, pText, _fontSize, TextAnchor.MiddleLeft,
+                UiPalette.SlabInkMuted, _iconSlot, 0f, _width - _iconSlot - 4f, _rowHeight);
+            label.supportRichText = false;
+            label.raycastTarget = false;
         }
 
         /// <summary>全史视图的朝标题行：本朝/前朝 + 朝代名（姓＋国号，10.8.7）+ 起年。</summary>
         internal void DynastyRow(LedgerRow pRow)
         {
-            RectTransform rect = NewRow(_rowHeight, HeaderBandColor, null);
+            RectTransform rect = NewRow(_rowHeight, UiPalette.SlabDeep, null);
             string label = (pRow.dynastyCurrent
                 ? UiKit.Localize("cn_chronicle_dynasty_current", "本朝")
                 : UiKit.Localize("cn_chronicle_dynasty_past", "前朝"))
                 + " · " + pRow.DynastyLabel;
             if (pRow.dynastyStartYear > 0) label += "（第 " + pRow.dynastyStartYear + " 年起）";
 
-            ClanPanelUi.AnchoredText(rect, label, _fontSize, TextAnchor.MiddleLeft,
-                ClanPanelUi.GoldColor, _iconSlot, 0f, _width - _iconSlot - _rightPad, _rowHeight);
+            if (_wide)
+            {
+                Image bg = rect.GetComponent<Image>();
+                if (bg != null)
+                {
+                    bg.sprite = UiChrome.RecessWell(true);
+                    bg.type = Image.Type.Sliced;
+                    bg.color = Color.white;
+                }
+            }
+            else
+            {
+                Line(rect, 0f, _rowHeight - 1f, _width, UiPalette.BronzeDim);
+            }
+
+            GameObject stripe = new GameObject("cn_lineage_dynasty_stripe", typeof(RectTransform), typeof(Image));
+            stripe.transform.SetParent(rect, false);
+            UiKit.TopLeft(stripe.transform as RectTransform, 1f, 1f, _wide ? 3f : 2f, Mathf.Max(4f, _rowHeight - 2f));
+            Image stripeImg = stripe.GetComponent<Image>();
+            stripeImg.color = UiPalette.Bronze;
+            stripeImg.raycastTarget = false;
+
+            Text text = UiKit.AnchoredText(rect, label, _fontSize, TextAnchor.MiddleLeft,
+                UiPalette.SlabGold,
+                _wide ? 12f : _iconSlot, 0f, _width - (_wide ? 12f : _iconSlot) - _rightPad, _rowHeight,
+                _wide ? UiFontRole.Title : UiFontRole.Body);
+            text.supportRichText = false;
+            text.raycastTarget = false;
         }
 
         /// <summary>
-        /// 一行一任：图标 │ 序号 │ 帝系（庙号+谥号+年号+姓名）│ 在位 │ 承继。
-        /// pOpenLineage 非空时该行可双击进宗谱（本纪、纪略页签与宽窗共用同一入口，D167）。
+        /// 一行一任：图标 │ 序号 │ 帝系（庙号+谥号+年号+姓名）│ 法统（仅宽窗）│ 在位 │ 承继。
+        /// 帝系恒为一行（宪法 10.10.3）；pOpenLineage 非空时该行可双击进宗谱
+        /// （本纪、纪略页签与宽窗共用同一入口，D167）。
         /// </summary>
         internal void Row(LedgerRow pRow, Action<LedgerRow> pOpenLineage = null)
         {
-            Color band = _rowIndex % 2 == 0 ? RowBandColor : RowBandAltColor;
+            Color odd = UiPalette.SlabRowOdd;
+            Color even = UiPalette.SlabRowEven;
+            Color hover = UiPalette.SlabRowHover;
+            Color band = _rowIndex % 2 == 0 ? odd : even;
             _rowIndex++;
 
-            RectTransform rect = NewRow(_rowHeight, band, null);
             Columns columns = Metrics();
+            // 帝系恒为一行（宪法 10.10.3）：前缀是「庙号／国号 + 谥 + （年号）」，宽度不够只截姓名并加省略号，
+            // 不折行、不丢前缀。旧写法在未折行分支直接写姓名，庙号与年号就是这样凭空消失的。
+            string style_value = UiTextFit.FitPrefix(pRow.StyleTitle, "　", pRow.KingText,
+                columns.StyleWidth, _fontSize);
+            RectTransform rect = NewRow(_rowHeight, band, null);
 
             Image row_background = rect.GetComponent<Image>();
             if (row_background != null)
             {
                 row_background.raycastTarget = true;
-                UiHover.Attach(row_background, band, UiPalette.TableHover);
+                UiHover.Attach(row_background, band, hover);
                 AttachStyleTip(row_background, pRow, pOpenLineage != null);
                 if (pOpenLineage != null)
                 {
@@ -245,6 +332,8 @@ internal static class KingdomLineageTable
                     UiDoubleClick.Attach(row_background.gameObject, null, delegate { open(row_ref); });
                 }
             }
+
+            Line(rect, 0f, _rowHeight - 1f, _width, UiPalette.EdgeDark);
 
             string icon = RowIcon(pRow);
             if (!string.IsNullOrEmpty(icon))
@@ -266,25 +355,61 @@ internal static class KingdomLineageTable
                 }
             }
 
-            ClanPanelUi.AnchoredText(rect, pRow.recorded && pRow.volume > 0 ? pRow.volume.ToString() : string.Empty,
-                _fontSize, TextAnchor.MiddleCenter, ClanPanelUi.MutedColor,
+            Text index_text = ClanPanelUi.AnchoredText(rect, pRow.recorded && pRow.volume > 0 ? pRow.volume.ToString() : string.Empty,
+                _fontSize, TextAnchor.MiddleCenter, UiPalette.SlabInkFaint,
                 _iconSlot, 0f, _indexWidth, _rowHeight);
+            index_text.supportRichText = false;
+            index_text.raycastTarget = false;
 
-            // 帝系前缀（庙号 + 谥号 + 年号括注）必须可见：宽度不够时只截姓名，
-            // 不再退回 StyleShort 那种去掉年号的短串（Q20）。
-            string style_value = UiTextFit.FitPrefix(pRow.StyleTitle, "　", pRow.KingText,
-                columns.StyleWidth, _fontSize);
             Text style_text = ClanPanelUi.AnchoredText(rect, style_value, _fontSize,
                 TextAnchor.MiddleLeft,
-                pRow.isFirst ? ClanPanelUi.GoldColor : StyleColor(pRow),
+                pRow.isFirst ? UiPalette.SlabGold : StyleColor(pRow),
                 columns.StyleX, 0f, columns.StyleWidth, _rowHeight);
             style_text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            // 行高固定为一格：估算偏窄真的换了行时，第二行被裁掉，绝不压到下一任头上。
+            style_text.verticalOverflow = VerticalWrapMode.Truncate;
+            style_text.supportRichText = false;
             style_text.raycastTarget = false;
 
+            // 法统徽记只写非常之君；文字不接射线，悬停落在行背景上，整行提示已含法统事实。
+            if (_showLaw && !string.IsNullOrEmpty(pRow.LawBadge))
+            {
+                Color lawColor = LawColor(pRow);
+                float badgeW = Mathf.Max(28f, columns.LawWidth - 4f);
+                float badgeH = Mathf.Max(22f, Mathf.Ceil((_fontSize - 2) * 1.45f));
+                GameObject badgeGo = new GameObject("cn_lineage_law_badge", typeof(RectTransform), typeof(Image));
+                badgeGo.transform.SetParent(rect, false);
+                UiKit.TopLeft(badgeGo.transform as RectTransform, columns.LawX + (columns.LawWidth - badgeW) * 0.5f,
+                    (_rowHeight - badgeH) * 0.5f, badgeW, badgeH);
+                Image badgeBg = badgeGo.GetComponent<Image>();
+                badgeBg.sprite = UiChrome.RecessWell(true);
+                badgeBg.type = Image.Type.Sliced;
+                badgeBg.color = Color.white;
+                badgeBg.raycastTarget = false;
+
+                GameObject frameGo = new GameObject("cn_lineage_law_frame", typeof(RectTransform), typeof(Image));
+                frameGo.transform.SetParent(badgeGo.transform, false);
+                UiKit.TopLeft(frameGo.transform as RectTransform, 0f, 0f, badgeW, badgeH);
+                Image frameImg = frameGo.GetComponent<Image>();
+                frameImg.sprite = UiChrome.HollowSealFrame();
+                frameImg.type = Image.Type.Sliced;
+                frameImg.color = UiPalette.Alpha(lawColor, 0.75f);
+                frameImg.raycastTarget = false;
+
+                int badgeFont = Mathf.Max(12, _fontSize - 3);
+                float textH = Mathf.Max(badgeH - 2f, Mathf.Ceil(badgeFont * 1.42f));
+                Text law_text = UiKit.TextAt(badgeGo.transform, pRow.LawBadge, badgeFont,
+                    TextAnchor.MiddleCenter, lawColor, 0f, (badgeH - textH) * 0.5f, badgeW, textH);
+                law_text.horizontalOverflow = HorizontalWrapMode.Overflow;
+                law_text.supportRichText = false;
+                law_text.raycastTarget = false;
+            }
+
             Text reign_text = ClanPanelUi.AnchoredText(rect, ReignShort(pRow), _fontSize,
-                TextAnchor.MiddleRight, ClanPanelUi.MutedColor,
+                TextAnchor.MiddleRight, UiPalette.SlabInkMuted,
                 columns.ReignX, 0f, columns.ReignWidth, _rowHeight);
             reign_text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            reign_text.supportRichText = false;
             reign_text.raycastTarget = false;
 
             string relation_value = UiTextFit.Fit(pRow.relation, pRow.relation,
@@ -293,6 +418,7 @@ internal static class KingdomLineageTable
                 TextAnchor.MiddleRight, MarkerColor(pRow),
                 columns.RelationX, 0f, columns.RelationWidth, _rowHeight);
             relation_text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            relation_text.supportRichText = false;
             relation_text.raycastTarget = false;
         }
 
@@ -300,24 +426,45 @@ internal static class KingdomLineageTable
         internal void Divider()
         {
             RectTransform rect = NewRow(9f, new Color(0f, 0f, 0f, 0f), null);
-            Line(rect, _rightPad, 4f, Mathf.Max(8f, _width - _rightPad * 2f), HairLineColor);
+            Line(rect, _rightPad, 4f, Mathf.Max(8f, _width - _rightPad * 2f),
+                UiPalette.Alpha(UiPalette.Bronze, 0.40f));
         }
 
-        /// <summary>页脚行：左标签右数值，可点行靠整行 hover 反馈。</summary>
+        /// <summary>页脚行：左标签右数值，可点行靠整行 hover 与左侧细古铜标区分于静态概况行。</summary>
         internal void Footer(string pName, string pValue, Color pValueColor, UnityAction pOnClick)
         {
             bool clickable = pOnClick != null;
-            RectTransform rect = NewRow(_footerHeight, UiPalette.Row, pOnClick);
+            Color baseColor = clickable ? UiPalette.SlabRowOdd : UiPalette.SlabRecess;
+            RectTransform rect = NewRow(_footerHeight, baseColor, pOnClick);
+
+            Line(rect, 0f, _footerHeight - 1f, _width, UiPalette.EdgeDark);
+            if (clickable)
+            {
+                Image bg = rect.GetComponent<Image>();
+                if (bg != null) UiHover.Attach(bg, baseColor, UiPalette.SlabRowHover);
+
+                if (!_wide)
+                {
+                    bool accentGold = pValueColor == UiPalette.SlabGold || pValueColor == UiPalette.Gold;
+                    UiKit.VLine(rect, 1f, 2f, Mathf.Max(4f, _footerHeight - 5f),
+                        accentGold ? UiPalette.BronzeHi : UiPalette.Bronze);
+                    UiKit.VLine(rect, 2f, 2f, Mathf.Max(4f, _footerHeight - 5f),
+                        accentGold ? UiPalette.Bronze : UiPalette.BronzeDim);
+                }
+            }
 
             float usable = Mathf.Max(120f, _width - _rightPad);
             float half = Mathf.Max(60f, usable * 0.5f);
-            float text_height = _footerHeight - 8f;
+            float text_height = Mathf.Max(_footerHeight - 8f, Mathf.Ceil(_fontSize * 1.42f));
+            float textY = -(_footerHeight - text_height) * 0.5f;
 
             Text name_text = ClanPanelUi.AnchoredText(rect, pName, _fontSize, TextAnchor.MiddleLeft,
-                ClanPanelUi.MutedColor, 8f, -1f, half - 8f, text_height);
+                clickable ? UiPalette.SlabInkMuted : UiPalette.SlabInkFaint, 10f, textY, half - 10f, text_height);
+            name_text.supportRichText = false;
             Text value_text = ClanPanelUi.AnchoredText(rect,
                 UiTextFit.Fit(pValue, pValue, usable - half - 6f, _fontSize), _fontSize,
-                TextAnchor.MiddleRight, pValueColor, half, -1f, usable - half - 6f, text_height);
+                TextAnchor.MiddleRight, pValueColor, half, textY, usable - half - 6f, text_height);
+            value_text.supportRichText = false;
 
             if (!clickable) return;
             name_text.raycastTarget = false;
@@ -329,9 +476,11 @@ internal static class KingdomLineageTable
             if (pTarget == null || pRow == null) return;
 
             string title = string.IsNullOrEmpty(pRow.Style) ? pRow.toName : pRow.Style;
-            string description = !string.IsNullOrEmpty(pRow.narrative)
-                ? pRow.narrative
-                : (!string.IsNullOrEmpty(pRow.relation) ? pRow.relation + " · " + pRow.tier : pRow.brief);
+            // 悬停先给法统事实（宪法 10.10.1），再给玩家叙述/关系；与「法统」列同一份来源。
+            string description = pRow.LawFacts;
+            if (!string.IsNullOrEmpty(pRow.narrative)) description += "\n" + pRow.narrative;
+            else if (!string.IsNullOrEmpty(pRow.relation)) description += "\n" + pRow.relation + " · " + pRow.tier;
+            else if (!string.IsNullOrEmpty(pRow.brief)) description += "\n" + pRow.brief;
 
             if (pLineageHint)
                 description += "\n" + UiKit.Localize("cn_lineage_double_click", "双击展开宗谱");
@@ -377,7 +526,7 @@ internal static class KingdomLineageTable
 
             RectTransform rect = line.GetComponent<RectTransform>();
             UiKit.AnchorTopLeft(rect);
-            rect.anchoredPosition = new Vector2(pX, pY);
+            rect.anchoredPosition = new Vector2(pX, -pY);
             rect.sizeDelta = new Vector2(pWidth, 1f);
 
             Image image = line.GetComponent<Image>();

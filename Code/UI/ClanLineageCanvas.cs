@@ -44,12 +44,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     internal static readonly Color SelectColor = new Color(0.98f, 0.97f, 0.93f, 0.95f);
 
     /// <summary>
-    /// 视口左侧留给层栏标签的宽度（屏幕像素）。层标签画在整层卡片的外侧左缘之外（Q19/Q30），
-    /// 不留这条沟，铺满宽度时标签会被视口边缘裁掉一半、或者反过来压在卡片上。
+    /// 视口左侧固定世代标尺宽度（宽屏 58px、窄屏 46px）。标尺钉在视口左缘、纵向与各层卡片实时 1:1 浮动对齐，
+    /// Fit / CenterOn / Locate 按此宽度向右居中，避免初始视角被标尺遮住最左一列卡片。
     /// </summary>
-    private const float LayerGutter = 26f;
+    private const float GutterWide = 58f;
+    private const float GutterNarrow = 46f;
+    private float _gutterWidth = GutterWide;
     private RectTransform _host;
     private RectTransform _viewport;
+    private RectTransform _gutter;
     private Transform _nodeHost;
     private Transform _geometryHost;
     private Text _rootLabel;
@@ -120,10 +123,17 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private readonly HashSet<long> _siblingIds = new HashSet<long>();
     // 称谓索引：焦点一变重建一次，卡片逐张查表。已故的人同样有称谓。
     private KinAddressIndex _addresses;
-    private Button _branchButton;
-    private Button _siblingButton;
-    private Button _overviewButton;
+    private SegToggle _branchButton;
+    private SegToggle _siblingButton;
+    private UiToolbar.StoneButton _overviewButton;
     private string _overviewText = string.Empty;
+    private bool _notablesOn;
+    private SegToggle _notablesButton;
+    private string _notablesText = string.Empty;
+    private GameObject _notablesPill;
+    private Text _notablesStatus;
+    // 统计当前候选视野筛选后、折叠前的真人；连接祖先与焦点不冒充身份命中。
+    private ClanLineageNotables _notables;
     // 配偶开关：打开后把每个人的历任配偶作为卫星卡片挂在本人右侧。
     // 卡片不进入 scope/collapse（他们不是宗亲），只参与索引与绘制。
     private bool _spousesOn;
@@ -137,8 +147,11 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     // 本族法度：只用于定起手视图与状态行口径，裁剪方向仍是「沿父边」（开关的字面义）。
     private DescentLaw _clanLaw;
     private bool _hasClanLaw;
-    private Button _spouseButton;
-    private Button _agnaticButton;
+    private SegToggle _spouseButton;
+    private SegToggle _agnaticButton;
+    private float _hostWidth;
+    private float _chromeHeight = ChromeHeight;
+    private float _legendHeight = LegendHeight;
     private string _branchText = string.Empty;
     private string _siblingText = string.Empty;
     private string _spouseText = string.Empty;
@@ -150,9 +163,11 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private readonly Dictionary<long, ClanLineagePosition> _spousePositions = new Dictionary<long, ClanLineagePosition>();
     private readonly List<SpouseLink> _spouseLinks = new List<SpouseLink>();
     private int _spouseSlotCount;
-    // 每条谱系层左侧的「上 N 代 / 焦点 / 下 N 代」标签（见 RenderLayerLabels）。
+    // 左侧固定世代标尺：按每层坐标实时纵向对应浮动（见 RenderLayerLabels），法理世次在 BuildIndexes 一次性缓存。
     private readonly Dictionary<int, Vector3> _layerBands = new Dictionary<int, Vector3>();
-    private readonly List<Text> _layerLabels = new List<Text>();
+    private readonly Dictionary<int, string> _layerGenText = new Dictionary<int, string>();
+    private readonly List<int> _layerOrder = new List<int>();
+    private readonly List<LayerTick> _layerTicks = new List<LayerTick>();
     private readonly List<long> _searchIds = new List<long>();
     private readonly List<long> _matches = new List<long>();
     private int _matchIndex = -1;
@@ -205,71 +220,137 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
 
 
-    /// <summary>工具栏总高：搜索行 / 五个按钮 / 代际行 / 五个开关，四行各 20 + 4 间距。</summary>
-    // 四行工具栏：搜索 / 导航 / 代际 / 亲属与开关。原 92 是三行的高度。
-    internal const float ChromeHeight = 116f;
+    /// <summary>工具栏默认高（宽屏 2 行紧凑 L-1 凹槽工具带）。窄屏时自动折行增高。</summary>
+    internal const float ChromeHeight = 76f;
 
-    /// <summary>
-    /// 视口下方第一行：五色图例（Q32 之前它压在视口下沿，与手势提示同一 y，两条字互相压）。
-    /// 现在单独占一行，图例与提示各归各行。
-    /// </summary>
-    internal const float LegendHeight = 16f;
+    /// <summary>视口下方独立图例条高度（宽屏 10 项色标，窄屏自动省去留给画布）。</summary>
+    internal const float LegendHeight = 22f;
 
-    /// <summary>视口下方第二行状态文字（手势提示、搜索结果、关系缺失说明）。</summary>
-    internal const float StatusHeight = 18f;
+    /// <summary>视口下方状态行高度（手势提示、选中摘要与三套人口口径）。</summary>
+    internal const float StatusHeight = 26f;
 
     internal static float TotalHeight(float pViewportHeight)
     {
-        return pViewportHeight + ChromeHeight + LegendHeight + StatusHeight;
+        return pViewportHeight + ChromeHeight + LegendHeight + StatusHeight + 8f;
     }
 
-    /// <summary>工具区+视口+状态行的整体根。调用方要挪动这块画布（例如放进大窗的标题条下面），
-    /// 必须挪这个根，而不是 <c>_viewport</c>——视口只是根里偏 ChromeHeight 的一层。</summary>
+    /// <summary>工具区+视口+图例+状态行的整体根。调用方要挪动这块画布，必须挪这个根。</summary>
     internal RectTransform Host { get { return _host; } }
+
+    /// <summary>全屏 3.4 窗入口：按总可用高度先布 2 行凹槽工具带，余下高度全部给 L-1 石槽视口。</summary>
+    internal static ClanLineageCanvas CreateForWindow(Transform pParent, float pWidth, float pTotalHeight,
+                                                       Action<long> pOpenActor)
+    {
+        return CreateInternal(pParent, pWidth, pTotalHeight, pOpenActor, false, true);
+    }
 
     internal static ClanLineageCanvas Create(Transform pParent, float pWidth, float pViewportHeight,
                                               Action<long> pOpenActor, bool pWindowButton = false)
     {
-        float totalHeight = TotalHeight(pViewportHeight);
-        GameObject host = Box("cn_lineage_canvas", pParent, pWidth, totalHeight);
+        return CreateInternal(pParent, pWidth, TotalHeight(pViewportHeight), pOpenActor, pWindowButton, false);
+    }
+
+    private static ClanLineageCanvas CreateInternal(Transform pParent, float pWidth, float pTotalHeight,
+                                                    Action<long> pOpenActor, bool pWindowButton, bool pFitTotal)
+    {
+        GameObject host = Box("cn_lineage_canvas", pParent, pWidth, pTotalHeight);
         host.AddComponent<ClanLineageInputBlocker>();
         LayoutElement element = host.AddComponent<LayoutElement>();
-        element.preferredHeight = totalHeight;
-        element.minHeight = totalHeight;
-        GameObject viewport = Box("cn_lineage_viewport", host.transform, pWidth, pViewportHeight);
-        Place(viewport.transform as RectTransform, 0f, ChromeHeight, pWidth, pViewportHeight);
-        Image background = viewport.AddComponent<Image>();
-        background.color = ClanPanelUi.RowColor;
-        viewport.AddComponent<RectMask2D>();
-        // 组件挂在画布根上，不挂视口：大窗里要挪动的是这一层（Host），
-        // 挂在视口上会让整个工具区留在 frame 原点、被标题条压住——D29 的「搜索/关闭重叠」就是这么来的。
+        element.preferredHeight = pTotalHeight;
+        element.minHeight = pTotalHeight;
+
         ClanLineageCanvas view = host.AddComponent<ClanLineageCanvas>();
         view._host = host.transform as RectTransform;
-        view._viewport = viewport.transform as RectTransform;
+        view._hostWidth = pWidth;
+        view._gutterWidth = pWidth >= 520f ? GutterWide : GutterNarrow;
         view._openActor = pOpenActor;
-        view._geometryHost = Box("cn_lineage_geometry", viewport.transform, pWidth, pViewportHeight).transform;
-        view._nodeHost = Box("cn_lineage_nodes", viewport.transform, pWidth, pViewportHeight).transform;
-        view.BuildChrome(host.transform, pWidth, pViewportHeight, pWindowButton);
+
+        // 先布工具区拿到真实高度（宽屏 2 行 ~76px，720×1280 竖屏自动折行不裁切），再按剩余空间定视口。
+        view._chromeHeight = view.BuildChrome(host.transform, pWidth, pWindowButton);
+        view._legendHeight = pWidth >= 520f ? LegendHeight : 0f;
+        float topGap = 4f;
+        float bottomGap = view._legendHeight > 0f ? 4f : 2f;
+        float viewportHeight = Mathf.Max(140f,
+            pTotalHeight - view._chromeHeight - topGap - view._legendHeight - StatusHeight - bottomGap);
+        if (!pFitTotal)
+        {
+            float needed = view._chromeHeight + topGap + viewportHeight + bottomGap + view._legendHeight + StatusHeight;
+            Place(view._host, 0f, 0f, pWidth, needed);
+            element.preferredHeight = needed;
+            element.minHeight = needed;
+        }
+
+        // L-1 凿深内凹石槽画布底
+        float viewportY = view._chromeHeight + topGap;
+        GameObject viewport = Box("cn_lineage_viewport", host.transform, pWidth, viewportHeight);
+        Place(viewport.transform as RectTransform, 0f, viewportY, pWidth, viewportHeight);
+        Image background = viewport.AddComponent<Image>();
+        background.sprite = UiChrome.RecessWell(false);
+        background.type = Image.Type.Sliced;
+        background.color = Color.white;
+        background.raycastTarget = true;
+        viewport.AddComponent<RectMask2D>();
+
+        view._viewport = viewport.transform as RectTransform;
+        view._geometryHost = Box("cn_lineage_geometry", viewport.transform, pWidth, viewportHeight).transform;
+        view._nodeHost = Box("cn_lineage_nodes", viewport.transform, pWidth, viewportHeight).transform;
+        // 左侧固定世代标尺：置在 _nodeHost 之后始终浮在卡片与连线上层，raycastTarget=false 不拦拖动/缩放手势。
+        view._gutter = BuildGutter(viewport.transform, view._gutterWidth, viewportHeight);
+
+        float footerY = viewportY + viewportHeight + 2f;
+        if (view._legendHeight > 0f)
+        {
+            view.BuildLegend(host.transform, pWidth, footerY);
+            footerY += view._legendHeight + 2f;
+        }
+        view.BuildStatusBar(host.transform, pWidth, footerY);
         return view;
     }
 
-    /// <summary>
-    /// 视口下方独占一行的图例：宗法四档 + 折叠标记（Q32）。
-    ///
-    /// 上一版把它画在视口内部的下沿（<c>pHeight - 16</c>），而手势提示画在视口外面同一条 y 上，
-    /// 视口一缩放两行就压在一起；现在图例是根上独立的一行，高度算进 <see cref="TotalHeight"/>，
-    /// 与状态行各占一行、永不相交。窗窄（手机竖屏）时仍不画，但要占位，免得状态行跟着跳。
-    /// </summary>
-    private void BuildLegend(Transform pHost, float pWidth, float pHeight)
+    /// <summary>视口左缘固定世代标尺栏（暗透石底 + 右侧 2px 阴刻石缝，锚满整列高度且不拦截手势）。</summary>
+    private static RectTransform BuildGutter(Transform pViewport, float pWidth, float pHeight)
     {
-        // 十个图例项：420 宽只够前八项，多出的两项会顶出条外，窄窗干脆不画（本来就要占位）。
-        if (pWidth < 500f) return;
+        GameObject gutterGo = Box("cn_lineage_gutter", pViewport, pWidth, pHeight);
+        RectTransform rect = gutterGo.transform as RectTransform;
+        rect.anchorMin = new Vector2(0f, 0f);
+        rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 1f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = new Vector2(pWidth, 0f);
 
+        Image bg = gutterGo.AddComponent<Image>();
+        bg.color = new Color32(0x12, 0x14, 0x0F, 214);
+        bg.raycastTarget = false;
+
+        AddStretchVLine(rect, "cn_gutter_seam_dark", -2f, -1f, UiPalette.EdgeDark);
+        AddStretchVLine(rect, "cn_gutter_seam_lit", -1f, 0f, UiPalette.LipRecessBottom);
+        return rect;
+    }
+
+    private static void AddStretchVLine(Transform pParent, string pName, float pLeftOffset, float pRightOffset, Color pColor)
+    {
+        GameObject go = new GameObject(pName, typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(pParent, false);
+        RectTransform rect = go.transform as RectTransform;
+        rect.anchorMin = new Vector2(1f, 0f);
+        rect.anchorMax = new Vector2(1f, 1f);
+        rect.pivot = new Vector2(1f, 0.5f);
+        rect.offsetMin = new Vector2(pLeftOffset, 0f);
+        rect.offsetMax = new Vector2(pRightOffset, 0f);
+        Image img = go.GetComponent<Image>();
+        img.color = pColor;
+        img.raycastTarget = false;
+    }
+
+    /// <summary>视口下方独立图例条（UI 3.4 深凹石槽 + 10 项语义色标）。</summary>
+    private void BuildLegend(Transform pHost, float pWidth, float pY)
+    {
         GameObject strip = Box("cn_lineage_legend", pHost, pWidth, LegendHeight);
-        Place(strip.transform as RectTransform, 0f, ChromeHeight + pHeight, pWidth, LegendHeight);
+        Place(strip.transform as RectTransform, 0f, pY, pWidth, LegendHeight);
         Image background = strip.AddComponent<Image>();
-        background.color = new Color(0.05f, 0.05f, 0.04f, 0.55f);
+        background.color = UiPalette.SlabDeep;
         background.raycastTarget = false;
+        UiKit.Hairline(strip.transform, 0f, 0f, pWidth, UiPalette.EdgeDark);
 
         Color[] colors =
         {
@@ -288,136 +369,475 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             UiKit.Localize("cn_lineage_legend_adopted", "入继")
         };
 
-        float x = 6f;
+        const int fontSize = 10;
+        const float textH = 16f;
+        float x = 10f;
         for (int i = 0; i < colors.Length; i++)
         {
-            GameObject swatch = Box("cn_lineage_legend_dot", strip.transform, 6f, 6f);
-            Place(swatch.transform as RectTransform, x, 5f, 6f, 6f);
+            if (i == 5)
+            {
+                UiKit.VLine(strip.transform, x, 5f, 12f, UiPalette.LipRecessBottom);
+                x += 10f;
+            }
+            float labelW = Mathf.Ceil(UiTextFit.Estimate(labels[i], fontSize)) + 4f;
+            if (x + 11f + labelW > pWidth - 8f) break;
+
+            GameObject swatch = Box("cn_lineage_legend_dot", strip.transform, 7f, 7f);
+            Place(swatch.transform as RectTransform, x, (LegendHeight - 7f) * 0.5f, 7f, 7f);
             Image dot = swatch.AddComponent<Image>();
             dot.color = colors[i];
             dot.raycastTarget = false;
 
-            Text label = Label(strip.transform, labels[i], 8, x + 9f, 1f, 40f, 14f);
-            label.color = ClanPanelUi.MutedColor;
+            Text label = UiKit.TextAt(strip.transform, labels[i], fontSize, TextAnchor.MiddleLeft,
+                UiPalette.SlabInkMuted, x + 10f, (LegendHeight - textH) * 0.5f, labelW, textH, UiFontRole.Body);
+            label.supportRichText = false;
+            label.raycastTarget = false;
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
-            x += 9f + labels[i].Length * 9f + 12f;
+            x += 10f + labelW + 10f;
         }
     }
 
-    /// <summary>
-    /// 自绘工具栏。四行压在一起（原来五行加两行换行说明，光工具区就占掉小窗的一半高度）：
-    /// 搜索 / 视图与缩放 / 展开与定位 / 焦点说明，视口从 92px 处开始。
-    /// </summary>
-    private void BuildChrome(Transform pHost, float pWidth, float pHeight, bool pWindowButton)
+    /// <summary>底部状态栏：左示手势/选中摘要，右示三套人口口径（悬停读完整口径解释）。</summary>
+    private void BuildStatusBar(Transform pHost, float pWidth, float pY)
     {
-        GameObject input = Box("cn_lineage_search", pHost, pWidth - 48f, 20f);
-        Image bg = input.AddComponent<Image>();
-        bg.color = new Color(0f, 0f, 0f, 0.28f);
-        _search = input.AddComponent<InputField>();
-        Text text = Label(input.transform, string.Empty, 9, 4f, 1f, pWidth - 56f, 18f);
-        text.supportRichText = false;
-        text.horizontalOverflow = HorizontalWrapMode.Overflow;
-        input.AddComponent<RectMask2D>();
-        _search.textComponent = text;
-        Text placeholder = Label(input.transform, UiKit.Localize("cn_lineage_search_hint", "已记录人物姓名 / ID"), 9,
-            4f, 1f, pWidth - 56f, 18f);
-        placeholder.color = ClanPanelUi.MutedColor;
-        _search.placeholder = placeholder;
-        _search.targetGraphic = bg;
-        _search.onEndEdit.AddListener(delegate { Search(false); });
+        GameObject bar = Box("cn_lineage_status", pHost, pWidth, StatusHeight);
+        Place(bar.transform as RectTransform, 0f, pY, pWidth, StatusHeight);
+        Image bg = bar.AddComponent<Image>();
+        bg.color = UiPalette.SlabBase;
+        bg.raycastTarget = false;
+        UiKit.Hairline(bar.transform, 0f, 0f, pWidth, UiPalette.LipTop);
 
-        // 输入框四边收一道极淡的金线：样稿里它是「框」，不是一块黑底。
-        float inputWidth = pWidth - 48f;
-        Hairline(input.transform, 0f, 0f, inputWidth, ClanPanelUi.RuleDimColor);
-        Hairline(input.transform, 0f, 19f, inputWidth, ClanPanelUi.RuleDimColor);
-        VLine(input.transform, 0f, 1f, 18f, ClanPanelUi.RuleDimColor);
-        VLine(input.transform, inputWidth - 1f, 1f, 18f, ClanPanelUi.RuleDimColor);
+        float countW = pWidth >= 820f ? 350f : (pWidth >= 560f ? 220f : 165f);
+        float detailW = Mathf.Max(80f, pWidth - countW - 24f);
 
-        MakeButton(pHost, UiKit.Localize("cn_lineage_search", "搜索"), pWidth - 44f, 0f, 44f, delegate { Search(false); });
-
-        float w = (pWidth - 16f) / 5f;
-        MakeButton(pHost, UiKit.Localize("cn_lineage_back", "返回"), 0f, 24f, w, Back);
-        MakeButton(pHost, UiKit.Localize("cn_lineage_founder", "回始祖"), w + 4f, 24f, w,
-            delegate { if (_graph != null) Locate(_graph.founderId); });
-        _overviewText = UiKit.Localize("cn_lineage_fit", "全图");
-        _overviewButton = ClanPanelUi.Plate(pHost, "cn_lineage_overview", _overviewText,
-            (w + 4f) * 2f, 24f, w, 20f, OverviewToggle, ClanPanelUi.TextColor);
-        MakeButton(pHost, "−", (w + 4f) * 3f, 24f, w,
-            delegate { ZoomAt(_viewport.rect.size * 0.5f, _zoom / 1.25f); });
-        MakeButton(pHost, "+", (w + 4f) * 4f, 24f, w,
-            delegate { ZoomAt(_viewport.rect.size * 0.5f, _zoom * 1.25f); });
-
-        // 第三行：代际控制。上/下各两个键，后面是当前范围（上 N / 下 M）。
-        int scope_columns = 6;
-        float q = (pWidth - 4f * (scope_columns - 1)) / scope_columns;
-        MakeButton(pHost, UiKit.Localize("cn_lineage_more_up_minus", "上代−"), 0f, 48f, q,
-            delegate { Expand(-1, 0); });
-        MakeButton(pHost, UiKit.Localize("cn_lineage_more_up", "上代+"), q + 4f, 48f, q,
-            delegate { Expand(1, 0); });
-        MakeButton(pHost, UiKit.Localize("cn_lineage_more_down_minus", "下代−"), (q + 4f) * 2f, 48f, q,
-            delegate { Expand(0, -1); });
-        MakeButton(pHost, UiKit.Localize("cn_lineage_more_down", "下代+"), (q + 4f) * 3f, 48f, q,
-            delegate { Expand(0, 1); });
-        _scopeLabel = Label(pHost, string.Empty, 8, (q + 4f) * 4f, 48f,
-            Mathf.Max(60f, pWidth - (q + 4f) * 4f), 20f);
-        _scopeLabel.alignment = TextAnchor.MiddleLeft;
-        _scopeLabel.color = ClanPanelUi.MutedColor;
-        _scopeLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
-        UpdateScopeLabel();
-
-        // 第四行：视图开关。父母跳转已去掉——世系图本来就把上下代排出来了，
-        // 再放两个只服务当前选中者的按钮，等于把「图」又变回「一次看一个人」。
-        // 配偶改为开关：打开后整张图里每个人的历任配偶都挂出来，而不是只查当前一人的现任。
-        // 「只看父系」紧挨「只看此支」：两个都是按血脉裁剪，一个按人、一个按方向。
-        int relation_columns = pWindowButton ? 6 : 5;
-        float r = (pWidth - 4f * (relation_columns - 1)) / relation_columns;
-        _spouseText = UiKit.Localize("cn_kin_spouse", "配偶");
-        _spouseButton = ClanPanelUi.Plate(pHost, "cn_lineage_spouses", _spouseText,
-            0f, 72f, r, 20f, ToggleSpouses, ClanPanelUi.TextColor);
-        MakeButton(pHost, UiKit.Localize("cn_lineage_locate_selected", "定位所选"), r + 4f, 72f, r,
-            LocateSelected);
-        // 四个开关都要能改配色与标记（开着实心点、关着空心点），所以走 ClanPanelUi.Plate 拿回 Button。
-        _branchText = UiKit.Localize("cn_lineage_branch", "只看此支");
-        _branchButton = ClanPanelUi.Plate(pHost, "cn_lineage_branch", _branchText,
-            (r + 4f) * 2f, 72f, r, 20f, ToggleBranch, ClanPanelUi.TextColor);
-        // 按钮说「显示外系」：亮=正在显示外系（全血缘网），灭=只看父系。
-        // key 沿用 cn_lineage_agnatic，改值不改键，省得动两套 Locales 的键名。
-        _agnaticText = UiKit.Localize("cn_lineage_agnatic", "显示外系");
-        _agnaticButton = ClanPanelUi.Plate(pHost, "cn_lineage_agnatic", _agnaticText,
-            (r + 4f) * 3f, 72f, r, 20f, ToggleAgnatic, ClanPanelUi.TextColor);
-        _siblingText = UiKit.Localize("cn_lineage_siblings", "兄弟姐妹");
-        _siblingButton = ClanPanelUi.Plate(pHost, "cn_lineage_siblings", _siblingText,
-            (r + 4f) * 4f, 72f, r, 20f, ToggleSiblings, ClanPanelUi.TextColor);
-        if (pWindowButton)
-            MakeButton(pHost, UiKit.Localize("cn_lineage_large", "放大"), (r + 4f) * 5f, 72f, r,
-                delegate { if (_openWindow != null) _openWindow(); });
-
-        // 焦点说明只留一行，长的部分截断；它本来就只是「我现在看的是谁」的提示。
-        _rootLabel = Label(pHost, string.Empty, 8, 0f, 96f, Mathf.Max(60f, pWidth - 74f), 18f);
-        _rootLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
-        _rootLabel.verticalOverflow = VerticalWrapMode.Truncate;
-        _resultLabel = Label(pHost, string.Empty, 8, Mathf.Max(60f, pWidth - 74f), 96f, 74f, 18f);
-        _resultLabel.alignment = TextAnchor.MiddleRight;
-        _resultLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
-
-        // 状态行放在图例行下面、大窗的底部：手势提示与「关系资料不完整」这类短消息都走这里。
-        // 左内边距 6：窗框四角的刻线从离角 13 起画，文字从 6 起排会压到刻线（Q32）。
-        float statusY = ChromeHeight + pHeight + LegendHeight;
-        _details = Label(pHost, UiKit.Localize("cn_lineage_gestures", "拖动画布平移 · 滚轮/双指缩放 · 单击换焦点 · 双击查看"),
-            8, 6f, statusY, Mathf.Max(80f, pWidth - 156f), StatusHeight - 2f);
+        _details = UiKit.TextAt(bar.transform,
+            UiKit.Localize("cn_lineage_gestures", "拖动画布平移 · 滚轮/双指缩放 · 单击换焦点 · 双击查看"),
+            11, TextAnchor.MiddleLeft, UiPalette.SlabInkMuted, 10f, 4f, detailW, 18f, UiFontRole.Body);
+        _details.supportRichText = false;
+        _details.raycastTarget = false;
+        _details.horizontalOverflow = HorizontalWrapMode.Wrap;
         _details.verticalOverflow = VerticalWrapMode.Truncate;
 
-        // 状态行右端的「第 N 世 · 共 N 人」：样稿用来告诉你现在站在哪一代。
-        _countLabel = Label(pHost, string.Empty, 8, Mathf.Max(0f, pWidth - 148f), statusY, 142f, StatusHeight - 2f);
-        _countLabel.alignment = TextAnchor.MiddleRight;
-        _countLabel.color = ClanPanelUi.MutedColor;
-        // Label() 统一关掉 raycastTarget；这一格要挂 UiRowTip 解释「外系/世代未记录」，
-        // 命中关着就永远收不到 IPointerEnter，四态说明等于不存在。只开这一格。
+        _countLabel = UiKit.TextAt(bar.transform, string.Empty, 11, TextAnchor.MiddleRight,
+            UiPalette.SlabGold, pWidth - countW - 10f, 4f, countW, 18f, UiFontRole.Body);
+        _countLabel.supportRichText = false;
+        _countLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _countLabel.verticalOverflow = VerticalWrapMode.Truncate;
+        // 只开这一格 raycastTarget，悬停/点按可读三套人口口径与世次说明。
         _countLabel.raycastTarget = true;
+    }
 
-        BuildLegend(pHost, pWidth, pHeight);
+    /// <summary>
+    /// UI 3.4 紧凑 L-1 凹槽工具带（与样稿 1:1 对齐）：
+    /// 行 1 左组：L-2 搜索框 + 搜索 ｜ 返回 · 回始祖 · 现任宗子 · 定位所选（命中读数落中间弹力空档，空态不撑开间距）；
+    /// 行 1 右组（贴右对齐）：单个 L-2 .scope-pill 胶囊（上代 − + 上 N / 下 M 下代 − +）｜ − · + · ○ 全图；
+    /// 行 2 左组：单个 L-2 深凹分段槽 .s-seg（显示外系 · 只看此支 · 显贵 · 配偶 · 兄弟姐妹）+ 按需显隐的显贵读数；
+    /// 行 2 右端：单行右对齐焦点摘要；窄屏自动温和折行不裁切。
+    /// </summary>
+    private float BuildChrome(Transform pHost, float pWidth, bool pWindowButton)
+    {
+        const float padX = 12f;
+        const float topPad = 6f;
+        const float bottomPad = 8f;
+        const float rowH = 28f;
+        const float btnH = 26f;
+        const float btnOffY = (rowH - btnH) * 0.5f;
+        const float rowGap = 6f;
+        const int btnFont = 11;
 
-        if (!pWindowButton) return;
+        RectTransform bar = UiToolbar.CreateBar(pHost, 0f, 0f, pWidth, ChromeHeight, "cn_lineage_toolbar");
+        float maxRight = pWidth - padX;
+        float cursorX = padX;
+        float cursorY = topPad;
+
+        // 1. 行 1 左组：搜索框 + 搜索 ｜ 返回 / 回始祖 / 现任宗子 / 定位所选
+        float inputW = pWidth >= 900f ? 156f : (pWidth >= 560f ? 132f : 112f);
+        GameObject input = Box("cn_lineage_search", bar, inputW, btnH);
+        Place(input.transform as RectTransform, cursorX, cursorY + btnOffY, inputW, btnH);
+        Image inputBg = input.AddComponent<Image>();
+        inputBg.sprite = UiChrome.RecessWell(true);
+        inputBg.type = Image.Type.Sliced;
+        inputBg.color = Color.white;
+        _search = input.AddComponent<InputField>();
+        input.AddComponent<RectMask2D>();
+
+        Text inputText = UiKit.TextAt(input.transform, string.Empty, 11, TextAnchor.MiddleLeft,
+            UiPalette.SlabInk, 7f, 4f, inputW - 14f, 18f, UiFontRole.Body);
+        inputText.supportRichText = false;
+        inputText.horizontalOverflow = HorizontalWrapMode.Overflow;
+        _search.textComponent = inputText;
+
+        Text placeholder = UiKit.TextAt(input.transform, UiKit.Localize("cn_lineage_search_hint", "已记录人物姓名 / ID"),
+            11, TextAnchor.MiddleLeft, UiPalette.SlabInkFaint, 7f, 4f, inputW - 14f, 18f, UiFontRole.Body);
+        placeholder.supportRichText = false;
+        _search.placeholder = placeholder;
+        _search.targetGraphic = inputBg;
+        _search.onEndEdit.AddListener(delegate { Search(false); });
+
+        cursorX += inputW + 5f;
+        UiToolbar.StoneButton searchBtn = UiToolbar.CompactButton(bar, "cn_lin_search_btn",
+            UiKit.Localize("cn_lineage_search", "搜索"), cursorX, cursorY + btnOffY,
+            delegate { Search(false); }, UiToolbar.ButtonTone.Stone, 0f, btnH, btnFont);
+        cursorX += searchBtn.width + 6f;
+
+        UiToolbar.StoneButton backBtn = UiToolbar.CompactButton(bar, "cn_lin_back",
+            UiKit.Localize("cn_lineage_back", "返回"), 0f, 0f, Back, UiToolbar.ButtonTone.Stone, 0f, btnH, btnFont);
+        UiToolbar.StoneButton founderBtn = UiToolbar.CompactButton(bar, "cn_lin_founder",
+            UiKit.Localize("cn_lineage_founder", "回始祖"), 0f, 0f,
+            delegate { if (_graph != null) Locate(_graph.founderId); }, UiToolbar.ButtonTone.Stone, 0f, btnH, btnFont);
+        UiToolbar.StoneButton chiefBtn = UiToolbar.CompactButton(bar, "cn_lin_chief",
+            UiKit.Localize("cn_lineage_locate_chief", "现任宗子"), 0f, 0f, LocateChief, UiToolbar.ButtonTone.Stone, 0f, btnH, btnFont);
+        UiToolbar.StoneButton locateBtn = UiToolbar.CompactButton(bar, "cn_lin_locate",
+            UiKit.Localize("cn_lineage_locate_selected", "定位所选"), 0f, 0f, LocateSelected, UiToolbar.ButtonTone.Stone, 0f, btnH, btnFont);
+
+        float navW = backBtn.width + 4f + founderBtn.width + 4f + chiefBtn.width + 4f + locateBtn.width;
+        if (cursorX + 8f + navW > maxRight)
+        {
+            cursorX = padX;
+            cursorY += rowH + rowGap;
+        }
+        else
+        {
+            UiToolbar.Separator(bar, cursorX, cursorY + 5f, 18f);
+            cursorX += 8f;
+        }
+        backBtn.SetPosition(cursorX, cursorY + btnOffY); cursorX += backBtn.width + 4f;
+        founderBtn.SetPosition(cursorX, cursorY + btnOffY); cursorX += founderBtn.width + 4f;
+        chiefBtn.SetPosition(cursorX, cursorY + btnOffY); cursorX += chiefBtn.width + 4f;
+        locateBtn.SetPosition(cursorX, cursorY + btnOffY); cursorX += locateBtn.width;
+        float leftEndX = cursorX;
+        float leftRowY = cursorY;
+
+        // 2. 行 1 右组：单个 L-2 深凹 .scope-pill 胶囊（上代 [−][+] 上 N / 下 M 下代 [−][+]）｜ [−] [+] [○ 全图]
+        RectTransform scopePill = BuildScopePill(bar, rowH);
+        float scopePillW = scopePill.sizeDelta.x;
+
+        _overviewText = UiKit.Localize("cn_lineage_fit", "全图");
+        float ovW = UiToolbar.MeasureButtonWidth("● " + _overviewText, btnFont);
+        UiToolbar.StoneButton zoomOutBtn = UiToolbar.CompactButton(bar, "cn_lin_zoom_out", "−", 0f, 0f,
+            delegate { ZoomAt(VisualCenter(), _zoom / 1.25f); }, UiToolbar.ButtonTone.Stone, btnH, btnH, 13);
+        UiToolbar.StoneButton zoomInBtn = UiToolbar.CompactButton(bar, "cn_lin_zoom_in", "+", 0f, 0f,
+            delegate { ZoomAt(VisualCenter(), _zoom * 1.25f); }, UiToolbar.ButtonTone.Stone, btnH, btnH, 13);
+        _overviewButton = UiToolbar.CompactButton(bar, "cn_lineage_overview", "○ " + _overviewText, 0f, 0f,
+            OverviewToggle, UiToolbar.ButtonTone.Stone, ovW, btnH, btnFont);
+
+        float zoomW = zoomOutBtn.width + 3f + zoomInBtn.width + 4f + _overviewButton.width;
+        float rightGroupW = scopePillW + 14f + zoomW;
+
+        if (leftEndX + 12f + rightGroupW <= maxRight)
+        {
+            // 宽屏：右组贴右对齐，搜索命中读数置在左右两组中间的弹力空档，空态无废空。
+            float rightX = maxRight - rightGroupW;
+            float resX = leftEndX + 8f;
+            float resW = Mathf.Max(0f, rightX - resX - 8f);
+            _resultLabel = UiKit.TextAt(bar, string.Empty, 10, TextAnchor.MiddleLeft,
+                UiPalette.SlabGold, resX, leftRowY + 5f, Mathf.Max(20f, resW), 18f, UiFontRole.Body);
+            if (resW < 40f) _resultLabel.gameObject.SetActive(false);
+
+            Place(scopePill, rightX, cursorY, scopePillW, rowH);
+            float zx = rightX + scopePillW + 6f;
+            UiToolbar.Separator(bar, zx, cursorY + 5f, 18f);
+            zx += 8f;
+            zoomOutBtn.SetPosition(zx, cursorY + btnOffY); zx += zoomOutBtn.width + 3f;
+            zoomInBtn.SetPosition(zx, cursorY + btnOffY); zx += zoomInBtn.width + 4f;
+            _overviewButton.SetPosition(zx, cursorY + btnOffY);
+        }
+        else
+        {
+            // 窄屏：左组尾部余宽够就放命中读数，否则并到折行，再排胶囊与缩放组。
+            float tailResW = maxRight - leftEndX - 8f;
+            if (tailResW >= 80f)
+            {
+                _resultLabel = UiKit.TextAt(bar, string.Empty, 10, TextAnchor.MiddleLeft,
+                    UiPalette.SlabGold, leftEndX + 8f, leftRowY + 5f, tailResW, 18f, UiFontRole.Body);
+            }
+            cursorX = padX;
+            cursorY += rowH + rowGap;
+            Place(scopePill, cursorX, cursorY, scopePillW, rowH);
+            cursorX += scopePillW;
+
+            if (cursorX + 14f + zoomW <= maxRight)
+            {
+                UiToolbar.Separator(bar, cursorX + 6f, cursorY + 5f, 18f);
+                cursorX += 14f;
+            }
+            else
+            {
+                cursorX = padX;
+                cursorY += rowH + rowGap;
+            }
+            zoomOutBtn.SetPosition(cursorX, cursorY + btnOffY); cursorX += zoomOutBtn.width + 3f;
+            zoomInBtn.SetPosition(cursorX, cursorY + btnOffY); cursorX += zoomInBtn.width + 4f;
+            _overviewButton.SetPosition(cursorX, cursorY + btnOffY); cursorX += _overviewButton.width;
+
+            if (_resultLabel == null)
+            {
+                float rem = maxRight - cursorX - 8f;
+                if (rem >= 72f)
+                {
+                    _resultLabel = UiKit.TextAt(bar, string.Empty, 10, TextAnchor.MiddleLeft,
+                        UiPalette.SlabGold, cursorX + 8f, cursorY + 5f, rem, 18f, UiFontRole.Body);
+                }
+                else
+                {
+                    cursorY += rowH + 4f;
+                    _resultLabel = UiKit.TextAt(bar, string.Empty, 10, TextAnchor.MiddleLeft,
+                        UiPalette.SlabGold, padX, cursorY, Mathf.Max(80f, pWidth - padX * 2f), 18f, UiFontRole.Body);
+                }
+            }
+        }
+        _resultLabel.supportRichText = false;
+        _resultLabel.raycastTarget = false;
+        _resultLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _resultLabel.verticalOverflow = VerticalWrapMode.Truncate;
+
+        // -------------------------------- 换行进入第 2 行：单个 L-2 凹槽五开关 + 显贵读数 + 单行焦点摘要
+        cursorX = padX;
+        cursorY += rowH + rowGap;
+
+        _agnaticText = UiKit.Localize("cn_lineage_agnatic", "显示外系");
+        _branchText = UiKit.Localize("cn_lineage_branch", "只看此支");
+        _notablesText = UiKit.Localize("cn_lineage_notables", "显贵");
+        _spouseText = UiKit.Localize("cn_kin_spouse", "配偶");
+        _siblingText = UiKit.Localize("cn_lineage_siblings", "兄弟姐妹");
+
+        string[] segTexts = { _agnaticText, _branchText, _notablesText, _spouseText, _siblingText };
+        string[] segNames = { "cn_lineage_agnatic", "cn_lineage_branch", "cn_lineage_notables", "cn_lineage_spouses", "cn_lineage_siblings" };
+        UnityEngine.Events.UnityAction[] segActions = { ToggleAgnatic, ToggleBranch, ToggleNotables, ToggleSpouses, ToggleSiblings };
+
+        const float trackPad = 2f;
+        const float segGap = 2f;
+        const float segItemH = 24f;
+        float[] segWidths = new float[segTexts.Length];
+        float allSegW = trackPad * 2f;
+        for (int i = 0; i < segTexts.Length; i++)
+        {
+            segWidths[i] = Mathf.Ceil(UiTextFit.Estimate("● " + segTexts[i], btnFont)) + 16f;
+            allSegW += segWidths[i] + (i > 0 ? segGap : 0f);
+        }
+
+        SegToggle[] builtToggles = new SegToggle[segTexts.Length];
+        float availRow2W = maxRight - padX;
+        if (allSegW <= availRow2W)
+        {
+            RectTransform track = CreateToggleTrack(bar, "cn_lin_toggle_track", cursorX, cursorY, allSegW, rowH);
+            float tx = trackPad;
+            for (int i = 0; i < segTexts.Length; i++)
+            {
+                builtToggles[i] = MakeSegToggle(track, segNames[i], segTexts[i], tx, trackPad, segWidths[i], segItemH, btnFont, segActions[i]);
+                tx += segWidths[i] + segGap;
+            }
+            cursorX += allSegW + 8f;
+        }
+        else
+        {
+            // 极窄屏分两条凹槽轨道，不挤破右缘。
+            int split = 3;
+            float w1 = trackPad * 2f + segWidths[0] + segGap + segWidths[1] + segGap + segWidths[2];
+            RectTransform t1 = CreateToggleTrack(bar, "cn_lin_toggle_track_1", padX, cursorY, w1, rowH);
+            float tx = trackPad;
+            for (int i = 0; i < split; i++)
+            {
+                builtToggles[i] = MakeSegToggle(t1, segNames[i], segTexts[i], tx, trackPad, segWidths[i], segItemH, btnFont, segActions[i]);
+                tx += segWidths[i] + segGap;
+            }
+            cursorY += rowH + rowGap;
+            float w2 = trackPad * 2f + segWidths[3] + segGap + segWidths[4];
+            RectTransform t2 = CreateToggleTrack(bar, "cn_lin_toggle_track_2", padX, cursorY, w2, rowH);
+            tx = trackPad;
+            for (int i = split; i < segTexts.Length; i++)
+            {
+                builtToggles[i] = MakeSegToggle(t2, segNames[i], segTexts[i], tx, trackPad, segWidths[i], segItemH, btnFont, segActions[i]);
+                tx += segWidths[i] + segGap;
+            }
+            cursorX = padX + w2 + 8f;
+        }
+
+        _agnaticButton = builtToggles[0];
+        _branchButton = builtToggles[1];
+        _notablesButton = builtToggles[2];
+        _spouseButton = builtToggles[3];
+        _siblingButton = builtToggles[4];
+
+        UiRowTip.Attach(_notablesButton.button.gameObject, _notablesText,
+            UiKit.Localize("cn_lineage_notables_hint", "仅筛当前视野已记录的国君、宗子、摄理、太守（含亡者）；保留连接祖先与焦点，不代表完整任职史。"));
+
+        if (pWindowButton)
+        {
+            UiToolbar.StoneButton largeBtn = UiToolbar.CompactButton(bar, "cn_lineage_large",
+                UiKit.Localize("cn_lineage_large", "放大"), 0f, 0f,
+                delegate { if (_openWindow != null) _openWindow(); }, UiToolbar.ButtonTone.Gold, 0f, btnH, btnFont);
+            if (cursorX + largeBtn.width > maxRight)
+            {
+                cursorX = padX;
+                cursorY += rowH + rowGap;
+            }
+            largeBtn.SetPosition(cursorX, cursorY + btnOffY);
+            cursorX += largeBtn.width + 6f;
+        }
+
+        // 显贵读数徽标（L-2 深凹暖金徽标，未开显贵时隐藏不占视觉）
+        const float notableW = 128f;
+        float notableX = cursorX;
+        float notableY = cursorY;
+        if (notableX + notableW > maxRight)
+        {
+            notableX = padX;
+            notableY = cursorY + rowH + rowGap;
+            cursorY = notableY;
+            cursorX = padX;
+        }
+        GameObject pillGo = Box("cn_lin_notables_pill", bar, notableW, 22f);
+        Place(pillGo.transform as RectTransform, notableX, notableY + 3f, notableW, 22f);
+        Image pillBg = pillGo.AddComponent<Image>();
+        pillBg.color = UiPalette.SlabDeep;
+        pillBg.raycastTarget = false;
+        UiKit.Hairline(pillGo.transform, 0f, 0f, notableW, UiPalette.BronzeDim);
+        UiKit.Hairline(pillGo.transform, 0f, 21f, notableW, UiPalette.BronzeDim);
+        UiKit.VLine(pillGo.transform, 0f, 0f, 22f, UiPalette.BronzeDim);
+        UiKit.VLine(pillGo.transform, notableW - 1f, 0f, 22f, UiPalette.BronzeDim);
+        _notablesStatus = UiKit.TextAt(pillGo.transform, string.Empty, 10, TextAnchor.MiddleCenter,
+            UiPalette.SlabGold, 4f, 2f, notableW - 8f, 18f, UiFontRole.Body);
+        _notablesStatus.supportRichText = false;
+        _notablesStatus.raycastTarget = false;
+        _notablesStatus.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _notablesStatus.verticalOverflow = VerticalWrapMode.Truncate;
+        _notablesPill = pillGo;
+        _notablesPill.SetActive(false);
+
+        // 焦点摘要占第 2 行右侧余量（右对齐单行，窄屏独成一行，确保不与显贵徽标重叠）
+        float rootStartX = cursorX + notableW + 8f;
+        float remainW = maxRight - rootStartX;
+        if (remainW < 180f)
+        {
+            cursorY += rowH + 4f;
+            float fullW = Mathf.Max(120f, pWidth - padX * 2f);
+            _rootLabel = UiKit.TextAt(bar, string.Empty, 11, TextAnchor.MiddleLeft,
+                UiPalette.SlabInkMuted, padX, cursorY, fullW, 18f, UiFontRole.Body);
+            cursorY += 20f;
+        }
+        else
+        {
+            _rootLabel = UiKit.TextAt(bar, string.Empty, 11, TextAnchor.MiddleRight,
+                UiPalette.SlabInkMuted, rootStartX, cursorY + 5f, remainW, 18f, UiFontRole.Body);
+            cursorY += rowH;
+        }
+        _rootLabel.supportRichText = false;
+        _rootLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _rootLabel.verticalOverflow = VerticalWrapMode.Truncate;
+        _rootLabel.raycastTarget = true;
+
+        float finalBarH = cursorY + bottomPad;
+        bar.sizeDelta = new Vector2(pWidth, finalBarH);
+        return finalBarH;
+    }
+
+    /// <summary>行 1 右组的单个 L-2 深凹代际步进胶囊（上代 [−][+] 上 2 / 下 2 下代 [−][+]），1:1 对齐样稿 .scope-pill。</summary>
+    private RectTransform BuildScopePill(Transform pBar, float pHeight)
+    {
+        const float padX = 6f;
+        const float gap = 3f;
+        const float sqSize = 24f;
+        const float sqY = 2f;
+        const int sqFont = 12;
+        const float labelW = 26f;
+        const float readoutW = 60f;
+
+        GameObject pill = Box("cn_lin_scope_pill", pBar, 240f, pHeight);
+        Image bg = pill.AddComponent<Image>();
+        bg.sprite = UiChrome.RecessWell(true);
+        bg.type = Image.Type.Sliced;
+        bg.color = Color.white;
+        bg.raycastTarget = false;
+
+        float x = padX;
+        Text upLbl = UiKit.TextAt(pill.transform, UiKit.Localize("cn_lineage_scope_up", "上代"),
+            11, TextAnchor.MiddleCenter, UiPalette.SlabInkMuted, x, 5f, labelW, 18f, UiFontRole.Body);
+        upLbl.supportRichText = false;
+        upLbl.raycastTarget = false;
+        x += labelW + gap;
+
+        UiToolbar.CompactButton(pill.transform, "cn_lin_up_m", "−", x, sqY,
+            delegate { Expand(-1, 0); }, UiToolbar.ButtonTone.Stone, sqSize, sqSize, sqFont);
+        x += sqSize + gap;
+        UiToolbar.CompactButton(pill.transform, "cn_lin_up_p", "+", x, sqY,
+            delegate { Expand(1, 0); }, UiToolbar.ButtonTone.Stone, sqSize, sqSize, sqFont);
+        x += sqSize + 4f;
+
+        _scopeLabel = UiKit.TextAt(pill.transform, string.Empty, 11, TextAnchor.MiddleCenter,
+            UiPalette.SlabGold, x, 5f, readoutW, 18f, UiFontRole.Body);
+        _scopeLabel.supportRichText = false;
+        _scopeLabel.raycastTarget = false;
+        UpdateScopeLabel();
+        x += readoutW + 4f;
+
+        Text dnLbl = UiKit.TextAt(pill.transform, UiKit.Localize("cn_lineage_scope_down", "下代"),
+            11, TextAnchor.MiddleCenter, UiPalette.SlabInkMuted, x, 5f, labelW, 18f, UiFontRole.Body);
+        dnLbl.supportRichText = false;
+        dnLbl.raycastTarget = false;
+        x += labelW + gap;
+
+        UiToolbar.CompactButton(pill.transform, "cn_lin_dn_m", "−", x, sqY,
+            delegate { Expand(0, -1); }, UiToolbar.ButtonTone.Stone, sqSize, sqSize, sqFont);
+        x += sqSize + gap;
+        UiToolbar.CompactButton(pill.transform, "cn_lin_dn_p", "+", x, sqY,
+            delegate { Expand(0, 1); }, UiToolbar.ButtonTone.Stone, sqSize, sqSize, sqFont);
+        x += sqSize + padX;
+
+        RectTransform rect = pill.transform as RectTransform;
+        rect.sizeDelta = new Vector2(x, pHeight);
+        return rect;
+    }
+
+    private static RectTransform CreateToggleTrack(Transform pParent, string pName, float pX, float pY, float pW, float pH)
+    {
+        GameObject go = Box(pName, pParent, pW, pH);
+        Place(go.transform as RectTransform, pX, pY, pW, pH);
+        Image img = go.AddComponent<Image>();
+        img.sprite = UiChrome.RecessWell(true);
+        img.type = Image.Type.Sliced;
+        img.color = Color.white;
+        img.raycastTarget = false;
+        return go.transform as RectTransform;
+    }
+
+    private static SegToggle MakeSegToggle(Transform pParent, string pName, string pBaseText,
+                                           float pX, float pY, float pWidth, float pHeight,
+                                           int pFontSize, UnityEngine.Events.UnityAction pOnClick)
+    {
+        GameObject go = new GameObject(pName, typeof(RectTransform), typeof(Image), typeof(Button));
+        go.transform.SetParent(pParent, false);
+        RectTransform rect = go.transform as RectTransform;
+        Place(rect, pX, pY, pWidth, pHeight);
+
+        Image bg = go.GetComponent<Image>();
+        bg.color = UiPalette.Transparent;
+
+        Button btn = go.GetComponent<Button>();
+        btn.targetGraphic = bg;
+        btn.transition = Selectable.Transition.ColorTint;
+        btn.colors = UiPalette.StoneTint();
+        if (pOnClick != null) btn.onClick.AddListener(pOnClick);
+
+        Image lip = UiKit.Hairline(go.transform, 1f, 1f, Mathf.Max(0f, pWidth - 2f), UiPalette.BronzeHi);
+        lip.enabled = false;
+
+        float textH = Mathf.Max(pHeight - 4f, Mathf.Ceil(pFontSize * 1.42f));
+        Text lbl = UiKit.TextAt(go.transform, "○ " + (pBaseText ?? string.Empty), pFontSize, TextAnchor.MiddleCenter,
+            UiPalette.SlabInkFaint, 4f, (pHeight - textH) * 0.5f, Mathf.Max(4f, pWidth - 8f), textH, UiFontRole.Body);
+        lbl.supportRichText = false;
+        lbl.raycastTarget = false;
+        lbl.horizontalOverflow = HorizontalWrapMode.Overflow;
+
+        return new SegToggle
+        {
+            rect = rect,
+            button = btn,
+            bg = bg,
+            topLip = lip,
+            label = lbl,
+            width = pWidth
+        };
     }
 
     internal void Show(Clan pClan)
@@ -459,6 +879,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private void ShowGraph(Clan pClan, KinGraph pArchive, long pFounder, KinNode? pFounderOverride,
                            bool pMissingFounder, long pWantedFocus, bool pSame)
     {
+        ClearClickState();
         _clan = pClan;
         _identities = new LineageIdentityIndex(pClan);
         // 已实例化的卡不会因为重开窗口而重新 Bind，这里把身份按新索引刷一遍，免得留着旧描边。
@@ -494,6 +915,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             _branchRoot = -1L;
             _siblingsOn = false;
             _spousesOn = false;
+            _notablesOn = false;
             // 父系开关归位到本族法度的起手态：单系族开、双系族关，不继承上一族的临时态。
             _hasClanLaw = ClanChiefTable.TryResolveDescent(pClan, out _clanLaw);
             _agnaticOnly = LineageRuleCore.DefaultAgnaticView(_hasClanLaw, _clanLaw);
@@ -650,8 +1072,27 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         return name;
     }
 
+    // 导航或切筛选立即取消延时单击，也不能把下一次点击误作旧节点的双击。
+    private void ClearClickState()
+    {
+        _pendingClickId = -1L;
+        _pendingClickTime = 0f;
+        _pendingFromCanvas = false;
+        _lastClickId = -1L;
+        _lastClickTime = 0f;
+    }
+
+    private void PrepareNavigation()
+    {
+        ClearClickState();
+        if (!_notablesOn) return;
+        _notablesOn = false;
+        ApplyFocus(false);
+    }
+
     private void Search(bool pNext)
     {
+        PrepareNavigation();
         string query = (_search.text ?? string.Empty).Trim();
         if (!pNext || _matches.Count == 0)
         {
@@ -680,6 +1121,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
     private void LocateSelected()
     {
+        PrepareNavigation();
         Actor actor = SelectedUnit.unit;
         if (actor != null && actor.data != null && !actor.isRekt())
         {
@@ -690,8 +1132,41 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         else _details.text = UiKit.Localize("cn_lineage_select_first", "先搜索人物或选择一名成员");
     }
 
+    private void LocateChief()
+    {
+        // 空态也必须先清旧延时与筛选，不能在返回后又跳回旧单击的人。
+        PrepareNavigation();
+        if (_clan == null || _clan.data == null)
+        {
+            _details.text = UiKit.Localize("cn_lineage_chief_snapshot", "快照无本族现任信息");
+            return;
+        }
+        Actor chief = _clan.getChief();
+        if (PatriarchalSystem.IsActingChief(_clan, chief))
+        {
+            _details.text = UiKit.Localize("cn_lineage_chief_acting", "当前为摄理或待定 · 无可定位的合法宗子");
+            return;
+        }
+        long lawful;
+        _clan.data.get(DataS.last_chief_id, out lawful, -1L);
+        if (chief == null || chief.isRekt() || chief.data == null || !chief.isAlive() ||
+            chief.clan != _clan || lawful <= 0L || lawful != chief.data.id)
+        {
+            _details.text = UiKit.Localize("cn_lineage_chief_unproven", "当前合法宗子未获证实");
+            return;
+        }
+        Locate(chief.data.id);
+    }
+
     internal bool Locate(long pId)
     {
+        return LocateCore(pId, true);
+    }
+
+    private bool LocateCore(long pId, bool pNavigation)
+    {
+        if (pNavigation) PrepareNavigation();
+        else ClearClickState();
         _selected = pId;
         if (_graph == null || !_graph.nodes.ContainsKey(pId))
         {
@@ -701,7 +1176,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             {
                 _fitPending = false;
                 _zoom = 0.8f;
-                _pan = _viewport.rect.size * 0.5f - new Vector2(spousePosition.x, spousePosition.y) * _zoom;
+                _pan = VisualCenter() - new Vector2(spousePosition.x, spousePosition.y) * _zoom;
                 DescribeSpouse(pId);
                 _dirty = true;
                 return true;
@@ -723,7 +1198,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         _fitPending = false;
         // 2026-11-07：卡片整体再收一档（用户反馈框太大）。
         _zoom = 0.8f;
-        _pan = _viewport.rect.size * 0.5f - new Vector2(position.x, position.y) * _zoom;
+        _pan = VisualCenter() - new Vector2(position.x, position.y) * _zoom;
         Describe(pId);
         _dirty = true;
         return true;
@@ -906,6 +1381,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     /// <summary>以某人为中心重建视野；焦点变化才重排，重复点同一人只刷新详情。</summary>
     internal void FocusOn(long pId)
     {
+        ClearClickState();
         if (_graph == null || !_graph.nodes.ContainsKey(pId)) return;
         if (_focusId == pId && !_overview)
         {
@@ -932,6 +1408,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
     private void Back()
     {
+        ClearClickState();
         if (_details == null) return;
         if (_history.Count == 0)
         {
@@ -957,6 +1434,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
     private void Expand(int pUp, int pDown)
     {
+        ClearClickState();
         if (_graph == null || _focusId < 0L) return;
         if (pUp != 0) _focusUp = ClanLineageScope.Clamp(_focusUp + pUp);
         if (pDown != 0) _focusDown = ClanLineageScope.Clamp(_focusDown + pDown);
@@ -975,6 +1453,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
     private void OverviewToggle()
     {
+        ClearClickState();
         if (_graph == null) return;
         _overview = !_overview;
         ApplyFocus(_overview);
@@ -992,36 +1471,42 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         // 入继占位没有父母子女边，以他为焦点只会剩他一个孤点：直接给全图（单击仍可看到他）。
         bool overview = _overview || _focusId < 0L || !_graph.nodes.ContainsKey(_focusId) ||
                         _adoptedLayer.ContainsKey(_focusId);
+        ClanLineageScope candidate;
         if (overview)
         {
-            _scope = null;
-            _collapse = null;
-            _edges = _graph.edges;
-            _layout = BuildLayout(_graph.nodes.Keys, _graph.edges, SiblingBase);
-            PrepareSpouses();
-            // 配偶占的是兄弟之间的横向槽位：先按普通间距排出可见集合，再按最大配偶数加宽重排。
-            if (_spousesOn && _spouseSlotCount > 0)
-                _layout = BuildLayout(_graph.nodes.Keys, _graph.edges, SiblingGap());
+            candidate = new ClanLineageScope { focusId = _focusId, up = _focusUp, down = _focusDown };
+            candidate.nodes.UnionWith(_graph.nodes.Keys);
+            candidate.edges.AddRange(_graph.edges);
         }
         else
         {
-            _scope = ClanLineageScope.Build(_graph, _focusId, _focusUp, _focusDown);
-            // 先并同胞、再收单支：两个开关同时开着时，「只看此支」是最终边界，
-            // 兄弟姐妹只在同一支内才留得下来——否则旁系同胞会把单支重新撑成一大片。
-            IncludeSiblings(_scope);
+            candidate = ClanLineageScope.Build(_graph, _focusId, _focusUp, _focusDown);
+            // 先并同胞、再收单支；显贵只能在这份已确定的候选视野内筛。
+            IncludeSiblings(candidate);
             if (_branchOnly && _branchRoot >= 0L)
-                _scope = BranchFilter.Filter(_scope, BranchFilter.Branch(_graph, _branchRoot, _graph.founderId));
-            // 先排一次拿到「谁在第几层、x 在哪」，再按层裁掉距离焦点最远的人，
-            // 最后用裁剪后的集合重排——「…」标记因此落在被折叠那群人的位置上。
-            _layout = BuildLayout(_scope.nodes, _scope.edges, SiblingBase);
-            _collapse = ClanLineageCollapse.Apply(_graph, _scope, _layout,
-                ClanLineageCollapse.DefaultCap, _layerExtra);
-            _edges = _collapse.edges;
-            _layout = BuildLayout(_collapse.nodes, _edges, SiblingBase);
-            PrepareSpouses();
-            if (_spousesOn && _spouseSlotCount > 0)
-                _layout = BuildLayout(_collapse.nodes, _edges, SiblingGap());
+                candidate = BranchFilter.Filter(candidate, BranchFilter.Branch(_graph, _branchRoot, _graph.founderId));
         }
+        _notables = null;
+        if (_notablesOn)
+        {
+            HashSet<long> hits = new HashSet<long>();
+            foreach (long id in candidate.nodes)
+                if (_identities != null && _identities.Resolve(id, Live(id)).Has) hits.Add(id);
+            _notables = ClanLineageNotables.Apply(candidate, hits);
+            candidate = _notables.scope;
+        }
+        // 常规与全图/入继共用筛选入口；保留原来全图不折叠、常规视野可展开折叠的行为。
+        _scope = overview ? null : candidate;
+        _layout = BuildLayout(candidate.nodes, candidate.edges, SiblingBase);
+        _collapse = overview ? null : ClanLineageCollapse.Apply(_graph, candidate, _layout,
+            ClanLineageCollapse.DefaultCap, _layerExtra);
+        _edges = _collapse == null ? candidate.edges : _collapse.edges;
+        ICollection<long> visible = _collapse == null ? (ICollection<long>)candidate.nodes : _collapse.nodes;
+        if (_collapse != null) _layout = BuildLayout(visible, _edges, SiblingBase);
+        PrepareSpouses();
+        if (_spousesOn && _spouseSlotCount > 0)
+            _layout = BuildLayout(visible, _edges, SiblingGap());
+        UpdateNotablesStatus();
         BuildSpousePositions();
         RebuildSiblingIds();
         BuildIndexes();
@@ -1052,7 +1537,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         return SiblingBase + _spouseSlotCount * (NodeWidth + 8f);
     }
 
-    /// <summary>状态行右端：焦点所在世代 + 本视野总人数。</summary>
+    /// <summary>状态行右端：焦点法理世次 + 三套人口口径分列不混写（视野 / 父系 / 全血缘 / 在册活人）。</summary>
     private void UpdateCountLabel()
     {
         if (_countLabel == null) return;
@@ -1064,27 +1549,61 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         }
 
         // 世数只认 ClanChiefTable 的法理世次；查不到时写明是「外系」还是「世代未记录」，
-        // 不拿 1 或布局层号顶替——错一个数字比写未知更糟（D87 / chief-gen 世次口径）。
+        // 不拿 1 或布局层号顶替（D87 / chief-gen 世次口径）。
         int rank = 0;
         GenerationLookup state = _focusId >= 0L
             ? ClanChiefTable.LookupGeneration(_clan, _focusId, out rank)
             : GenerationLookup.NoEvidence;
-        // 折叠标记（「…+N」）不是人：状态行的人数与提示都说「折叠不计」，这里就只数真人。
-        int count = 0;
+        // 折叠标记（「…+N」）不是人：只数真人。
+        int visibleCount = 0;
         foreach (long id in _layout.positions.Keys)
-            if (_collapse == null || !_collapse.IsMarker(id)) count++;
-        string people = count + UiKit.Localize("cn_lineage_people", " 人");
-        _countLabel.text = state == GenerationLookup.Known
-            ? string.Format(UiKit.Localize("cn_lineage_count", "第 {0} 世 · 共 {1} 人"), rank, count)
-            : ClanChiefTable.GenerationFallbackText(state) + " · " + people;
-        AttachCountTip(state);
+            if (_collapse == null || !_collapse.IsMarker(id)) visibleCount++;
+
+        int viewTotal = _graph != null ? _graph.nodes.Count : visibleCount;
+        int fullTotal = _fullGraph != null ? _fullGraph.nodes.Count : viewTotal;
+        int living = _clan != null ? ClanIndexData.LivingMembers(_clan.id) : 0;
+
+        string genPart = state == GenerationLookup.Known
+            ? string.Format(UiKit.Localize("cn_clan_history_generation", "第 {0} 世"), rank)
+            : (_clan == null
+                ? UiKit.Localize("cn_lineage_snapshot_tag", "快照")
+                : ClanChiefTable.GenerationFallbackText(state));
+
+        if (_hostWidth >= 820f)
+        {
+            if (_clan == null)
+            {
+                _countLabel.text = string.Format(
+                    UiKit.Localize("cn_lineage_caliber_snapshot", "{0} · 视野 {1} / 已录 {2} 人"),
+                    genPart, visibleCount, fullTotal);
+            }
+            else if (_agnaticOnly && _fullGraph != null)
+            {
+                _countLabel.text = string.Format(
+                    UiKit.Localize("cn_lineage_caliber_agnatic", "{0} · 视野 {1} · 父系 {2} / 全血缘 {3} · 在册 {4}"),
+                    genPart, visibleCount, viewTotal, fullTotal, living);
+            }
+            else
+            {
+                _countLabel.text = string.Format(
+                    UiKit.Localize("cn_lineage_caliber_full", "{0} · 视野 {1} · 全血缘 {2} · 在册 {3}"),
+                    genPart, visibleCount, fullTotal, living);
+            }
+        }
+        else
+        {
+            string people = visibleCount + UiKit.Localize("cn_lineage_people", " 人");
+            _countLabel.text = state == GenerationLookup.Known
+                ? string.Format(UiKit.Localize("cn_lineage_count", "第 {0} 世 · 共 {1} 人"), rank, visibleCount)
+                : genPart + " · " + people;
+        }
+        AttachCountTip(state, visibleCount, viewTotal, fullTotal, living);
     }
 
     /// <summary>
-    /// 状态行右端的解释：光看「外系 · N 人」分不清是宗法上本来如此，还是本谱缺证据。
-    /// 「外系」是族法事实（女系/外姓接入），「世代未记录」是旧档缺口，两者不能混。
+    /// 状态行右端的解释：区分「外系」「世代未记录」与三套人口口径（父系单线 / 全血缘闭包 / 在册活人）。
     /// </summary>
-    private void AttachCountTip(GenerationLookup pState)
+    private void AttachCountTip(GenerationLookup pState, int pVisible, int pViewTotal, int pFullTotal, int pLiving)
     {
         if (_countLabel == null) return;
 
@@ -1115,6 +1634,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             description = UiKit.Localize("cn_lineage_count_unknown_tip",
                 "本谱还缺这位始祖的族法证据，世次暂不可算；补上证据后会自动出现。" +
                 "它与「外系」不是一回事：外系不会变，没记只是还没记。");
+        }
+
+        if (_clan != null)
+        {
+            description += "\n" + string.Format(
+                UiKit.Localize("cn_lineage_caliber_tip", "口径分列：当前视野 {0} 人｜{1} {2} 人｜全血缘闭包 {3} 人｜氏族在册活人 {4} 人"),
+                pVisible,
+                _agnaticOnly ? UiKit.Localize("cn_lineage_caliber_agnatic_name", "父系单线") : UiKit.Localize("cn_lineage_caliber_full_name", "当前视图"),
+                pViewTotal, pFullTotal, pLiving);
         }
 
         UiRowTip.Attach(_countLabel.gameObject, title, description);
@@ -1336,9 +1864,45 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         foreach (SiblingEntry sibling in SiblingSet.Of(_graph, _focusId)) _siblingIds.Add(sibling.id);
     }
 
+    private void ToggleNotables()
+    {
+        ClearClickState();
+        if (_graph == null) return;
+        _notablesOn = !_notablesOn;
+        ApplyFocus(true);
+        _details.text = _notablesOn
+            ? UiKit.Localize("cn_lineage_notables_hint", "仅筛当前视野已记录的国君、宗子、摄理、太守（含亡者）；保留连接祖先与焦点，不代表完整任职史。")
+            : UiKit.Localize("cn_lineage_gestures", "拖动画布平移 · 滚轮/双指缩放 · 单击换焦点 · 双击查看");
+    }
+
+    private void UpdateNotablesStatus()
+    {
+        if (_notablesStatus == null) return;
+        if (!_notablesOn || _notables == null)
+        {
+            _notablesStatus.text = string.Empty;
+            _notablesStatus.raycastTarget = false;
+            if (_notablesPill != null) _notablesPill.SetActive(false);
+            UiRowTip tip = UiRowTip.Attach(_notablesStatus.gameObject, null, null);
+            if (tip != null) tip.enabled = false;
+            return;
+        }
+        if (_notablesPill != null) _notablesPill.SetActive(true);
+        string title = _notables.hitCount == 0
+            ? UiKit.Localize("cn_lineage_notables_empty", "当前视野无已记录显贵 · 仅保留焦点")
+            : string.Format(UiKit.Localize("cn_lineage_notables_count", "显贵 {0} · 连接 {1}"),
+                _notables.hitCount, _notables.connectorCount);
+        _notablesStatus.text = UiTextFit.Truncate(title, Mathf.Max(40f, _notablesStatus.rectTransform.rect.width), 10f);
+        _notablesStatus.raycastTarget = true;
+        UiRowTip statusTip = UiRowTip.Attach(_notablesStatus.gameObject, title,
+            UiKit.Localize("cn_lineage_notables_count_tip", "人数按筛选后、折叠前的主图统计；显贵为身份命中者，连接为其余祖先及焦点，配偶卫星卡不计。"));
+        if (statusTip != null) statusTip.enabled = true;
+    }
+
     /// <summary>只看此人这一支：他的全部后代 + 他到始祖的父系路径。再点一次回到常规视野。</summary>
     private void ToggleBranch()
     {
+        ClearClickState();
         if (_graph == null) return;
         _branchOnly = !_branchOnly;
         _branchRoot = _focusId;
@@ -1357,6 +1921,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     /// </summary>
     private void ToggleAgnatic()
     {
+        ClearClickState();
         if (_fullGraph == null) return;
         _agnaticOnly = !_agnaticOnly;
         _graph = ViewOf(_fullGraph);
@@ -1386,6 +1951,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     /// <summary>兄弟姐妹开关。关掉就回原视野，窗口不重建。</summary>
     private void ToggleSiblings()
     {
+        ClearClickState();
         if (_graph == null) return;
         _siblingsOn = !_siblingsOn;
         ApplyFocus(false);
@@ -1396,6 +1962,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     /// <summary>配偶开关：打开后整张图的每位已记录人物都挂出历任配偶，关掉恢复原布局。</summary>
     private void ToggleSpouses()
     {
+        ClearClickState();
         if (_graph == null) return;
         _spousesOn = !_spousesOn;
         ApplyFocus(false);
@@ -1404,31 +1971,42 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     }
 
     /// <summary>
-    /// 开关必须有明确的选中态：开 = 实心点 + 金底金字，关 = 空心点 + 素面。
-    /// 只换底色在暗漆面板上看不出来（用户 2026-11-07：「大部分按钮选中了，不会有选中提示」）。
+    /// 开关选中态：全图钮走 L+1 石钮金/素切换；第 2 行五开关在统一 L-2 凹槽内按开=L+1 暖金浮起、关=透明暗字切换。
     /// </summary>
     private void StyleToggles()
     {
         StyleToggle(_overviewButton, _overview, _overviewText);
-        StyleToggle(_branchButton, _branchOnly, _branchText);
+        StyleSegToggle(_branchButton, _branchOnly, _branchText);
         // 按钮叫「显示外系」：_agnaticOnly=true（父系图）时按钮灭，false（全血缘网）时亮。
-        StyleToggle(_agnaticButton, !_agnaticOnly, _agnaticText);
-        StyleToggle(_siblingButton, _siblingsOn, _siblingText);
-        StyleToggle(_spouseButton, _spousesOn, _spouseText);
+        StyleSegToggle(_agnaticButton, !_agnaticOnly, _agnaticText);
+        StyleSegToggle(_siblingButton, _siblingsOn, _siblingText);
+        StyleSegToggle(_spouseButton, _spousesOn, _spouseText);
+        StyleSegToggle(_notablesButton, _notablesOn, _notablesText);
     }
 
-    private static void StyleToggle(Button pButton, bool pOn, string pBaseText)
+    private static void StyleToggle(UiToolbar.StoneButton pButton, bool pOn, string pBaseText)
     {
         if (pButton == null) return;
-        Image plate = pButton.targetGraphic as Image;
-        if (plate != null)
-            plate.color = pOn ? new Color(0.36f, 0.28f, 0.13f, 0.98f) : ClanPanelUi.LacquerColor;
-
-        Text label = pButton.GetComponentInChildren<Text>(true);
-        if (label == null) return;
+        pButton.SetTone(pOn ? UiToolbar.ButtonTone.Gold : UiToolbar.ButtonTone.Stone);
         // 实心/空心圆点是最省版面的选中标记；CJK 字体都有，不依赖图标资源。
-        label.text = (pOn ? "● " : "○ ") + (pBaseText ?? string.Empty);
-        label.color = pOn ? ClanPanelUi.GoldColor : ClanPanelUi.TextColor;
+        pButton.SetText((pOn ? "● " : "○ ") + (pBaseText ?? string.Empty));
+    }
+
+    private static void StyleSegToggle(SegToggle pToggle, bool pOn, string pBaseText)
+    {
+        if (pToggle == null) return;
+        if (pToggle.bg != null)
+        {
+            pToggle.bg.sprite = pOn ? UiChrome.RaisedPlinth() : null;
+            pToggle.bg.type = pOn ? Image.Type.Sliced : Image.Type.Simple;
+            pToggle.bg.color = pOn ? UiPalette.SlabButtonGold : UiPalette.Transparent;
+        }
+        if (pToggle.topLip != null) pToggle.topLip.enabled = pOn;
+        if (pToggle.label != null)
+        {
+            pToggle.label.color = pOn ? UiPalette.SlabGold : UiPalette.SlabInkFaint;
+            pToggle.label.text = (pOn ? "● " : "○ ") + (pBaseText ?? string.Empty);
+        }
     }
 
     /// <summary>
@@ -1440,6 +2018,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     /// </summary>
     private void ExpandLayer(long pMarkerId, int pLayer)
     {
+        ClearClickState();
         int extra;
         if (!_layerExtra.TryGetValue(pLayer, out extra)) extra = 0;
         _layerExtra[pLayer] = extra + 1;
@@ -1463,13 +2042,21 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         _dirty = true;
     }
 
+    /// <summary>左侧标尺之外可用视口的视觉中心，居中/定位/按钮缩放统一围绕该点。</summary>
+    private Vector2 VisualCenter()
+    {
+        if (_viewport == null) return Vector2.zero;
+        Vector2 size = _viewport.rect.size;
+        return new Vector2(_gutterWidth + (size.x - _gutterWidth) * 0.5f, size.y * 0.5f);
+    }
+
     private void CenterOn(long pId)
     {
         ClanLineagePosition position;
         if (_viewport == null || _layout == null || !_layout.positions.TryGetValue(pId, out position)) return;
         _fitPending = false;
         _zoom = 0.8f;
-        _pan = _viewport.rect.size * 0.5f - new Vector2(position.x, position.y) * _zoom;
+        _pan = VisualCenter() - new Vector2(position.x, position.y) * _zoom;
         _dirty = true;
     }
 
@@ -1517,6 +2104,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
             text += " · " + UiKit.Localize("cn_kin_spouse", "配偶") + " " + _spousePositions.Count + UiKit.Localize("cn_lineage_people", " 人");
         if (_missingFounder) text += " · " + UiKit.Localize("cn_lineage_missing_founder", "始祖·资料缺失");
         _rootLabel.text = text;
+        UiRowTip.Attach(_rootLabel.gameObject, UiKit.Localize("cn_lineage_window_title", "世系图"), text);
     }
 
     private void Fit()
@@ -1524,11 +2112,11 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         if (_layout == null || _layout.positions.Count == 0) return;
         Vector2 size = _viewport.rect.size;
         float contentWidth = LayoutRight();
-        _zoom = Mathf.Min(0.85f, Mathf.Min((size.x - LayerGutter - 8f) / Mathf.Max(NodeWidth, contentWidth),
+        _zoom = Mathf.Min(0.85f, Mathf.Min((size.x - _gutterWidth - 16f) / Mathf.Max(NodeWidth, contentWidth),
             (size.y - 16f) / Mathf.Max(NodeHeight, _layout.height)));
         _zoom = Mathf.Max(0.000001f, _zoom);
-        // 水平居中在「沟右侧的可用区」里，层栏标签才有地方站。
-        _pan = new Vector2(LayerGutter + (size.x - LayerGutter - contentWidth * _zoom) * 0.5f,
+        // 水平居中在「标尺右侧的可用区」里，首屏卡片不会被左侧世代标尺遮挡。
+        _pan = new Vector2(_gutterWidth + (size.x - _gutterWidth - contentWidth * _zoom) * 0.5f,
             (size.y - _layout.height * _zoom) * 0.5f);
         _fitPending = false;
         _dirty = true;
@@ -1667,7 +2255,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         {
             long pending = _pendingClickId;
             _pendingClickId = -1L;
-            if (_pendingFromCanvas) Locate(pending);
+            if (_pendingFromCanvas) LocateCore(pending, false);
             else FocusOn(pending);
         }
         if (_fitPending && _viewport.rect.width > 1f && _viewport.rect.height > 1f) Fit();
@@ -1713,6 +2301,7 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
     private void OnDisable()
     {
+        ClearClickState();
         _pinchTouches.Reset();
         _pinching = false;
         _dragging = false;
@@ -1786,9 +2375,63 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
 
         // 焦点链随重排一起重建：卡片位置变了，链上那几段也得跟着挪，不能留上一版的坐标。
         RebuildTrace();
+        BuildLayerGenerations();
 
         _nodeIndex = new SpatialIndex(_nodes);
         _lineIndex = new SpatialIndex(_lines);
+    }
+
+    /// <summary>
+    /// 按布局层号汇总该层的法理世次（「第N世」），仅在布局重建时算一次，平移/缩放帧只 O(1) 查表。
+    /// 严守 D87：快照模式（_clan == null）或本层无可证实族法世次时不硬编数字。
+    /// </summary>
+    private void BuildLayerGenerations()
+    {
+        _layerGenText.Clear();
+        if (_clan == null || _layout == null || _layout.positions.Count == 0) return;
+
+        Dictionary<int, int> minRank = new Dictionary<int, int>();
+        Dictionary<int, int> maxRank = new Dictionary<int, int>();
+        foreach (KeyValuePair<long, ClanLineagePosition> pair in _layout.positions)
+        {
+            long id = pair.Key;
+            if (_collapse != null && _collapse.IsMarker(id)) continue;
+
+            int rank;
+            bool known;
+            if (_adoptedLayer.TryGetValue(id, out int adoptedLayer))
+            {
+                rank = adoptedLayer + 1;
+                known = rank > 0;
+            }
+            else
+            {
+                known = ClanChiefTable.LookupGeneration(_clan, id, out rank) == GenerationLookup.Known && rank > 0;
+            }
+            if (!known) continue;
+
+            int layer = pair.Value.layer;
+            int prevMin;
+            if (minRank.TryGetValue(layer, out prevMin))
+            {
+                if (rank < prevMin) minRank[layer] = rank;
+                if (rank > maxRank[layer]) maxRank[layer] = rank;
+            }
+            else
+            {
+                minRank[layer] = rank;
+                maxRank[layer] = rank;
+            }
+        }
+
+        foreach (KeyValuePair<int, int> pair in minRank)
+        {
+            int lo = pair.Value;
+            int hi = maxRank[pair.Key];
+            _layerGenText[pair.Key] = lo == hi
+                ? string.Format(UiKit.Localize("cn_lineage_gutter_gen", "第{0}世"), lo)
+                : string.Format(UiKit.Localize("cn_lineage_gutter_gen_span", "第{0}–{1}世"), lo, hi);
+        }
     }
 
     /// <summary>
@@ -2070,16 +2713,15 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     }
 
     /// <summary>
-    /// 每个谱系层左侧标一行「上 2 代 / 焦点 / 下 1 代」。
-    /// 借的是 FamilyTree 给整代圈框、框上写标签的做法：一张几千像素宽的图，
-    /// 节点本身不告诉你谁在第几代；标了层号，再宽的层也有参照。
-    /// 标签按固定字号画（不随缩放变小），否则缩到 0.2 倍时连它自己都读不出来。
+    /// 左侧固定世代标尺（1:1 复刻样稿 .layer-gutter + .layer-tick）：
+    /// 横向始终钉在视口左缘不随平移漂出，纵向与每层卡片中线 1:1 实时同步浮动与缩放；
+    /// 上行标相对焦点的「焦点 / 上N代 / 下N代」，下行在有族法证据时标「第N世」（D87）。
     /// </summary>
     private void RenderLayerLabels()
     {
-        if (_layout == null || _layout.positions.Count == 0)
+        if (_gutter == null || _viewport == null || _layout == null || _layout.positions.Count == 0)
         {
-            for (int i = 0; i < _layerLabels.Count; i++) _layerLabels[i].gameObject.SetActive(false);
+            for (int i = 0; i < _layerTicks.Count; i++) _layerTicks[i].rect.gameObject.SetActive(false);
             return;
         }
 
@@ -2101,63 +2743,148 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         }
 
         int focusLayer = 0;
+        bool hasFocusLayer = false;
         ClanLineagePosition focusPosition;
-        if (_layout.positions.TryGetValue(_focusId, out focusPosition)) focusLayer = focusPosition.layer;
+        if (_layout.positions.TryGetValue(_focusId, out focusPosition))
+        {
+            focusLayer = focusPosition.layer;
+            hasFocusLayer = true;
+        }
 
+        _layerOrder.Clear();
+        foreach (int layer in _layerBands.Keys) _layerOrder.Add(layer);
+        _layerOrder.Sort();
+
+        float viewH = _viewport.rect.height;
+        float tickW = Mathf.Max(32f, _gutterWidth - 6f);
+        float focusScreenY = float.NaN;
+        if (hasFocusLayer && _layerBands.TryGetValue(focusLayer, out Vector3 focusBand))
+        {
+            float fy = _pan.y + (focusBand.y + focusBand.z) * 0.5f * _zoom;
+            if (fy >= -24f && fy <= viewH + 24f) focusScreenY = fy;
+        }
+
+        const float minTickGap = 36f;
+        float lastShownY = float.NegativeInfinity;
         int used = 0;
-        foreach (KeyValuePair<int, Vector3> pair in _layerBands)
+        for (int i = 0; i < _layerOrder.Count; i++)
         {
-            Text label = used < _layerLabels.Count ? _layerLabels[used] : MakeLayerLabel();
+            int layer = _layerOrder[i];
+            Vector3 band = _layerBands[layer];
+            float screenY = _pan.y + (band.y + band.z) * 0.5f * _zoom;
+            if (screenY < -24f || screenY > viewH + 24f) continue;
+
+            bool isFocus = hasFocusLayer && layer == focusLayer;
+            // 极小缩放全图时防刻度卡叠成一团；焦点层始终优先保留。
+            if (!isFocus)
+            {
+                if (!float.IsNaN(focusScreenY) && Mathf.Abs(screenY - focusScreenY) < minTickGap) continue;
+                if (screenY - lastShownY < minTickGap) continue;
+            }
+            lastShownY = screenY;
+
+            LayerTick tick = used < _layerTicks.Count ? _layerTicks[used] : MakeLayerTick(tickW);
             used++;
-            int delta = pair.Key - focusLayer;
-            // 《尔雅·释亲》九族称谓：父/祖父/曾祖……子/孙/曾孙……
-            // 超出九族才退回「上 N 代」。简繁同形，写死不进 Locales。
-            // 竖排：样稿左栏是一列竖字，横排会横穿最左一列卡片。
-            label.text = Stack(LineageTerms.LayerSpan(delta));
-            label.color = delta == 0 ? ClanPanelUi.GoldColor : ClanPanelUi.MutedColor;
-            // 贴在该层最左卡片的**左外缘**之外（卡片半宽 + 4 像素缝），而不是压在卡上（Q19/Q30）。
-            float labelX = _pan.x + (pair.Value.x - NodeWidth * 0.5f) * _zoom - 4f;
-            label.rectTransform.anchoredPosition = new Vector2(
-                Mathf.Max(2f, labelX),
-                -(_pan.y + (pair.Value.y + pair.Value.z) * 0.5f * _zoom));
-            // 字号跟着缩放走一档，否则缩到 0.25 倍时这几个字比整张卡还大。
-            label.fontSize = Mathf.Clamp(Mathf.RoundToInt(9f * Mathf.Clamp(_zoom, 0.75f, 1.5f)), 8, 13);
-            // 层标签最后画：早先它被节点盖住过，「下 3 代」只剩半截。
-            label.transform.SetAsLastSibling();
-            label.gameObject.SetActive(true);
+
+            int delta = layer - focusLayer;
+            string rel = isFocus
+                ? UiKit.Localize("cn_lineage_layer_focus", "焦点")
+                : (delta < 0
+                    ? string.Format(UiKit.Localize("cn_lineage_layer_up", "上{0}代"), -delta)
+                    : string.Format(UiKit.Localize("cn_lineage_layer_down", "下{0}代"), delta));
+
+            string gen;
+            bool hasGen = _layerGenText.TryGetValue(layer, out gen) && !string.IsNullOrEmpty(gen);
+            float tickH = hasGen ? 34f : 22f;
+
+            tick.rect.sizeDelta = new Vector2(tickW, tickH);
+            tick.rect.anchoredPosition = new Vector2(3f, -screenY);
+            tick.relLabel.text = rel;
+
+            if (tick.hasGen != hasGen)
+            {
+                tick.hasGen = hasGen;
+                tick.genLabel.gameObject.SetActive(hasGen);
+                Place(tick.relLabel.rectTransform, 3f, hasGen ? 2f : 3f, Mathf.Max(20f, tickW - 5f), hasGen ? 15f : 16f);
+            }
+            if (hasGen) tick.genLabel.text = gen;
+
+            if (!tick.styled || tick.isFocus != isFocus)
+            {
+                tick.styled = true;
+                tick.isFocus = isFocus;
+                tick.leftBar.color = isFocus ? UiPalette.SlabGold : UiPalette.BronzeDim;
+                tick.relLabel.color = isFocus ? UiPalette.SlabGold : UiPalette.SlabInkMuted;
+                UiFont.Bind(tick.relLabel, isFocus ? UiFontRole.Title : UiFontRole.Body);
+            }
+
+            tick.rect.gameObject.SetActive(true);
         }
-        for (int i = used; i < _layerLabels.Count; i++) _layerLabels[i].gameObject.SetActive(false);
+        for (int i = used; i < _layerTicks.Count; i++) _layerTicks[i].rect.gameObject.SetActive(false);
     }
 
-    /// <summary>把「上 2 代」拆成一列竖字。中文竖排不能靠旋转——转 90 度字是躺着的。</summary>
-    private static string Stack(string pText)
+    private LayerTick MakeLayerTick(float pWidth)
     {
-        if (string.IsNullOrEmpty(pText)) return pText;
-        System.Text.StringBuilder builder = new System.Text.StringBuilder(pText.Length * 2);
-        for (int i = 0; i < pText.Length; i++)
+        const float initH = 34f;
+        GameObject go = new GameObject("cn_lineage_tick", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(_gutter, false);
+        RectTransform rect = go.transform as RectTransform;
+        rect.anchorMin = new Vector2(0f, 1f);
+        rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 0.5f);
+        rect.sizeDelta = new Vector2(pWidth, initH);
+
+        Image bg = go.GetComponent<Image>();
+        bg.color = UiPalette.SlabDeep;
+        bg.raycastTarget = false;
+
+        // 顶部 / 右侧 / 底部 1px 深墨框（使用边缘锚定，高度在 22/34 间切换时自动贴齐）
+        AddEdgeBorder(rect, "cn_tick_t", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -1f), Vector2.zero, UiPalette.EdgeDark);
+        AddEdgeBorder(rect, "cn_tick_b", new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 1f), UiPalette.EdgeDark);
+        AddEdgeBorder(rect, "cn_tick_r", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-1f, 0f), Vector2.zero, UiPalette.EdgeDark);
+        Image leftBar = AddEdgeBorder(rect, "cn_tick_l", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(2f, 0f), UiPalette.BronzeDim);
+
+        float textW = Mathf.Max(20f, pWidth - 5f);
+        Text relLabel = UiKit.TextAt(rect, string.Empty, 10, TextAnchor.MiddleCenter,
+            UiPalette.SlabInkMuted, 3f, 2f, textW, 15f, UiFontRole.Body);
+        relLabel.supportRichText = false;
+        relLabel.raycastTarget = false;
+        relLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+
+        Text genLabel = UiKit.TextAt(rect, string.Empty, 9, TextAnchor.MiddleCenter,
+            UiPalette.SlabInkFaint, 3f, 17f, textW, 14f, UiFontRole.Body);
+        genLabel.supportRichText = false;
+        genLabel.raycastTarget = false;
+        genLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+
+        LayerTick tick = new LayerTick
         {
-            char c = pText[i];
-            if (c == ' ') continue;
-            if (builder.Length > 0) builder.Append('\n');
-            builder.Append(c);
-        }
-        return builder.ToString();
+            rect = rect,
+            bg = bg,
+            leftBar = leftBar,
+            relLabel = relLabel,
+            genLabel = genLabel,
+            hasGen = true
+        };
+        _layerTicks.Add(tick);
+        return tick;
     }
 
-    private Text MakeLayerLabel()
+    private static Image AddEdgeBorder(Transform pParent, string pName, Vector2 pAnchorMin, Vector2 pAnchorMax,
+                                       Vector2 pOffsetMin, Vector2 pOffsetMax, Color pColor)
     {
-        Text label = Label(_nodeHost, string.Empty, 9, 0f, 0f, 16f, 78f);
-        label.alignment = TextAnchor.MiddleCenter;
-        label.horizontalOverflow = HorizontalWrapMode.Overflow;
-        label.verticalOverflow = VerticalWrapMode.Overflow;
-        label.lineSpacing = 1.0f;
-        label.rectTransform.pivot = new Vector2(1f, 0.5f);
-        // 层标签是浮在卡片上的，纯文字压到卡片上就糊了；给一层描边当衬底，不铺底块，免得挡住节点。
-        Outline halo = label.gameObject.AddComponent<Outline>();
-        halo.effectColor = new Color(0.05f, 0.04f, 0.03f, 0.95f);
-        halo.effectDistance = new Vector2(1f, -1f);
-        _layerLabels.Add(label);
-        return label;
+        GameObject go = new GameObject(pName, typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(pParent, false);
+        RectTransform r = go.transform as RectTransform;
+        r.anchorMin = pAnchorMin;
+        r.anchorMax = pAnchorMax;
+        r.pivot = new Vector2(0.5f, 0.5f);
+        r.offsetMin = pOffsetMin;
+        r.offsetMax = pOffsetMax;
+        Image img = go.GetComponent<Image>();
+        img.color = pColor;
+        img.raycastTarget = false;
+        return img;
     }
 
     private ClanLineageGeometry GetGeometry(int pIndex)
@@ -2200,28 +2927,6 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
         return _avatarPrefab;
     }
 
-    /// <summary>1 单位高的横线（输入框边框、图例分隔）。</summary>
-    private static Image Hairline(Transform pParent, float pX, float pY, float pWidth, Color pColor)
-    {
-        GameObject go = Box("cn_lineage_rule", pParent, pWidth, 1f);
-        Place(go.transform as RectTransform, pX, pY, pWidth, 1f);
-        Image image = go.AddComponent<Image>();
-        image.color = pColor;
-        image.raycastTarget = false;
-        return image;
-    }
-
-    /// <summary>1 单位宽的竖线。</summary>
-    private static Image VLine(Transform pParent, float pX, float pY, float pHeight, Color pColor)
-    {
-        GameObject go = Box("cn_lineage_rule_v", pParent, 1f, pHeight);
-        Place(go.transform as RectTransform, pX, pY, 1f, pHeight);
-        Image image = go.AddComponent<Image>();
-        image.color = pColor;
-        image.raycastTarget = false;
-        return image;
-    }
-
     internal static GameObject Box(string pName, Transform pParent, float pWidth, float pHeight)
     {
         GameObject go = new GameObject(pName, typeof(RectTransform));
@@ -2254,6 +2959,28 @@ internal sealed class ClanLineageCanvas : MonoBehaviour, IInitializePotentialDra
     private struct IndexedRect { public long id; public Rect bounds; }
     private struct LineSegment { public Vector2 a; public Vector2 b; public Color color; public float weight; }
     private struct SpouseLink { public long mainId; public long spouseId; }
+
+    private sealed class SegToggle
+    {
+        internal RectTransform rect;
+        internal Button button;
+        internal Image bg;
+        internal Image topLip;
+        internal Text label;
+        internal float width;
+    }
+
+    private sealed class LayerTick
+    {
+        internal RectTransform rect;
+        internal Image bg;
+        internal Image leftBar;
+        internal Text relLabel;
+        internal Text genLabel;
+        internal bool hasGen;
+        internal bool styled;
+        internal bool isFocus;
+    }
 
     /// <summary>按包围盒分割的静态空间索引；长横线不会漏出视口查询，数据无固定上限。</summary>
     private sealed class SpatialIndex
@@ -2410,12 +3137,11 @@ internal sealed class ClanLineageGeometry : MaskableGraphic
     private struct Quad { public Vector2 a; public Vector2 b; public Vector2 c; public Vector2 d; public Color color; }
 }
 
-/// <summary>可复用头像节点，死亡快照只显示原版灰色图标，绝不对死 Actor 调 show。</summary>
+/// <summary>可复用头像节点（UI 3.4 凸起石牌，保持 80×104 兼容家谱窗），死亡快照只显示原版灰色图标，绝不对死 Actor 调 show。</summary>
 internal sealed class ClanLineageNode : MonoBehaviour
 {
     private RectTransform _rect;
     private Image _background;
-    private Outline _outline;
     private UiUnitAvatarElement _avatar;
     private Image _placeholder;
     private Text _name;
@@ -2437,14 +3163,16 @@ internal sealed class ClanLineageNode : MonoBehaviour
     // 入继者的占位卡：世系里连不上，靠昭穆世次落层，描边用竹绿（宪法 6.6）。
     private bool _adopted;
 
-    // 卷面语言（D49）：卡片不是一块半透明黑底，而是「漆底 + 顶色条 + 一圈 1px 金线」。
-    // 顶色条说明身份（君统金 / 同胞藕荷 / 常人淡线），细线把卡片从背景里拓出来。
+    // UI 3.4 石牌语言：L+1 RaisedPlinth 净面底 + 顶 3px 身份色条 + 1px 硬边发丝框 + 四边统一染色的头像石龛（已由颜色区分身份，不再加文字印）。
     private Image _band;
     private Image _frameTop;
     private Image _frameBottom;
     private Image _frameLeft;
     private Image _frameRight;
-    private Image _portraitFrame;
+    private Image _portraitTop;
+    private Image _portraitBottom;
+    private Image _portraitLeft;
+    private Image _portraitRight;
 
     // 选中态不再抢身份色（国王金与选中金会分不清），改成卡片外侧一圈亮白描边。
     private Image _selectTop;
@@ -2469,9 +3197,9 @@ internal sealed class ClanLineageNode : MonoBehaviour
         node._rect = go.transform as RectTransform;
         node._rect.pivot = new Vector2(0.5f, 0.5f);
         node._background = go.AddComponent<Image>();
-        node._background.color = new Color(0f, 0f, 0f, 0.35f);
-        node._outline = go.AddComponent<Outline>();
-        node._outline.effectDistance = new Vector2(1f, -1f);
+        node._background.sprite = UiChrome.RaisedPlinth();
+        node._background.type = Image.Type.Sliced;
+        node._background.color = UiPalette.TabletWood;
 
         // 顶色条：3 单位高，通栏。色由 Position 按身份给，默认是极淡的一道线。
         GameObject band = ClanLineageCanvas.Box("cn_lineage_band", go.transform, ClanLineageCanvas.NodeWidth, 3f);
@@ -2479,30 +3207,29 @@ internal sealed class ClanLineageNode : MonoBehaviour
         node._band = band.AddComponent<Image>();
         node._band.raycastTarget = false;
 
-        // 1px 边框：四道发丝线。别用 Outline 当边框——它带模糊，缩到 0.6 倍就成了灰边。
+        // 1px 边框：四道硬边发丝线（零模糊 Outline）。
         node._frameTop = Line(go.transform, "cn_lineage_frame_t", 0f, 3f, ClanLineageCanvas.NodeWidth, 1f);
-        node._frameBottom = Line(go.transform, "cn_lineage_frame_b", 0f, ClanLineageCanvas.NodeHeight - 1f,
+        node._frameBottom = Line(go.transform, "cn_lineage_frame_b", 0f, ClanLineageCanvas.NodeHeight - 3f,
             ClanLineageCanvas.NodeWidth, 1f);
-        node._frameLeft = Line(go.transform, "cn_lineage_frame_l", 0f, 3f, 1f, ClanLineageCanvas.NodeHeight - 3f);
+        node._frameLeft = Line(go.transform, "cn_lineage_frame_l", 0f, 3f, 1f, ClanLineageCanvas.NodeHeight - 5f);
         node._frameRight = Line(go.transform, "cn_lineage_frame_r", ClanLineageCanvas.NodeWidth - 1f, 3f, 1f,
-            ClanLineageCanvas.NodeHeight - 3f);
+            ClanLineageCanvas.NodeHeight - 5f);
 
-        // 头像衬底：原版立绘是 28x28 的方形像素画，直接贴在半透明底上会发灰。
-        // 先垫一块近黑的方牌，再压一层 1px 方框，头像才立得住（演示稿里那个圆是画稿的问题，游戏里一律方形）。
+        // 头像衬底：L-2 深凹石龛（34×34），原版方形像素立绘稳稳嵌进石牌。
         GameObject portraitBg = ClanLineageCanvas.Box("cn_lineage_portrait_bg", go.transform, 34f, 34f);
         ClanLineageCanvas.Place(portraitBg.transform as RectTransform, 23f, 3f, 34f, 34f);
         Image portraitBgImage = portraitBg.AddComponent<Image>();
-        portraitBgImage.color = new Color(0.07f, 0.065f, 0.05f, 0.95f);
+        portraitBgImage.sprite = UiChrome.RecessWell(true);
+        portraitBgImage.type = Image.Type.Sliced;
+        portraitBgImage.color = Color.white;
         portraitBgImage.raycastTarget = false;
 
-        node._portraitFrame = Line(go.transform, "cn_lineage_portrait_frame", 24f, 4f, 32f, 1f);
-        Line(go.transform, "cn_lineage_portrait_frame_b", 24f, 35f, 32f, 1f);
-        Line(go.transform, "cn_lineage_portrait_frame_l", 24f, 4f, 1f, 32f);
-        Line(go.transform, "cn_lineage_portrait_frame_r", 55f, 4f, 1f, 32f);
+        node._portraitTop = Line(go.transform, "cn_lineage_portrait_frame", 24f, 4f, 32f, 1f);
+        node._portraitBottom = Line(go.transform, "cn_lineage_portrait_frame_b", 24f, 35f, 32f, 1f);
+        node._portraitLeft = Line(go.transform, "cn_lineage_portrait_frame_l", 24f, 4f, 1f, 32f);
+        node._portraitRight = Line(go.transform, "cn_lineage_portrait_frame_r", 55f, 4f, 1f, 32f);
 
         // 选中环：卡片外 2.5px 亮白环，紧贴卡缘再压一道 1px 近黑暗缝。
-        // 旧版是四根 1px 白线：0.8 倍缩放下只剩 0.8px，亮度 0.94 对国王金 0.80 只有 1.17 倍，
-        // 选中一个国王族人等于没选中（用户 2026-11-15 第二次提这件事）。
         node._selectTop = Line(go.transform, "cn_lineage_select_t", -6f, -6f, ClanLineageCanvas.NodeWidth + 12f, 2.5f);
         node._selectBottom = Line(go.transform, "cn_lineage_select_b", -6f, ClanLineageCanvas.NodeHeight + 3.5f,
             ClanLineageCanvas.NodeWidth + 12f, 2.5f);
@@ -2551,7 +3278,6 @@ internal sealed class ClanLineageNode : MonoBehaviour
             avatarRect.pivot = new Vector2(0.5f, 0.5f);
             avatarRect.anchoredPosition = new Vector2(0f, -20f);
 
-            // 原版头像 prefab 是给大面板用的，按它自己的边长缩到 28px，不同体型的种族也不会溢出卡片。
             RectTransform prefabRect = pPrefab.transform as RectTransform;
             float side = prefabRect == null ? 50f : Mathf.Max(prefabRect.rect.width, prefabRect.rect.height);
             node._avatar.transform.localScale = Vector3.one * (32f / Mathf.Max(1f, side));
@@ -2560,19 +3286,12 @@ internal sealed class ClanLineageNode : MonoBehaviour
             foreach (TipButton tip in node._avatar.GetComponentsInChildren<TipButton>(true)) tip.enabled = false;
         }
 
-        // 性别挪到卡右上角（头像右侧那块空位）：姓名要独占整行 76 宽，挤在同一行会白白提前截断。
-        // 画符号 ♂／♀（D203）：比「男／女」两个字省一半宽度，一眼就能分；Q31 的两个反对理由
-        // （图标只够「像谁」、关系词冒充不了性别）对字形符号都不成立。字体缺字形时仍退回汉字。
-        // 12 号档（2026-11-22 用户裁定放大，原 8 号）：盒高 18 压在头像带内（0–36），不碰姓名行。
+        // 性别徽记（♂／♀）位于头像右侧空位，12 号高 18 不碰姓名行。
         node._sex = ClanLineageCanvas.Label(go.transform, string.Empty, 12, 58f, 11f, 21f, 18f);
         node._sex.alignment = TextAnchor.MiddleRight;
         node._sex.raycastTarget = false;
 
         // 四段高度：头像 0–36、姓名 37–63（两行）、生卒 63–75、身份 75–101。
-        // 姓名最多两行 10pt（西方名带中缀一行只放得下 7 字），两行仍放不下才按估算宽度截断补省略号；
-        // 全名在悬停提示里。不再开 bestFit：缩到 5pt 比 8pt 的生卒行还小；卡片也没有 Mask，
-        // Overflow 会把字直接画到邻卡上（UiTextFit.Wrap 保证每行都 ≤ 宽度）。
-        // 26 高装不下 10pt 的默认两行（1.437 × 10 × 2 = 28.7），必须先压行距，见 NameLineSpacing。
         node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 10, 2f, 37f, 76f, 26f);
         node._name.alignment = TextAnchor.MiddleCenter;
         node._name.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -2581,18 +3300,15 @@ internal sealed class ClanLineageNode : MonoBehaviour
 
         node._years = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 63f, 76f, 12f);
         node._years.alignment = TextAnchor.MiddleCenter;
-        node._years.color = ClanPanelUi.MutedColor;
+        node._years.color = UiPalette.SlabInkMuted;
 
-        // 跨族时这里要放两行（称谓 / 跨族 · 氏族名），高度给到 26（75 + 26 = 101，卡高 104）。
-        // 非跨族仍是一行，MiddleCenter 不吃高度差。
-        // 氏族名动辄七八字：逐行按估算宽度截断（FitLines），不缩字、也不靠 Overflow 顶出卡片去压邻卡。
         node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 75f, 76f, 26f);
         node._state.alignment = TextAnchor.MiddleCenter;
-        node._state.color = ClanPanelUi.MutedColor;
+        node._state.color = UiPalette.SlabInkMuted;
         node._state.horizontalOverflow = HorizontalWrapMode.Wrap;
         node._state.verticalOverflow = VerticalWrapMode.Truncate;
 
-        // 命中区盖住整张卡片：头像自己是要露出来的，所以按钮放在最上层、近乎透明的图上。
+        // 命中区盖住整张卡片
         GameObject hit = ClanLineageCanvas.Box("cn_lineage_hit", go.transform, ClanLineageCanvas.NodeWidth,
             ClanLineageCanvas.NodeHeight);
         node._hit = hit;
@@ -2608,7 +3324,6 @@ internal sealed class ClanLineageNode : MonoBehaviour
         node._tip = hit.AddComponent<TipButton>();
         node._tip.hoverAction = delegate
         {
-            // 有身份的人（含死者）一律显示身份提示：第几代宗子 / 什么王 / 哪几城的领主。
             if (node._identity != null && node._identity.Has)
             {
                 TooltipData data = new TooltipData();
@@ -2620,9 +3335,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
             if (node._actor == null || node._actor.isRekt() || !node._actor.isAlive()) return;
             node._actor.showTooltip(hit.transform);
         };
-        // TipButton 的 EventTrigger 会把拖拽/滚轮吃在卡片上，这里补一个同物体的转发，
-        // 从卡片正中起手也能平移与缩放（B2，与 KinWindow 的卡片同法）。
         KinPanRelay.Attach(hit, pPan);
+        UiKit.ApplyFont(go.transform);
         return node;
     }
 
@@ -2636,8 +3350,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         return image;
     }
 
-    /// <summary>性别徽记：字体确有 ♂／♀ 才画符号（D203），缺字形退回汉字，任何机器都不会出现空框。
-    /// 字体只随 UiFont 变，按字体对象缓存一次判定，重建卡片时不再逐张问 HasCharacter。</summary>
+    /// <summary>性别徽记：字体确有 ♂／♀ 才画符号（D203），缺字形退回汉字。</summary>
     private static string SexMark(Text pLabel, bool pFemale)
     {
         Font font = pLabel == null ? null : pLabel.font;
@@ -2665,25 +3378,23 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _sex.gameObject.SetActive(true);
         _sex.text = SexMark(_sex, pFemale);
         _sex.color = pFemale ? UiPalette.Alpha(UiPalette.LineageFemale, 0.95f) : UiPalette.Alpha(UiPalette.LineageMale, 0.95f);
-        // 折叠标记把字号撑到 14，复用回普通卡片时要还原。姓名与身份都在这里一次截断，
-        // Position 每帧只挪位置、不再碰文字，截断只算一次。
         _name.fontSize = (int)ClanLineageCanvas.NameSize;
         _name.text = UiTextFit.Wrap(pName, ClanLineageCanvas.NodeWidth - 6f, ClanLineageCanvas.NameSize, 2);
         _years.text = pYears;
         _state.text = FitLines(pState, ClanLineageCanvas.NodeWidth - 6f, ClanLineageCanvas.StateSize);
-        _state.color = ClanPanelUi.MutedColor;
-        _name.color = pActor == null ? ClanPanelUi.MutedColor : ClanPanelUi.TextColor;
+        _state.color = UiPalette.SlabInkMuted;
+        _name.color = pActor == null ? UiPalette.SlabInkMuted : UiPalette.SlabInk;
         _placeholder.gameObject.SetActive(pActor == null || _avatar == null);
         if (_avatar != null)
         {
             _avatar.gameObject.SetActive(pActor != null);
             if (pActor != null) _avatar.show(pActor);
         }
-        // 漆底近黑而不透明：底下是连线与纸纹，半透明底会把线透出来，卡片读不清。
-        _background.color = pActor == null ? new Color(0.18f, 0.17f, 0.15f, 0.92f) : new Color(0.13f, 0.12f, 0.10f, 0.94f);
+        // 3.4 净面乌木 / 暗石不透明底（与 RaisedPlinth 9-Slice 叠加），防底线透出。
+        _background.color = pActor == null ? UiPalette.SlabRowOdd : UiPalette.TabletWood;
     }
 
-    /// <summary>写入曾任身份（王/宗子/领主）；每张卡只 Bind 时算一次，复用池里的旧值必须先清。</summary>
+    /// <summary>写入曾任身份（王/宗子/摄理/领主）；每张卡只 Bind 时算一次，复用池里的旧值必须先清。</summary>
     internal void SetIdentity(LineageIdentity pIdentity)
     {
         _identity = pIdentity != null && pIdentity.Has ? pIdentity : null;
@@ -2697,18 +3408,19 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _click = pClick;
         _sibling = false;
         _spouse = false;
+        _adopted = false;
         _identity = null;
         _personName = string.Empty;
         _name.fontSize = 14;
         _name.text = "…";
-        _name.color = ClanPanelUi.GoldColor;
+        _name.color = UiPalette.SlabGold;
         _sex.gameObject.SetActive(false);
         _years.text = string.Empty;
         _state.text = "+" + pCount;
-        _state.color = ClanPanelUi.GoldColor;
+        _state.color = UiPalette.SlabGold;
         _placeholder.gameObject.SetActive(false);
         if (_avatar != null) _avatar.gameObject.SetActive(false);
-        _background.color = new Color(0.10f, 0.09f, 0.06f, 0.92f);
+        _background.color = UiPalette.SlabButtonGold;
     }
 
     internal void Position(Vector2 pPoint, float pZoom, bool pSelected)
@@ -2717,28 +3429,30 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _rect.localScale = Vector3.one * pZoom;
         Color accent;
         if (_id <= -1000000L) accent = new Color(0.55f, 0.45f, 0.2f, 0.9f);
-        // 曾任身份优先于关系色与选中色：国王金 > 宗子紫 > 领主银（用户裁定的优先级）。
+        // 曾任身份优先于关系色与选中色：国王金 > 宗子紫 > 摄理青灰 > 领主银。
         else if (_identity != null) accent = _identity.Accent;
         // 入继：确实是本族宗子，但谱上接不到任何人，颜色要说出这层区别（宪法 6.6）。
         else if (_adopted) accent = UiPalette.Adopted;
         else if (_spouse) accent = new Color(0.80f, 0.50f, 0.46f, 0.95f);
         else if (_sibling) accent = UiPalette.Alpha(UiPalette.LineageFemale, 0.95f);
-        else if (_actor == null) accent = Color.gray;
-        else if (_actor.isKing()) accent = ClanPanelUi.GoldColor;
-        else if (_actor.isCityLeader()) accent = new Color(0.8f, 0.84f, 0.88f, 0.8f);
-        else if (_actor.clan != null && _actor.clan.getChief() == _actor) accent = new Color(0.55f, 0.42f, 0.12f, 0.8f);
-        else accent = ClanPanelUi.LineColor;
+        else if (_actor == null) accent = UiPalette.SlabInkFaint;
+        else if (_actor.isKing()) accent = UiPalette.Gold;
+        else if (_actor.isCityLeader()) accent = UiPalette.IdentityLord;
+        else if (_actor.clan != null && _actor.clan.getChief() == _actor) accent = UiPalette.Bronze;
+        else accent = UiPalette.BronzeDim;
 
-        _outline.effectColor = accent;
-        _band.color = new Color(accent.r, accent.g, accent.b, Mathf.Max(0.18f, accent.a * 0.85f));
-        // 选中时把身份发丝框压到几乎看不见：金框紧贴亮白环会读成「双描边」，身份仍由顶色条与头像框说明。
+        _band.color = new Color(accent.r, accent.g, accent.b, Mathf.Max(0.24f, accent.a * 0.90f));
         Color hair = new Color(accent.r, accent.g, accent.b,
-            Mathf.Max(0.12f, accent.a * 0.45f) * (pSelected ? 0.2f : 1f));
+            Mathf.Max(0.16f, accent.a * 0.50f) * (pSelected ? 0.25f : 1f));
         _frameTop.color = hair;
         _frameBottom.color = hair;
         _frameLeft.color = hair;
         _frameRight.color = hair;
-        _portraitFrame.color = new Color(accent.r, accent.g, accent.b, Mathf.Max(0.25f, accent.a * 0.7f));
+        Color portraitEdge = new Color(accent.r, accent.g, accent.b, Mathf.Max(0.26f, accent.a * 0.62f));
+        _portraitTop.color = portraitEdge;
+        _portraitBottom.color = portraitEdge;
+        _portraitLeft.color = portraitEdge;
+        _portraitRight.color = portraitEdge;
 
         // 选中只加外侧亮白环，不覆盖身份色。
         _selectTop.gameObject.SetActive(pSelected);

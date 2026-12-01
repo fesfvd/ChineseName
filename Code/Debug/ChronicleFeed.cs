@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.utils;
+using Newtonsoft.Json;
 
 namespace Chinese_Name.debug;
 
@@ -23,6 +24,61 @@ internal static class ChronicleFeed
 {
     /// <summary>灾异播报的 id 前缀：WorldLog.logDisaster 直接把 DisasterAsset.world_log 当 asset_id 用。</summary>
     private const string DisasterPrefix = "disaster_";
+    private const string RebellionFoundingMarker = "cn_rebellion_founding_v1:";
+    private const string RebellionEraUnrecorded = "旧朝纪年失载";
+
+    private sealed class RebellionFounding
+    {
+        public string formerRealm, era, initiator, founder;
+        public bool selfFounded, restorationBanner;
+    }
+
+    // 原版 kingdom_new 的 special2/3 不参与原版格式化，随同一条消息入库。
+    internal static void AttachRebellionFounding(WorldLogMessage message, string city, string formerRealm,
+        string era, string initiator, string founder, bool selfFounded, bool restorationBanner)
+    {
+        string payload = JsonConvert.SerializeObject(new RebellionFounding
+        {
+            formerRealm = formerRealm, era = era, initiator = initiator, founder = founder,
+            selfFounded = selfFounded, restorationBanner = restorationBanner
+        });
+        message.special2 = city;
+        message.special3 = RebellionFoundingMarker + payload;
+    }
+
+    internal static string RebellionEra(Kingdom formerKingdom, int year)
+    {
+        if (LineageLedger.TryGetReigningRecord(formerKingdom, out ReignRecord reign)
+            && !reign.IsRebelLeader && !string.IsNullOrWhiteSpace(reign.EffectiveEra)
+            && reign.EraYear > 0 && year >= reign.EraYear)
+            return ChronicleText.EraYear(reign.EffectiveEra, year, reign.EraYear);
+        if (formerKingdom?.data != null && LineageLedger.TryGetCountry(formerKingdom.getID(), out CountryRecord country))
+        {
+            DynastyRecord dynasty = country.Current();
+            if (dynasty != null && !dynasty.inferred && dynasty.foundedYear > 0 && year >= dynasty.foundedYear)
+                return "旧朝" + ChronicleText.YearLabel(year, dynasty.foundedYear);
+        }
+        return RebellionEraUnrecorded;
+    }
+
+    private static bool HasRebellionFounding(WorldLogMessage message) =>
+        message.asset_id == "kingdom_new"
+        && (message.special3?.StartsWith(RebellionFoundingMarker, StringComparison.Ordinal) ?? false);
+
+    private static string RebellionFoundingText(WorldLogMessage message, RebellionFounding facts,
+        out string localDate)
+    {
+        string place = "于" + Name(message.special2, "失名之城");
+        string realm = Name(facts.formerRealm, "旧国");
+        string era = Name(facts.era, RebellionEraUnrecorded);
+        localDate = era == RebellionEraUnrecorded ? era : realm + era;
+        string first = realm + Name(facts.initiator, "有一人") + place + "起兵";
+        string founding = facts.selfFounded
+            ? "，自立"
+            : "；" + Name(facts.founder, "继起者") + "立国";
+        string title = facts.restorationBanner ? "，号" + message.special1 : "，国号" + Nation(message.special1);
+        return first + founding + title + "。";
+    }
 
     /// <summary>
     /// asset_id → 编年 kind。表里没有的一律交还原版（返回 false）：
@@ -175,7 +231,7 @@ internal static class ChronicleFeed
         ReignRecord record = null;
         if (kind == ReignEvent.ACCESSION) LineageLedger.TryGetReigningRecord(kingdom, out record);
 
-        string text = Compose(pMessage, record);
+        string text = Compose(pMessage, record, out _);
         if (string.IsNullOrEmpty(text)) return false;
 
         // 即位另有正路：RecordAccession → ReignTitling.Grant 已写过 ACCESSION。
@@ -231,11 +287,19 @@ internal static class ChronicleFeed
         if (!TryMapKind(pMessage.asset_id, out _)) return false;
 
         int year = YearOf(pMessage);
-        string sentence = Compose(pMessage, null);
+        string sentence = Compose(pMessage, null, out string rebellionLocalDate);
         if (string.IsNullOrEmpty(sentence)) return false;
 
-        pText = ChronicleEvents.YearText(year) + "，" + sentence;
+        string date = ChronicleEvents.YearText(year);
+        if (rebellionLocalDate != null) date = "世元" + date + "（" + rebellionLocalDate + "）";
+        pText = date + "，" + sentence;
         return true;
+    }
+
+    private static RebellionFounding ReadRebellionFounding(WorldLogMessage message)
+    {
+        try { return JsonConvert.DeserializeObject<RebellionFounding>(message.special3.Substring(RebellionFoundingMarker.Length)); }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>
@@ -267,8 +331,9 @@ internal static class ChronicleFeed
     /// 王国日后改名、君主日后换人，回放旧行也不会张冠李戴。
     /// pRecord 只有 Observe 会传（即位要写得位来路）；Render 传 null，见上面的理由。
     /// </summary>
-    private static string Compose(WorldLogMessage pMessage, ReignRecord pRecord)
+    private static string Compose(WorldLogMessage pMessage, ReignRecord pRecord, out string rebellionLocalDate)
     {
+        rebellionLocalDate = null;
         string asset = pMessage.asset_id ?? string.Empty;
         if (IsDisaster(asset)) return DisasterSentence(asset, pMessage);
 
@@ -350,6 +415,14 @@ internal static class ChronicleFeed
                 return ChronicleEvents.KingdomFallText(Nation(pMessage.special1), seed);
 
             case "kingdom_new":
+                if (HasRebellionFounding(pMessage))
+                {
+                    RebellionFounding facts = ReadRebellionFounding(pMessage);
+                    if (facts == null) return ChronicleEvents.KingdomFoundText(Nation(pMessage.special1), seed);
+                    return RebellionFoundingText(pMessage, facts, out rebellionLocalDate);
+                }
+                if (!string.IsNullOrEmpty(pMessage.special2) && !string.IsNullOrEmpty(pMessage.special3))
+                    return Nation(pMessage.special3) + pMessage.special2 + "起兵，立" + Nation(pMessage.special1) + "。";
                 return ChronicleEvents.KingdomFoundText(Nation(pMessage.special1), seed);
         }
 
@@ -402,23 +475,27 @@ internal static class ChronicleFeed
 
     /// <summary>
     /// 即位：主语在前、国位在后（「嬴政继位秦国国王」），不只写裸「继位」。
-    /// 复国（同一人二次在位）与旁支入继都不是正常父子相传，史书要交代清楚；
+    /// 复辟（同一人再次在位）与旁支入继都不是正常父子相传，史书要交代清楚；
     /// 没有账本可查时退回最朴素的「继位 + 国位」，不猜来路。
     /// </summary>
     private static string AccessionSentence(string pKingdom, string pKing, ReignRecord pRecord)
     {
         string name = Name(pKing, "其君");
-        string title = ThroneTitle(pKingdom, pRecord != null && pRecord.imperial);
+        string title = pRecord != null && !string.IsNullOrEmpty(pRecord.realm)
+            ? pRecord.realm + (pRecord.imperial ? "帝" : "王")
+            : ThroneTitle(pKingdom, pRecord != null && pRecord.imperial);
         if (title.Length == 0) return ChronicleEvents.LawText(name + "即位");
 
+        if (!string.IsNullOrEmpty(pRecord?.restorationRole))
+            return ChronicleEvents.LawText(name + ChronicleExport.AccessionPhrase(pRecord));
         string act;
-        if (pRecord != null && pRecord.restored) act = "复国，即" + title + "位";
+        if (pRecord != null && pRecord.restored) act = "复辟，即" + title + "位";
         else if (pRecord != null && IsCollateral(pRecord.relation)) act = "入继大统，即" + title + "位";
         // 三路都写成「即某王位」：帝号是「秦王」，不能写成「继位秦王」——那读起来像人而不是位。
         else act = "即" + title + "位";
 
-        string era = pRecord != null && !string.IsNullOrEmpty(pRecord.era)
-            ? "，改元" + pRecord.era
+        string era = pRecord != null && !string.IsNullOrEmpty(pRecord.EffectiveEra)
+            ? "，改元" + pRecord.EffectiveEra
             : string.Empty;
         return ChronicleEvents.LawText(name + act + era);
     }

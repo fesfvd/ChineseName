@@ -9,6 +9,105 @@ using Chinese_Name.utils;
 /// </summary>
 public static class LineageRules
 {
+    // 特质分则 T3.9。
+    public const int HEGEMON_MELEE_TARGETS = 5;
+    public const float HEGEMON_MELEE_RADIUS = 1.5f;
+
+    // 宪法 5.10。
+    public const int USURPATION_PLOT_WEIGHT = 1;
+    public const int USURPATION_RESERVE_WEIGHT = 9;
+    public const int TRAIT_RATE_USURPATION_PERSONALITY = 2;
+    public const int USURPATION_WEAK_RULER_TOTAL = 32;
+    public const int USURPATION_WEAK_CANDIDATE_TOTAL = 40;
+    public const int USURPATION_WEAK_TOTAL_LEAD = 12;
+    public const int USURPATION_STRONG_TOTAL = 64;
+    public const int USURPATION_STRONG_TOTAL_LEAD = 20;
+    public const int USURPATION_WAR_MIN = 30;
+    public const int USURPATION_WAR_LEAD = 15;
+    public const double USURPATION_AMBITIOUS = 3.0;
+    public const double USURPATION_DOMINEERING = 2.0;
+    public const double USURPATION_LOYAL = .10;
+    public const double USURPATION_FILIAL = .05;
+    public const double USURPATION_ORDERLY = .25;
+    public const double USURPATION_DELIBERATE = .5;
+    public const double USURPATION_RISK_TAKING = 2;
+    public const double USURPATION_STRENGTH_ADMIRING = .5;
+    public const int USURPATION_ADMIRED_RULER_TOTAL = 64;
+    public const double USURPATION_UNFAVORABLE_BELOW = 20;
+    public const int USURPATION_FIRST_REVIEW_YEARS = 1;
+    public const int USURPATION_REVIEW_YEARS = 10;
+    public const int USURPATION_COOLDOWN_YEARS = 10;
+    public const double USURPATION_SUCCESS_BASE = 20;
+    public const double USURPATION_WAR_LIMIT = 20;
+    public const double USURPATION_REGENT_BONUS = 25;
+    public const double USURPATION_TROOP_FACTOR = 20;
+    public const double USURPATION_SUCCESS_MIN = 5;
+    public const double USURPATION_SUCCESS_MAX = 80;
+    public const double USURPATION_KILL_ORDINARY = 10;
+    public const double USURPATION_KILL_CRUEL = 40;
+    public const double USURPATION_KILL_BENEVOLENT = 2;
+
+    // 宪法 5.11：阶段服务只引用此处，不复制阈值。
+    public const double DYNASTY_PHASE_LAND_WEIGHT = .60;
+    public const double DYNASTY_PHASE_POPULATION_WEIGHT = .40;
+    public const int DYNASTY_PHASE_HISTORY_YEARS = 5;
+    public const int DYNASTY_PHASE_OBSERVATIONS = 6;
+    public const int DYNASTY_PHASE_CONFIRMATION_YEARS = 3;
+    public const int DYNASTY_PHASE_PACIFICATION_MIN_YEARS = 30;
+    public const double DYNASTY_PHASE_PROSPERITY_SHARE = .50;
+    public const double DYNASTY_PHASE_PROSPERITY_EXIT_SHARE = .45;
+    public const double DYNASTY_PHASE_CRISIS_SHARE = .15;
+    public const double DYNASTY_PHASE_STAGNATION_GROWTH = -.10;
+    public const double DYNASTY_PHASE_DECLINE_GROWTH = -.20;
+    public const double DYNASTY_PHASE_CRISIS_GROWTH = -.30;
+    public const double DYNASTY_PHASE_REVIVAL_GROWTH = .10;
+    public const int DYNASTY_PHASE_LOYALTY_PACIFICATION = 90;
+    public const int DYNASTY_PHASE_LOYALTY_PROSPERITY = 100;
+    public const int DYNASTY_PHASE_LOYALTY_CONSOLIDATION = 60;
+    public const int DYNASTY_PHASE_LOYALTY_DECLINE = 20;
+    public const int DYNASTY_PHASE_LOYALTY_REVIVAL = 60;
+    public const int DYNASTY_PHASE_LOYALTY_CRISIS = 0;
+
+    // ── 氏族家风（分则 T8）：权重、定风/更易门槛与成员微调 ────
+    public const int ETHOS_MIN_YEARS = 80;
+    public const double ETHOS_THRESHOLD = 100.0;
+    public const double ETHOS_LEAD_RATIO = 1.25;
+    public const int ETHOS_SHIFT_MIN_YEARS = 100;
+    public const double ETHOS_SHIFT_RATIO = 1.50;
+    public const double ETHOS_GENERALSHIP_WEIGHT = 8.0;
+    public const double ETHOS_SIEGE_WEIGHT = 25.0;
+    public const double ETHOS_STRICT_KILL_WEIGHT = 0.5;
+    public const double ETHOS_FALLEN_GENERAL_WEIGHT = 15.0;
+    public const double ETHOS_BOOK_WEIGHT = 15.0;
+    public const double ETHOS_LITERARY_REIGN_WEIGHT = 25.0;
+    public const double ETHOS_WISE_REIGN_WEIGHT = 15.0;
+    public const double ETHOS_LORDSHIP_WEIGHT = 10.0;
+    public const double ETHOS_CIVIL_MERIT_WEIGHT = 1.5;
+    public const double ETHOS_NEGATIVE_CIVIL_MERIT_WEIGHT = 2.0;
+    public const double ETHOS_USURPED_REIGN_WEIGHT = 45.0;
+    public const double ETHOS_REBELLION_FOUNDING_WEIGHT = 35.0;
+    public const double ETHOS_HEGEMON_REIGN_WEIGHT = 20.0;
+    public const float ETHOS_MARTIAL_WARFARE = 2f;
+    public const float ETHOS_MARTIAL_DAMAGE = 0.05f;
+    public const float ETHOS_SCHOLAR_INTELLIGENCE = 2f;
+    public const float ETHOS_SCHOLAR_DIPLOMACY = 1f;
+    public const float ETHOS_CIVIC_STEWARDSHIP = 2f;
+    public const float ETHOS_CIVIC_DIPLOMACY = 1f;
+    public const float ETHOS_WARLORD_WARFARE = 1f;
+    public const float ETHOS_WARLORD_DIPLOMACY = -1f;
+
+    /// <summary>宪法9.5.3：已有叛乱优先从本国有据宗室选首领的百分比。</summary>
+    public const int RESTORATION_ROYAL_PERCENT = 50;
+    public const int RESTORATION_BASE_TERM = 50;
+    public const int RESTORATION_MAX_TERM = 500;
+    public const int RESTORATION_SCALE_YEARS = 250;
+    public const int RESTORATION_AGE_MAX = 100;
+    public const int RESTORATION_EMPEROR_YEARS = 100;
+    public const int RESTORATION_STABLE_YEARS = 5;
+    public const int RESTORATION_SHORT_YEARS = 20;
+    public const decimal RESTORATION_WEAK_SCALE = .05m;
+    public const decimal RESTORATION_LAND_WEIGHT = .60m;
+
     /// <summary>
     /// 男女平权继承的种族。精灵按西幻设定，男女继承权等同，只看长幼。
     /// 想扩展直接往集合里加种族 id（如 "fairy"）。
@@ -59,6 +158,21 @@ public static class LineageRules
     /// 开关只在 Code/Debug/ChronicleFeed.cs 里读；Code/Patches 不读 LineageRules（守门脚本会拦）。
     /// </summary>
     public static bool CHRONICLE_TAKEOVER = true;
+
+    public static bool HEAVENLY_PEN_ENABLED = false;
+
+    /// <summary>仅控制帝制地图显影与仪式表现，不影响判定、账本或只读报告。</summary>
+    public static bool IMPERIAL_VISUALS_ENABLED = true;
+
+    /// <summary>
+    /// 字辈（昭穆）开关。打开后新生的族人按氏族字辈诗在姓后插一个字；关闭则完全回到
+    /// 2.3.0 的命名结果。默认开启，暴露为模组设置「命名模式 → 字辈：昭穆」。
+    ///
+    /// 必须是 static 不能是 const：const 会被编译期折叠，分支成为「无法访问的代码」并触发
+    /// CS0162，而本项目要求 0 warning。开关只在 Code/Naming/GenerationName.cs 里读；
+    /// Code/Patches 不读 LineageRules（守门脚本会拦），补丁只调 GenerationName.Apply。
+    /// </summary>
+    public static bool GENERATION_CHAR = true;
 
     /// <summary>
     /// 成人优先用于同一继承档内部；有合格子女时子女档优先于成年旁支。
@@ -253,6 +367,10 @@ public static class LineageRules
     // ── 个人特质（分则 docs/PATRIARCHAL_TRAITS.md）────────────────
     // 概率与数值全部在这里，Code/Traits/* 读取；Code/Patches 不许直接读（守门脚本会拦）。
 
+    // 都尉实职固定倍率（分则 T2.14）；择将旁路排除身份与本军军令，不摘授真实属性。
+    public static readonly float MILITARY_OFFICER_DAMAGE = 0.10f;
+    public static readonly float MILITARY_OFFICER_HEALTH = 0.20f;
+
     /// <summary>
     /// 天生禀性的遗传权重（原版 fertile 是 7、attractive 是 3）。
     /// 取 12 略高于原版：家族底色看得见，但不至于把原版特质挤出抽签池
@@ -265,15 +383,16 @@ public static class LineageRules
     /// 原版自身写 -0.5f 就是一档（ActorTraitLibrary 的沉猜类）。
     /// </summary>
     public static readonly float TRAIT_PERSONALITY_STEP = 0.5f;
+    public static readonly float ETHOS_WARLORD_AGGRESSION = TRAIT_PERSONALITY_STEP;
 
     // 出生掷骰（千分比）。按稀有度从高到低掷，先得者胜自然成立。
-    // 越强越稀：天日 40 点 < 天纵 28 点 < 龙凤 25 点 < 圣质 12 点。
-    public static readonly int TRAIT_CHANCE_SUN_FACE = 1;    // 天日之表（四维各 10）
-    public static readonly int TRAIT_CHANCE_PRODIGY = 3;     // 天纵之才（28 点）
-    public static readonly int TRAIT_CHANCE_SAINT = 8;       // 圣质（12 点）
-    public static readonly int TRAIT_CHANCE_PHOENIX = 4;     // 龙凤之姿（25 点）
-    public static readonly int TRAIT_CHANCE_FIERCE = 40;     // 刚戾
-    public static readonly int TRAIT_CHANCE_SUSPICIOUS = 40; // 沉猜
+    // 2026-11-24：四维大幅上调后，掷骰同步减半（原 1/3/4‰），保持「越强越稀」。
+    public static readonly float TRAIT_CHANCE_SUN_FACE = 0.5f;   // 天日之表（四维各 20，80 点）0.5‰＝1/2000
+    public static readonly float TRAIT_CHANCE_PRODIGY = 1.5f;    // 天纵之才（33 点）1.5‰
+    public static readonly int TRAIT_CHANCE_SAINT = 8;           // 圣质（12 点）
+    public static readonly float TRAIT_CHANCE_PHOENIX = 2f;      // 龙凤之姿（33 点）2‰
+    public static readonly int TRAIT_CHANCE_FIERCE = 40;         // 刚戾
+    public static readonly int TRAIT_CHANCE_SUSPICIOUS = 40;     // 沉猜
 
     // 成年德行的抽签权重（进 pot_traits_growup，原版每年成年按此权重抽）。
     public static readonly int TRAIT_RATE_FILIAL = 8;     // 孝悌
@@ -336,7 +455,7 @@ public static class LineageRules
     public static readonly float EMPRESS_LIFESPAN = 12f;
     public static readonly int EMPRESS_OFFSPRING_FLOOR = 6;
 
-    // 出生掷骰：天子气 1‰；霸王 0.5‰（每 2000 人 1 个，比天子气更稀）。
-    public static readonly int TRAIT_CHANCE_MANDATE = 1;
-    public static readonly int TRAIT_CHANCE_HEGEMON_PER_2000 = 1;
+    // 出生掷骰：天子气 0.5‰；霸王 0.25‰（每 4000 人 1 个，全批最稀）。
+    public static readonly float TRAIT_CHANCE_MANDATE = 0.5f;
+    public static readonly float TRAIT_CHANCE_HEGEMON = 0.25f;
 }

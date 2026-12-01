@@ -28,7 +28,7 @@ namespace Chinese_Name.utils
         /// <summary>本宗已满、无可用别支、有立族资格：别子立小宗（tier 2）。</summary>
         FoundSubline = 2,
 
-        /// <summary>无本宗、有立族资格且是合法太祖：立根族（tier 1）。</summary>
+        /// <summary>无本宗、有立族资格且具太祖/补立资格或实际在任太守：立根族（tier 1）。</summary>
         FoundRoot = 3,
 
         /// <summary>不建族，保持无族（宪法 8.2.4）。</summary>
@@ -88,20 +88,23 @@ namespace Chinese_Name.utils
 
         /// <summary>
         /// 建族分流（宪法 8.3.1 顺序 + 8.3.7 单入口）。
-        /// 只有合法太祖能立根族；有本宗而本宗已满的人只能当小宗。
+        /// 太祖/补立资格或实际在任太守可立根族；有本宗而本宗已满的人只能立小宗。
         /// </summary>
         public static ClanSweepRoute DecideFoundingRoute(bool pHasOrigin, bool pOriginFull,
-            bool pHasBranch, bool pBranchFull, bool pEligibleAsFounder, bool pIsLegitFounder)
+            bool pHasBranch, bool pBranchFull, bool pEligibleAsFounder, bool pIsLegitFounder,
+            bool pIsCityLeader = false)
         {
             if (pHasOrigin && !pOriginFull) return ClanSweepRoute.JoinOrigin;
             if (pHasOrigin && pOriginFull && pHasBranch && !pBranchFull) return ClanSweepRoute.JoinBranch;
             if (pHasOrigin && pOriginFull && pEligibleAsFounder) return ClanSweepRoute.FoundSubline;
-            if (!pHasOrigin && pEligibleAsFounder && pIsLegitFounder) return ClanSweepRoute.FoundRoot;
+            if (!pHasOrigin && pEligibleAsFounder && (pIsLegitFounder || pIsCityLeader))
+                return ClanSweepRoute.FoundRoot;
             return ClanSweepRoute.Cancel;
         }
 
         /// <summary>
-        /// 合法太祖（宪法 8.3.7）：开国之君本人，只有他能立根族（tier 1）。
+        /// 王朝来源的根族资格（宪法 8.3.7）：开国之君本人或下述国王补立情形。
+        /// 太守资格由建族路由独立处理，不在这里授予太祖身份。
         /// 旧档没有 <c>polity_authority</c> 键（<see cref="PolityAuthority.None"/>）或只有
         /// 半套 Dynastic（有 authority、无 founder）时，只放行现任国王补立根族；
         /// Provisional 是临时持有人，不是太祖，即使他是国王也不放行。

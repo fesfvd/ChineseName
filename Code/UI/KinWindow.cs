@@ -42,12 +42,15 @@ namespace Chinese_Name.ui
         private const float CardGap = 12f;
         private const float CoupleGap = 14f;
         private const float RailWidth = 40f;
-        private const float HeaderHeight = 76f;
-        private const float FooterHeight = 60f;
+        private const float PageInset = 10f;
+        private const float StageGap = 8f;
+        private const float WellPad = 4f;
+        private const float HeaderHeight = 82f;
+        private const float FooterHeight = 76f;
         private const int MaxChildren = 4;
         private const int MaxSiblings = 4;
 
-        private static readonly Color LinkColor = new Color(0.86f, 0.70f, 0.42f, 0.42f);
+        private static readonly Color LinkColor = UiPalette.Alpha(UiPalette.BronzeHi, 0.48f);
 
         private static KinWindow _instance;
         private static UiUnitAvatarElement _prefab;
@@ -62,6 +65,9 @@ namespace Chinese_Name.ui
         private KinPanInput _pan;
         private float _width;
         private float _height;
+        private float _wellY;
+        private float _wellHeight;
+        private float _viewportWidth;
         private float _viewportHeight;
         private Text _note;
         private KinTree _tree;
@@ -111,8 +117,7 @@ namespace Chinese_Name.ui
             catch (Exception e) { Debug.LogWarning("[CN_Lineage] 家谱取谱系失败：" + e); }
 
             KinTree tree = BuildTree(id, LoverOf(pActor));
-            UiWindow window = UiWindow.OpenCardDesign(pAnchor, Title(tree),
-                UiWindow.ReaderWidth(pAnchor, DesignWidth), DesignHeight,
+            UiWindow window = UiWindow.OpenReader(pAnchor, Title(tree), DesignWidth, DesignHeight,
                 delegate { _instance = null; });
             if (window == null) return;
 
@@ -185,36 +190,49 @@ namespace Chinese_Name.ui
         /// </summary>
         private void BuildStage()
         {
-            _fixed = _window.Content;
+            Transform contentHost = _window.Content;
+            float innerW = Mathf.Max(120f, _width - PageInset * 2f);
+            _wellY = PageInset + HeaderHeight + StageGap;
+            _wellHeight = Mathf.Max(100f, _height - PageInset * 2f - HeaderHeight - FooterHeight - StageGap * 2f);
 
-            GameObject stage = new GameObject("cn_kin_stage", typeof(RectTransform));
-            stage.transform.SetParent(_fixed, false);
-            RectTransform stageRect = stage.transform as RectTransform;
-            UiKit.TopLeft(stageRect, 0f, 0f, _width, _height);
+            // L-1 浅凹谱面底槽：衬托世系卡片与金铜正交连线，不挡点击。
+            GameObject wellGo = new GameObject("cn_kin_well", typeof(RectTransform), typeof(Image));
+            wellGo.transform.SetParent(contentHost, false);
+            UiKit.TopLeft(wellGo.transform as RectTransform, PageInset, _wellY, innerW, _wellHeight);
+            Image wellImg = wellGo.GetComponent<Image>();
+            wellImg.sprite = UiChrome.RecessWell(false);
+            wellImg.type = Image.Type.Sliced;
+            wellImg.color = Color.white;
+            wellImg.raycastTarget = false;
 
-            _viewportHeight = Mathf.Max(80f, _height - HeaderHeight - FooterHeight);
+            _viewportWidth = Mathf.Max(80f, innerW - WellPad * 2f);
+            _viewportHeight = Mathf.Max(80f, _wellHeight - WellPad * 2f);
 
             GameObject viewport = new GameObject("cn_kin_viewport", typeof(RectTransform),
                 typeof(Image), typeof(RectMask2D));
-            viewport.transform.SetParent(_fixed, false);
+            viewport.transform.SetParent(contentHost, false);
             _viewport = viewport.transform as RectTransform;
-            UiKit.TopLeft(_viewport, 0f, HeaderHeight, _width, _viewportHeight);
+            UiKit.TopLeft(_viewport, PageInset + WellPad, _wellY + WellPad, _viewportWidth, _viewportHeight);
 
             Image background = viewport.GetComponent<Image>();
-            // 近乎透明，只为接手势：空白处也要能中键拖动。
-            background.color = new Color(0f, 0f, 0f, 0.10f);
+            // 透明命中层，只为接手势：空白处也要能中键/单指拖动，同时透出 L-1 凹槽净面石色。
+            background.color = new Color(0f, 0f, 0f, 0.001f);
             background.raycastTarget = true;
 
             GameObject content = new GameObject("cn_kin_content", typeof(RectTransform));
             content.transform.SetParent(viewport.transform, false);
             _root = content.transform as RectTransform;
-            UiKit.TopLeft(_root, 0f, 0f, _width, _viewportHeight);
+            UiKit.TopLeft(_root, 0f, 0f, _viewportWidth, _viewportHeight);
 
             _pan = viewport.AddComponent<KinPanInput>();
             _pan.viewport = _viewport;
             _pan.content = _root;
 
-            // 固定层压在 viewport 之后建：页脚按钮与提示必须盖在谱面上，不被卡片吃掉点击。
+            // 固定层压在 viewport 之后建：卷首摘要、页脚石钮与提示盖在谱面外框上，不被卡片吃掉点击。
+            GameObject stage = new GameObject("cn_kin_stage", typeof(RectTransform));
+            stage.transform.SetParent(contentHost, false);
+            RectTransform stageRect = stage.transform as RectTransform;
+            UiKit.TopLeft(stageRect, 0f, 0f, _width, _height);
             stageRect.SetAsLastSibling();
             _fixed = stageRect;
         }
@@ -249,6 +267,7 @@ namespace Chinese_Name.ui
                 BuildHeader(tree);
                 BuildEmpty();
                 BuildFooter(_focusId, string.Empty);
+                if (_window != null) UiKit.ApplyFont(_window.Frame);
                 return;
             }
 
@@ -258,7 +277,7 @@ namespace Chinese_Name.ui
             // 与整屏世系图同口径，见 KinAddress）。
             KinAddressIndex addresses = KinAddress.Index(LineageLedger.Graph, tree.self.id);
 
-            float W = _width;
+            float W = _viewportWidth;
             // 世次竖栏不再占窗左那一整条：它跟着谱面走（并排在树的左边），所以卡片
             // 可以用满窗口宽度。见下方 railX。
             float areaLeft = 6f;
@@ -439,6 +458,7 @@ namespace Chinese_Name.ui
                 hidden = (hidden.Length == 0 ? string.Empty : hidden + "；") + string.Format(L("cn_kin_more_siblings", "另有 {0} 位同胞"), hiddenSibs);
 
             BuildFooter(tree.self.id, hidden);
+            if (_window != null) UiKit.ApplyFont(_window.Frame);
         }
 
         private void BuildHeader(KinTree pTree)
@@ -449,15 +469,23 @@ namespace Chinese_Name.ui
             string clan = _actor != null && _actor.hasClan() && _actor.clan != null ? _actor.clan.name : string.Empty;
             string years = known ? KinRelations.Years(pTree.self) : string.Empty;
             string sub = string.IsNullOrEmpty(clan) ? years : (string.IsNullOrEmpty(years) ? clan : clan + " · " + years);
+            if (_window != null) _window.SetSubtitle(sub);
 
-            UiKit.TextAt(_fixed, name, UiPalette.TitleSize + 4, TextAnchor.MiddleLeft, UiPalette.Gold,
-                2f, 0f, _width - 122f, 26f, UiFontRole.Title);
+            float boxW = Mathf.Max(120f, _width - PageInset * 2f);
+            GameObject boxGo = new GameObject("cn_kin_summary", typeof(RectTransform), typeof(Image));
+            boxGo.transform.SetParent(_fixed, false);
+            RectTransform box = boxGo.transform as RectTransform;
+            UiKit.TopLeft(box, PageInset, PageInset, boxW, HeaderHeight);
 
-            if (sub.Length > 0)
-            {
-                UiKit.TextAt(_fixed, sub, UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Muted,
-                    2f, 27f, _width - 122f, 16f);
-            }
+            Image boxImg = boxGo.GetComponent<Image>();
+            boxImg.sprite = UiChrome.RecessWell(true);
+            boxImg.type = Image.Type.Sliced;
+            boxImg.color = Color.white;
+            boxImg.raycastTarget = true;
+
+            // 左侧古铜竖标，与本纪/帝系朝界横幅同语汇。
+            Image stripe = UiKit.VLine(box, 4f, 6f, HeaderHeight - 12f, UiPalette.Bronze);
+            stripe.rectTransform.sizeDelta = new Vector2(3f, HeaderHeight - 12f);
 
             // 世数只认 ClanChiefTable 的法理世次（族法父母边自始祖往下数），
             // 不读原版 Actor.generation（生物深度，含外嫁/入赘世系）；查不到时
@@ -472,23 +500,75 @@ namespace Chinese_Name.ui
                 : state == GenerationLookup.Known
                     ? string.Format(L("cn_kin_generation", "第 {0} 世"), rank)
                     : ClanChiefTable.GenerationFallbackText(state);
+
+            float badgeReserve = 14f;
             if (generation.Length > 0)
             {
-                UiKit.TextAt(_fixed, generation, UiPalette.DetailSize, TextAnchor.MiddleRight, UiPalette.Muted,
-                    _width - 124f, 6f, 118f, 18f);
+                const int badgeFont = UiPalette.DetailSize;
+                float badgeW = Mathf.Clamp(Mathf.Ceil(UiTextFit.Estimate(generation, badgeFont)) + 20f, 64f, 132f);
+                const float badgeH = 24f;
+                float badgeX = boxW - badgeW - 10f;
+
+                GameObject badgeGo = new GameObject("cn_kin_gen_badge", typeof(RectTransform), typeof(Image));
+                badgeGo.transform.SetParent(box, false);
+                RectTransform badgeRect = badgeGo.transform as RectTransform;
+                UiKit.TopLeft(badgeRect, badgeX, 11f, badgeW, badgeH);
+                Image badgeImg = badgeGo.GetComponent<Image>();
+                badgeImg.sprite = UiChrome.RaisedPlinth();
+                badgeImg.type = Image.Type.Sliced;
+                badgeImg.color = state == GenerationLookup.Known ? UiPalette.SlabButtonGold : UiPalette.SlabRowOdd;
+                badgeImg.raycastTarget = false;
+                UiKit.Hairline(badgeRect, 1f, 1f, Mathf.Max(0f, badgeW - 2f),
+                    state == GenerationLookup.Known ? UiPalette.BronzeHi : UiPalette.LipTop);
+
+                float badgeTextH = Mathf.Ceil(badgeFont * 1.55f);
+                Text genText = UiKit.TextAt(badgeRect, generation, badgeFont, TextAnchor.MiddleCenter,
+                    state == GenerationLookup.Known ? UiPalette.SlabGold : UiPalette.SlabInkMuted,
+                    4f, (badgeH - badgeTextH) * 0.5f - 1f, badgeW - 8f, badgeTextH);
+                genText.supportRichText = false;
+                genText.raycastTarget = false;
+
+                badgeReserve = badgeW + 22f;
             }
 
-            UiKit.Hairline(_fixed, 2f, 48f, _width - 4f, UiPalette.Rule);
+            float leftW = Mathf.Max(80f, boxW - 14f - badgeReserve);
+            int nameFont = UiPalette.TitleSize + 2;
+            float nameH = Mathf.Ceil(nameFont * 1.5f);
+            Text nameText = UiKit.TextAt(box, UiTextFit.Truncate(name, leftW, nameFont),
+                nameFont, TextAnchor.MiddleLeft, UiPalette.SlabGold,
+                14f, 6f, leftW, nameH, UiFontRole.Title);
+            nameText.supportRichText = false;
+            nameText.raycastTarget = false;
+
+            if (sub.Length > 0)
+            {
+                float subH = Mathf.Ceil(UiPalette.NoteSize * 1.45f);
+                Text subText = UiKit.TextAt(box, UiTextFit.Truncate(sub, leftW, UiPalette.NoteSize),
+                    UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.SlabInkMuted,
+                    14f, 31f, leftW, subH);
+                subText.supportRichText = false;
+                subText.raycastTarget = false;
+            }
+
+            // 2px 阴刻横缝分隔卷首名录与亲属摘要行。
+            UiKit.Hairline(box, 12f, 51f, Mathf.Max(20f, boxW - 24f), UiPalette.EdgeDark);
+            UiKit.Hairline(box, 12f, 52f, Mathf.Max(20f, boxW - 24f), UiPalette.Alpha(UiPalette.LipRecessBottom, 0.55f));
 
             string parents = ParentsLine(pTree);
-            if (parents.Length == 0 && (pTree == null || pTree.line == null || pTree.line.Length == 0))
+            bool noAncestors = parents.Length == 0 && (pTree == null || pTree.line == null || pTree.line.Length == 0);
+            if (noAncestors)
             {
                 parents = L("cn_kin_no_ancestors", "上三代失载：谱系自本世起");
             }
             if (parents.Length > 0)
             {
-                UiKit.TextAt(_fixed, parents, UiPalette.NoteSize, TextAnchor.MiddleLeft,
-                    UiPalette.Muted, 2f, 52f, _width - 10f, 18f);
+                float parentH = Mathf.Ceil(UiPalette.NoteSize * 1.6f);
+                Text parentText = UiKit.TextAt(box, UiTextFit.Truncate(parents, boxW - 26f, UiPalette.NoteSize),
+                    UiPalette.NoteSize, TextAnchor.MiddleLeft,
+                    noAncestors ? UiPalette.Hint : UiPalette.SlabInk,
+                    14f, 57f, Mathf.Max(40f, boxW - 26f), parentH);
+                parentText.supportRichText = false;
+                parentText.raycastTarget = false;
             }
         }
 
@@ -542,14 +622,16 @@ namespace Chinese_Name.ui
         {
             if (string.IsNullOrEmpty(pText)) return;
 
-            Text label = UiKit.TextAt(_root, Stack(pText), 10, TextAnchor.MiddleCenter, UiPalette.Muted,
+            Text label = UiKit.TextAt(_root, Stack(pText), 10, TextAnchor.MiddleCenter, UiPalette.SlabInkMuted,
                 pX, pY + 8f, RailWidth - 6f, CardHeight - 16f);
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.verticalOverflow = VerticalWrapMode.Overflow;
             label.lineSpacing = 1.0f;
+            label.supportRichText = false;
             // 竖栏也要能起手中键平移：字块自己吃射线就会挡住拖动。
             label.raycastTarget = false;
-            UiKit.VLine(_root, pX + RailWidth - 2f, pY + 6f, CardHeight - 12f, UiPalette.RuleDim);
+            UiKit.VLine(_root, pX + RailWidth - 2f, pY + 6f, CardHeight - 12f,
+                UiPalette.Alpha(UiPalette.BronzeHi, 0.28f));
         }
 
         private static string Stack(string pText)
@@ -568,31 +650,96 @@ namespace Chinese_Name.ui
 
         private void BuildEmpty()
         {
-            UiKit.TextAt(_fixed, L("cn_kin_empty", "谱系里还没有这个人：他出生时账本未开，或来自旧存档"),
-                UiPalette.BodySize, TextAnchor.MiddleCenter, UiPalette.Muted, 2f, HeaderHeight + 40f,
-                _width - 4f, 40f);
+            float boxW = Mathf.Max(140f, _width - PageInset * 2f - 24f);
+            UiCompactRow.EmptyRow(_fixed, boxW,
+                L("cn_kin_empty", "谱系里还没有这个人：他出生时账本未开，或来自旧存档"),
+                PageInset + 12f, _wellY + Mathf.Max(20f, (_wellHeight - 64f) * 0.35f), 64f);
         }
 
         private void BuildFooter(long pId, string pHidden)
         {
-            float y = _height - 30f;
+            float boxW = Mathf.Max(120f, _width - PageInset * 2f);
+            float boxY = _height - PageInset - FooterHeight;
 
-            if (!string.IsNullOrEmpty(pHidden))
+            GameObject barGo = new GameObject("cn_kin_footer", typeof(RectTransform), typeof(Image));
+            barGo.transform.SetParent(_fixed, false);
+            RectTransform bar = barGo.transform as RectTransform;
+            UiKit.TopLeft(bar, PageInset, boxY, boxW, FooterHeight);
+
+            Image barImg = barGo.GetComponent<Image>();
+            barImg.sprite = UiChrome.RecessWell(false);
+            barImg.type = Image.Type.Sliced;
+            barImg.color = Color.white;
+            barImg.raycastTarget = true;
+
+            const float padX = 10f;
+            float innerW = Mathf.Max(80f, boxW - padX * 2f);
+            bool hasHidden = !string.IsNullOrEmpty(pHidden);
+            float noteH = Mathf.Ceil(UiPalette.NoteSize * 1.45f); // 16px >= 11*1.375
+
+            if (hasHidden)
             {
-                UiKit.TextAt(_fixed, pHidden, UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Hint,
-                    2f, y - 18f, _width - 4f, 14f);
+                Text hiddenText = UiKit.TextAt(bar, UiTextFit.Truncate(pHidden, innerW, UiPalette.NoteSize),
+                    UiPalette.NoteSize, TextAnchor.MiddleLeft, UiPalette.Hint,
+                    padX, 5f, innerW, noteH);
+                hiddenText.supportRichText = false;
+                hiddenText.raycastTarget = false;
             }
 
-            UiKit.Plate(_fixed, "cn_kin_lineage", L("cn_kin_open_lineage", "打开整屏世系图"), 2f, y, 150f, 26f,
-                delegate { OpenLineage(pId); }, UiPalette.Text, UiPalette.BodySize);
-            // 缩放/平移之后没有归位键就只能靠滚轮自己找回来，给一个明确的复位。
-            UiKit.Plate(_fixed, "cn_kin_reset_view", L("cn_kin_reset_view", "复位视角"), 158f, y, 96f, 26f,
-                delegate { if (_pan != null) _pan.ResetView(); }, UiPalette.Text, UiPalette.BodySize);
-            UiKit.Plate(_fixed, "cn_kin_locate", L("cn_kin_locate", "地图定位"), _width - 116f, y, 112f, 26f,
-                delegate { LocateOnMap(pId); }, UiPalette.Text, UiPalette.BodySize);
+            float noteY = hasHidden ? 22f : 8f;
+            _note = UiKit.TextAt(bar, string.Empty, UiPalette.NoteSize, TextAnchor.MiddleLeft,
+                UiPalette.SlabInkMuted, padX, noteY, innerW, noteH);
+            _note.supportRichText = false;
+            _note.raycastTarget = false;
 
-            _note = UiKit.TextAt(_fixed, string.Empty, UiPalette.NoteSize, TextAnchor.MiddleLeft,
-                UiPalette.Muted, 2f, y - 34f, _width - 4f, 14f);
+            float btnY = FooterHeight - UiToolbar.ButtonHeight - 7f;
+            bool isLive = ClanLineageCanvas.Live(pId) != null;
+
+            string lineageLabel = L("cn_kin_open_lineage", "打开整屏世系图");
+            string resetLabel = L("cn_kin_reset_view", "复位视角");
+            string locateLabel = L("cn_kin_locate", "地图定位");
+
+            int btnFont = innerW < 340f ? 12 : UiToolbar.DefaultFontSize;
+            UiToolbar.StoneButton lineageBtn = UiToolbar.CompactButton(bar, "cn_kin_lineage", lineageLabel,
+                padX, btnY, delegate { OpenLineage(pId); }, UiToolbar.ButtonTone.Gold, 0f, UiToolbar.ButtonHeight, btnFont);
+            // 缩放/平移之后没有归位键就只能靠滚轮自己找回来，给一个明确的复位。
+            UiToolbar.StoneButton resetBtn = UiToolbar.CompactButton(bar, "cn_kin_reset_view", resetLabel,
+                padX + lineageBtn.width + UiToolbar.Gap, btnY,
+                delegate { if (_pan != null) _pan.ResetView(); }, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, btnFont);
+            UiToolbar.StoneButton locateBtn = UiToolbar.CompactButton(bar, "cn_kin_locate", locateLabel,
+                boxW - padX - 88f, btnY, delegate { LocateOnMap(pId); },
+                UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, btnFont);
+
+            // 窄屏安全收口：确保三枚石钮永不重叠或越出底槽右缘。
+            float gap = UiToolbar.Gap;
+            float needed = lineageBtn.width + resetBtn.width + locateBtn.width + gap * 2f;
+            if (needed > innerW)
+            {
+                float scale = innerW / needed;
+                lineageBtn.Resize(Mathf.Max(60f, Mathf.Floor(lineageBtn.width * scale)), UiToolbar.ButtonHeight);
+                resetBtn.Resize(Mathf.Max(48f, Mathf.Floor(resetBtn.width * scale)), UiToolbar.ButtonHeight);
+                locateBtn.Resize(Mathf.Max(48f, Mathf.Floor(locateBtn.width * scale)), UiToolbar.ButtonHeight);
+                gap = Mathf.Max(4f, (innerW - lineageBtn.width - resetBtn.width - locateBtn.width) * 0.5f);
+                lineageBtn.SetPosition(padX, btnY);
+                resetBtn.SetPosition(padX + lineageBtn.width + gap, btnY);
+                locateBtn.SetPosition(padX + lineageBtn.width + gap + resetBtn.width + gap, btnY);
+            }
+            else
+            {
+                lineageBtn.SetPosition(padX, btnY);
+                resetBtn.SetPosition(padX + lineageBtn.width + gap, btnY);
+                locateBtn.SetPosition(boxW - padX - locateBtn.width, btnY);
+            }
+
+            if (!isLive)
+            {
+                // 死者不可定位到地图，但保持按钮可点以在页脚给出明确说明（Q49），同时淡化字色并附提示。
+                if (locateBtn.label != null) locateBtn.label.color = UiPalette.SlabInkFaint;
+                if (locateBtn.topLip != null) locateBtn.topLip.color = UiPalette.Alpha(UiPalette.LipTop, 0.35f);
+                UiRowTip.Attach(locateBtn.rect.gameObject, locateLabel,
+                    L("cn_kin_gone_map", "此人只能在宗谱中查看，无法定位到地图"));
+            }
+
             Say(string.Empty);
         }
 
@@ -739,12 +886,12 @@ namespace Chinese_Name.ui
             if (string.IsNullOrEmpty(pText))
             {
                 _note.text = L("cn_kin_pan_hint", "滚轮缩放 · 中键拖动谱面 · 单击卡片换焦点");
-                _note.color = UiPalette.Muted;
+                _note.color = UiPalette.SlabInkMuted;
                 return;
             }
 
             _note.text = pText;
-            _note.color = UiPalette.Hint;
+            _note.color = UiPalette.SlabGold;
         }
 
         /// <summary>

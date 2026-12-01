@@ -23,9 +23,10 @@ public class OldAgeDeathPatch : IPatch
         _hit_full_health = AccessTools.Method(typeof(Actor), "getHitFullHealth",
             new[] { typeof(AttackType) });
 
-        new Harmony(nameof(OldAgeDeathPatch)).Patch(
-            AccessTools.Method(typeof(Actor), "checkNaturalDeath"),
-            prefix: new HarmonyMethod(GetType(), nameof(Prefix)));
+        Harmony harmony = new Harmony(nameof(OldAgeDeathPatch));
+        var target = AccessTools.Method(typeof(Actor), "checkNaturalDeath");
+        if (Harmony.GetPatchInfo(target)?.Owners.Contains(harmony.Id) == true) return;
+        harmony.Patch(target, prefix: new HarmonyMethod(GetType(), nameof(Prefix)));
     }
 
     /// <summary>返回 false = 跳过原方法，结果由 __result 给出。</summary>

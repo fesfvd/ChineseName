@@ -2,30 +2,28 @@ using System.Collections.Generic;
 using Chinese_Name.debug;
 using Chinese_Name.diagnostics;
 using Chinese_Name.ui.kit;
+using Chinese_Name.utils;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Chinese_Name.ui
 {
     /// <summary>
-    /// 「往昔氏族」的独立宽窗（与往昔之国、国史同一条做法）。
+    /// 「往昔氏族」的独立宽窗（UI 3.4 口径 A：UiWindow.OpenReader + 单行凹槽工具带）。
     ///
-    /// 窗壳与排版骨架在 <see cref="IndexWindowBase"/>，本窗只声明自己的数据与列：
-    /// 数据只读 <see cref="ClanIndexData"/>，不另建数据源、不另算一套排序。
-    ///
-    /// 行：族姓方牌 + 上排族名与状态，下排三列（始祖 / 峰值 / 亡因），右端起讫。
-    /// 排序与范围两行单选页签在表头上方，切换只重跑 Render，不重建窗壳。
+    /// 数据只读 <see cref="ClanIndexData"/>，保持「峰值（巡检上限）」单一语义，不与始祖闭包混写；
+    /// 名称旁附克制门第最高档色标（源自 <see cref="PedigreeTierCore"/> 与 <see cref="ClanTierColor"/>）。
     /// </summary>
     internal sealed class ClanIndexWindow : IndexWindowBase
     {
         private static ClanIndexWindow _instance;
 
-        // 筛选排序是会话级选择：窗口关了再开保持上次的选择（静态字段，与 UiTabs 约定一致）。
         private static ClanIndexData.ClanIndexSort _sort = ClanIndexData.ClanIndexSort.Catalog;
         private static ClanIndexData.ClanIndexFilter _filter = ClanIndexData.ClanIndexFilter.All;
 
-        private readonly Button[] _sortButtons = new Button[3];
-        private readonly Button[] _filterButtons = new Button[5];
+        private UiToolbar.SegmentedGroup _sortGroup;
+        private UiToolbar.SegmentedGroup _filterGroup;
+        private Text _countText;
         private List<ClanIndexData.Row> _rows = new List<ClanIndexData.Row>();
 
         protected override string Prefix { get { return "cn_clan_index"; } }
@@ -52,16 +50,15 @@ namespace Chinese_Name.ui
             if (pAnchor == null) return;
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenCardDesign(pAnchor,
+            UiWindow window = UiWindow.OpenReader(pAnchor,
                 L("cn_clan_index_title", "往昔氏族"),
-                UiWindow.ReaderWidth(pAnchor, DesignWidth), DesignHeight, delegate { _instance = null; });
+                DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;
 
             ClanIndexWindow shell = window.gameObject.AddComponent<ClanIndexWindow>();
             shell.Window = window;
             _instance = shell;
 
-            UiNativeReader.Apply(window);
             shell.BuildShell();
             shell.Render();
         }
@@ -73,63 +70,104 @@ namespace Chinese_Name.ui
             if (shell != null && shell.Window != null) shell.Window.Close();
         }
 
-        // ------------------------------------------------------------ 筛选排序行
+        // ------------------------------------------------------------ 单行凹槽工具带（窄屏温和折两行）
 
-        /// <summary>
-        /// 排序与范围两行单选页签（UiTabs 样板，不进布局组，手动摆位）。
-        /// 行首一格是小标签，页签从第 2 格起；切换后只重跑 Render，不重建窗壳。
-        /// </summary>
-        protected override void BuildTabs(RectTransform pSortRow, RectTransform pFilterRow)
+        protected override float BuildToolbar(RectTransform pToolbar, float pWidth)
         {
-            TabLabel(pSortRow, L("cn_index_sort_label", "排序"));
-            _sortButtons[0] = UiTabs.Add(pSortRow, "cn_sort_catalog",
-                L("cn_clan_index_sort_catalog", "编目"), 1,
-                delegate { SwitchSort(ClanIndexData.ClanIndexSort.Catalog); });
-            _sortButtons[1] = UiTabs.Add(pSortRow, "cn_sort_longest",
-                L("cn_clan_index_sort_longest", "存续最久"), 2,
-                delegate { SwitchSort(ClanIndexData.ClanIndexSort.LongestSpan); });
-            _sortButtons[2] = UiTabs.Add(pSortRow, "cn_sort_peak",
-                L("cn_index_sort_peak", "峰值最大"), 3,
-                delegate { SwitchSort(ClanIndexData.ClanIndexSort.LargestPeak); });
+            bool narrow = pWidth < 740f;
+            int segFont = narrow ? 12 : UiToolbar.DefaultFontSize;
+            float segPad = narrow ? 10f : 16f;
 
-            TabLabel(pFilterRow, L("cn_clan_index_filter_label", "范围"));
-            _filterButtons[0] = UiTabs.Add(pFilterRow, "cn_filter_all",
-                L("cn_index_filter_all", "全部"), 1,
-                delegate { SwitchFilter(ClanIndexData.ClanIndexFilter.All); });
-            _filterButtons[1] = UiTabs.Add(pFilterRow, "cn_filter_live",
-                L("cn_clan_index_filter_live", "只看存续"), 2,
-                delegate { SwitchFilter(ClanIndexData.ClanIndexFilter.LiveOnly); });
-            _filterButtons[2] = UiTabs.Add(pFilterRow, "cn_filter_extinct",
-                L("cn_clan_index_filter_extinct", "只看绝嗣"), 3,
-                delegate { SwitchFilter(ClanIndexData.ClanIndexFilter.ExtinctOnly); });
-            _filterButtons[3] = UiTabs.Add(pFilterRow, "cn_filter_disbanded",
-                L("cn_clan_index_filter_disbanded", "只看散族"), 4,
-                delegate { SwitchFilter(ClanIndexData.ClanIndexFilter.DisbandedOnly); });
-            _filterButtons[4] = UiTabs.Add(pFilterRow, "cn_filter_enforced",
-                L("cn_clan_index_filter_enforced", "只看被并裁"), 5,
-                delegate { SwitchFilter(ClanIndexData.ClanIndexFilter.EnforcedOnly); });
+            string[] sortLabels =
+            {
+                L("cn_clan_index_sort_catalog", "编目"),
+                L("cn_clan_index_sort_longest", "存续最久"),
+                L("cn_index_sort_peak", "峰值最大")
+            };
+            string[] filterLabels =
+            {
+                L("cn_index_filter_all", "全部"),
+                L("cn_clan_index_filter_live", "只看存续"),
+                L("cn_clan_index_filter_extinct", "只看绝嗣"),
+                L("cn_clan_index_filter_disbanded", "只看散族"),
+                L("cn_clan_index_filter_enforced", "只看被并裁")
+            };
+
+            _sortGroup = UiToolbar.CreateSegmented(pToolbar, "cn_clan_sort_seg", sortLabels,
+                (int)_sort, delegate(int pIndex) { SwitchSort((ClanIndexData.ClanIndexSort)pIndex); },
+                0f, 0f, segFont, segPad);
+            _filterGroup = UiToolbar.CreateSegmented(pToolbar, "cn_clan_filter_seg", filterLabels,
+                (int)_filter, delegate(int pIndex) { SwitchFilter((ClanIndexData.ClanIndexFilter)pIndex); },
+                0f, 0f, segFont, segPad);
+
+            string sortCaption = L("cn_index_sort_label", "排序");
+            string filterCaption = L("cn_clan_index_filter_label", "范围");
+            float capW = 30f;
+            float countW = 74f;
+            float singleRowNeed = 10f + capW + 4f + _sortGroup.width + 10f + 2f + 10f
+                + capW + 4f + _filterGroup.width + 12f + countW + 10f;
+
+            if (singleRowNeed <= pWidth)
+            {
+                float rowY = (UiToolbar.BarHeight - _sortGroup.height) * 0.5f;
+                float x = 10f;
+                ToolbarLabel(pToolbar, sortCaption, x, rowY, capW, _sortGroup.height, 12);
+                x += capW + 4f;
+                _sortGroup.SetPosition(x, rowY);
+                x += _sortGroup.width + 10f;
+
+                UiToolbar.Separator(pToolbar, x, (UiToolbar.BarHeight - 18f) * 0.5f, 18f);
+                x += 12f;
+
+                ToolbarLabel(pToolbar, filterCaption, x, rowY, capW, _filterGroup.height, 12);
+                x += capW + 4f;
+                _filterGroup.SetPosition(x, rowY);
+
+                float countX = Mathf.Max(x + _filterGroup.width + 8f, pWidth - 10f - countW);
+                _countText = Place(pToolbar, string.Empty, 12, TextAnchor.MiddleRight,
+                    UiPalette.SlabInkMuted, countX, rowY, Mathf.Max(40f, pWidth - 10f - countX), _sortGroup.height);
+                _countText.raycastTarget = false;
+                return UiToolbar.BarHeight;
+            }
+
+            const float row1Y = 6f;
+            float row2Y = row1Y + _sortGroup.height + 6f;
+            float totalH = row2Y + _filterGroup.height + 6f;
+
+            ToolbarLabel(pToolbar, sortCaption, 10f, row1Y, capW, _sortGroup.height, 12);
+            _sortGroup.SetPosition(10f + capW + 4f, row1Y);
+
+            float rightStart = 10f + capW + 4f + _sortGroup.width + 8f;
+            float rightAvail = pWidth - 10f - rightStart;
+            if (rightAvail >= 48f)
+            {
+                _countText = Place(pToolbar, string.Empty, 12, TextAnchor.MiddleRight,
+                    UiPalette.SlabInkMuted, rightStart, row1Y, rightAvail, _sortGroup.height);
+                _countText.raycastTarget = false;
+            }
+
+            ToolbarLabel(pToolbar, filterCaption, 10f, row2Y, capW, _filterGroup.height, 12);
+            _filterGroup.SetPosition(10f + capW + 4f, row2Y);
+            return totalH;
         }
 
         private void SwitchSort(ClanIndexData.ClanIndexSort pSort)
         {
             _sort = pSort;
-            SyncTabs();
             Render();
         }
 
         private void SwitchFilter(ClanIndexData.ClanIndexFilter pFilter)
         {
             _filter = pFilter;
-            SyncTabs();
             Render();
         }
 
-        protected override void SyncTabs()
+        protected override void SyncToolbar(int pCount)
         {
-            for (int i = 0; i < _sortButtons.Length; i++)
-                UiTabs.ApplyLook(_sortButtons[i], (int)_sort == i);
-            for (int i = 0; i < _filterButtons.Length; i++)
-                UiTabs.ApplyLook(_filterButtons[i], (int)_filter == i);
+            if (_sortGroup != null) _sortGroup.SetSelected((int)_sort);
+            if (_filterGroup != null) _filterGroup.SetSelected((int)_filter);
+            if (_countText != null) _countText.text = string.Format(L(CountKey, CountFallback), pCount);
         }
 
         protected override int Gather()
@@ -143,9 +181,8 @@ namespace Chinese_Name.ui
             YearlyPerfDump.NoteUiClanIndex(pStamp);
         }
 
-        // ------------------------------------------------------------ 行
+        // ------------------------------------------------------------ 列宽与行
 
-        /// <summary>列宽的唯一来源：表头与数据行都从这里取，不会各算一套。</summary>
         private struct Columns
         {
             internal float FounderX;
@@ -178,7 +215,7 @@ namespace Chinese_Name.ui
 
         protected override void AddHeader(float pWidth)
         {
-            RectTransform row = NewRow(pWidth, HeaderHeight, new Color(0f, 0f, 0f, 0.42f), null);
+            RectTransform row = NewRow(pWidth, HeaderHeight, UiPalette.SlabDeep, null);
             Columns columns = Metrics(pWidth);
 
             HeaderCell(row, columns.FounderX, columns.FounderWidth,
@@ -190,8 +227,7 @@ namespace Chinese_Name.ui
             HeaderCell(row, columns.SpanX, columns.SpanWidth,
                 L("cn_clan_index_col_span", "起讫"), TextAnchor.MiddleRight);
 
-            UiKit.Hairline(row, 0f, HeaderHeight - 1f, Mathf.Max(8f, pWidth - RightPad),
-                UiPalette.TableRule);
+            UiKit.Hairline(row, 0f, HeaderHeight - 1f, pWidth, UiPalette.BronzeDim);
         }
 
         protected override void RenderRows(float pWidth)
@@ -203,33 +239,83 @@ namespace Chinese_Name.ui
         private void AddRow(float pWidth, ClanIndexData.Row pRow, bool pEven)
         {
             long id = pRow.id;
-            Color band = pEven ? UiPalette.TableRow : UiPalette.TableRowAlt;
-            RectTransform row = NewRow(pWidth, RowHeight, band,
-                delegate { OpenEntry(id); });
+            Color band = pEven ? UiPalette.SlabRowOdd : UiPalette.SlabRowEven;
+            RectTransform row = NewRow(pWidth, RowHeight, band, delegate { OpenEntry(id); });
 
-            AddSurnamePlate(row, pRow.surname);
+            AddSurnamePlate(row, pRow.surname, pRow.ended);
 
             Columns columns = Metrics(pWidth);
             string status = pRow.status;
             float statusWidth = Mathf.Clamp(
-                UiTextFit.Estimate(status, UiPalette.ReaderNoteSize) + 6f, 48f,
+                UiTextFit.Estimate(status, RowStatusFont) + 8f, 48f,
                 pWidth * StatusMaxShare);
             float statusX = Mathf.Max(NameX + 40f, pWidth - RightPad - statusWidth);
-            float nameWidth = Mathf.Max(40f, statusX - NameX - 8f);
 
-            Text name = Place(row,
-                UiTextFit.Fit(pRow.name, string.Empty, nameWidth, UiPalette.ReaderTitleSize - 6),
-                UiPalette.ReaderTitleSize - 6, TextAnchor.MiddleLeft,
-                pRow.ended ? UiPalette.ReaderMuted : UiPalette.ReaderGold,
+            int tier;
+            int tierYear;
+            bool hasTier = LineageLedger.PedigreePeak(id, out tier, out tierYear) && tier > PedigreeTierCore.None;
+            string tierName = hasTier ? TierLabel(tier) : string.Empty;
+            float tierBadgeW = hasTier ? Mathf.Ceil(UiTextFit.Estimate(tierName, 11)) + 16f : 0f;
+
+            const float minNameWidth = 64f;
+            const float badgeGap = 6f;
+            float maxNameAndBadges = Mathf.Max(40f, statusX - NameX - 8f);
+            bool showTier = hasTier && maxNameAndBadges - tierBadgeW - badgeGap >= minNameWidth;
+            float usedBadgesW = showTier ? tierBadgeW + badgeGap : 0f;
+
+            // 家风小标：O(1) 直读 Row.ethos，无家风不画空标；严守族名 >= 64f 与不压 statusText。
+            bool showEthos = false;
+            string ethosLabel = string.Empty;
+            float ethosBadgeW = 0f;
+            if (ClanEthosUi.HasEthos(pRow.ethos))
+            {
+                string fullEthos = ClanEthosUi.Name(pRow.ethos);
+                float fullW = Mathf.Ceil(UiTextFit.Estimate(fullEthos, 11)) + 16f;
+                if (maxNameAndBadges - usedBadgesW - fullW - badgeGap >= minNameWidth)
+                {
+                    showEthos = true;
+                    ethosLabel = fullEthos;
+                    ethosBadgeW = fullW;
+                }
+                else
+                {
+                    string shortEthos = ClanEthosUi.ShortName(pRow.ethos);
+                    float shortW = Mathf.Ceil(UiTextFit.Estimate(shortEthos, 11)) + 16f;
+                    if (maxNameAndBadges - usedBadgesW - shortW - badgeGap >= minNameWidth)
+                    {
+                        showEthos = true;
+                        ethosLabel = shortEthos;
+                        ethosBadgeW = shortW;
+                    }
+                }
+                if (showEthos) usedBadgesW += ethosBadgeW + badgeGap;
+            }
+
+            float nameWidth = Mathf.Max(40f, maxNameAndBadges - usedBadgesW);
+
+            string fittedName = UiTextFit.Fit(pRow.name, string.Empty, nameWidth, RowNameFont);
+            Text name = Place(row, fittedName, RowNameFont, TextAnchor.MiddleLeft,
+                pRow.ended ? UiPalette.SlabInkMuted : UiPalette.SlabGold,
                 NameX, NameY, nameWidth, NameHeight, UiFontRole.Title);
             name.name = Prefix + "_name";
             name.raycastTarget = false;
 
+            float badgeCursor = NameX + Mathf.Min(nameWidth, Mathf.Ceil(UiTextFit.Estimate(fittedName, RowNameFont))) + badgeGap;
+            if (showTier && badgeCursor + tierBadgeW <= statusX - 6f)
+            {
+                AddTierBadge(row, tierName, tier, badgeCursor, NameY + 3f, tierBadgeW);
+                badgeCursor += tierBadgeW + badgeGap;
+            }
+            if (showEthos && badgeCursor + ethosBadgeW <= statusX - 6f)
+            {
+                AddEthosBadge(row, ethosLabel, pRow.ethos, badgeCursor, NameY + 3f, ethosBadgeW);
+            }
+
             Text statusText = Place(row,
-                UiTextFit.Fit(status, string.Empty, statusWidth, UiPalette.ReaderNoteSize),
-                UiPalette.ReaderNoteSize, TextAnchor.MiddleRight,
-                pRow.ended ? UiPalette.ReaderMuted : UiPalette.ReaderGold,
-                statusX, NameY, statusWidth, NameHeight);
+                UiTextFit.Fit(status, string.Empty, statusWidth, RowStatusFont),
+                RowStatusFont, TextAnchor.MiddleRight,
+                pRow.ended ? UiPalette.SlabInkMuted : UiPalette.SlabAlive,
+                statusX, NameY + 3f, statusWidth, 21f);
             statusText.name = Prefix + "_status";
             statusText.raycastTarget = false;
 
@@ -238,29 +324,27 @@ namespace Chinese_Name.ui
                 : pRow.founder;
             AddMetric(row, columns.FounderX, columns.FounderWidth,
                 L("cn_clan_index_founder", "始祖"), founder, "—");
+            // 严守纯「峰值（巡检上限）」单一语义，不与始祖闭包人数混写
             AddMetric(row, columns.PeakX, columns.PeakWidth,
-                L("cn_clan_index_peak", "峰值"),
-                ClanIndexData.PeakText(pRow.peakSize), "—");
+                L("cn_clan_index_peak", "峰值"), ClanIndexData.PeakText(pRow.peakSize), "—");
             AddMetric(row, columns.EndX, columns.EndWidth,
                 L("cn_clan_index_col_end", "亡因"),
                 pRow.ended ? ClanIndexData.EndKindText(pRow.endKind)
                     : L("cn_clan_index_live", "存续"), "—");
 
             Text span = Place(row,
-                UiTextFit.Fit(pRow.span, string.Empty, columns.SpanWidth, UiPalette.ReaderNoteSize),
-                UiPalette.ReaderNoteSize, TextAnchor.MiddleRight, UiPalette.ReaderMuted,
-                columns.SpanX, LabelY, columns.SpanWidth, MetricBand);
+                UiTextFit.Fit(pRow.span, string.Empty, columns.SpanWidth, RowSpanFont),
+                RowSpanFont, TextAnchor.MiddleRight, UiPalette.SlabInkMuted,
+                columns.SpanX, LabelY + 8f, columns.SpanWidth, MetricBand - 8f);
             span.name = Prefix + "_span";
             span.raycastTarget = false;
 
-            UiKit.Hairline(row, 0f, RowHeight - 1f, Mathf.Max(8f, pWidth - RightPad),
-                UiPalette.RuleDim);
+            UiKit.Hairline(row, 0f, RowHeight - 1f, pWidth, UiPalette.EdgeDark);
         }
 
         /// <summary>
         /// 点目录条目：还在世界的氏族直接定位到原版氏族页，已亡的才开档案窗。
-        /// 判定与大宗小宗图钉（ClanTreeWindow.OpenClanPage）同源——以 World.clans 里有没有活对象为准，
-        /// 不拿账本的 ended 标记猜，避免刚灭/刚重建时两处结论打架。
+        /// 判定与大宗小宗图钉同源——以 World.clans 里有没有活对象为准。
         /// </summary>
         private void OpenEntry(long pClanId)
         {
@@ -280,50 +364,98 @@ namespace Chinese_Name.ui
             }
 
             if (LineageLedger.FindClan(pClanId) == null) return;
-            // 先开后关：档案窗拿本窗内容当锚点定尺寸，销毁前必须先把它建出来。
             ClanArchiveWindow.Open(pClanId, Window.Content);
             Close();
         }
 
-        /// <summary>
-        /// 行首族姓方牌：漆底金字，替代国目录的盾徽位（氏族没有原版 banner 可借）。
-        /// 族姓失载时退「族」字，不空板。
-        /// </summary>
-        private static void AddSurnamePlate(RectTransform pRow, string pSurname)
+        /// <summary>L-2 深凹族姓方牌：失载退「族」，不空板。</summary>
+        private static void AddSurnamePlate(RectTransform pRow, string pSurname, bool pEnded)
         {
-            GameObject go = new GameObject("cn_clan_surname_plate", typeof(RectTransform),
-                typeof(Image));
-            go.transform.SetParent(pRow, false);
-
-            RectTransform rect = go.GetComponent<RectTransform>();
-            UiKit.TopLeft(rect, PlateX, (RowHeight - PlateSize) * 0.5f, PlateSize, PlateSize);
-
-            Image background = go.GetComponent<Image>();
-            background.color = UiPalette.Lacquer;
-            background.raycastTarget = false;
-            UiKit.Hairline(go.transform, 0f, PlateSize - 1f, PlateSize, UiPalette.RuleDim);
+            RectTransform box = MakeRecessBox(pRow, "cn_clan_surname_plate",
+                PlateX, (RowHeight - PlateSize) * 0.5f, PlateSize, PlateSize, true);
 
             char head = string.IsNullOrEmpty(pSurname) ? '族' : pSurname[0];
-            Text text = Place(go.transform, head.ToString(), UiPalette.ReaderTitleSize - 8,
-                TextAnchor.MiddleCenter, UiPalette.Gold, 0f, 0f, PlateSize, PlateSize,
-                UiFontRole.Title);
+            Text text = Place(box, head.ToString(), 20, TextAnchor.MiddleCenter,
+                pEnded ? UiPalette.SlabInkMuted : UiPalette.SlabGold,
+                0f, (PlateSize - 30f) * 0.5f, PlateSize, 30f, UiFontRole.Title);
             text.raycastTarget = false;
+        }
+
+        private static void AddTierBadge(RectTransform pRow, string pLabel, int pTier,
+                                         float pX, float pY, float pWidth)
+        {
+            const float h = 20f;
+            RectTransform box = MakeRecessBox(pRow, "cn_clan_tier_badge", pX, pY, pWidth, h, true);
+            Color accent = TierAccent(pTier);
+
+            GameObject barGo = new GameObject("cn_tier_bar", typeof(RectTransform), typeof(Image));
+            barGo.transform.SetParent(box, false);
+            UiKit.TopLeft(barGo.transform as RectTransform, 1f, 1f, 3f, h - 2f);
+            Image barImg = barGo.GetComponent<Image>();
+            barImg.color = accent;
+            barImg.raycastTarget = false;
+
+            Text label = Place(box, pLabel, 11, TextAnchor.MiddleCenter, accent,
+                5f, 1f, Mathf.Max(12f, pWidth - 7f), h - 2f);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.raycastTarget = false;
+        }
+
+        private static void AddEthosBadge(RectTransform pRow, string pLabel, string pEthosId,
+                                          float pX, float pY, float pWidth)
+        {
+            const float h = 20f;
+            RectTransform box = MakeRecessBox(pRow, "cn_clan_ethos_badge", pX, pY, pWidth, h, true);
+            Color accent = ClanEthosUi.Accent(pEthosId);
+
+            GameObject barGo = new GameObject("cn_ethos_bar", typeof(RectTransform), typeof(Image));
+            barGo.transform.SetParent(box, false);
+            UiKit.TopLeft(barGo.transform as RectTransform, 1f, 1f, 3f, h - 2f);
+            Image barImg = barGo.GetComponent<Image>();
+            barImg.color = accent;
+            barImg.raycastTarget = false;
+
+            Text label = Place(box, pLabel, 11, TextAnchor.MiddleCenter, accent,
+                5f, 1f, Mathf.Max(12f, pWidth - 7f), h - 2f);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.raycastTarget = false;
+        }
+
+        internal static Color TierAccent(int pTier)
+        {
+            switch (pTier)
+            {
+                case PedigreeTierCore.Imperial: return UiPalette.SlabGold;
+                case PedigreeTierCore.Royal: return ClanTierColor.Royal;
+                case PedigreeTierCore.Minister: return ClanTierColor.Major;
+                case PedigreeTierCore.Noted: return ClanTierColor.Minor;
+                default: return UiPalette.SlabInkMuted;
+            }
+        }
+
+        internal static string TierLabel(int pTier)
+        {
+            switch (pTier)
+            {
+                case PedigreeTierCore.Humble: return L("clan_trait_cn_tier_humble", "微族");
+                case PedigreeTierCore.Noted: return L("clan_trait_cn_tier_noted", "望族");
+                case PedigreeTierCore.Minister: return L("clan_trait_cn_tier_minister", "卿族");
+                case PedigreeTierCore.Royal: return L("clan_trait_cn_tier_royal", "天潢贵胄");
+                case PedigreeTierCore.Imperial: return L("clan_trait_cn_tier_imperial", "帝室");
+                default: return L("cn_pedigree_tier_none", "无门第");
+            }
         }
 
         protected override void AddEmpty(float pWidth)
         {
-            // 只读账本不是「没有档案」：文件还在，只是这一版模组读不了（版本更高或装载失败）。
-            // 两者用不同文案，免得玩家以为存档里的族史被清空了。
-            string message = LineageLedger.ReadOnly
+            bool readOnly = LineageLedger.ReadOnly;
+            string title = readOnly
                 ? L("cn_clan_index_readonly", "账本只读：本档的氏族档案未能载入，档案文件仍完整")
                 : L("cn_clan_index_empty", "尚无氏族档案");
-
-            RectTransform row = NewRow(pWidth, 90f, UiPalette.RowFaint, null);
-            Text title = Place(row, message,
-                UiPalette.ReaderBodySize, TextAnchor.MiddleCenter, UiPalette.ReaderMuted,
-                0f, 18f, pWidth, 28f, UiFontRole.Title);
-            title.name = Prefix + "_empty_title";
-            title.raycastTarget = false;
+            string body = readOnly
+                ? L("cn_clan_index_readonly_body", "为避免覆盖原有记录已切为只读，请确认模组版本后再载入。")
+                : L("cn_clan_index_empty_body", "世界建族后，各氏族的始祖、峰值与终局将自动入录此处。");
+            AddEmptyNiche(pWidth, title, body);
         }
     }
 }

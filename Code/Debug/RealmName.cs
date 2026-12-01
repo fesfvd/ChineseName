@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 
 namespace Chinese_Name.debug;
 
@@ -29,6 +30,10 @@ internal static class RealmName
     /// <summary>实在取不出字时的国号。王莽代汉，国号「新」，正是「改号无所承」的现成典故。</summary>
     public const string Fallback = "新";
 
+    // 复国括注属于显示名。旧名可能已叠加多轮，剥到最里层的政权通名再照常取号。
+    private static readonly Regex RestorationSuffix = new Regex(
+        @"(?:[国國]\s*(?:\([复復](?:·[^()]+)?\)|（[复復](?:·[^（）]+)?）))+\z");
+
     /// <summary>
     /// 要剥的政权通名。分组只为阅读；运行时统一按长度倒序，不依赖书写顺序。
     ///
@@ -40,7 +45,7 @@ internal static class RealmName
     {
         // 东方 · 通用 / 人类
         "都护府", "亲王国", "伯爵领", "自治领", "王朝", "帝国", "王国", "公国",
-        "汗国", "联邦", "联盟", "邦", "领", "国", "朝",
+        "汗国", "联邦", "联盟", "邦", "领", "国", "國", "朝",
 
         // 人类全名库里的政权 / 教团类型：原火教团、白垩圣约城、荒碑十字盟……
         "枢机领", "圣约城", "誓约国", "十字盟", "铁骑盟", "教团", "教廷", "议会",
@@ -74,7 +79,7 @@ internal static class RealmName
     /// 「深境」是地名（矮人深境不是「矮人」政权）；「中国」「天朝」是专名，
     /// 不能被单字「国」「朝」剥成「中」「天」。
     /// </summary>
-    internal static readonly string[] KeepSuffixes = { "深境", "中国", "天朝" };
+    internal static readonly string[] KeepSuffixes = { "深境", "中国", "中國", "天朝" };
 
     /// <summary>运行时表：按长度倒序；同长保持原顺序（同长后缀不会互相包含）。</summary>
     internal static readonly string[] StripSuffixes = SortByLength(RawStripSuffixes);
@@ -95,6 +100,13 @@ internal static class RealmName
     {
         string text = Trim(pName);
         if (string.IsNullOrEmpty(text)) return string.Empty;
+
+        char tail = text[text.Length - 1];
+        if (tail == '）' || tail == ')')
+        {
+            Match suffix = RestorationSuffix.Match(text);
+            if (suffix.Success) text = text.Substring(0, suffix.Index + 1);
+        }
 
         // 先认专名尾词：中国、天朝、矮人深境都不能被单字通名误剥。
         if (EndsWithAny(text, SortedKeepSuffixes)) return text;

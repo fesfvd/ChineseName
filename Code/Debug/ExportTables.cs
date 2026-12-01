@@ -175,7 +175,7 @@ internal static class ExportTables
     internal static string PolitiesCsv()
     {
         StringBuilder text = new StringBuilder(1024);
-        text.Append("国id,国名,朝次,国号,起年,终年,国祚年,末王,终局,可考\n");
+        text.Append("国id,国名,朝次,国号,起年,终年,国祚年,末王,终局,可考,朝段性质,太祖,接续故朝,接统年,接统者\n");
 
         List<CountryRecord> countries = SortedCountries();
         for (int i = 0; i < countries.Count; i++)
@@ -185,6 +185,7 @@ internal static class ExportTables
             for (int k = 0; k < list.Count; k++)
             {
                 PolityView polity = list[k];
+                RestorationAccession restoration = polity.restoration;
                 int years = CountryHistoryReport.PolityYears(polity, Date.getCurrentYear());
                 text.Append(record.kingdomId).Append(',')
                     .Append(Csv(polity.name)).Append(',')
@@ -195,7 +196,12 @@ internal static class ExportTables
                     .Append(years > 0 ? years.ToString() : string.Empty).Append(',')
                     .Append(Csv(polity.lastKingName)).Append(',')
                     .Append(Csv(polity.endedKnown ? EndKindText(polity.endKind) : "存续")).Append(',')
-                    .Append(CountryHistoryReport.IsPolityPartial(polity) ? "部分" : "完整")
+                    .Append(CountryHistoryReport.IsPolityPartial(polity) ? "部分" : "完整").Append(',')
+                    .Append(restoration == null ? string.Empty : RestorationAccession.Label).Append(',')
+                    .Append(Csv(polity.founderName)).Append(',')
+                    .Append(Csv(restoration == null ? string.Empty : Name(restoration.sourceName))).Append(',')
+                    .Append(restoration != null && restoration.year > 0 ? restoration.year.ToString() : string.Empty).Append(',')
+                    .Append(Csv(restoration == null ? string.Empty : Name(restoration.successorName)))
                     .Append('\n');
             }
         }
@@ -206,7 +212,7 @@ internal static class ExportTables
     internal static string ReignsCsv()
     {
         StringBuilder text = new StringBuilder(2048);
-        text.Append("国id,国名,朝次,任次,名号,姓名,即位年,去位年,在位年,死因,卒年,享年,卒地\n");
+        text.Append("国id,国名,朝次,任次,名号,姓名,即位年,去位年,在位年,死因,卒年,享年,卒地,复国起任身份,接统改元年,接统后在位年,实际接统年,谥议\n");
 
         List<CountryRecord> countries = SortedCountries();
         for (int i = 0; i < countries.Count; i++)
@@ -218,6 +224,8 @@ internal static class ExportTables
             List<ReignRecord> records = ledger.records;
             if (records == null) continue;
             string country = Name(record.Name());
+            int restorationDynasty = record.restoration?.claimedDynastyIndex ?? -1;
+            RestorationAccession restoration = LineageLedger.ReadRestorationAccession(record, restorationDynasty);
 
             for (int k = 0; k < records.Count; k++)
             {
@@ -234,7 +242,8 @@ internal static class ExportTables
                     .Append(Csv(country)).Append(',')
                     .Append(reign.dynastyIndex > 0 ? reign.dynastyIndex.ToString() : string.Empty).Append(',')
                     .Append(k + 1).Append(',')
-                    .Append(Csv(reign.Regnal)).Append(',')
+                    .Append(Csv(string.IsNullOrEmpty(reign.EffectivePosthumous) ? string.Empty
+                        : ChronicleExport.KingTitle(reign, country))).Append(',')
                     .Append(Csv(reign.toName)).Append(',')
                     .Append(reign.year > 0 ? reign.year.ToString() : string.Empty).Append(',')
                     .Append(endYear > 0 ? endYear.ToString() : string.Empty).Append(',')
@@ -242,7 +251,14 @@ internal static class ExportTables
                     .Append(Csv(DeathText(reign))).Append(',')
                     .Append(reign.deathYear > 0 ? reign.deathYear.ToString() : string.Empty).Append(',')
                     .Append(reign.deathAge > 0 ? reign.deathAge.ToString() : string.Empty).Append(',')
-                    .Append(Csv(reign.deathCity)).Append('\n');
+                    .Append(Csv(reign.deathCity)).Append(',')
+                    .Append(Csv(reign.restorationRole)).Append(',')
+                    .Append(reign.eraStartYear >= 0 ? reign.eraStartYear.ToString() : string.Empty).Append(',')
+                    .Append(reign.eraStartYear >= 0 && endYear >= reign.eraStartYear
+                        ? (endYear - reign.eraStartYear + 1).ToString() : string.Empty).Append(',')
+                    .Append(restoration != null && restoration.year > 0 && reign.dynastyIndex == restorationDynasty &&
+                        restoration.MatchesReign(reign) ? restoration.year.ToString() : string.Empty).Append(',')
+                    .Append(Csv(LineageReport.PosthumousReason(reign))).Append('\n');
             }
         }
         return text.ToString();
@@ -280,7 +296,7 @@ internal static class ExportTables
     internal static string CountryEventsCsv()
     {
         StringBuilder text = new StringBuilder(1024);
-        text.Append("国id,年,类型,旧名,新名,相关国id,城id,城名,附记,相关国名\n");
+        text.Append("国id,年,类型,旧名,新名,相关国id,城id,城名,附记,相关国名,复国接统者\n");
 
         List<CountryRecord> countries = SortedCountries();
         for (int i = 0; i < countries.Count; i++)
@@ -289,8 +305,19 @@ internal static class ExportTables
             IReadOnlyList<CountryEvent> events = LineageLedger.CountryEvents(id);
             for (int k = 0; k < events.Count; k++)
             {
-                CountryEvent item = events[k];
+                CountryEvent item = LineageLedger.ReadRestorationEvent(events[k]);
                 if (item == null) continue;
+                RestorationAccession restoration = null;
+                if (item.kind == CountryEventKind.RestorationConfirmed)
+                {
+                    CountryRecord faction = countries[i];
+                    if (faction.restoration?.sourceKingdomId != item.relatedKingdomId)
+                        LineageLedger.TryGetCountry(item.relatedKingdomId, out faction);
+                    RestorationClaim claim = faction?.restoration;
+                    if (claim != null && claim.confirmedYear == item.year &&
+                        (faction.kingdomId == id ? claim.sourceKingdomId == item.relatedKingdomId : claim.sourceKingdomId == id))
+                        restoration = LineageLedger.ReadRestorationAccession(faction, claim.claimedDynastyIndex);
+                }
                 text.Append(item.kingdomId).Append(',')
                     .Append(item.year).Append(',')
                     .Append(Csv(CountryHistoryReport.KindText(item.kind))).Append(',')
@@ -300,7 +327,8 @@ internal static class ExportTables
                     .Append(item.cityId >= 0L ? item.cityId.ToString() : string.Empty).Append(',')
                     .Append(Csv(item.cityName)).Append(',')
                     .Append(Csv(item.note)).Append(',')
-                    .Append(Csv(item.relatedKingdomName)).Append('\n');
+                    .Append(Csv(item.relatedKingdomName)).Append(',')
+                    .Append(Csv(restoration == null ? string.Empty : Name(restoration.successorName))).Append('\n');
             }
         }
         return text.ToString();
@@ -332,7 +360,7 @@ internal static class ExportTables
     private static string DeathText(ReignRecord pReign)
     {
         if (pReign.deathYear <= 0) return string.Empty;
-        string word = ChronicleText.DeathCauseWord(pReign.deathCause);
+        string word = ChronicleText.DeathCauseWord(pReign.deathCause, pReign.deathFoe);
         return string.IsNullOrEmpty(word) ? "卒" : word;
     }
 

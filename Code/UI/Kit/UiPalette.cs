@@ -1,3 +1,4 @@
+using Chinese_Name.utils;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -112,6 +113,151 @@ internal static class UiPalette
     /// <summary>滚动条手柄悬停/拖动：接近金色，明确「抓住了」。</summary>
     internal static readonly Color ScrollThumbHover = new Color(1f, 0.85f, 0.50f, 0.92f);
 
+    // ---------------------------------------------------------------- UI 3.4 净面四层高程（原版苍石体系）
+
+    /// <summary>L+1 抬起石楣 / 石槛（#41453A）。</summary>
+    internal static readonly Color SlabRaised = new Color32(0x41, 0x45, 0x3A, 255);
+
+    /// <summary>L0 主窗体净面苍石板（#363930）。</summary>
+    internal static readonly Color SlabBase = new Color32(0x36, 0x39, 0x30, 255);
+
+    /// <summary>L-1 凿深内凹石槽：正殿神龛 / 两庑槽 / 年表滚动槽 / 工具带（#242620）。</summary>
+    internal static readonly Color SlabRecess = new Color32(0x24, 0x26, 0x20, 255);
+
+    /// <summary>L-2 深凹碑心 / 嵌匾 / 分段底轨 / 虚位暗龛 / 输入槽（#181A15）。</summary>
+    internal static readonly Color SlabDeep = new Color32(0x18, 0x1A, 0x15, 255);
+
+    /// <summary>凸起顶沿 1px 受光石棱（#5C6152）。</summary>
+    internal static readonly Color LipTop = new Color32(0x5C, 0x61, 0x52, 255);
+
+    /// <summary>内凹底沿 1px 受光石唇（#4B4F42）。</summary>
+    internal static readonly Color LipRecessBottom = new Color32(0x4B, 0x4F, 0x42, 255);
+
+    /// <summary>刻缝硬暗线（#151712）。</summary>
+    internal static readonly Color EdgeDark = new Color32(0x15, 0x17, 0x12, 255);
+
+    /// <summary>窗底赤褐厚石沿（#4D3426）。</summary>
+    internal static readonly Color EarthLip = new Color32(0x4D, 0x34, 0x26, 255);
+
+    /// <summary>第一级硬投影（#12140F）。</summary>
+    internal static readonly Color ShadowHard = new Color32(0x12, 0x14, 0x0F, 255);
+
+    /// <summary>第二级阶梯硬投影（rgba(12, 14, 10, 0.50)）。</summary>
+    internal static readonly Color ShadowStep = new Color32(12, 14, 10, 128);
+
+    /// <summary>净面石条奇行 / 凸起石钮常态底（#2C2F27）。</summary>
+    internal static readonly Color SlabRowOdd = new Color32(0x2C, 0x2F, 0x27, 255);
+
+    /// <summary>净面石条偶行（#31342C）。</summary>
+    internal static readonly Color SlabRowEven = new Color32(0x31, 0x34, 0x2C, 255);
+
+    /// <summary>净面石条悬停态（#3B3E34）。</summary>
+    internal static readonly Color SlabRowHover = new Color32(0x3B, 0x3E, 0x34, 255);
+
+    /// <summary>净面石条选中态（#363326）。</summary>
+    internal static readonly Color SlabRowSelected = new Color32(0x36, 0x33, 0x26, 255);
+
+    /// <summary>神主哑光乌木（#26231C）。</summary>
+    internal static readonly Color TabletWood = new Color32(0x26, 0x23, 0x1C, 255);
+
+    /// <summary>太祖乌木微暖一档（#2C271D）。</summary>
+    internal static readonly Color TabletFounder = new Color32(0x2C, 0x27, 0x1D, 255);
+
+    /// <summary>木主底面厚度（#16140F）。</summary>
+    internal static readonly Color TabletUnder = new Color32(0x16, 0x14, 0x0F, 255);
+
+    /// <summary>顶沿金铜受光线（#D8BA78）。</summary>
+    internal static readonly Color BronzeHi = new Color32(0xD8, 0xBA, 0x78, 255);
+
+    /// <summary>细古铜框线（#998150）。</summary>
+    internal static readonly Color Bronze = new Color32(0x99, 0x81, 0x50, 255);
+
+    /// <summary>暗古铜刻线（#584C35）。</summary>
+    internal static readonly Color BronzeDim = new Color32(0x58, 0x4C, 0x35, 255);
+
+    /// <summary>3.4 净面正文米白（#ECE4CF）。</summary>
+    internal static readonly Color SlabInk = new Color32(0xEC, 0xE4, 0xCF, 255);
+
+    /// <summary>3.4 次要浅褐灰（#BDB49C）。</summary>
+    internal static readonly Color SlabInkMuted = new Color32(0xBD, 0xB4, 0x9C, 255);
+
+    /// <summary>3.4 淡灰注记（#847F6E）。</summary>
+    internal static readonly Color SlabInkFaint = new Color32(0x84, 0x7F, 0x6E, 255);
+
+    /// <summary>3.4 古铜暖金名号（#E6C47C）。</summary>
+    internal static readonly Color SlabGold = new Color32(0xE6, 0xC4, 0x7C, 255);
+
+    /// <summary>3.4 暗龛虚位文字（#5D5B4F）。</summary>
+    internal static readonly Color NicheText = new Color32(0x5D, 0x5B, 0x4F, 255);
+
+    /// <summary>3.4 存续国状态绿（#B1C58C）。</summary>
+    internal static readonly Color SlabAlive = new Color32(0xB1, 0xC5, 0x8C, 255);
+
+    /// <summary>3.4 暖金高亮钮底（#332E22）。</summary>
+    internal static readonly Color SlabButtonGold = new Color32(0x33, 0x2E, 0x22, 255);
+
+    /// <summary>3.4 朱砂印色（#B54538）。</summary>
+    internal static readonly Color SealInk = new Color32(0xB5, 0x45, 0x38, 255);
+
+    /// <summary>3.4 敕定开启朱红立钮底（#6C2820）。</summary>
+    internal static readonly Color SealButtonActive = new Color32(0x6C, 0x28, 0x20, 255);
+
+    /// <summary>3.4 敕定开启按钮文字（#FAE8D8）。</summary>
+    internal static readonly Color SealButtonText = new Color32(0xFA, 0xE8, 0xD8, 255);
+
+    /// <summary>3.4 敕定提示细条底（#3D1D18）。</summary>
+    internal static readonly Color DecreeBarBg = new Color32(0x3D, 0x1D, 0x18, 255);
+
+    /// <summary>3.4 敕定提示细条文字（#F4D9BC）。</summary>
+    internal static readonly Color DecreeBarText = new Color32(0xF4, 0xD9, 0xBC, 255);
+
+    /// <summary>东庑文臣青金印色（#6FA09C）。</summary>
+    internal static readonly Color CivilInk = new Color32(0x6F, 0xA0, 0x9C, 255);
+
+    /// <summary>西庑武将朱砂印色（#C9604F）。</summary>
+    internal static readonly Color MartialInk = new Color32(0xC9, 0x60, 0x4F, 255);
+
+    /// <summary>原版高饱和国色 → 净面哑光漆彩底（算法与 UiColorMath 同源）。</summary>
+    internal static Color MuteForSurface(Color pRaw)
+    {
+        return ToUnityColor(UiColorMath.MuteForSurface(ToRgbColor(pRaw)));
+    }
+
+    /// <summary>原版国色 → 条带左端 4px 竖色标。</summary>
+    internal static Color AccentStripe(Color pRaw)
+    {
+        return ToUnityColor(UiColorMath.AccentStripe(ToRgbColor(pRaw)));
+    }
+
+    /// <summary>按相对亮度为底面保底高对比文字色。</summary>
+    internal static Color ReadableTextOn(Color pSurface)
+    {
+        return ToUnityColor(UiColorMath.ReadableTextOn(ToRgbColor(pSurface)));
+    }
+
+    private static RgbColor ToRgbColor(Color pColor)
+    {
+        return new RgbColor(pColor.r, pColor.g, pColor.b, pColor.a);
+    }
+
+    private static Color ToUnityColor(RgbColor pColor)
+    {
+        return new Color(pColor.r, pColor.g, pColor.b, pColor.a);
+    }
+
+    /// <summary>3.4 净面石钮的悬停/按下/禁用乘算：克制提亮，不发塑料白光。</summary>
+    internal static ColorBlock StoneTint()
+    {
+        ColorBlock colors = ColorBlock.defaultColorBlock;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(1.16f, 1.14f, 1.08f, 1f);
+        colors.pressedColor = new Color(0.76f, 0.76f, 0.72f, 1f);
+        colors.selectedColor = Color.white;
+        colors.disabledColor = new Color(0.58f, 0.58f, 0.56f, 0.55f);
+        colors.fadeDuration = Fade;
+        return colors;
+    }
+
     /// <summary>同色不同透明度：谱面同一色相要分节点底、连线、描边几个浓度，改浓度不改色相。</summary>
     internal static Color Alpha(Color pColor, float pAlpha)
     {
@@ -150,6 +296,28 @@ internal static class UiPalette
     internal static readonly Color ReaderGold = new Color32(226, 192, 124, 255);
     internal static readonly Color ReaderSheet = new Color(0.07f, 0.08f, 0.05f, 0.28f);
     internal static readonly Color ReaderButtonTint = new Color(1f, 0.86f, 0.68f, 1f);
+
+    // 离线阅读纸色主题；深色直接沿用阅读窗的漆底、米白与暖金。
+    private static readonly Color HistoryPaper = new Color32(246, 239, 221, 255);
+    private static readonly Color HistoryInk = new Color32(40, 35, 27, 255);
+    private static readonly Color HistoryMuted = new Color32(104, 91, 72, 255);
+    private static readonly Color HistoryAccent = new Color32(128, 91, 33, 255);
+    private static readonly Color HistoryLine = new Color32(185, 167, 131, 255);
+
+    internal static string HistoryHtmlCss
+    {
+        get
+        {
+            return ":root{--paper:" + HtmlColor(HistoryPaper) + ";--ink:" + HtmlColor(HistoryInk)
+                + ";--muted:" + HtmlColor(HistoryMuted) + ";--accent:" + HtmlColor(HistoryAccent)
+                + ";--line:" + HtmlColor(HistoryLine) + ";--surface:" + HtmlColor(ReaderText) + ";}"
+                + "[data-theme=dark]{--paper:" + HtmlColor(Lacquer) + ";--ink:" + HtmlColor(ReaderText)
+                + ";--muted:" + HtmlColor(ReaderMuted) + ";--accent:" + HtmlColor(ReaderGold)
+                + ";--line:" + HtmlColor(HistoryMuted) + ";--surface:" + HtmlColor(LacquerRaised) + ";}";
+        }
+    }
+
+    private static string HtmlColor(Color pColor) { return "#" + ColorUtility.ToHtmlStringRGB(pColor); }
 
     // ---------------------------------------------------------------- 行高
 

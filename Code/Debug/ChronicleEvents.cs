@@ -16,6 +16,7 @@ namespace Chinese_Name.debug;
 /// </summary>
 internal static class ChronicleEvents
 {
+    internal const string RestorationPeaceText = "和议结案，故统未续";
     /// <summary>去重只看文本前几个字：同一年同一类、开头一样，就当作同一条。</summary>
     private const int DEDUPE_HEAD = 8;
 

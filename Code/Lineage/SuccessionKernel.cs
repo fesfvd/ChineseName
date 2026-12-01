@@ -46,29 +46,29 @@ namespace Chinese_Name.lineage
 
             KingdomCandidate best = null;
             int best_tier = 0;
-            int eligible_heirs = 0;
+            var eligible_heirs = CollectKingPool(pRequest);
             var snapshot = new RankSnapshot();
 
-            if (pRequest.Candidates != null)
+            foreach (var entry in eligible_heirs)
             {
-                foreach (var c in pRequest.Candidates)
-                    if (KingEligible(c, pRequest) && KingTier(c, pRequest) > 0)
-                        snapshot.Add(c.Proof, c.PathConsort, c.PathBirthOrder);
-                for (int i = 0; i < pRequest.Candidates.Count; i++)
+                KingdomCandidate candidate = entry.Candidate;
+                if (candidate.Id == pRequest.DesignatedHeirId)
                 {
-                    KingdomCandidate candidate = pRequest.Candidates[i];
-                    if (!KingEligible(candidate, pRequest)) continue;
+                    best = candidate;
+                    best_tier = entry.Tier;
+                    break;
+                }
+                snapshot.Add(candidate.Proof, candidate.PathConsort, candidate.PathBirthOrder);
+            }
 
-                    int tier = KingTier(candidate, pRequest);
-                    if (tier <= 0) continue;
-                    eligible_heirs++;
-
-                    if (best == null ||
-                        CompareKing(candidate, tier, best, best_tier, snapshot) < 0)
-                    {
-                        best = candidate;
-                        best_tier = tier;
-                    }
+            if (best == null)
+            {
+                foreach (var entry in eligible_heirs)
+                {
+                    if (best != null && CompareKing(entry.Candidate, entry.Tier, best, best_tier, snapshot) >= 0)
+                        continue;
+                    best = entry.Candidate;
+                    best_tier = entry.Tier;
                 }
             }
 
@@ -77,7 +77,9 @@ namespace Chinese_Name.lineage
                 KingdomDecision heir = KingdomDecision.Of(KingdomOutcome.Heir, "HEIR");
                 heir.KingId = best.Id;
                 heir.Tier = best_tier;
-                heir.TierName = KingTierName(best_tier);
+                heir.TierName = best.Id == pRequest.DesignatedHeirId
+                    ? "敕立储君 · " + KingTierName(best_tier)
+                    : KingTierName(best_tier);
                 heir.ConsumesReign = true;
                 heir.RealmChanges = false;
                 heir.NextPolity = HeirPolity(pRequest.Polity, best.Id);
@@ -99,13 +101,13 @@ namespace Chinese_Name.lineage
             }
 
             // 宪法 11.10.4 / 11.9.1(4)：举国择贤只在「本国连一个城主都没有」时兜底。
-            // 有城主但一个都不合格（幼主、已即位过、性别不合）时不再抓个路人异姓改朝——
+            // 有城主但一个都不合格（幼主、性别不合）时不再抓个路人异姓改朝——
             // 那正是用户否掉的「和平取贤继承」；改为 Pending 等事件（成年、城主更替）重试。
             if (pRequest.Lords != null && pRequest.Lords.Count > 0)
             {
                 KingdomDecision waiting = KingdomDecision.Of(KingdomOutcome.Pending,
                     "LORDS_NOT_ELIGIBLE");
-                waiting.Detail = DescribePools(pRequest, eligible_heirs, false);
+                waiting.Detail = DescribePools(pRequest, eligible_heirs.Count, false);
                 waiting.NextPolity = pRequest.Polity;
                 waiting.FounderId = pRequest.Polity.DynastyFounderId;
                 return waiting;
@@ -125,21 +127,20 @@ namespace Chinese_Name.lineage
             }
 
             KingdomDecision pending = KingdomDecision.Of(KingdomOutcome.Pending, "NO_QUALIFIED_MALE");
-            pending.Detail = DescribePools(pRequest, eligible_heirs, true);
+            pending.Detail = DescribePools(pRequest, eligible_heirs.Count, true);
             pending.NextPolity = pRequest.Polity;
             pending.FounderId = pRequest.Polity.DynastyFounderId;
             return pending;
         }
 
         /// <summary>
-        /// Pending 的池子证据：每一项候选有多少人、其中多少已被「一生一次即位」挡下。
+        /// Pending 的池子证据：每一项候选有多少人，以及性别、成年等资格缺口。
         /// 只写进日志，不参与裁决；目的是让「确实没人」这句话可核对，而不是靠猜。
         /// </summary>
         private static string DescribePools(KingdomSuccessionRequest pRequest, int pEligibleHeirs,
             bool pSagesChecked)
         {
             int lords = 0;
-            int lord_reigned = 0;
             int lord_female = 0;
             int lord_minor = 0;
             if (pRequest.Lords != null)
@@ -149,20 +150,17 @@ namespace Chinese_Name.lineage
                     LordCandidate lord = pRequest.Lords[i];
                     if (lord == null || lord.Id <= 0L) continue;
                     lords++;
-                    if (lord.Reigned) lord_reigned++;
                     if (lord.Female) lord_female++;
                     if (!lord.Adult) lord_minor++;
                 }
             }
 
-            string text = "血亲 " + pEligibleHeirs + " · 城主 " + lords + "（女 " + lord_female + " · 幼 " + lord_minor +
-                " · 已即位 " + lord_reigned + "）";
+            string text = "血亲 " + pEligibleHeirs + " · 城主 " + lords + "（女 " + lord_female + " · 幼 " + lord_minor + "）";
 
             if (!pSagesChecked)
                 return text + " · 贤者未及评估（有城主即不再择贤）";
 
             int sages = 0;
-            int sage_reigned = 0;
             int sage_female = 0;
             int sage_minor = 0;
             if (pRequest.Sages != null)
@@ -172,14 +170,12 @@ namespace Chinese_Name.lineage
                     SageCandidate sage = pRequest.Sages[i];
                     if (sage == null || sage.Id <= 0L) continue;
                     sages++;
-                    if (sage.Reigned) sage_reigned++;
                     if (sage.Female) sage_female++;
                     if (!sage.Adult) sage_minor++;
                 }
             }
 
-            return text + " · 贤者 " + sages + "（女 " + sage_female + " · 幼 " + sage_minor +
-                " · 已即位 " + sage_reigned + "）";
+            return text + " · 贤者 " + sages + "（女 " + sage_female + " · 幼 " + sage_minor + "）";
         }
 
         /// <summary>
@@ -276,12 +272,47 @@ namespace Chinese_Name.lineage
 
         // ── 王位档位与排序 ──────────────────────────────────────────
 
+        internal static long ResolveDesignatedHeirId(PolityState pPolity, long pPreviousId, long pBoundKingId, long pHeirId)
+        {
+            return !pPolity.IsProvisional && pPreviousId > 0L && pPreviousId == pBoundKingId && pHeirId > 0L
+                ? pHeirId : -1L;
+        }
+
+        internal static List<(KingdomCandidate Candidate, int Tier)> RankKingPool(KingdomSuccessionRequest pRequest)
+        {
+            var pool = CollectKingPool(pRequest);
+            var snapshot = new RankSnapshot();
+            foreach (var entry in pool)
+            {
+                KingdomCandidate candidate = entry.Candidate;
+                snapshot.Add(candidate.Proof, candidate.PathConsort, candidate.PathBirthOrder);
+            }
+            pool.Sort((left, right) => CompareKing(left.Candidate, left.Tier, right.Candidate, right.Tier, snapshot));
+            return pool;
+        }
+
+        private static List<(KingdomCandidate Candidate, int Tier)> CollectKingPool(KingdomSuccessionRequest pRequest)
+        {
+            var pool = new List<(KingdomCandidate, int)>();
+            if (pRequest.Candidates == null) return pool;
+            foreach (KingdomCandidate candidate in pRequest.Candidates)
+            {
+                int tier = EligibleKingTier(candidate, pRequest);
+                if (tier > 0) pool.Add((candidate, tier));
+            }
+            return pool;
+        }
+
+        internal static int EligibleKingTier(KingdomCandidate pCandidate, KingdomSuccessionRequest pRequest)
+        {
+            return KingEligible(pCandidate, pRequest) ? KingTier(pCandidate, pRequest) : 0;
+        }
+
         private static bool KingEligible(KingdomCandidate pCandidate, KingdomSuccessionRequest pRequest)
         {
             if (pCandidate == null) return false;
             if (pCandidate.Id <= 0L || pCandidate.Id == pRequest.PreviousId) return false;
             if (!pCandidate.Alive || !pCandidate.Eligible || !pCandidate.InKingdom) return false;
-            if (IsReigned(pRequest.ReignedIds, pCandidate.Id)) return false;
             return SexAllowed(pCandidate.Female, pRequest.Gender);
         }
 
@@ -582,7 +613,7 @@ namespace Chinese_Name.lineage
             {
                 LordCandidate lord = pRequest.Lords[i];
                 if (lord == null || lord.Id <= 0L || lord.Id == pRequest.PreviousId) continue;
-                if (!lord.Alive || !lord.Adult || lord.Reigned) continue;
+                if (!lord.Alive || !lord.Adult) continue;
                 // 改朝即立新朝太祖；女性可以继承既有法统，但任何法度下都不得为太祖（宪法 11.21）。
                 if (lord.Female) continue;
                 if (!SexAllowed(lord.Female, pRequest.Gender)) continue;
@@ -611,7 +642,7 @@ namespace Chinese_Name.lineage
             {
                 SageCandidate sage = pRequest.Sages[i];
                 if (sage == null || sage.Id <= 0L || sage.Id == pRequest.PreviousId) continue;
-                if (!sage.Alive || !sage.Adult || !sage.InKingdom || sage.Reigned) continue;
+                if (!sage.Alive || !sage.Adult || !sage.InKingdom) continue;
                 // 同上：择贤也意味着改朝，女性不得为太祖（宪法 11.21）。
                 if (sage.Female) continue;
                 if (!SexAllowed(sage.Female, pRequest.Gender)) continue;
@@ -654,17 +685,6 @@ namespace Chinese_Name.lineage
             return !pFemale;
         }
 
-        private static bool IsReigned(IReadOnlyList<long> pReignedIds, long pId)
-        {
-            if (pReignedIds == null) return false;
-            for (int i = 0; i < pReignedIds.Count; i++)
-            {
-                if (pReignedIds[i] == pId) return true;
-            }
-
-            return false;
-        }
-
         private static PolityState HeirPolity(PolityState pCurrent, long pKingId)
         {
             if (pKingId <= 0L) return pCurrent;
@@ -677,7 +697,7 @@ namespace Chinese_Name.lineage
             return PolityState.Dynastic(pCurrent.DynastyFounderId);
         }
 
-        private static string KingTierName(int pTier)
+        internal static string KingTierName(int pTier)
         {
             switch (pTier)
             {

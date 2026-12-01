@@ -202,7 +202,11 @@ internal static class KingdomLineageTab
         if (_content != null)
         {
             _scroll_list = _content.GetComponentInChildren<ClanScrollList>(true);
-            if (_scroll_list != null) _column = _scroll_list.content;
+            if (_scroll_list != null)
+            {
+                ApplyScrollWell(_scroll_list);
+                _column = _scroll_list.content;
+            }
 
             if (_column == null)
             {
@@ -344,6 +348,11 @@ internal static class KingdomLineageTab
 
         _section_header_height = height;
         _section_header_count = counter;
+        if (_section_header_count != null)
+        {
+            _section_header_count.color = UiPalette.SlabInkMuted;
+            _section_header_count.supportRichText = false;
+        }
         Debug.Log("[CN_Lineage] 君主纪略标题栏：克隆原版 list_kingdoms title_list，高 " + height);
         return rect;
     }
@@ -361,20 +370,15 @@ internal static class KingdomLineageTab
         rect.sizeDelta = new Vector2(bandWidth, SectionHeaderHeight);
 
         Image background = band.GetComponent<Image>();
-        background.color = new Color(0.145f, 0.14f, 0.12f, 0.97f);
+        background.sprite = UiChrome.RecessWell(true);
+        background.type = Image.Type.Sliced;
+        background.color = Color.white;
         background.raycastTarget = false;
 
-        // 四边细线随宽度拉伸，不随 Refresh 重建。
-        BandLine(band.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0f, 1f), UiPalette.Rule);
-        BandLine(band.transform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(0f, 1f), UiPalette.RuleDim);
-        BandLine(band.transform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
-            new Vector2(1f, 0f), UiPalette.RuleDim);
-        BandLine(band.transform, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(1f, 0.5f),
-            new Vector2(1f, 0f), UiPalette.RuleDim);
+        UiKit.Hairline(band.transform, 1f, 0f, Mathf.Max(0f, bandWidth - 2f), UiPalette.BronzeDim);
+        UiKit.Hairline(band.transform, 1f, SectionHeaderHeight - 1f, Mathf.Max(0f, bandWidth - 2f), UiPalette.Bronze);
 
-        // 左端王冠：不再垫黑方牌，直接贴在栏上，少一块厚重色块。
+        // 左端王冠：直接贴在暗石凹条上，克制不抢层级。
         Sprite icon = SpriteTextureLoader.getSprite("ui/Icons/iconKings");
         if (icon == null) icon = SpriteTextureLoader.getSprite("ui/Icons/iconKingdom");
         if (icon != null)
@@ -386,18 +390,19 @@ internal static class KingdomLineageTab
             iconRect.anchorMin = iconRect.anchorMax = new Vector2(0f, 0.5f);
             iconRect.pivot = new Vector2(0f, 0.5f);
             iconRect.anchoredPosition = new Vector2(7f, 0f);
-            iconRect.sizeDelta = new Vector2(16f, 16f);
+            iconRect.sizeDelta = new Vector2(14f, 14f);
             Image image = iconObject.GetComponent<Image>();
             image.sprite = icon;
             image.preserveAspect = true;
             image.raycastTarget = false;
         }
 
-        Text title = ClanPanelUi.Label(band.transform,
+        Text title = UiKit.Label(band.transform,
             UiKit.Localize("cn_kingdom_chronicle_header", "君主纪略"),
-            KingdomLineageTable.PageFontSize, TextAnchor.MiddleCenter, UiPalette.Gold, bandWidth - 120f,
-            SectionHeaderHeight);
+            KingdomLineageTable.PageFontSize, TextAnchor.MiddleCenter, UiPalette.SlabGold, bandWidth - 120f,
+            SectionHeaderHeight, UiFontRole.Title);
         title.gameObject.name = "cn_lineage_header_title";
+        title.supportRichText = false;
         RectTransform titleRect = title.rectTransform;
         titleRect.anchorMin = new Vector2(0f, 0f);
         titleRect.anchorMax = new Vector2(1f, 1f);
@@ -405,9 +410,11 @@ internal static class KingdomLineageTab
         titleRect.offsetMax = new Vector2(-70f, 0f);
         title.raycastTarget = false;
 
-        _section_header_count = ClanPanelUi.Label(band.transform, string.Empty,
-            KingdomLineageTable.PageFontSize, TextAnchor.MiddleRight, UiPalette.Muted, 54f, SectionHeaderHeight);
+        _section_header_count = UiKit.Label(band.transform, string.Empty,
+            KingdomLineageTable.PageFontSize, TextAnchor.MiddleRight, UiPalette.SlabInkMuted, 54f,
+            SectionHeaderHeight, UiFontRole.Body);
         _section_header_count.gameObject.name = "cn_lineage_header_count";
+        _section_header_count.supportRichText = false;
         RectTransform countRect = _section_header_count.rectTransform;
         countRect.anchorMin = countRect.anchorMax = new Vector2(1f, 0.5f);
         countRect.pivot = new Vector2(1f, 0.5f);
@@ -418,20 +425,15 @@ internal static class KingdomLineageTab
         return rect;
     }
 
-    private static void BandLine(Transform pParent, Vector2 pAnchorMin, Vector2 pAnchorMax,
-                                 Vector2 pPivot, Vector2 pSize, Color pColor)
+    private static void ApplyScrollWell(ClanScrollList pList)
     {
-        GameObject go = new GameObject("cn_lineage_header_rule", typeof(RectTransform), typeof(Image));
-        go.transform.SetParent(pParent, false);
-        RectTransform rect = go.GetComponent<RectTransform>();
-        rect.anchorMin = pAnchorMin;
-        rect.anchorMax = pAnchorMax;
-        rect.pivot = pPivot;
-        rect.anchoredPosition = Vector2.zero;
-        rect.sizeDelta = pSize;
-        Image image = go.GetComponent<Image>();
-        image.color = pColor;
-        image.raycastTarget = false;
+        if (pList == null) return;
+        Image well = pList.GetComponent<Image>();
+        if (well == null) well = pList.gameObject.AddComponent<Image>();
+        well.sprite = UiChrome.RecessWell(false);
+        well.type = Image.Type.Sliced;
+        well.color = Color.white;
+        well.raycastTarget = false;
     }
 
     private static GameObject BuildContent(Transform pParent, RectTransform pWindowViewport)
@@ -466,6 +468,7 @@ internal static class KingdomLineageTab
         // 0 = 右侧指示条改为覆盖在列表上，不再吃掉 5px 行宽；行内自己留 RightTextPad。
         _scroll_list = ClanScrollList.Create(root.transform, pWindowViewport, width,
             SectionHeaderReserve, 0f, "cn_lineage_scroll", 0f);
+        ApplyScrollWell(_scroll_list);
         RectTransform list_host = _scroll_list.transform as RectTransform;
         if (list_host != null)
             UiKit.TopLeft(list_host, 0f, SectionHeaderReserve, width, list_host.sizeDelta.y);
@@ -539,11 +542,14 @@ internal static class KingdomLineageTab
             _section_header.sizeDelta = new Vector2(
                 Mathf.Max(80f, targetWidth), _section_header_height);
         if (_section_header_count != null)
+        {
+            _section_header_count.color = UiPalette.SlabInkMuted;
             _section_header_count.text = string.Format(
                 _scope == DynastyScope.All
                     ? UiKit.Localize("cn_kingdom_chronicle_count_all", "历代 {0} 任")
                     : UiKit.Localize("cn_kingdom_chronicle_count_current", "本朝 {0} 任"),
                 summary.total);
+        }
 
         // 表头 → 数据行 → 页脚全部走共享画法（KingdomLineageTable）：
         // 页签与独立宽窗同源，列宽、条纹、行图标、右列配色才不会两边各画一套。
@@ -554,15 +560,14 @@ internal static class KingdomLineageTab
         if (rows.Count == 0)
             writer.Empty(UiKit.Localize("cn_ledger_empty", "尚无继位记录"));
 
-        int last_dynasty = 0;
+        LedgerRow previous = null;
         foreach (LedgerRow row in rows)
         {
-            if (_scope == DynastyScope.All && row.recorded && row.dynastyFirst
-                && row.dynastyIndex != last_dynasty)
+            if (row.StartsSection(_scope, previous))
             {
                 writer.DynastyRow(row);
-                last_dynasty = row.dynastyIndex;
             }
+            previous = row;
 
             writer.Row(row, OpenLineage);
         }
@@ -570,23 +575,23 @@ internal static class KingdomLineageTab
         writer.Divider();
 
         writer.Footer(UiKit.Localize("cn_ledger_overview", "传承概况"), summary.ShortText(),
-            ClanPanelUi.MutedColor, null);
+            UiPalette.SlabInkMuted, null);
 
         // 双击进宗谱必须有可见提示：只挂 tooltip 的话，不悬停就发现不了（D167）。
         writer.Footer(UiKit.Localize("cn_ledger_entry", "宗谱"),
             UiKit.Localize("cn_ledger_entry_hint", "双击任一行 · 展开世系"),
-            ClanPanelUi.MutedColor, null);
+            UiPalette.SlabInkMuted, null);
 
         writer.Footer(UiKit.Localize("cn_ledger_scope", "范围"),
             _scope == DynastyScope.All
                 ? UiKit.Localize("cn_ledger_scope_all", "历代全史")
                 : UiKit.Localize("cn_ledger_scope_current", "本朝"),
-            ClanPanelUi.GoldColor, ToggleScope);
+            UiPalette.SlabGold, ToggleScope);
 
         // 本纪：整屏卷轴。与这一页同源（LineageReport.Build），但当成史传读，不是核对表。
         writer.Footer(UiKit.Localize("cn_kingdom_lineage_chronicle", "本纪"),
             UiKit.Localize("cn_kingdom_lineage_chronicle_hint", "整屏卷轴 · 逐年编年"),
-            ClanPanelUi.TextColor, delegate
+            UiPalette.SlabInk, delegate
         {
             if (_content == null) return;
             ChronicleWindow.Open(SelectedMetas.selected_kingdom, _content.transform, _scope);
@@ -595,15 +600,31 @@ internal static class KingdomLineageTab
         // 国史：国号沿革、朝代、邦国关系、终局；亡国后仍可查（D103/F）。
         writer.Footer(UiKit.Localize("cn_kingdom_lineage_country", "国史"),
             UiKit.Localize("cn_kingdom_lineage_country_hint", "沿革 · 国号 · 亡国"),
-            ClanPanelUi.TextColor, delegate
+            UiPalette.SlabInk, delegate
         {
             Kingdom selected = SelectedMetas.selected_kingdom;
             if (selected == null || _content == null) return;
             CountryHistoryWindow.Open(selected.getID(), _content.transform);
         });
 
+        writer.Footer(UiKit.Localize("cn_temple_title", "太庙"),
+            UiKit.Localize("cn_temple_entry_hint", "正殿 · 昭穆 · 两庑配享"), UiPalette.SlabInk, delegate
+        {
+            Kingdom selected = SelectedMetas.selected_kingdom;
+            if (selected == null || _content == null) return;
+            TempleHallWindow.Open(selected.getID(), _content.transform);
+        });
+
+        writer.Footer(UiKit.Localize("cn_lingyan_title", "凌烟阁"),
+            UiKit.Localize("cn_lingyan_entry_hint", "功臣绘像 · 生前可瞻"), UiPalette.SlabInk, delegate
+        {
+            Kingdom selected = SelectedMetas.selected_kingdom;
+            if (selected == null || _content == null) return;
+            LingyanGalleryWindow.Open(selected.getID(), _content.transform);
+        });
+
         writer.Footer(UiKit.Localize("cn_ledger_export", "导出文本"),
-            UiKit.Localize("cn_ledger_export_hint", "写入存档目录"), ClanPanelUi.TextColor, delegate
+            UiKit.Localize("cn_ledger_export_hint", "写入存档目录"), UiPalette.SlabInk, delegate
         {
             string path = LineageReport.Export(SelectedMetas.selected_kingdom, _scope);
             if (string.IsNullOrEmpty(path))
@@ -618,13 +639,14 @@ internal static class KingdomLineageTab
 
         // 宽窗（形态 B）：原页签一字不动，另开一扇同数据的大窗；关窗回到这里。
         writer.Footer(UiKit.Localize("cn_ledger_wide", "宽窗"),
-            UiKit.Localize("cn_ledger_wide_hint", "独立大窗 · 全表"), ClanPanelUi.TextColor, delegate
+            UiKit.Localize("cn_ledger_wide_hint", "独立大窗 · 全表 · 法统"), UiPalette.SlabInk, delegate
         {
             Kingdom selected = SelectedMetas.selected_kingdom;
             if (selected == null || _content == null) return;
             KingdomLineageWindow.Open(selected.getID(), _content.transform);
         });
 
+        if (_content != null) UiKit.ApplyFont(_content.transform);
         if (pResetScroll && _scroll_list != null) _scroll_list.ResetToTop();
 
         RectTransform column_rect = _column as RectTransform;

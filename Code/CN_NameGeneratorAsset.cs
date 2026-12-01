@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Chinese_Name.naming;
 using Newtonsoft.Json;
-using Random = UnityEngine.Random;
 
 namespace Chinese_Name;
 
@@ -30,7 +29,7 @@ public class CN_NameGeneratorAsset : Asset
         InitializeWeight();
         if (current_weights == null || current_total_weight <= 0) ClearTemplateGetter();
         // 总不能有人写出几十上百个模板吧
-        var random = Random.Range(0f, current_total_weight);
+        var random = NamingRandom.Range(0f, current_total_weight);
         for (int i = 0; i < weights.Length; i++)
         {
             random -= current_weights[i];
@@ -75,14 +74,24 @@ public class CN_NameGeneratorAsset : Asset
 
     internal string GenerateName(Dictionary<string, string> pParameters, NameContext context)
     {
+        return GenerateName(pParameters, context, null);
+    }
+
+    internal string GenerateName(Dictionary<string, string> pParameters, NameContext context,
+        Func<CN_NameTemplate, bool> pTemplateAllowed)
+    {
         ClearTemplateGetter();
         int max_try = 10;
-        while (max_try-- > 0)
+        while (templates.Count > 0 && max_try-- > 0)
         {
-            string name = GetTemplate(pParameters).GenerateName(pParameters, context);
+            CN_NameTemplate template = GetTemplate(pParameters);
+            if (pTemplateAllowed != null && !pTemplateAllowed(template)) continue;
+            string name = template.GenerateName(pParameters, context);
             if (!string.IsNullOrEmpty(name)) return name;
         }
 
+        if (default_template == null || (pTemplateAllowed != null && !pTemplateAllowed(default_template)))
+            return string.Empty;
         return default_template.GenerateName(pParameters, context);
     }
 }

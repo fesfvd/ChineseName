@@ -117,7 +117,7 @@ internal static class NameStyleRuntime
         if (string.IsNullOrEmpty(surname)) return "";
         int[] lengths = ChineseShortNameRules.GetGivenNameLengths(surname);
         if (lengths.Length == 0) return "";
-        int length = lengths[UnityEngine.Random.Range(0, lengths.Length)];
+        int length = lengths[NamingRandom.Range(0, lengths.Length)];
         string given = PickShortWord(context, length == 1 ? given1Id : given2Id, length);
         if (!ChineseShortNameRules.IsValid(surname, given)) return "";
         parameters[DataS.family_name_in_template] = surname;
@@ -166,7 +166,7 @@ internal static class NameStyleRuntime
             ReportOnce(key, "no suitable short-name candidates: " + context.ProfileKey + "/" + logicalId);
             return "";
         }
-        return words[UnityEngine.Random.Range(0, words.Count)];
+        return words[NamingRandom.Range(0, words.Count)];
     }
 
     private static void Record(NameResolution result, string kind)

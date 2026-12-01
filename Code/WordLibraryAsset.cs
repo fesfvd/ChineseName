@@ -13,6 +13,6 @@ public class WordLibraryAsset : Asset
     }
     public string GetRandom()
     {
-        return words.GetRandom();
+        return words[NamingRandom.Range(0, words.Count)];
     }
 }

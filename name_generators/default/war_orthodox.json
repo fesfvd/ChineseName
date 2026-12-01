@@ -1,0 +1,14 @@
+[
+    {
+        "id": "war_orthodox",
+        "default_template": { "format": "$challenger_short$#问鼎之战#", "weight": 1 },
+        "templates": [
+            { "format": "$challenger_short$#问鼎之战#", "weight": 3 },
+            { "format": "$challenger_short$$emperor_short$#争鼎之役#", "weight": 3 },
+            { "format": "$天干地支纪年$#正统之战#", "weight": 2 },
+            { "format": "$challenger_short$#伐#$emperor_short$#正统之战#", "weight": 3 },
+            { "format": "$challenger_short$#逐鹿之役#", "weight": 1 },
+            { "format": "$challenger_short$$emperor_short$#争衡之战#", "weight": 1 }
+        ]
+    }
+]

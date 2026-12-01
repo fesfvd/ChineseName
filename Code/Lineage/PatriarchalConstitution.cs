@@ -125,6 +125,13 @@ namespace Chinese_Name.lineage
                 return decision;
             }
 
+            if (pRequest.HasClan || pRequest.EverHadClan)
+            {
+                decision.Kind = ClanFoundingDecisionKind.Reject;
+                decision.Reason = pRequest.HasClan ? "已有氏族，不重复立族" : "曾入族者不得自动归宗或立族";
+                return decision;
+            }
+
             // 女性可以归宗、入别支，但不得成为新氏族或小宗的始祖。
             if (pRequest.Female)
             {
@@ -148,14 +155,15 @@ namespace Chinese_Name.lineage
             }
 
             // 男性路径与挂接层的「建族单入口」共用同一判定（宪法 8.3.1 / 8.3.7），
-            // 避免宪法与补丁各写一套顺序。根族只允许合法太祖立（8.3.7）。
+            // 避免宪法与补丁各写一套顺序。太守资格独立于太祖/补立资格（8.3.7）。
             Chinese_Name.utils.ClanSweepRoute route = Chinese_Name.utils.ClanSweepCore.DecideFoundingRoute(
                 pRequest.HasOriginClan,
                 pRequest.OriginFull,
                 pRequest.HasBranchClan,
                 pRequest.BranchFull,
                 pRequest.EligibleAsFounder,
-                pRequest.IsLegitFounder);
+                pRequest.IsLegitFounder,
+                pRequest.IsCityLeader && !pRequest.IsKing);
 
             switch (route)
             {
@@ -183,7 +191,7 @@ namespace Chinese_Name.lineage
                     decision.Kind = ClanFoundingDecisionKind.Reject;
                     decision.Reason = pRequest.HasOriginClan
                         ? "本宗已满且无立族资格"
-                        : "非太祖不得立根族，保持无族";
+                        : "无太祖或在任太守立根族资格，保持无族";
                     return decision;
             }
         }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Chinese_Name.utils;
+using Newtonsoft.Json;
 
 namespace Chinese_Name;
 
@@ -30,6 +31,7 @@ public class CN_NameGeneratorLibrary : AssetLibrary<CN_NameGeneratorAsset>
     internal void Reload()
     {
         if (!initialized) return;
+        list.RemoveAll(asset => loaded_ids.Contains(asset.id));
         foreach (string generatorId in loaded_ids) dict.Remove(generatorId);
         loaded_ids.Clear();
         profiles.Clear();
@@ -38,13 +40,13 @@ public class CN_NameGeneratorLibrary : AssetLibrary<CN_NameGeneratorAsset>
         {
             var assets = new Dictionary<string, CN_NameGeneratorAsset>();
             profiles[profile] = assets;
-            var groups = GeneralUtils.DeserializeAllFromResource<List<CN_NameGeneratorAsset>>(Path.Combine(root, profile));
+            var groups = ReadDirectory(Path.Combine(root, profile));
             foreach (var group in groups)
             foreach (var asset in group)
             {
                 if (!Prepare(asset)) continue;
                 assets[asset.id] = asset;
-                if (profile == "default") Submit(asset);
+                if (profile == "default") Register(asset);
             }
         }
     }
@@ -57,7 +59,17 @@ public class CN_NameGeneratorLibrary : AssetLibrary<CN_NameGeneratorAsset>
 
     private static bool Prepare(CN_NameGeneratorAsset asset)
     {
-        asset.default_template?.ReParse();
+        if (asset == null || string.IsNullOrWhiteSpace(asset.id) || asset.templates == null)
+        {
+            ModClass.LogWarning($"Invalid name generator metadata: {asset?.id ?? "<null>"}");
+            return false;
+        }
+        try { asset.default_template?.ReParse(); }
+        catch (Exception e)
+        {
+            ModClass.LogWarning($"Invalid default name template in {asset.id}: {e.Message}");
+            return false;
+        }
         for (int i = asset.templates.Count - 1; i >= 0; i--)
         {
             try { asset.templates[i].Parse(); }
@@ -67,7 +79,9 @@ public class CN_NameGeneratorLibrary : AssetLibrary<CN_NameGeneratorAsset>
                 asset.templates.RemoveAt(i);
             }
         }
-        return asset.templates.Count > 0;
+        if (asset.templates.Count > 0) return true;
+        ModClass.LogWarning($"No valid name template in {asset.id}");
+        return false;
     }
 
     public override CN_NameGeneratorAsset get(string pID)
@@ -81,17 +95,34 @@ public class CN_NameGeneratorLibrary : AssetLibrary<CN_NameGeneratorAsset>
         LoadDirectory(pDirectory, null);
     }
 
+    private static List<List<CN_NameGeneratorAsset>> ReadDirectory(string directory)
+    {
+        var groups = new List<List<CN_NameGeneratorAsset>>();
+        foreach (var resource in GeneralUtils.LoadAllFrom(directory))
+        {
+            try
+            {
+                var assets = JsonConvert.DeserializeObject<List<CN_NameGeneratorAsset>>(resource.text);
+                if (assets != null) groups.Add(assets);
+            }
+            catch (JsonException e)
+            {
+                ModClass.LogWarning($"Invalid name generator resource {directory}/{resource.name}: {e.Message}");
+            }
+        }
+        return groups;
+    }
+
     private static void LoadDirectory(string pDirectory, HashSet<string> pOnlyIds)
     {
         List<List<CN_NameGeneratorAsset>> assetGroups =
-            GeneralUtils.DeserializeAllFromResource<List<CN_NameGeneratorAsset>>(pDirectory);
+            ReadDirectory(pDirectory);
 
         foreach (List<CN_NameGeneratorAsset> assets in assetGroups)
         {
             foreach (CN_NameGeneratorAsset asset in assets)
             {
                 if (pOnlyIds != null && !pOnlyIds.Contains(asset.id)) continue;
-                asset.default_template?.ReParse();
                 Submit(asset);
             }
         }
@@ -99,41 +130,18 @@ public class CN_NameGeneratorLibrary : AssetLibrary<CN_NameGeneratorAsset>
 
     public static void Submit(CN_NameGeneratorAsset pAsset)
     {
-        for (int i = 0; i < pAsset.templates.Count; i++)
-        {
-            var name_template = pAsset.templates[i];
-            try
-            {
-                name_template.Parse();
-            }
-            catch (Exception e)
-            {
-                ModClass.LogWarning($"Failed to parse name template '{name_template.raw_format}' in {pAsset.id}");
-                ModClass.LogWarning(e.Message);
-                ModClass.LogInfo("Just skip it now.");
+        if (Prepare(pAsset)) Register(pAsset);
+    }
 
-                pAsset.templates.RemoveAt(i);
-                i--;
-            }
-        }
-
-        if (pAsset.templates.Count == 0)
+    private static void Register(CN_NameGeneratorAsset pAsset)
+    {
+        if (Instance.dict.TryGetValue(pAsset.id, out var previous))
         {
-            ModClass.LogWarning($"No valid name template in {pAsset.id}");
-            ModClass.LogInfo("Just skip it now.");
-            return;
+            Instance.list.Remove(previous);
+            Instance.dict.Remove(pAsset.id);
         }
-
-        if (Instance.dict.ContainsKey(pAsset.id))
-        {
-            Instance.dict[pAsset.id] = pAsset;
-            loaded_ids.Add(pAsset.id);
-        }
-        else
-        {
-            Instance.add(pAsset);
-            loaded_ids.Add(pAsset.id);
-        }
+        Instance.add(pAsset);
+        loaded_ids.Add(pAsset.id);
 
         // 只在原生名称库没有该 ID 时创建占位；已有资源由原生库或其他名称模组管理。
         if (!AssetManager.name_generator.dict.ContainsKey(pAsset.id))

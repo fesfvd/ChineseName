@@ -52,6 +52,11 @@ namespace Chinese_Name.ui
             public string status;
             /// <summary>存续年数（排序键）：起年=立族年>0 否则始见年；终年=灭亡年>0 否则当年；起年无据则 -1。</summary>
             public int spanYears = -1;
+            /// <summary>家风持久化快照（O(1) 直读 ClanRecord，严禁在目录循环全表扫摘要）。</summary>
+            public string ethos;
+            public int ethosYear = -1;
+            public string prevEthos;
+            public int ethosShiftedYear = -1;
         }
 
         internal sealed class Relation
@@ -95,6 +100,10 @@ namespace Chinese_Name.ui
                 row.span = Span(row);
                 row.status = Status(row);
                 row.spanYears = SpanYears(row, pCurrentYear: current_year);
+                row.ethos = record.ethos;
+                row.ethosYear = record.ethosYear;
+                row.prevEthos = record.prevEthos;
+                row.ethosShiftedYear = record.ethosShiftedYear;
 
                 if (!PassFilter(row, pFilter)) continue;
                 rows.Add(row);

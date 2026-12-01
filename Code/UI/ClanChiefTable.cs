@@ -22,7 +22,7 @@ namespace Chinese_Name.ui;
 internal static class ClanChiefTable
 {
     private const float RowHeight = UiPalette.ListRowHeight;
-    private const float HeaderHeight = 14f;
+    private const float HeaderHeight = 18f;
     private const float IconSlot = 18f;
     private const float IconSize = 14f;
     private const float NameX = IconSlot;
@@ -33,6 +33,7 @@ internal static class ClanChiefTable
     private const float FooterHeight = 26f;
 
     private static ClanLineageGraph _graph_cache;
+    private static KinGraph _graph_cache_archive;
     private static long _graph_cache_founder = -1L;
     private static int _graph_cache_revision = -1;
     // 世次表与图同生命周期，但还取决于族法（父系/母系/双系）；-1 表示无族法证据。
@@ -48,6 +49,8 @@ internal static class ClanChiefTable
         internal string relation;
         internal string generation;
         internal string period;
+        /// <summary>法统事实（宪法 10.10.1）：即位性质与终由，行悬停读出。</summary>
+        internal string law;
         internal bool acting;
         internal bool dead;
         internal int ordinal;
@@ -123,6 +126,11 @@ internal static class ClanChiefTable
             {
                 period += " · " + UiKit.Localize("cn_clan_history_same_generation", "同代继任");
             }
+            // 摄理转正是法统事实（宪法 10.10.1）：宽窗第二行补标记，窄栏只留在悬停里。
+            if (string.Equals(entry.end_reason, "转正", StringComparison.Ordinal) && pWidth >= 220f)
+            {
+                period += " · " + UiKit.Localize("cn_clan_history_promoted", "摄理转正");
+            }
 
             // 序号按表里实际列出的合法宗子数走：摄理者不占号，否则会出现「跳号」。
             string left = acting
@@ -141,12 +149,25 @@ internal static class ClanChiefTable
                     : UnknownRelation();
             }
 
+            string law = "即位：" + ChiefAccessionText(entry, acting);
+            switch (entry.end_reason)
+            {
+                case "转正": law += "\n终由：摄理转正 · 同日以合法宗子续任"; break;
+                case "族灭": law += "\n终由：族灭"; break;
+                case "空位": law += "\n终由：宗祧空位"; break;
+                case "交接": law += "\n终由：交接"; break;
+                default:
+                    if (!entry.open) law += "\n终由：未记";
+                    break;
+            }
+
             RowData row = new RowData();
             row.actor_id = chief_id;
             row.left = left;
             row.relation = relation_text;
             row.generation = generation_text;
             row.period = period;
+            row.law = law;
             row.acting = acting;
             row.dead = dead;
             row.ordinal = shown;
@@ -161,6 +182,22 @@ internal static class ClanChiefTable
         return table;
     }
 
+    /// <summary>即位性质：以任期表原文为准，回填路径只区分摄理与旧档，不猜来路。</summary>
+    private static string ChiefAccessionText(ChiefSource pEntry, bool pActing)
+    {
+        if (!string.IsNullOrEmpty(pEntry.accession))
+        {
+            switch (pEntry.accession)
+            {
+                case "合法宗子": return "合法宗子";
+                case "在任": return "在任（巡检补记）";
+                case "摄理": return "摄理";
+                case "旧档": return "旧档补录";
+            }
+        }
+        return pActing ? "摄理" : "旧档补录";
+    }
+
     /// <summary>一行原始任期：任期表或原版 past_chiefs 先归一成这个形态，再统一格式化。</summary>
     private struct ChiefSource
     {
@@ -171,6 +208,10 @@ internal static class ClanChiefTable
         internal bool open;
         internal bool acting;
         internal string relation;
+        /// <summary>任期表原文的即位性质（合法宗子/摄理/在任/旧档）；回填路径为空。</summary>
+        internal string accession;
+        /// <summary>任期表原文的离任原因（交接/转正/空位/族灭/未记）；回填路径为空。</summary>
+        internal string end_reason;
         /// <summary>这一条可以按「首任」解释（只有第一行用得上）。</summary>
         internal bool may_be_first;
     }
@@ -199,6 +240,8 @@ internal static class ClanChiefTable
                     open = term.Open,
                     acting = string.Equals(term.accession, "摄理", StringComparison.Ordinal),
                     relation = term.relation,
+                    accession = term.accession,
+                    end_reason = term.endReason,
                     // 从 past_chiefs 回填的「旧档」任期前面可能已被裁掉，不能把第一行当首任。
                     may_be_first = !string.Equals(term.accession, "旧档", StringComparison.Ordinal)
                 });
@@ -227,6 +270,8 @@ internal static class ClanChiefTable
                 open = open,
                 acting = ActingChiefs.Contains(acting_raw, entry.id, start_year),
                 relation = string.Empty,
+                accession = string.Empty,
+                end_reason = string.Empty,
                 // 满 30 条会丢掉最早一条，那时第一行已不是首任，不能硬标。
                 may_be_first = chiefs.Count < 30
             });
@@ -276,11 +321,13 @@ internal static class ClanChiefTable
         if (pClan == null || pClan.data == null || archive == null) return null;
 
         long founder = pClan.data.founder_actor_id;
-        if (_graph_cache != null && _graph_cache_founder == founder &&
+        if (_graph_cache != null && ReferenceEquals(_graph_cache_archive, archive) &&
+            _graph_cache_founder == founder &&
             _graph_cache_revision == archive.Revision)
             return _graph_cache;
 
         _graph_cache = ClanLineageGraph.Build(archive, founder);
+        _graph_cache_archive = archive;
         _graph_cache_founder = founder;
         _graph_cache_revision = archive.Revision;
         return _graph_cache;
@@ -466,39 +513,66 @@ internal static class ClanChiefTable
             _fontSize = pWide ? UiPalette.ReaderDetailSize : UiPalette.DetailSize;
             _headerFontSize = pWide ? UiPalette.ReaderNoteSize : 8;
             _subFontSize = pWide ? UiPalette.ReaderNoteSize : 8;
-            _rowHeight = pWide ? 52f : RowHeight;
-            _headerHeight = pWide ? 28f : HeaderHeight;
+            _rowHeight = pWide ? 56f : RowHeight;
+            _headerHeight = pWide ? 32f : HeaderHeight;
             _footerHeight = pWide ? 40f : FooterHeight;
             _iconSize = pWide ? 20f : IconSize;
             _locateSize = pWide ? 30f : LocateSize;
             _locateIconSize = pWide ? 32f : LocateIconSize;
             _nameHeight = pWide ? 24f : 14f;
-            _nameY = pWide ? -2f : -1f;
+            _nameY = pWide ? -4f : -1f;
             _periodY = pWide ? -30f : -15f;
         }
 
         internal void Header()
         {
-            RectTransform rect = NewRow(_headerHeight, UiPalette.Transparent, null);
+            RectTransform rect = NewRow(_headerHeight, _wide ? UiPalette.SlabBase : UiPalette.SlabDeep, null);
 
             float text_right, name_width, relation_x, relation_width, generation_x, generation_width;
             Columns(out text_right, out name_width, out relation_x, out relation_width,
                 out generation_x, out generation_width);
 
+            if (_wide)
+            {
+                UiKit.Hairline(rect, 0f, 0f, _width, UiPalette.LipTop);
+                UiKit.Hairline(rect, 0f, _headerHeight - 1f, _width, UiPalette.Bronze);
+            }
+            else
+            {
+                UiKit.Hairline(rect, 0f, _headerHeight - 1f, _width, UiPalette.BronzeDim);
+            }
+
+            Color leftColor = UiPalette.SlabGold;
+            Color mutedColor = UiPalette.SlabInkMuted;
+
             float header_icon = _wide ? 16f : 12f;
             MakeIcon(rect, "ui/Icons/iconClanList", 2f, (_headerHeight - header_icon) * 0.5f, header_icon);
-            ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_chief_header", "宗子"), _headerFontSize,
-                TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, NameX, -1f, name_width, _headerHeight - 2f);
-            ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_relation_header", "与前任关系"), _headerFontSize,
-                TextAnchor.MiddleCenter, ClanPanelUi.MutedColor, relation_x, -1f, relation_width, _headerHeight - 2f);
-            ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_generation_header", "代际"), _headerFontSize,
-                TextAnchor.MiddleRight, ClanPanelUi.MutedColor, generation_x, -1f, generation_width, _headerHeight - 2f);
+            Text chiefHead = ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_chief_header", "宗子"), _headerFontSize,
+                TextAnchor.MiddleLeft, leftColor, NameX, -1f, name_width, _headerHeight - 2f);
+            chiefHead.supportRichText = false;
+            chiefHead.raycastTarget = false;
+            Text relHead = ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_relation_header", "与前任关系"), _headerFontSize,
+                TextAnchor.MiddleCenter, mutedColor, relation_x, -1f, relation_width, _headerHeight - 2f);
+            relHead.supportRichText = false;
+            relHead.raycastTarget = false;
+            Text genHead = ClanPanelUi.AnchoredText(rect, UiKit.Localize("cn_clan_history_generation_header", "代际"), _headerFontSize,
+                TextAnchor.MiddleRight, mutedColor, generation_x, -1f, generation_width, _headerHeight - 2f);
+            genHead.supportRichText = false;
+            genHead.raycastTarget = false;
         }
 
         internal void Empty()
         {
-            ClanPanelUi.Label(_column, UiKit.Localize("cn_clan_history_empty", "尚无宗子记录"), _fontSize,
-                TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, _width, _wide ? 26f : 18f);
+            if (_wide)
+            {
+                UiCompactRow.EmptyRow(_column, _width, UiKit.Localize("cn_clan_history_empty", "尚无宗子记录"), 0f, 0f, 64f);
+                return;
+            }
+            RectTransform empty = NewRow(24f, UiPalette.SlabRowOdd, null);
+            Text label = ClanPanelUi.AnchoredText(empty, UiKit.Localize("cn_clan_history_empty", "尚无宗子记录"),
+                _fontSize, TextAnchor.MiddleLeft, UiPalette.SlabInkMuted, 8f, 0f, Mathf.Max(20f, _width - 16f), 24f);
+            label.supportRichText = false;
+            label.raycastTarget = false;
         }
 
         internal void Row(RowData pRow)
@@ -506,16 +580,26 @@ internal static class ClanChiefTable
             if (pRow.acting && !_acting_note_drawn)
             {
                 _acting_note_drawn = true;
-                ClanPanelUi.Label(_column, UiKit.Localize("cn_clan_history_acting_note", "「摄理」＝摄政 · 不占宗子序号"),
-                    _subFontSize, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor, _width, _wide ? 26f : 16f);
+                float noteRowH = _wide ? 28f : 18f;
+                RectTransform noteRow = NewRow(noteRowH, UiPalette.SlabDeep, null);
+                UiKit.Hairline(noteRow, 0f, noteRowH - 1f, _width, UiPalette.EdgeDark);
+                float noteH = Mathf.Ceil(_subFontSize * 1.45f);
+                Text note = UiKit.TextAt(noteRow, UiKit.Localize("cn_clan_history_acting_note", "「摄理」＝摄政 · 不占宗子序号"),
+                    _subFontSize, TextAnchor.MiddleLeft, UiPalette.IdentityActing, _wide ? 10f : 6f,
+                    (noteRowH - noteH) * 0.5f, Mathf.Max(40f, _width - (_wide ? 20f : 12f)), noteH);
+                note.supportRichText = false;
+                note.raycastTarget = false;
             }
 
-            Color band = pRow.ordinal % 2 == 0 ? UiPalette.Row : UiPalette.RowAlt;
+            Color odd = UiPalette.SlabRowOdd;
+            Color even = UiPalette.SlabRowEven;
+            Color band = pRow.ordinal % 2 == 0 ? odd : even;
             RectTransform rect = NewRow(_rowHeight, band, null);
 
             Image background = rect.GetComponent<Image>();
             background.raycastTarget = true;
-            UiHover.Attach(background, band);
+            UiHover.Attach(background, band, UiPalette.SlabRowHover);
+            UiKit.Hairline(rect, 0f, _rowHeight - 1f, _width, UiPalette.EdgeDark);
 
             float text_right, name_width, relation_x, relation_width, generation_x, generation_width;
             Columns(out text_right, out name_width, out relation_x, out relation_width,
@@ -524,16 +608,27 @@ internal static class ClanChiefTable
             string icon_path = pRow.ordinal == 0 && !pRow.acting ? "ui/Icons/iconKings" : "ui/Icons/iconClanList";
             MakeIcon(rect, icon_path, 2f, (_rowHeight - _iconSize) * 0.5f, _iconSize);
 
+            Color primaryColor = UiPalette.SlabInk;
+            Color mutedColor = UiPalette.SlabInkMuted;
+            Color subColor = UiPalette.SlabInkFaint;
+
             Text name_text = ClanPanelUi.AnchoredText(rect,
                 UiTextFit.Fit(pRow.left, pRow.left, name_width, _fontSize), _fontSize,
-                TextAnchor.MiddleLeft, pRow.acting ? ClanPanelUi.MutedColor : ClanPanelUi.TextColor,
+                TextAnchor.MiddleLeft, pRow.acting ? UiPalette.IdentityActing : primaryColor,
                 NameX, _nameY, name_width, _nameHeight);
-            ClanPanelUi.AnchoredText(rect, pRow.relation, _fontSize, TextAnchor.MiddleCenter, ClanPanelUi.MutedColor,
+            name_text.supportRichText = false;
+            Text rel_text = ClanPanelUi.AnchoredText(rect, pRow.relation, _fontSize, TextAnchor.MiddleCenter, mutedColor,
                 relation_x, _nameY, relation_width, _nameHeight);
-            ClanPanelUi.AnchoredText(rect, pRow.generation, _fontSize, TextAnchor.MiddleRight, ClanPanelUi.MutedColor,
+            rel_text.supportRichText = false;
+            rel_text.raycastTarget = false;
+            Text gen_text = ClanPanelUi.AnchoredText(rect, pRow.generation, _fontSize, TextAnchor.MiddleRight, mutedColor,
                 generation_x, _nameY, generation_width, _nameHeight);
-            ClanPanelUi.AnchoredText(rect, pRow.period, _subFontSize, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor,
-                NameX, _periodY, Mathf.Max(40f, text_right - NameX - 2f), _wide ? 20f : 12f);
+            gen_text.supportRichText = false;
+            gen_text.raycastTarget = false;
+            Text period_text = ClanPanelUi.AnchoredText(rect, pRow.period, _subFontSize, TextAnchor.MiddleLeft, subColor,
+                NameX, _periodY, Mathf.Max(40f, text_right - NameX - 2f), _wide ? 22f : 12f);
+            period_text.supportRichText = false;
+            period_text.raycastTarget = false;
 
             if (_open_actor != null)
             {
@@ -545,6 +640,13 @@ internal static class ClanChiefTable
                 button.onClick.AddListener(new UnityAction(delegate { _open_actor(actor_id); }));
             }
 
+            if (!string.IsNullOrEmpty(pRow.law))
+            {
+                // 姓名可点开人物面板，指针会先落在它上面；两处都挂同一份法统事实，悬停哪一段都能读到。
+                UiRowTip.Attach(background.gameObject, pRow.left, pRow.law);
+                UiRowTip.Attach(name_text.gameObject, pRow.left, pRow.law);
+            }
+
             if (_locate != null) MakeLocate(rect, pRow.actor_id);
         }
 
@@ -552,24 +654,43 @@ internal static class ClanChiefTable
         internal void Divider()
         {
             RectTransform rect = NewRow(9f, UiPalette.Transparent, null);
-            ClanPanelUi.Hairline(rect, 6f, 4f, Mathf.Max(8f, _width - 12f), ClanPanelUi.RuleColor);
+            ClanPanelUi.Hairline(rect, 6f, 4f, Mathf.Max(8f, _width - 12f),
+                UiPalette.Alpha(UiPalette.Bronze, 0.40f));
         }
 
-        /// <summary>页脚行：左标签右数值，可点行靠整行 hover 反馈。</summary>
+        /// <summary>页脚行：左标签右数值，可点行靠整行 hover 与左侧细古铜标区分。</summary>
         internal void Footer(string pName, string pValue, Color pValueColor, UnityAction pOnClick)
         {
             bool clickable = pOnClick != null;
-            RectTransform rect = NewRow(_footerHeight, UiPalette.Row, pOnClick);
+            Color baseColor = clickable ? UiPalette.SlabRowOdd : UiPalette.SlabRecess;
+            RectTransform rect = NewRow(_footerHeight, baseColor, pOnClick);
+
+            UiKit.Hairline(rect, 0f, _footerHeight - 1f, _width, UiPalette.EdgeDark);
+            if (clickable)
+            {
+                Image bg = rect.GetComponent<Image>();
+                if (bg != null) UiHover.Attach(bg, baseColor, UiPalette.SlabRowHover);
+
+                if (!_wide)
+                {
+                    UiKit.VLine(rect, 0f, 2f, Mathf.Max(4f, _footerHeight - 5f), UiPalette.BronzeDim);
+                    UiKit.VLine(rect, 1f, 2f, Mathf.Max(4f, _footerHeight - 5f), UiPalette.EdgeDark);
+                }
+            }
 
             float usable = Mathf.Max(80f, _width - 8f);
             float half = Mathf.Max(40f, usable * 0.45f);
-            float text_height = _footerHeight - 8f;
+            float text_height = Mathf.Max(_footerHeight - 8f, Mathf.Ceil(_fontSize * 1.42f));
+            float textY = -(_footerHeight - text_height) * 0.5f;
 
-            ClanPanelUi.AnchoredText(rect, pName, _fontSize, TextAnchor.MiddleLeft, ClanPanelUi.MutedColor,
-                8f, -1f, half - 8f, text_height);
+            Text nameTxt = ClanPanelUi.AnchoredText(rect, pName, _fontSize, TextAnchor.MiddleLeft,
+                clickable ? UiPalette.SlabInkMuted : UiPalette.SlabInkFaint, 10f, textY, half - 10f, text_height);
+            nameTxt.supportRichText = false;
+            nameTxt.raycastTarget = false;
             Text value = ClanPanelUi.AnchoredText(rect,
                 UiTextFit.Fit(pValue, pValue, usable - half - 6f, _fontSize), _fontSize,
-                TextAnchor.MiddleRight, pValueColor, half, -1f, usable - half - 6f, text_height);
+                TextAnchor.MiddleRight, pValueColor, half, textY, usable - half - 6f, text_height);
+            value.supportRichText = false;
             value.raycastTarget = false;
         }
 

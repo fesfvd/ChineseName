@@ -33,6 +33,7 @@ internal static class ExportCenter
 
     internal const string INDEX_FILE = "00-索引.txt";
     internal const string MANIFEST_FILE = "manifest.json";
+    internal const string HISTORY_HTML_FILE = "史书.html";
 
     /// <summary>分类目录。编号只为稳定排序，改号等于搬家，不要随手动。</summary>
     internal static class Kind
@@ -46,10 +47,12 @@ internal static class ExportCenter
         internal const string World = "07-世界全史";
         /// <summary>氏族不属于国，按族分节的表不能塞进按国分文件的那几类（D162）。</summary>
         internal const string Clans = "08-氏族";
+        internal const string Annals = "09-实录";
+        internal const string Biographies = "10-列传";
 
         internal static readonly string[] All =
         {
-            Overview, History, Chronicle, Lineage, Tables, Raw, World, Clans
+            Overview, History, Chronicle, Lineage, Tables, Raw, World, Clans, Annals, Biographies
         };
     }
 
@@ -65,7 +68,7 @@ internal static class ExportCenter
     // 本次动作的根目录：BeginRun 清空，动作内重复取用返回同一个目录，EndRun 后保留。
     private static string _sessionRoot;
 
-    // 本次动作内已发出的「分类/文件名」：同名意味着互相覆盖，UniqueFileName 靠它避重（D146）。
+    // 本次动作内已发出的「分类/文件名」：按 Windows 大小写不敏感比较，UniqueFileName 靠它避重（D146）。
     private static HashSet<string> _used;
 
     /// <summary>最近一次动作真实写入的根目录；根目录都解析不到时为 null。界面用它显示导出位置。</summary>
@@ -223,6 +226,35 @@ internal static class ExportCenter
         }
     }
 
+    /// <summary>根目录阅读件与分类原件属于同一次动作；仅成功写入后登记。</summary>
+    internal static string WriteRoot(string pFile, string pText, out string pPath)
+    {
+        return Write(string.Empty, pFile, pText, out pPath);
+    }
+
+    /// <summary>只读取本动作已成功登记的原件，不扫描旧目录，也不把阅读件嵌回自身。</summary>
+    internal static List<HistoryHtmlArtifact> ReadRunArtifacts()
+    {
+        List<HistoryHtmlArtifact> artifacts = new List<HistoryHtmlArtifact>();
+        if (_run == null || string.IsNullOrEmpty(_sessionRoot)) return artifacts;
+        HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < _run.Count; i++)
+        {
+            Entry entry = _run[i];
+            if (entry.kind.Length == 0 || !seen.Add(entry.kind + "/" + entry.file)) continue;
+            try
+            {
+                artifacts.Add(new HistoryHtmlArtifact { kind = entry.kind, name = entry.file,
+                    text = File.ReadAllText(Path.Combine(_sessionRoot, entry.kind, entry.file), Encoding.UTF8) });
+            }
+            catch (Exception error)
+            {
+                ModClass.LogWarning("史书附录读取失败：" + entry.file + "：" + error.Message);
+            }
+        }
+        return artifacts;
+    }
+
     private static void Register(string pKind, string pFile)
     {
         if (_run == null) return;
@@ -282,7 +314,7 @@ internal static class ExportCenter
     /// <summary>占住一个文件名；本动作内已用过返回 null，调用方换下一个候选。</summary>
     private static string Reserve(string pKind, string pFile)
     {
-        if (_used == null) _used = new HashSet<string>(StringComparer.Ordinal);
+        if (_used == null) _used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         return _used.Add(pKind + "/" + pFile) ? pFile : null;
     }
 
@@ -308,7 +340,7 @@ internal static class ExportCenter
     internal static void BeginRun()
     {
         _run = new List<Entry>();
-        _used = new HashSet<string>(StringComparer.Ordinal);
+        _used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         _sessionRoot = null;
         LastRoot = null;
         UsedFallback = false;
@@ -346,7 +378,10 @@ internal static class ExportCenter
         for (int i = 0; i < pEntries.Count; i++)
             distinct.Add(pEntries[i].kind + "/" + pEntries[i].file);
         text.Append("文件数：").Append(distinct.Count).Append('\n');
-        text.Append("体例：文档 txt / 数据表 csv / 快照 json；同名同年重导覆盖旧件。\n");
+        text.Append("体例：离线阅读 html / 文档 txt / 数据表 csv / 快照 json；同名同年重导覆盖旧件。\n");
+        for (int i = 0; i < pEntries.Count; i++)
+            if (pEntries[i].kind.Length == 0)
+                text.Append("\n[离线阅读]\n　").Append(pEntries[i].file).Append('\n');
 
         for (int k = 0; k < Kind.All.Length; k++)
         {

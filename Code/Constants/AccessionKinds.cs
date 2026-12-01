@@ -18,6 +18,12 @@ internal static class AccessionKinds
     /// </summary>
     internal const string Usurped = "Usurped";
 
+    internal const string CoupWithinDynasty = "CoupWithinDynasty";
+    internal const string CoupFoundedDynasty = "CoupFoundedDynasty";
+
+    internal static bool IsActiveCoup(string kind) => kind == CoupWithinDynasty || kind == CoupFoundedDynasty;
+    internal static bool IsUsurpation(string kind) => kind == Usurped || IsActiveCoup(kind);
+
     /// <summary>同朝内的正常继位（父死子继、旁支入继等）。</summary>
     internal const string LawfulAccession = "LawfulAccession";
 
@@ -28,11 +34,11 @@ internal static class AccessionKinds
     internal const string Provisional = "Provisional";
 
     /// <summary>
-    /// 这个来路是否切朝（旧朝终结、新朝开始）。宪法 10.8.5：只认这两个值；
+    /// 是否切朝：旧两值及非宗室主动夺位；宗室夺位续朝（宪法5.10.9）。
     /// 判朝界一律走这里，不要在调用处逐个比字符串。
     /// </summary>
     internal static bool StartsDynasty(string pKind)
     {
-        return pKind == DynastyFounded || pKind == Usurped;
+        return pKind == DynastyFounded || pKind == Usurped || pKind == CoupFoundedDynasty;
     }
 }

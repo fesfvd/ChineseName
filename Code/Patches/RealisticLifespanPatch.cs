@@ -11,20 +11,21 @@ namespace Chinese_Name;
 /// （human / elf / orc / dwarf）的 lifespan 在重算完基因后夹到 [70, 85]，种族之间寿命同档。
 /// 判据不是 asset.is_humanoid——那个标记只给冷族/亡灵/法师/恶魔/土匪，见 LifespanRuleCore。
 ///
-/// 挂在 Subspecies.recalcBaseStats：造新种（newSpecies 末尾 :61）、读档、加特质、
-/// 基因突变、改性别比例都走它，一处收口；旧档不需要迁移——下次重算即生效。
+/// 在 Subspecies.recalcBaseStats 的 calculateAgeRelatedStats 前夹取，让原版按最终寿命
+/// 派生成年与育龄。造新种、读档、加特质、基因突变、改性别比例都走这条重算链。
 /// 配置回调 SetRealisticLifespan 切换时调 Refresh()，让当前世界的每个亚种立刻重算。
 /// </summary>
 public class RealisticLifespanPatch : IPatch
 {
     public void Initialize()
     {
-        new Harmony(nameof(RealisticLifespanPatch)).Patch(
-            AccessTools.Method(typeof(Subspecies), "recalcBaseStats"),
-            postfix: new HarmonyMethod(GetType(), nameof(Postfix)));
+        Harmony harmony = new Harmony(nameof(RealisticLifespanPatch));
+        var target = AccessTools.Method(typeof(Subspecies), "calculateAgeRelatedStats");
+        if (Harmony.GetPatchInfo(target)?.Owners.Contains(harmony.Id) == true) return;
+        harmony.Patch(target, prefix: new HarmonyMethod(GetType(), nameof(Prefix)));
     }
 
-    private static void Postfix(Subspecies __instance)
+    private static void Prefix(Subspecies __instance)
     {
         if (!LifespanRuleCore.RealisticEnabled) return;
         if (__instance == null || __instance.data == null) return;

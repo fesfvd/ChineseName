@@ -16,9 +16,10 @@ public class OffspringFloorPatch : IPatch
 {
     public void Initialize()
     {
-        new Harmony(nameof(OffspringFloorPatch)).Patch(
-            AccessTools.Method(typeof(Actor), "getMaxOffspring"),
-            postfix: new HarmonyMethod(GetType(), nameof(Postfix)));
+        Harmony harmony = new Harmony(nameof(OffspringFloorPatch));
+        var target = AccessTools.Method(typeof(Actor), "getMaxOffspring");
+        if (Harmony.GetPatchInfo(target)?.Owners.Contains(harmony.Id) == true) return;
+        harmony.Patch(target, postfix: new HarmonyMethod(GetType(), nameof(Postfix)));
     }
 
     private static void Postfix(Actor __instance, ref int __result)

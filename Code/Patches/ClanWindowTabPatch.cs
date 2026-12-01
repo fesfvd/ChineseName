@@ -22,8 +22,9 @@ public class ClanWindowTabPatch : IPatch
     public void Initialize()
     {
         Harmony harmony = new Harmony(nameof(ClanWindowTabPatch));
-
-        harmony.Patch(AccessTools.Method(typeof(ClanWindow), "showStatsRows"),
+        MethodInfo target = AccessTools.Method(typeof(ClanWindow), "showStatsRows");
+        if (Harmony.GetPatchInfo(target)?.Owners.Contains(harmony.Id) == true) return;
+        harmony.Patch(target,
             postfix: new HarmonyMethod(GetType(), nameof(on_show_stats_rows)));
     }
 

@@ -31,8 +31,11 @@ internal static class TraitCatalog
     private const string StatOffspringCap = "offspring";
     private const string StatLifespan = "lifespan";
     private const string StatCritical = "critical_chance";
+    private const string StatDamage = "damage";
+    private const string StatArmor = "armor";
     private const string StatMultiplierHealth = "multiplier_health";
     private const string StatMultiplierDamage = "multiplier_damage";
+    private const string StatMultiplierAttackSpeed = "multiplier_attack_speed";
     private const string StatMultiplierSpeed = "multiplier_speed";
     // 体型：加法直值（Actor.cs:1867 target_scale = stats["scale"]；spawn 起步为资产基准 ×0.6）。
     // 原版 giant 仅 +0.05、fat +0.02、tiny -0.02。
@@ -41,19 +44,23 @@ internal static class TraitCatalog
     private static readonly string[] AllActorTraitIds =
     {
         TraitIds.SOVEREIGN, TraitIds.HEIR, TraitIds.CLAN_HEAD, TraitIds.GOVERNOR,
+        TraitIds.MILITARY_OFFICER,
         TraitIds.CONSORT, TraitIds.CONSORT_HIGH, TraitIds.CONSORT_QUEEN,
         TraitIds.SUN_FACE, TraitIds.PRODIGY, TraitIds.SAINT,
         TraitIds.PHOENIX, TraitIds.FIERCE, TraitIds.SUSPICIOUS,
         TraitIds.FILIAL, TraitIds.THRIFTY, TraitIds.REBEL, TraitIds.STRATEGIST,
         TraitIds.EMPEROR, TraitIds.EMPRESS, TraitIds.CROWN_PRINCE,
         TraitIds.USURPER, TraitIds.LOST_MANDATE,
-        TraitIds.MANDATE, TraitIds.HEGEMON
+        TraitIds.MANDATE, TraitIds.HEGEMON,
+        TraitIds.COVETOUS, TraitIds.LOYAL, TraitIds.DOMINEERING, TraitIds.ORDERLY,
+        TraitIds.DELIBERATE, TraitIds.RISK_TAKING, TraitIds.STRENGTH_ADMIRING, TraitIds.MERCIFUL
     };
 
     private static readonly string[] AllClanTraitIds =
     {
         TraitIds.TIER_HUMBLE, TraitIds.TIER_NOTED, TraitIds.TIER_MINISTER,
-        TraitIds.TIER_ROYAL, TraitIds.TIER_IMPERIAL, TraitIds.FRUITFUL
+        TraitIds.TIER_ROYAL, TraitIds.TIER_IMPERIAL, TraitIds.FRUITFUL,
+        TraitIds.ETHOS_MARTIAL, TraitIds.ETHOS_SCHOLAR, TraitIds.ETHOS_CIVIC, TraitIds.ETHOS_WARLORD
     };
 
     private static readonly string[] AllActorGroupIds =
@@ -63,7 +70,7 @@ internal static class TraitCatalog
 
     private static readonly string[] AllClanGroupIds =
     {
-        TraitIds.GROUP_PEDIGREE, TraitIds.GROUP_BOUNTY
+        TraitIds.GROUP_PEDIGREE, TraitIds.GROUP_BOUNTY, TraitIds.GROUP_ETHOS
     };
 
     private static readonly string[] AllGroupNames =
@@ -72,7 +79,8 @@ internal static class TraitCatalog
         "trait_group_" + TraitIds.GROUP_NATURE,
         "trait_group_" + TraitIds.GROUP_VIRTUE,
         "trait_group_" + TraitIds.GROUP_PEDIGREE,
-        "trait_group_" + TraitIds.GROUP_BOUNTY
+        "trait_group_" + TraitIds.GROUP_BOUNTY,
+        "trait_group_" + TraitIds.GROUP_ETHOS
     };
 
     private static bool _validated;
@@ -110,6 +118,7 @@ internal static class TraitCatalog
         EnsureActorTraits();
         EnsureClanTraits();
         ResolveOpposites();
+        ResolveEthosOpposites();
         EnsurePools();
     }
 
@@ -160,7 +169,8 @@ internal static class TraitCatalog
 
     private static bool IsMine(string pId)
     {
-        return TraitIds.IsIdentity(pId) || TraitIds.IsNature(pId) || TraitIds.IsVirtue(pId);
+        return TraitIds.IsIdentity(pId) || TraitIds.IsNature(pId) || TraitIds.IsVirtue(pId) ||
+               TraitIds.IsUsurpationPersonality(pId);
     }
 
     private static void EnsureActorGroups()
@@ -176,6 +186,7 @@ internal static class TraitCatalog
         ClanTraitGroupLibrary library = AssetManager.clan_trait_groups;
         AddClanGroup(library, TraitIds.GROUP_PEDIGREE, "#A63B2A");
         AddClanGroup(library, TraitIds.GROUP_BOUNTY, "#7C8F4A");
+        AddClanGroup(library, TraitIds.GROUP_ETHOS, "#B08D4F");
     }
 
     private static void AddActorGroup(ActorTraitGroupLibrary pLibrary, string pId, string pColor)
@@ -257,6 +268,13 @@ internal static class TraitCatalog
             AddStat(TraitIds.GOVERNOR, StatStewardship, 2f);
             AddStat(TraitIds.GOVERNOR, StatWarfare, 2f);
         }
+
+        // 实职固定倍率与本军军令同键加算；赋值在创建门外，旧资产重载亦幂等升级。
+        if (library.get(TraitIds.MILITARY_OFFICER) == null)
+            AddActor(library, TraitIds.MILITARY_OFFICER, TraitIds.GROUP_IDENTITY,
+                TraitIds.ICON_MILITARY_OFFICER, Rarity.R2_Epic, TraitType.Other);
+        AddStat(TraitIds.MILITARY_OFFICER, StatMultiplierDamage, LineageRules.MILITARY_OFFICER_DAMAGE);
+        AddStat(TraitIds.MILITARY_OFFICER, StatMultiplierHealth, LineageRules.MILITARY_OFFICER_HEALTH);
 
         // ── 婚姻身份三条（分则 T1.8 / T5.8 / T5.9，2026-11-20）：随配偶授予 ──
         // 命妇两档只差子女上限保底与稀有度；寿命统一 +5（用户裁决），国夫人 +8。
@@ -346,23 +364,23 @@ internal static class TraitCatalog
         AddNature(TraitIds.SUN_FACE, TraitIds.ICON_SUN_FACE, Rarity.R3_Legendary);
         if (library.get(TraitIds.SUN_FACE) != null)
         {
-            // 四维各 +10（用户 2026-11-15 定）：原版 genius 是 智力 10 / 外交 5 /
-            // 战力 5 / 管理 7，合计 27；天日之表 40 点是「帝王之相」这一个上限档。
-            AddStat(TraitIds.SUN_FACE, StatDiplomacy, 10f);
-            AddStat(TraitIds.SUN_FACE, StatWarfare, 10f);
-            AddStat(TraitIds.SUN_FACE, StatStewardship, 10f);
-            AddStat(TraitIds.SUN_FACE, StatIntelligence, 10f);
+            // 四维各 +20（用户 2026-11-24 定）：全套禀赋里唯一「四维齐加」的一档，
+            // 也是唯一保证四项全绿的（原版界面 ≥20 画绿，普通人 8–12）。其余禀赋只给
+            // 单项或双项 20+，绿色项数因此成为稀有度的可视签名（分则 T3.8）。
+            AddStat(TraitIds.SUN_FACE, StatDiplomacy, 20f);
+            AddStat(TraitIds.SUN_FACE, StatWarfare, 20f);
+            AddStat(TraitIds.SUN_FACE, StatStewardship, 20f);
+            AddStat(TraitIds.SUN_FACE, StatIntelligence, 20f);
             // 帝王广嗣：宗法制最重子嗣绵延，给档位里最稀的一条加生育（少量）
             AddStat(TraitIds.SUN_FACE, StatBirthRate, 1f);
             AddStat(TraitIds.SUN_FACE, StatOffspring, 0.25f);
         }
 
-        // 天纵之才：生而知之。原版 genius 合计 27（智力 10 / 管理 7 / 外交 5 / 战力 5），
-        // 本档 28 点，压 genius 一头；战力为 0——才具不在兵事。
+        // 天纵之才：生而知之。主项智力 20+ 一绿，余项落在 5–8 的点缀；战力为 0——才具不在兵事。
         AddNature(TraitIds.PRODIGY, TraitIds.ICON_PRODIGY, Rarity.R3_Legendary);
         if (library.get(TraitIds.PRODIGY) != null)
         {
-            AddStat(TraitIds.PRODIGY, StatIntelligence, 15f);
+            AddStat(TraitIds.PRODIGY, StatIntelligence, 20f);
             AddStat(TraitIds.PRODIGY, StatStewardship, 8f);
             AddStat(TraitIds.PRODIGY, StatDiplomacy, 5f);
         }
@@ -381,12 +399,11 @@ internal static class TraitCatalog
             AddOpposite(TraitIds.SAINT, TraitIds.REBEL);
         }
 
-        // 龙凤之姿：25 点总预算，侧重容止（外交 12）与才识（智力 7），略及仪度（管理 4），
-        // 不及兵事（战力 2）。
+        // 龙凤之姿：主项容止（外交 20+）一绿，才识 7、仪度 4、兵事 2 作点缀。
         AddNature(TraitIds.PHOENIX, TraitIds.ICON_PHOENIX, Rarity.R3_Legendary);
         if (library.get(TraitIds.PHOENIX) != null)
         {
-            AddStat(TraitIds.PHOENIX, StatDiplomacy, 12f);
+            AddStat(TraitIds.PHOENIX, StatDiplomacy, 20f);
             AddStat(TraitIds.PHOENIX, StatIntelligence, 7f);
             AddStat(TraitIds.PHOENIX, StatStewardship, 4f);
             AddStat(TraitIds.PHOENIX, StatWarfare, 2f);
@@ -411,14 +428,20 @@ internal static class TraitCatalog
             AddOpposite(TraitIds.SUSPICIOUS, TraitIds.SAINT);
         }
 
-        // 天子气（宪法 5.8、分则 T3.6，2026-11-22 用户加强）：四维全给，体魄四项大增；
+        // 天子气（宪法 5.8、分则 T3.6，2026-11-24 四维重排）：四维全给，体魄四项大增；
         // 仍是纯增益，不减免任何年限/比例（用户 m00210）。
+        //
+        // 四维为何这样配：原版人物界面把 ≥20 画成绿色、<4 画成红色（UnitStatsElement.
+        // showAttribute），普通人四维多在 8–12。原 8/6/5/5 加在普通人身上是 16–18，
+        // 一个绿都不出——与天日之表同为 1‰，反倒比 3‰ 的天纵之才、4‰ 的龙凤之姿更不显眼。
+        // 今配 20/20/8/5：外交与智略双 20+，成两绿；管理留 18、战争留 15，兵事让给霸王。
+        // 与天日之表的四绿、天纵/龙凤/霸王的一绿连成递减阶梯（分则 T3.8）。
         AddNature(TraitIds.MANDATE, TraitIds.ICON_MANDATE, Rarity.R3_Legendary);
         if (library.get(TraitIds.MANDATE) != null)
         {
-            AddStat(TraitIds.MANDATE, StatDiplomacy, 8f);
-            AddStat(TraitIds.MANDATE, StatIntelligence, 6f);
-            AddStat(TraitIds.MANDATE, StatStewardship, 5f);
+            AddStat(TraitIds.MANDATE, StatDiplomacy, 20f);
+            AddStat(TraitIds.MANDATE, StatIntelligence, 20f);
+            AddStat(TraitIds.MANDATE, StatStewardship, 8f);
             AddStat(TraitIds.MANDATE, StatWarfare, 5f);
             AddStat(TraitIds.MANDATE, StatMultiplierHealth, 0.30f);
             AddStat(TraitIds.MANDATE, StatMultiplierDamage, 0.25f);
@@ -427,16 +450,18 @@ internal static class TraitCatalog
             AddStat(TraitIds.MANDATE, StatLifespan, 3f);
         }
 
-        // 霸王（分则 T3.6，2026-11-22 用户加强）：全批最稀，纯武人。战争 15、体魄四项大增、
-        // 体型超原版巨人（giant 仅 +0.05）；侵略 +2 档、外交 −2（刚而无礼不改）。
+        // 霸王的数值见分则 T3.6、T3.9，战斗命中规则由 HegemonCombatPatch 接入。
         AddNature(TraitIds.HEGEMON, TraitIds.ICON_HEGEMON, Rarity.R3_Legendary);
         if (library.get(TraitIds.HEGEMON) != null)
         {
-            AddStat(TraitIds.HEGEMON, StatWarfare, 15f);
+            AddStat(TraitIds.HEGEMON, StatWarfare, 25f);
             AddStat(TraitIds.HEGEMON, StatStewardship, 2f);
             AddStat(TraitIds.HEGEMON, StatIntelligence, 2f);
-            AddStat(TraitIds.HEGEMON, StatMultiplierHealth, 0.40f);
-            AddStat(TraitIds.HEGEMON, StatMultiplierDamage, 0.40f);
+            AddStat(TraitIds.HEGEMON, StatDamage, 80f);
+            AddStat(TraitIds.HEGEMON, StatMultiplierHealth, 5f);
+            AddStat(TraitIds.HEGEMON, StatMultiplierDamage, 3f);
+            AddStat(TraitIds.HEGEMON, StatMultiplierAttackSpeed, 0.50f);
+            AddStat(TraitIds.HEGEMON, StatArmor, 25f);
             AddStat(TraitIds.HEGEMON, StatMultiplierSpeed, 0.20f);
             AddStat(TraitIds.HEGEMON, StatCritical, 0.15f);
             AddStat(TraitIds.HEGEMON, StatScale, 0.15f);
@@ -487,6 +512,20 @@ internal static class TraitCatalog
             // 临阵决机，一击制胜
             AddStat(TraitIds.STRATEGIST, StatCritical, 0.05f);
         }
+
+        const int personalityRate = LineageRules.TRAIT_RATE_USURPATION_PERSONALITY;
+        AddVirtue(library, TraitIds.COVETOUS, TraitIds.ICON_COVETOUS, Rarity.R1_Rare, personalityRate, TraitType.Other);
+        AddVirtue(library, TraitIds.LOYAL, TraitIds.ICON_LOYAL, Rarity.R1_Rare, personalityRate, TraitType.Other);
+        AddVirtue(library, TraitIds.DOMINEERING, TraitIds.ICON_DOMINEERING, Rarity.R1_Rare, personalityRate, TraitType.Other);
+        AddVirtue(library, TraitIds.ORDERLY, TraitIds.ICON_ORDERLY, Rarity.R1_Rare, personalityRate, TraitType.Other);
+        AddVirtue(library, TraitIds.DELIBERATE, TraitIds.ICON_DELIBERATE, Rarity.R1_Rare, personalityRate, TraitType.Other);
+        AddVirtue(library, TraitIds.RISK_TAKING, TraitIds.ICON_RISK_TAKING, Rarity.R1_Rare, personalityRate, TraitType.Other);
+        AddVirtue(library, TraitIds.STRENGTH_ADMIRING, TraitIds.ICON_STRENGTH_ADMIRING, Rarity.R1_Rare, personalityRate, TraitType.Other);
+        AddVirtue(library, TraitIds.MERCIFUL, TraitIds.ICON_MERCIFUL, Rarity.R1_Rare, personalityRate, TraitType.Other);
+        AddOpposite(TraitIds.DELIBERATE, TraitIds.RISK_TAKING);
+        AddOpposite(TraitIds.RISK_TAKING, TraitIds.DELIBERATE);
+        AddOpposite(TraitIds.MERCIFUL, TraitIds.VANILLA_CRUEL);
+        AddOpposite(TraitIds.MERCIFUL, TraitIds.VANILLA_BLOODLUST);
     }
 
     private static void EnsureClanTraits()
@@ -495,6 +534,20 @@ internal static class TraitCatalog
         if (library == null) return;
 
         if (!GroupsReady(AssetManager.clan_trait_groups, AllClanGroupIds, "氏族")) return;
+
+        AddEthos(library, TraitIds.ETHOS_MARTIAL, TraitIds.ICON_ETHOS_MARTIAL, 40);
+        AddClanStat(TraitIds.ETHOS_MARTIAL, StatWarfare, LineageRules.ETHOS_MARTIAL_WARFARE);
+        AddClanStat(TraitIds.ETHOS_MARTIAL, StatMultiplierDamage, LineageRules.ETHOS_MARTIAL_DAMAGE);
+        AddEthos(library, TraitIds.ETHOS_SCHOLAR, TraitIds.ICON_ETHOS_SCHOLAR, 30);
+        AddClanStat(TraitIds.ETHOS_SCHOLAR, StatIntelligence, LineageRules.ETHOS_SCHOLAR_INTELLIGENCE);
+        AddClanStat(TraitIds.ETHOS_SCHOLAR, StatDiplomacy, LineageRules.ETHOS_SCHOLAR_DIPLOMACY);
+        AddEthos(library, TraitIds.ETHOS_CIVIC, TraitIds.ICON_ETHOS_CIVIC, 20);
+        AddClanStat(TraitIds.ETHOS_CIVIC, StatStewardship, LineageRules.ETHOS_CIVIC_STEWARDSHIP);
+        AddClanStat(TraitIds.ETHOS_CIVIC, StatDiplomacy, LineageRules.ETHOS_CIVIC_DIPLOMACY);
+        AddEthos(library, TraitIds.ETHOS_WARLORD, TraitIds.ICON_ETHOS_WARLORD, 10);
+        AddClanStat(TraitIds.ETHOS_WARLORD, StatWarfare, LineageRules.ETHOS_WARLORD_WARFARE);
+        AddClanStat(TraitIds.ETHOS_WARLORD, StatAggression, LineageRules.ETHOS_WARLORD_AGGRESSION);
+        AddClanStat(TraitIds.ETHOS_WARLORD, StatDiplomacy, LineageRules.ETHOS_WARLORD_DIPLOMACY);
 
         // 门第四档（分则 T5）。增益只加「身体」类：门第是荫庇（吃得饱、看得起、少劳役），
         // 不改才具——2026-11-15 用户裁决「氏族特质尽量少给四维，给身体类」。
@@ -558,12 +611,12 @@ internal static class TraitCatalog
         List<ActorTrait> grow_up = library.pot_traits_growup;
         if (grow_up != null)
         {
-            grow_up.RemoveAll(IsVirtueTrait);
+            grow_up.RemoveAll(IsGrowUpTrait);
             List<ActorTrait> all = library.list;
             for (int i = 0; i < all.Count; i++)
             {
                 ActorTrait trait = all[i];
-                if (trait == null || !TraitIds.IsVirtue(trait.id)) continue;
+                if (!IsGrowUpTrait(trait)) continue;
                 for (int n = 0; n < trait.rate_acquire_grow_up; n++) grow_up.Add(trait);
             }
         }
@@ -575,15 +628,15 @@ internal static class TraitCatalog
         if (birth != null) birth.RemoveAll(IsNotBirthPoolTrait);
     }
 
-    private static bool IsVirtueTrait(ActorTrait pTrait)
+    private static bool IsGrowUpTrait(ActorTrait pTrait)
     {
-        return pTrait != null && TraitIds.IsVirtue(pTrait.id);
+        return pTrait != null && (TraitIds.IsVirtue(pTrait.id) || TraitIds.IsUsurpationPersonality(pTrait.id));
     }
 
     private static bool IsNotBirthPoolTrait(ActorTrait pTrait)
     {
         if (pTrait == null) return false;
-        return TraitIds.IsNature(pTrait.id) || TraitIds.IsIdentity(pTrait.id) || TraitIds.IsVirtue(pTrait.id);
+        return IsMine(pTrait.id);
     }
 
     private static void AddNature(string pId, string pIcon, Rarity pRarity)
@@ -671,6 +724,41 @@ internal static class TraitCatalog
         pLibrary.add(trait);
     }
 
+    private static void AddEthos(ClanTraitLibrary pLibrary, string pId, string pIcon, int pPriority)
+    {
+        ClanTrait trait = pLibrary.get(pId);
+        if (trait == null)
+        {
+            trait = new ClanTrait { id = pId, path_icon = pIcon, group_id = TraitIds.GROUP_ETHOS,
+                rarity = Rarity.R2_Epic, priority = pPriority, needs_to_be_explored = false,
+                show_for_unlockables_ui = false, show_in_knowledge_window = false,
+                spawn_random_trait_allowed = false, can_be_given = true, can_be_removed = true,
+                special_locale_id = "trait_" + pId, special_locale_description = "trait_" + pId + "_info",
+                special_locale_description_2 = "trait_" + pId + "_info_2" };
+            pLibrary.add(trait);
+        }
+    }
+
+    private static void ResolveEthosOpposites()
+    {
+        // 本模组在原版 linkAssets 后注册，必须同时补 opposite_list 与实际判定用的集合。
+        foreach (string id in AllClanTraitIds)
+        {
+            if (!TraitIds.IsEthos(id)) continue;
+            ClanTrait trait = GetClan(id);
+            if (trait == null) continue;
+            HashSet<ClanTrait> opposites = new HashSet<ClanTrait>();
+            foreach (string other in AllClanTraitIds)
+            {
+                if (other == id || !TraitIds.IsEthos(other)) continue;
+                if (trait.opposite_list == null || !trait.opposite_list.Contains(other)) trait.addOpposite(other);
+                ClanTrait asset = GetClan(other);
+                if (asset != null) opposites.Add(asset);
+            }
+            trait.opposite_traits = opposites;
+        }
+    }
+
     private static void AddStat(string pTraitId, string pKey, float pValue)
     {
         ActorTrait trait = GetActor(pTraitId);
@@ -750,9 +838,10 @@ internal static class TraitCatalog
                 continue;
             }
             CheckIcon(trait.path_icon);
-            CheckLocale("clan_trait_" + trait.id);
-            CheckLocale("clan_trait_" + trait.id + "_info");
-            CheckLocale("clan_trait_" + trait.id + "_info_2");
+            string localePrefix = TraitIds.IsEthos(trait.id) ? "trait_" : "clan_trait_";
+            CheckLocale(localePrefix + trait.id);
+            CheckLocale(localePrefix + trait.id + "_info");
+            CheckLocale(localePrefix + trait.id + "_info_2");
         }
 
         for (int i = 0; i < AllGroupNames.Length; i++) CheckLocale(AllGroupNames[i]);

@@ -11,19 +11,22 @@ namespace Chinese_Name.utils
         public readonly long Id;
         public readonly bool Adult;
         public readonly bool Female;
-        /// <summary>是否本城居民：次序里排第一档（2.7.3）。</summary>
         public readonly bool Resident;
-        public readonly bool HasClan;
+        public readonly bool RoyalClan;
+        public readonly bool RoyalInLaw;
+        public readonly int Stewardship;
         public readonly int Age;
 
         public MagistrateCandidate(long pId, bool pAdult, bool pFemale, bool pResident,
-            bool pHasClan, int pAge)
+            bool pRoyalClan, bool pRoyalInLaw, int pStewardship, int pAge)
         {
             Id = pId;
             Adult = pAdult;
             Female = pFemale;
             Resident = pResident;
-            HasClan = pHasClan;
+            RoyalClan = pRoyalClan;
+            RoyalInLaw = pRoyalInLaw;
+            Stewardship = pStewardship;
             Age = pAge;
         }
     }
@@ -32,8 +35,8 @@ namespace Chinese_Name.utils
     /// 太守任命的纯规则（宪法 2.7）：资格硬门 + 确定性次序。
     ///
     /// 硬门（2.7.2）：在世由调用方过滤，这里只判成年、族法性别、非国王、非现任太守。
-    /// 次序（2.7.3）：本城 → 有族 → 年长 → id 小者。全序、无随机，同一个世界状态必出同一个人，
-    /// 免得每 tick 换一个太守把城市忠诚抖成噪声。
+    /// 次序（2.7.3）：皇家氏族 → 直接姻亲氏族 → 本城居民；同档管理 → 年龄 → id。
+    /// 普通外城居民不入候选，无族本城居民仍可凭才任职。
     /// </summary>
     public static class MagistrateCore
     {
@@ -60,6 +63,7 @@ namespace Chinese_Name.utils
             if (!SexAllowed(pCandidate.Female, pEqualLaw)) return false;
             if (pCandidate.Id == pKingId) return false;
             if (pCandidate.Id == pLeaderId) return false;
+            if (!pCandidate.RoyalClan && !pCandidate.RoyalInLaw && !pCandidate.Resident) return false;
             return true;
         }
 
@@ -85,11 +89,22 @@ namespace Chinese_Name.utils
             return has_best ? best.Id : None;
         }
 
-        /// <summary>次序比较：本城 → 有族 → 年长 → id 升序（全序，保证确定性）。</summary>
+        /// <summary>只取直接婚姻的另一氏族；不沿姻亲链扩展（2.7.3）。</summary>
+        public static long DirectMarriageClan(long pRoyalClanId, long pFromClanId, long pToClanId)
+        {
+            if (pRoyalClanId <= 0L || pFromClanId <= 0L || pToClanId <= 0L ||
+                pFromClanId == pToClanId) return None;
+            if (pFromClanId == pRoyalClanId) return pToClanId;
+            if (pToClanId == pRoyalClanId) return pFromClanId;
+            return None;
+        }
+
+        /// <summary>皇家氏族 → 直接姻亲 → 本城居民；同档管理 → 年龄 → id。</summary>
         private static bool Better(MagistrateCandidate pLeft, MagistrateCandidate pRight)
         {
-            if (pLeft.Resident != pRight.Resident) return pLeft.Resident;
-            if (pLeft.HasClan != pRight.HasClan) return pLeft.HasClan;
+            if (pLeft.RoyalClan != pRight.RoyalClan) return pLeft.RoyalClan;
+            if (pLeft.RoyalInLaw != pRight.RoyalInLaw) return pLeft.RoyalInLaw;
+            if (pLeft.Stewardship != pRight.Stewardship) return pLeft.Stewardship > pRight.Stewardship;
             if (pLeft.Age != pRight.Age) return pLeft.Age > pRight.Age;
             return pLeft.Id < pRight.Id;
         }

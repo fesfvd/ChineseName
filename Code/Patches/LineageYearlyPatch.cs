@@ -39,6 +39,12 @@ public class LineageYearlyPatch : IPatch
         // 临时性能采样：每游戏年一行，见 Code/Diagnostics/YearlyPerfDump.cs。
         YearlyPerfDump.Begin();
 
+        try { RestorationSystem.Annual(); }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Restoration] 复国事实年度核对异常：" + e);
+        }
+
         try
         {
             using (YearlyPerfDump.Sub(YearlyPerfDump.StepKernel))
@@ -99,13 +105,14 @@ public class LineageYearlyPatch : IPatch
             UnityEngine.Debug.LogWarning("[CN_Lineage] 宗子任期年度巡检异常：" + e);
         }
 
+        (int land, int population)? imperialWorldTotals = null;
         try
         {
             // 宪法 5.8：帝制年度判定。必须排在特质对账之前——皇帝/皇后/太子身份
             // 读的就是这一步刚写下的账本事实。
             using (YearlyPerfDump.Sub(YearlyPerfDump.StepImperial))
             using (PerfProbe.Measure("Yearly.Imperial"))
-                ImperialSystem.Annual();
+                imperialWorldTotals = ImperialSystem.Annual();
         }
         catch (System.Exception e)
         {
@@ -114,11 +121,42 @@ public class LineageYearlyPatch : IPatch
 
         try
         {
+            using (YearlyPerfDump.Sub(YearlyPerfDump.StepDynastyPhase))
+            using (PerfProbe.Measure("Yearly.DynastyPhase"))
+                DynastyPhaseSystem.Annual(imperialWorldTotals);
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 帝朝阶段年度观察异常：" + e);
+        }
+
+        try { MilitaryOfficerService.ReviewAll(); }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 都尉考课巡检异常：" + e);
+        }
+
+        try
+        {
+            // 先采本年治绩再对账家风，避免用上一年的分数锁定百年家风（分则 T8）。
+            if (LineageLedger.WorldReady)
+                LineageLedger.ObserveAnnualCityMerits();
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 年度城市治绩观察异常：" + e);
+        }
+
+        try
+        {
             // 分则 T2.7：身份特质每年对账一次。事件漏了（旧档、读档、外部改人）
             // 靠这一步补齐或摘除；全量遍历活人，不依赖任何脏标记。
             using (YearlyPerfDump.Sub(YearlyPerfDump.StepTraits))
             using (PerfProbe.Measure("Yearly.Traits"))
+            {
+                PatriarchalSystem.SweepHeirDesignations();
                 TraitLifecycle.ReconcileAll();
+            }
         }
         catch (System.Exception e)
         {

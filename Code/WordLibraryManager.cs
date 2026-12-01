@@ -22,6 +22,7 @@ public class WordLibraryManager : AssetLibrary<WordLibraryAsset>
         HashSet<string> reload_dir = new HashSet<string>(submitted_dir);
         submitted_dir.Clear();
         dict.Clear();
+        list.Clear();
         foreach (var dir in reload_dir)
         {
             SubmitDirectoryToLoad(dir);
@@ -62,7 +63,9 @@ public class WordLibraryManager : AssetLibrary<WordLibraryAsset>
                 words_by_id[text_asset.name] = words;
             }
 
-            words.AddRange(text_asset.text.Replace("\r", "").Split('\n'));
+            // 文件末尾的换行会切出一个空串；空串也是「一个词」，会被随机抽到（抽中即名字缺一段、
+            // 字辈诗为空）。空白行不是词，一律不收。
+            words.AddRange(text_asset.text.Replace("\r", "").Split('\n').Where(word => !string.IsNullOrWhiteSpace(word)));
         }
 
         foreach (var entry in words_by_id)

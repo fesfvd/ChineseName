@@ -8,63 +8,56 @@ using UnityEngine.UI;
 namespace Chinese_Name.ui
 {
     /// <summary>
-    /// 「世界全史」的独立宽窗（D142）。
+    /// 「世界全史」独立宽窗（UI 3.4 口径 A 定尺石雕阅读窗）。
     ///
-    /// 入口在原版 <c>world_history</c> 历史窗的页脚（见 <see cref="WorldChronicleEntryPatch"/>）；
-    /// 本窗只做阅读版式，数据与成文句子全部来自 <see cref="WorldChronicle"/>——
+    /// 只做阅读版式，数据与成文句子全部来自 <see cref="WorldChronicle"/>——
     /// 不在 UI 层筛事件、不另算排序、不另造文案。
-    ///
-    /// 版式与往昔之国、国史同一条做法：windowBig 原版框 + Reader* 暖色令牌；
-    /// 头部给出年份范围、条数与收录口径，正文按年分节，条目可能较长，
-    /// 所以全部行建完后按 <see cref="Text.preferredHeight"/> 回填实际行高，
-    /// 不允许截断隐藏内容（截断等于把史书读成摘要）。
+    /// 顶栏 L-2 嵌匾标明全局年份跨度与总条数；单行 L-1 凹槽工具带含五事口径注记、
+    /// 百年时代快跳与「天下年表」「全部导出」紧凑石钮；正文置于 L-1 内凹滚动石槽，
+    /// 每条依 <see cref="WorldChronicleEntry.rank"/> 配克制镂空印记（立/分/革/战/亡）。
     /// </summary>
     internal sealed class WorldChronicleWindow : MonoBehaviour
     {
         private const float DesignWidth = UiWindow.ReaderDesignWidth;
         private const float DesignHeight = UiWindow.ReaderDesignHeight;
-        private const float PageInset = UiWindow.ReaderInset;
-        private const float ToolHeight = UiWindow.ReaderToolHeight;
+        private const float PageInset = 14f;
+        private const float WellPad = 6f;
         private const float Gap = 8f;
-        private const float HeadHeight = 40f;
-        private const float SubHeight = 22f;
-        private const float NoteHeight = 22f;
-        private const float SectionHeight = 34f;
-        private const float EntryInset = 24f;
-        private const float EntryPad = 8f;
-        private const float EntryMinHeight = 30f;
-        private const float EntryTextY = 4f;
-        private const float ExportWidth = 80f;
+        private const float SectionHeight = 32f;
+        private const float SealSize = 22f;
+        private const float EntryPadX = 10f;
+        private const float EntryPadY = 7f;
+        private const float EntryMinHeight = 38f;
 
         private static WorldChronicleWindow _instance;
 
-        private readonly List<Text> _entryTexts = new List<Text>();
-        private readonly List<RectTransform> _entryRows = new List<RectTransform>();
+        private readonly List<RectTransform> _centuryRows = new List<RectTransform>();
+        private readonly List<string> _centuryLabels = new List<string>();
+        private readonly List<UiToolbar.StoneButton> _centuryButtons = new List<UiToolbar.StoneButton>();
 
         private UiWindow _window;
         private ClanScrollList _scroll;
         private Transform _column;
-        private Text _head;
-        private Text _sub;
+        private RectTransform _toolbarBar;
+        private RectTransform _well;
         private Text _note;
-        private Button _export;
-        private Text _exportLabel;
+        private UiToolbar.StoneButton _timelineBtn;
+        private UiToolbar.StoneButton _exportBtn;
 
         internal static void Open(Transform pAnchor)
         {
             if (pAnchor == null) return;
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenCardDesign(pAnchor,
+            UiWindow window = UiWindow.OpenReader(pAnchor,
                 L("cn_world_chronicle_title", "世界全史"),
-                UiWindow.ReaderWidth(pAnchor, DesignWidth), DesignHeight, delegate { _instance = null; });
+                DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;
 
             WorldChronicleWindow shell = window.gameObject.AddComponent<WorldChronicleWindow>();
             shell._window = window;
             _instance = shell;
 
-            UiNativeReader.Apply(window);
             shell.Build();
             shell.Render();
         }
@@ -78,38 +71,42 @@ namespace Chinese_Name.ui
 
         private void Build()
         {
-            float width = _window.ContentWidth - PageInset * 2f;
+            float contentW = _window.ContentWidth;
+            float width = Mathf.Max(120f, contentW - PageInset * 2f);
 
-            _head = Place(_window.Content, string.Empty, UiPalette.ReaderTitleSize,
-                TextAnchor.UpperLeft, UiPalette.ReaderGold, PageInset, 0f, width, HeadHeight,
-                UiFontRole.Title);
-            _head.name = "cn_world_chronicle_head";
-
-            _sub = Place(_window.Content, string.Empty, UiPalette.ReaderDetailSize,
-                TextAnchor.UpperLeft, UiPalette.ReaderMuted, PageInset, 0f, width, SubHeight);
-            _sub.name = "cn_world_chronicle_sub";
-
-            _note = Place(_window.Content,
+            // 1. L-1 凹槽工具带（五事口径注 + 时代快跳 + 天下年表 / 全部导出）
+            _toolbarBar = UiToolbar.CreateBar(_window.Content, 0f, 0f, contentW, UiToolbar.BarHeight, "cn_world_chronicle_toolbar");
+            _note = UiKit.TextAt(_toolbarBar,
                 L("cn_world_chronicle_note", "只录立国、亡国、改朝、分裂与大战五事。"),
-                UiPalette.ReaderNoteSize, TextAnchor.UpperLeft, UiPalette.ReaderMuted,
-                PageInset, 0f, width, NoteHeight);
+                13, TextAnchor.MiddleLeft, UiPalette.SlabInkMuted, 0f, 0f, 260f, 22f);
             _note.name = "cn_world_chronicle_note";
+            _note.supportRichText = false;
+            _note.raycastTarget = false;
 
-            _export = UiKit.Plate(_window.Content, "cn_world_chronicle_export_all",
-                L("cn_country_export_all", "全部导出"), 0f, 0f, ExportWidth, ToolHeight,
-                ExportAll, UiPalette.ReaderText, UiPalette.ReaderDetailSize);
-            UiNativeReader.StyleButton(_export);
-            _exportLabel = _export.GetComponentInChildren<Text>();
+            _timelineBtn = UiToolbar.CompactButton(_toolbarBar, "cn_world_chronicle_timeline",
+                L("cn_world_timeline_title", "天下年表"), 0f, 0f,
+                delegate { WorldTimelineWindow.Open(_window.Content); },
+                UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 13);
 
-            UiKit.Hairline(_window.Content, PageInset, 0f, width, UiPalette.Rule)
-                .name = "cn_world_chronicle_rule";
+            _exportBtn = UiToolbar.CompactButton(_toolbarBar, "cn_world_chronicle_export_all",
+                L("cn_country_export_all", "全部导出"), 0f, 0f,
+                ExportAll, UiToolbar.ButtonTone.Gold, 0f, UiToolbar.ButtonHeight, 13);
 
-            _scroll = ClanScrollList.Create(_window.Content, _window.Content, width, 0f, 0f,
-                "cn_world_chronicle_scroll", 20f);
+            // 2. L-1 内凹正文石槽 + 滚动区
+            GameObject wellGo = new GameObject("cn_world_chronicle_well", typeof(RectTransform), typeof(Image));
+            wellGo.transform.SetParent(_window.Content, false);
+            _well = wellGo.transform as RectTransform;
+            Image wellImg = wellGo.GetComponent<Image>();
+            wellImg.sprite = UiChrome.RecessWell(false);
+            wellImg.type = Image.Type.Sliced;
+            wellImg.color = Color.white;
+            wellImg.raycastTarget = false;
+
+            float scrollW = Mathf.Max(120f, width - WellPad * 2f);
+            _scroll = ClanScrollList.Create(_window.Content, _window.Content, scrollW, 0f, 4f,
+                "cn_world_chronicle_scroll", 16f);
             _column = _scroll.content;
             _column.name = "cn_world_chronicle_column";
-            Image sheet = _scroll.scroll.viewport.GetComponent<Image>();
-            sheet.color = UiPalette.ReaderSheet;
         }
 
         private void Render()
@@ -119,159 +116,319 @@ namespace Chinese_Name.ui
             WorldChronicleBook book = WorldChronicle.Build();
 
             _window.SetTitle(L("cn_world_chronicle_title", "世界全史"));
-            _head.text = RangeText(book);
-            _sub.text = CountText(book);
+            string range = RangeText(book);
+            string count = CountText(book);
+            _window.SetSubtitle(string.IsNullOrEmpty(range) ? count : range + " · " + count);
 
-            // 先补挂字体再排版：导出按钮的宽度按 preferredWidth 算，字体未挂时量出来是 0。
-            UiKit.ApplyFont(_window.Content);
-            Layout();
-
+            UiKit.ApplyFont(_window.Frame);
             UiKit.Clear(_column);
-            _entryTexts.Clear();
-            _entryRows.Clear();
+            _centuryRows.Clear();
+            _centuryLabels.Clear();
+            ClearCenturyButtons();
 
-            float width = _scroll.ListWidth;
             List<WorldChronicleSection> sections = book == null ? null : book.sections;
             bool empty = sections == null || sections.Count == 0 || book.IsEmpty;
 
+            // 先扫描跨越的百年时代，供工具带排布快跳钮（仅跨 1 个百年以上时显示，不筛事件）
+            bool showCenturies = false;
+            if (!empty)
+            {
+                int firstCentury = CenturyOf(sections[0].year);
+                int lastCentury = CenturyOf(sections[sections.Count - 1].year);
+                showCenturies = lastCentury > firstCentury;
+            }
+
+            if (showCenturies)
+            {
+                int lastC = -1;
+                for (int i = 0; i < sections.Count; i++)
+                {
+                    WorldChronicleSection sec = sections[i];
+                    if (sec == null) continue;
+                    int c = CenturyOf(sec.year);
+                    if (c == lastC) continue;
+                    lastC = c;
+                    _centuryLabels.Add(CenturyShortLabel(c));
+                }
+                for (int i = 0; i < _centuryLabels.Count && i < 6; i++)
+                {
+                    int idx = i;
+                    UiToolbar.StoneButton btn = UiToolbar.CompactButton(_toolbarBar, "cn_wc_era_" + i,
+                        _centuryLabels[i], 0f, 0f, delegate { ScrollToCentury(idx); },
+                        UiToolbar.ButtonTone.Stone, 0f, 24f, 12);
+                    _centuryButtons.Add(btn);
+                }
+            }
+
+            Layout();
+
+            float width = _scroll.ListWidth - 4f;
             if (empty)
             {
-                AddEmpty(width);
+                UiCompactRow.EmptyRow(_column, width, L("cn_world_chronicle_empty", WorldChronicle.EmptyNotice), 0f, 0f, 84f);
             }
             else
             {
+                int lastCentury = -1;
                 for (int i = 0; i < sections.Count; i++)
                 {
                     WorldChronicleSection section = sections[i];
                     if (section == null) continue;
+
+                    if (showCenturies)
+                    {
+                        int c = CenturyOf(section.year);
+                        if (c != lastCentury)
+                        {
+                            lastCentury = c;
+                            RectTransform eraRow = UiSectionHeader.HallDivider(_column, width, CenturyFullLabel(c));
+                            _centuryRows.Add(eraRow);
+                        }
+                    }
+
                     AddSection(width, section);
                     if (section.entries == null) continue;
                     for (int j = 0; j < section.entries.Count; j++)
                     {
                         WorldChronicleEntry entry = section.entries[j];
                         if (entry == null) continue;
-                        AddEntry(width, entry);
+                        AddEntry(width, entry, j % 2 == 1);
                     }
                 }
             }
 
-            UiKit.ApplyFont(_window.Content);
+            UiKit.ApplyFont(_window.Frame);
             Canvas.ForceUpdateCanvases();
-            MeasureEntries(width);
             LayoutRebuilder.ForceRebuildLayoutImmediate(_scroll.content);
             _scroll.ResetToTop();
         }
 
+        private void ClearCenturyButtons()
+        {
+            for (int i = 0; i < _centuryButtons.Count; i++)
+            {
+                if (_centuryButtons[i] != null && _centuryButtons[i].rect != null)
+                {
+                    _centuryButtons[i].rect.gameObject.SetActive(false);
+                    Destroy(_centuryButtons[i].rect.gameObject);
+                }
+            }
+            _centuryButtons.Clear();
+        }
+
         private void Layout()
         {
-            float width = _window.ContentWidth - PageInset * 2f;
-            float y = 6f;
+            float contentW = _window.ContentWidth;
+            float width = Mathf.Max(120f, contentW - PageInset * 2f);
+            float padX = PageInset;
+            float rowH = UiToolbar.ButtonHeight;
+            float topY = 7f;
 
-            // 导出按钮靠右，占的是头部那一行，不压正文；宽度按文字算，长本地化也不会被切。
-            float buttonWidth = _exportLabel == null
-                ? ExportWidth
-                : Mathf.Max(ExportWidth, Mathf.Ceil(_exportLabel.preferredWidth) + 24f);
-            buttonWidth = Mathf.Min(buttonWidth, width * 0.4f);
-            float headWidth = Mathf.Max(80f, width - buttonWidth - Gap * 2f);
-            float buttonY = y + Mathf.Max(0f, (HeadHeight - ToolHeight) * 0.5f);
+            float rightTotal = _timelineBtn.width + 6f + _exportBtn.width;
+            float noteEst = Mathf.Ceil(UiTextFit.Estimate(_note.text, _note.fontSize)) + 8f;
+            float noteH = Mathf.Ceil(_note.fontSize * 1.45f);
+            float availForLeft = width - rightTotal - 10f;
 
-            UiKit.TopLeft(_export.transform as RectTransform,
-                PageInset + width - buttonWidth, buttonY, buttonWidth, ToolHeight);
-            if (_exportLabel != null)
-                UiKit.TopLeft(_exportLabel.rectTransform, 6f, 2f, buttonWidth - 12f, ToolHeight - 4f);
+            if (availForLeft >= 120f)
+            {
+                float noteW = Mathf.Min(availForLeft, noteEst);
+                UiKit.TopLeft(_note.rectTransform, padX, topY + (rowH - noteH) * 0.5f, noteW, noteH);
+                _timelineBtn.SetPosition(contentW - padX - rightTotal, topY);
+                _exportBtn.SetPosition(contentW - padX - _exportBtn.width, topY);
+            }
+            else
+            {
+                UiKit.TopLeft(_note.rectTransform, padX, topY, width, noteH);
+                topY += noteH + 6f;
+                _timelineBtn.SetPosition(padX, topY);
+                _exportBtn.SetPosition(padX + _timelineBtn.width + 6f, topY);
+            }
 
-            UiKit.TopLeft(_head.rectTransform, PageInset, y, headWidth, HeadHeight);
-            y += HeadHeight;
+            // 若有跨百年时代快跳钮，在第二紧凑行排布
+            if (_centuryButtons.Count > 0)
+            {
+                topY += rowH + 6f;
+                float cx = padX;
+                const float bh = 24f;
+                for (int i = 0; i < _centuryButtons.Count; i++)
+                {
+                    UiToolbar.StoneButton btn = _centuryButtons[i];
+                    if (cx > padX && cx + btn.width > contentW - padX)
+                    {
+                        cx = padX;
+                        topY += bh + 5f;
+                    }
+                    btn.SetPosition(cx, topY);
+                    cx += btn.width + 6f;
+                }
+                rowH = bh;
+            }
 
-            UiKit.TopLeft(_sub.rectTransform, PageInset, y, width, SubHeight);
-            y += SubHeight;
+            float barH = topY + rowH + 7f;
+            UiKit.TopLeft(_toolbarBar, 0f, 0f, contentW, barH);
 
-            UiKit.TopLeft(_note.rectTransform, PageInset, y, width, NoteHeight);
-            y += NoteHeight + Gap;
+            float wellY = barH + Gap;
+            float wellH = Mathf.Max(100f, _window.ContentHeight - wellY - 10f);
+            UiKit.TopLeft(_well, PageInset, wellY, width, wellH);
 
-            UiKit.TopLeft(_window.Content.Find("cn_world_chronicle_rule") as RectTransform,
-                PageInset, y, width, UiPalette.LineHeight);
-            y += Gap;
+            float scrollTop = wellY + WellPad;
+            float scrollW = Mathf.Max(120f, width - WellPad * 2f);
+            float scrollH = Mathf.Max(80f, wellH - WellPad * 2f);
+            UiKit.TopLeft(_scroll.transform as RectTransform, PageInset + WellPad, scrollTop, scrollW, scrollH);
+            _scroll.SetWidth(scrollW);
+            _scroll.SetSource(_window.Content, scrollTop + 10f + WellPad);
+        }
 
-            UiKit.TopLeft(_scroll.transform as RectTransform, PageInset, y, width,
-                _window.ContentHeight - y - 12f);
-            _scroll.SetSource(_window.Content, y + 12f);
+        private void ScrollToCentury(int pIndex)
+        {
+            if (pIndex < 0 || pIndex >= _centuryRows.Count) return;
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_scroll.content);
+            _scroll.scroll.StopMovement();
+            float range = _scroll.content.rect.height - _scroll.scroll.viewport.rect.height;
+            float top = -_centuryRows[pIndex].anchoredPosition.y;
+            _scroll.scroll.verticalNormalizedPosition = range <= 0f ? 1f : 1f - Mathf.Clamp01(top / range);
+        }
+
+        private static int CenturyOf(int pYear)
+        {
+            return pYear <= 1 ? 1 : ((pYear - 1) / 100) + 1;
+        }
+
+        private static string CenturyShortLabel(int pCentury)
+        {
+            int from = (pCentury - 1) * 100 + 1;
+            int to = pCentury * 100;
+            return from + "–" + to + "年";
+        }
+
+        private static string CenturyFullLabel(int pCentury)
+        {
+            int from = (pCentury - 1) * 100 + 1;
+            int to = pCentury * 100;
+            return "第 " + ChronicleText.Count(pCentury) + " 纪 · "
+                + ChronicleText.YearLabel(from, 1) + "至" + ChronicleText.YearLabel(to, 1);
         }
 
         // ------------------------------------------------------------ 行
 
-        /// <summary>按年分节的节标题：只写汉字纪年，条目的先后由数据层定好。</summary>
+        /// <summary>按年分节的节标题：暖金汉字纪年 + 阴刻双底线。</summary>
         private void AddSection(float pWidth, WorldChronicleSection pSection)
         {
-            RectTransform row = NewRow(pWidth, SectionHeight, new Color(0f, 0f, 0f, 0f));
-
-            Text title = Place(row, pSection.title, UiPalette.ReaderBodySize,
-                TextAnchor.MiddleLeft, UiPalette.ReaderGold, 0f, 0f, pWidth, SectionHeight,
-                UiFontRole.Title);
+            RectTransform row = NewRow(pWidth, SectionHeight, UiPalette.Transparent);
+            float titleH = Mathf.Ceil(UiPalette.ReaderBodySize * 1.42f);
+            Text title = UiKit.TextAt(row, pSection.title, UiPalette.ReaderBodySize,
+                TextAnchor.MiddleLeft, UiPalette.SlabGold, 4f, (SectionHeight - titleH) * 0.5f,
+                Mathf.Max(40f, pWidth - 8f), titleH, UiFontRole.Title);
             title.name = "cn_world_chronicle_section";
+            title.supportRichText = false;
             title.raycastTarget = false;
 
-            UiKit.Hairline(row, 0f, SectionHeight - UiPalette.LineHeight,
-                Mathf.Max(8f, pWidth), UiPalette.RuleDim);
+            UiKit.Hairline(row, 4f, SectionHeight - 2f, Mathf.Max(8f, pWidth - 8f), UiPalette.EdgeDark);
+            UiKit.Hairline(row, 4f, SectionHeight - 1f, Mathf.Max(8f, pWidth - 8f), UiPalette.LipRecessBottom);
         }
 
-        /// <summary>
-        /// 一条史事：先按最小高度建，行高在 <see cref="MeasureEntries"/> 里用
-        /// <see cref="Text.preferredHeight"/> 回填——条目长短差很大，估一个固定值必然截断。
-        /// </summary>
-        private void AddEntry(float pWidth, WorldChronicleEntry pEntry)
+        /// <summary>一条史事：L+1 凸起石条 + 左侧 22×22 镂空五事印记 + 完整折行正文。</summary>
+        private void AddEntry(float pWidth, WorldChronicleEntry pEntry, bool pAltRow)
         {
-            RectTransform row = NewRow(pWidth, EntryMinHeight, new Color(0f, 0f, 0f, 0f));
+            GameObject go = new GameObject("cn_world_chronicle_row", typeof(RectTransform),
+                typeof(Image), typeof(LayoutElement));
+            go.transform.SetParent(_column, false);
+            RectTransform row = go.transform as RectTransform;
+            UiKit.TopLeft(row, 0f, 0f, pWidth, EntryMinHeight);
 
-            Text text = Place(row, pEntry.text, UiPalette.ReaderBodySize,
-                TextAnchor.UpperLeft, UiPalette.ReaderText, EntryInset, EntryTextY,
-                Mathf.Max(40f, pWidth - EntryInset - 4f), EntryMinHeight - EntryPad);
+            Image bg = go.GetComponent<Image>();
+            bg.sprite = UiChrome.RaisedPlinth();
+            bg.type = Image.Type.Sliced;
+            bg.color = pAltRow ? UiPalette.SlabRowEven : UiPalette.SlabRowOdd;
+            bg.raycastTarget = false;
+
+            UiKit.Hairline(row, 1f, 1f, Mathf.Max(0f, pWidth - 2f), UiPalette.LipTop);
+
+            string sealChar;
+            Color sealColor;
+            SealOf(pEntry.rank, out sealChar, out sealColor);
+            CreateEntrySeal(row, sealChar, sealColor, EntryPadX, EntryPadY + 2f, SealSize);
+
+            float textX = EntryPadX + SealSize + 10f;
+            float textWidth = Mathf.Max(60f, pWidth - textX - EntryPadX);
+            Text text = UiKit.TextAt(row, pEntry.text ?? string.Empty, UiPalette.ReaderBodySize,
+                TextAnchor.UpperLeft, UiPalette.SlabInk, textX, EntryPadY, textWidth,
+                Mathf.Ceil(UiPalette.ReaderBodySize * 1.45f), UiFontRole.Body);
             text.name = "cn_world_chronicle_entry_text";
+            text.supportRichText = false;
             text.raycastTarget = false;
 
-            _entryRows.Add(row);
-            _entryTexts.Add(text);
+            float textH = ReaderParagraph.Place(text, textX, EntryPadY, textWidth);
+            float rowHeight = Mathf.Max(EntryMinHeight, textH + EntryPadY * 2f + 2f);
+            row.sizeDelta = new Vector2(pWidth, rowHeight);
+
+            LayoutElement layout = go.GetComponent<LayoutElement>();
+            layout.preferredWidth = pWidth;
+            layout.preferredHeight = rowHeight;
+            layout.minHeight = rowHeight;
         }
 
-        private void AddEmpty(float pWidth)
+        private static void SealOf(int pRank, out string pChar, out Color pColor)
         {
-            RectTransform row = NewRow(pWidth, 90f, UiPalette.RowFaint);
-
-            Text notice = Place(row,
-                L("cn_world_chronicle_empty", WorldChronicle.EmptyNotice),
-                UiPalette.ReaderBodySize, TextAnchor.MiddleCenter, UiPalette.ReaderMuted,
-                0f, 0f, pWidth, 90f);
-            notice.name = "cn_world_chronicle_empty";
-            notice.raycastTarget = false;
-        }
-
-        /// <summary>
-        /// 回填条目行高。UGUI 在 <c>Truncate</c> 下量不出被切掉的部分，
-        /// 所以测量期间临时切到 <c>Overflow</c>，量完再切回，避免长条目被截。
-        /// </summary>
-        private void MeasureEntries(float pWidth)
-        {
-            float textWidth = Mathf.Max(40f, pWidth - EntryInset - 4f);
-            float minTextHeight = UiPalette.ReaderBodySize * 1.4f;
-
-            for (int i = 0; i < _entryTexts.Count; i++)
+            switch (pRank)
             {
-                Text text = _entryTexts[i];
-                RectTransform row = _entryRows[i];
-                if (text == null || row == null) continue;
-
-                text.verticalOverflow = VerticalWrapMode.Overflow;
-                float height = Mathf.Ceil(text.preferredHeight);
-                text.verticalOverflow = VerticalWrapMode.Truncate;
-                if (height < minTextHeight) height = minTextHeight;
-
-                float rowHeight = Mathf.Max(EntryMinHeight, height + EntryPad);
-                UiKit.TopLeft(text.rectTransform, EntryInset, EntryTextY, textWidth, height);
-                UiKit.TopLeft(row, 0f, 0f, pWidth, rowHeight);
-
-                LayoutElement layout = row.GetComponent<LayoutElement>();
-                if (layout != null) layout.preferredHeight = layout.minHeight = rowHeight;
+                case WorldChronicle.RankFounded:
+                    pChar = "立";
+                    pColor = UiPalette.BronzeHi;
+                    return;
+                case WorldChronicle.RankSplit:
+                    pChar = "分";
+                    pColor = UiPalette.CivilInk;
+                    return;
+                case WorldChronicle.RankDynasty:
+                    pChar = "革";
+                    pColor = UiPalette.SlabGold;
+                    return;
+                case WorldChronicle.RankWarStart:
+                case WorldChronicle.RankWarEnd:
+                    pChar = "战";
+                    pColor = UiPalette.MartialInk;
+                    return;
+                case WorldChronicle.RankEnded:
+                    pChar = "亡";
+                    pColor = UiPalette.SealInk;
+                    return;
+                default:
+                    pChar = "纪";
+                    pColor = UiPalette.SlabInkFaint;
+                    return;
             }
+        }
+
+        private static void CreateEntrySeal(Transform pParent, string pChar, Color pColor,
+                                            float pX, float pY, float pSize)
+        {
+            GameObject wellGo = new GameObject("cn_wc_seal_well", typeof(RectTransform), typeof(Image));
+            wellGo.transform.SetParent(pParent, false);
+            RectTransform wellRect = wellGo.transform as RectTransform;
+            UiKit.TopLeft(wellRect, pX, pY, pSize, pSize);
+            Image wellImg = wellGo.GetComponent<Image>();
+            wellImg.sprite = UiChrome.RecessWell(true);
+            wellImg.type = Image.Type.Sliced;
+            wellImg.color = Color.white;
+            wellImg.raycastTarget = false;
+
+            GameObject frameGo = new GameObject("cn_wc_seal_frame", typeof(RectTransform), typeof(Image));
+            frameGo.transform.SetParent(wellRect, false);
+            UiKit.TopLeft(frameGo.transform as RectTransform, 0f, 0f, pSize, pSize);
+            Image frameImg = frameGo.GetComponent<Image>();
+            frameImg.sprite = UiChrome.HollowSealFrame();
+            frameImg.type = Image.Type.Sliced;
+            frameImg.color = pColor;
+            frameImg.raycastTarget = false;
+
+            const int font = 12;
+            float textH = Mathf.Max(pSize - 2f, Mathf.Ceil(font * 1.42f));
+            Text label = UiKit.TextAt(wellRect, pChar, font, TextAnchor.MiddleCenter, pColor,
+                0f, (pSize - textH) * 0.5f, pSize, textH, UiFontRole.Title);
+            label.supportRichText = false;
+            label.raycastTarget = false;
         }
 
         private RectTransform NewRow(float pWidth, float pHeight, Color pColor)
@@ -310,7 +467,6 @@ namespace Chinese_Name.ui
             Debug.Log("[CN_Lineage] 世界全史导出：" + files + " 个文件 → " + root);
         }
 
-        /// <summary>头部范围：空书不写，只有一年时不写成「自X年至X年」。</summary>
         private static string RangeText(WorldChronicleBook pBook)
         {
             List<WorldChronicleSection> sections = pBook == null ? null : pBook.sections;
@@ -331,24 +487,8 @@ namespace Chinese_Name.ui
             return string.Format(L("cn_world_chronicle_sub", "共 {0} 年，{1} 条"), years, items);
         }
 
-        /// <summary>
-        /// 左上角定位的文本，y 向下为正。
-        /// 先按 0 建，再用 TopLeft 落位：<see cref="UiKit.TextAt"/> 的 pY 是「向上为正」，
-        /// 直接传目标 y 会让整行文字跑到上一行去。
-        /// </summary>
-        private static Text Place(Transform pParent, string pText, int pSize, TextAnchor pAnchor,
-                                  Color pColor, float pX, float pY, float pWidth, float pHeight,
-                                  UiFontRole pRole = UiFontRole.Body)
-        {
-            Text text = UiKit.TextAt(pParent, pText, pSize, pAnchor, pColor, 0f, 0f, pWidth, pHeight,
-                pRole);
-            UiKit.TopLeft(text.rectTransform, pX, pY, pWidth, pHeight);
-            return text;
-        }
-
         private void Update()
         {
-            // 世界切换期间账本会清空；窗口留在屏幕上只会显示上一个世界的史事。
             if (_window == null || !LineageLedger.WorldReady) Close();
         }
 

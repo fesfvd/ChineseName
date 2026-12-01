@@ -38,6 +38,7 @@ namespace Chinese_Name.diagnostics
         internal const int StepObserveYear = 6;
         /// <summary>帝制年度判定（称帝/失鼎/正统之战），排在 traits 之前。</summary>
         internal const int StepImperial = 36;
+        internal const int StepDynastyPhase = 37;
 
         // ── 特质对账内部段（分则 T2.7 / T5）───────────────────────────
         internal const int SegSetup = 7;
@@ -83,11 +84,11 @@ namespace Chinese_Name.diagnostics
         internal const int SegSplitApply = 34;
         internal const int SegSplitLedger = 35;
 
-        private const int SlotCount = 37;
+        private const int SlotCount = 38;
 
         private const string FolderName = "_tmp";
         // 表结构每轮都会加列，另起文件保住前几轮的数据（perf-yearly.csv / perf-yearly2.csv 原样留着）。
-        private const string FileName = "perf-yearly4.csv";
+        private const string FileName = "perf-yearly5.csv";
 
         private static readonly string[] Columns =
         {
@@ -104,7 +105,7 @@ namespace Chinese_Name.diagnostics
             "seg.split_clan", "seg.split_line", "seg.split_rename",
             "seg.split_recruit", "seg.split_capture", "seg.split_plan",
             "seg.split_apply", "seg.split_ledger",
-            "step.imperial"
+            "step.imperial", "step.dynasty_phase"
         };
 
         /// <summary>

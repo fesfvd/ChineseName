@@ -1,0 +1,105 @@
+using System;
+using Chinese_Name.lineage;
+using HarmonyLib;
+
+namespace Chinese_Name;
+
+/// <summary>统军增益跟随原版属性重建与实际军属，不依赖考课频率。</summary>
+public sealed class MilitaryCommandPatch : IPatch
+{
+    private static bool _initialized;
+    private static float _elapsed;
+
+    public void Initialize()
+    {
+        if (_initialized) return;
+        Harmony harmony = new Harmony(nameof(MilitaryCommandPatch));
+        harmony.Patch(AccessTools.Method(typeof(Actor), "updateStats"),
+            prefix: new HarmonyMethod(GetType(), nameof(before_update_stats)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_update_stats)),
+            finalizer: new HarmonyMethod(GetType(), nameof(finish_update_stats)));
+        harmony.Patch(AccessTools.Method(typeof(BaseStats), "mergeStats", new[] { typeof(BaseStats), typeof(float) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_merge_stats)));
+        harmony.Patch(AccessTools.Method(typeof(BaseStats), nameof(BaseStats.checkMultipliers)),
+            prefix: new HarmonyMethod(GetType(), nameof(before_multipliers)));
+        harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.setArmy)),
+            prefix: new HarmonyMethod(GetType(), nameof(before_actor_change)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_actor_change)));
+        harmony.Patch(AccessTools.Method(typeof(Actor), "setKingdom", new[] { typeof(Kingdom) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_actor_change)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_actor_change)));
+        harmony.Patch(AccessTools.Method(typeof(Army), nameof(Army.setCaptain)),
+            prefix: new HarmonyMethod(GetType(), nameof(before_captain)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_captain)));
+        harmony.Patch(AccessTools.Method(typeof(ArmyManager), nameof(ArmyManager.newArmy)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_new_army)));
+        harmony.Patch(AccessTools.Method(typeof(City), nameof(City.setArmy)),
+            prefix: new HarmonyMethod(GetType(), nameof(before_city_army)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_city_army)));
+        harmony.Patch(AccessTools.Method(typeof(ArmyManager), nameof(ArmyManager.update), new[] { typeof(float) }),
+            postfix: new HarmonyMethod(GetType(), nameof(after_armies_update)));
+        _initialized = true;
+    }
+
+    private static void before_update_stats(Actor __instance, out MilitaryCommandService.StatsFrame __state)
+    {
+        __state = MilitaryCommandService.Begin(__instance);
+    }
+
+    private static void before_multipliers(BaseStats __instance)
+    {
+        MilitaryCommandService.Apply(__instance);
+    }
+
+    private static void before_merge_stats(BaseStats __instance, BaseStats __0, float __1)
+    {
+        MilitaryCommandService.ObserveSource(__instance, __0, __1);
+    }
+
+    private static void after_update_stats(Actor __instance)
+    {
+        MilitaryCommandService.Complete(__instance);
+    }
+
+    private static Exception finish_update_stats(MilitaryCommandService.StatsFrame __state, Exception __exception)
+    {
+        MilitaryCommandService.End(__state);
+        return __exception;
+    }
+
+    private static void before_actor_change(Actor __instance, out Army __state) { __state = __instance.army; }
+
+    private static void after_actor_change(Actor __instance, Army __state)
+    {
+        MilitaryCommandService.MembershipChanged(__instance, __state);
+    }
+
+    private static void before_captain(Army __instance, out Actor __state) { __state = __instance.getCaptain(); }
+
+    private static void after_captain(Army __instance, Actor __state)
+    {
+        MilitaryCommandService.Invalidate(__state);
+        Actor captain = __instance.getCaptain();
+        MilitaryCommandService.Invalidate(captain);
+        MilitaryCommandService.Invalidate(__instance);
+    }
+
+    private static void after_new_army(Army __result) { MilitaryCommandService.Invalidate(__result); }
+
+    private static void before_city_army(City __instance, out Army __state) { __state = __instance.army; }
+
+    private static void after_city_army(City __instance, Army __state)
+    {
+        MilitaryCommandService.Invalidate(__state);
+        MilitaryCommandService.Invalidate(__instance.army);
+    }
+
+    private static void after_armies_update(float __0)
+    {
+        MilitaryCommandService.Flush();
+        _elapsed += __0;
+        if (_elapsed < 1f) return;
+        _elapsed = 0f;
+        MilitaryCommandService.ReconcileAll();
+    }
+}

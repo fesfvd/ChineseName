@@ -1,0 +1,23 @@
+[
+    {
+        "id": "war_restoration",
+        "default_template": {
+            "format": "#复#$restoration_realm$#之战#",
+            "weight": 1
+        },
+        "templates": [
+            {
+                "format": "<战争复国用语>$restoration_realm$<战争后缀复国>",
+                "weight": 6
+            },
+            {
+                "format": "$restoration_origin$#举兵#<战争复国用语>$restoration_realm$<战争后缀复国>",
+                "weight": 2
+            },
+            {
+                "format": "$restoration_claimant$<战争复国用语>$restoration_realm$<战争后缀复国>",
+                "weight": 2
+            }
+        ]
+    }
+]

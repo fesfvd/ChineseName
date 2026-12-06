@@ -9,6 +9,23 @@ using Chinese_Name.utils;
 /// </summary>
 public static class LineageRules
 {
+    // 宪法 2.11.12：仅累计取得真实交战证据后的参战年。
+    public static bool VETERAN_ENABLED = true;
+    public static bool NORMAL_WAR_POLICY_ENABLED = true;
+    public static bool WAR_LOYALTY_ENABLED = true;
+
+    // 宪法 2.11、5.10、5.11：最终能力的首版固定门槛。
+    public static readonly int[] ABILITY_TIER_THRESHOLDS = { 10, 20, 30, 40, 60 };
+    public const int MILITARY_COMMAND_HEGEMON_MIN_TIER = 4;
+    public static readonly float[] MILITARY_COMMAND_DAMAGE = { 0f, .05f, .12f, .22f, .35f, .50f };
+    public static readonly float[] MILITARY_COMMAND_HEALTH = { 0f, .08f, .16f, .28f, .42f, .60f };
+    public static readonly float[] MILITARY_COMMAND_SPEED = { 0f, 0f, 0f, .05f, .10f, .15f };
+    public static readonly int[] SOVEREIGN_ARMOR = { 0, 1, 2, 3, 4, 6 };
+    public static readonly float[] SOVEREIGN_MOVEMENT = { 0f, .03f, .06f, .09f, .12f, .15f };
+    public static readonly int[] REALM_CAPACITY_THRESHOLDS = { 20, 30, 40, 60 };
+    public static readonly double[] REALM_CAPACITY_MULTIPLIERS = { 1d, 1.25d, 1.5d, 1.75d, 2d };
+    public const int RULER_GOVERNANCE_MAX = 30;
+
     // 特质分则 T3.9。
     public const int HEGEMON_MELEE_TARGETS = 5;
     public const float HEGEMON_MELEE_RADIUS = 1.5f;
@@ -43,30 +60,41 @@ public static class LineageRules
     public const double USURPATION_TROOP_FACTOR = 20;
     public const double USURPATION_SUCCESS_MIN = 5;
     public const double USURPATION_SUCCESS_MAX = 80;
+    public const double USURPATION_TOP_TRAIT_BONUS = 8;
+    public const double USURPATION_OTHER_TRAIT_BONUS = 4;
+    public const double REBELLION_HEGEMON_WEIGHT = 2;
+    public const double REBELLION_EXCEPTIONAL_TRAIT_WEIGHT = 1.5;
     public const double USURPATION_KILL_ORDINARY = 10;
     public const double USURPATION_KILL_CRUEL = 40;
     public const double USURPATION_KILL_BENEVOLENT = 2;
 
     // 宪法 5.11：阶段服务只引用此处，不复制阈值。
-    public const double DYNASTY_PHASE_LAND_WEIGHT = .60;
-    public const double DYNASTY_PHASE_POPULATION_WEIGHT = .40;
     public const int DYNASTY_PHASE_HISTORY_YEARS = 5;
     public const int DYNASTY_PHASE_OBSERVATIONS = 6;
+    public const int DYNASTY_PHASE_CURRENT_YEARS = 30;
+    public const int DYNASTY_PHASE_PEACE_YEARS = 5;
+    public const decimal DYNASTY_PHASE_EMPIRE_LAND = .50m;
+    public const int DYNASTY_PHASE_EMPIRE_POP_NUMERATOR = 2;
+    public const int DYNASTY_PHASE_EMPIRE_POP_DENOMINATOR = 3;
     public const int DYNASTY_PHASE_CONFIRMATION_YEARS = 3;
     public const int DYNASTY_PHASE_PACIFICATION_MIN_YEARS = 30;
-    public const double DYNASTY_PHASE_PROSPERITY_SHARE = .50;
-    public const double DYNASTY_PHASE_PROSPERITY_EXIT_SHARE = .45;
-    public const double DYNASTY_PHASE_CRISIS_SHARE = .15;
-    public const double DYNASTY_PHASE_STAGNATION_GROWTH = -.10;
-    public const double DYNASTY_PHASE_DECLINE_GROWTH = -.20;
-    public const double DYNASTY_PHASE_CRISIS_GROWTH = -.30;
-    public const double DYNASTY_PHASE_REVIVAL_GROWTH = .10;
-    public const int DYNASTY_PHASE_LOYALTY_PACIFICATION = 90;
-    public const int DYNASTY_PHASE_LOYALTY_PROSPERITY = 100;
-    public const int DYNASTY_PHASE_LOYALTY_CONSOLIDATION = 60;
-    public const int DYNASTY_PHASE_LOYALTY_DECLINE = 20;
-    public const int DYNASTY_PHASE_LOYALTY_REVIVAL = 60;
+    public const int DYNASTY_PHASE_LOYALTY_PACIFICATION = 30;
+    public const int DYNASTY_PHASE_LOYALTY_IMPERIAL = 15;
+    public const int DYNASTY_PHASE_LOYALTY_PROSPERITY = 25;
+    public const int DYNASTY_PHASE_LOYALTY_CONSOLIDATION = 15;
+    public const int DYNASTY_PHASE_LOYALTY_DECLINE = 5;
+    public const int DYNASTY_PHASE_LOYALTY_REVIVAL = 20;
     public const int DYNASTY_PHASE_LOYALTY_CRISIS = 0;
+    public const int DYNASTY_PHASE_LOYALTY_INHERITED = 10;
+    public const decimal DYNASTY_PHASE_CRISIS_LAND = .50m;
+    public const decimal DYNASTY_PHASE_CRISIS_POPULATION = .40m;
+    public const decimal DYNASTY_PHASE_DECLINE_LAND = .80m;
+    public const decimal DYNASTY_PHASE_DECLINE_POPULATION = .70m;
+    public const decimal DYNASTY_PHASE_DECLINE_LAND_CHANGE = -.15m;
+    public const decimal DYNASTY_PHASE_DECLINE_POPULATION_CHANGE = -.20m;
+    public const decimal DYNASTY_PHASE_REVIVAL_CHANGE = .15m;
+    public const decimal DYNASTY_PHASE_PROSPERITY_CHANGE = .20m;
+    public const decimal DYNASTY_PHASE_STABLE_CHANGE = .05m;
 
     // ── 氏族家风（分则 T8）：权重、定风/更易门槛与成员微调 ────
     public const int ETHOS_MIN_YEARS = 80;
@@ -146,6 +174,8 @@ public static class LineageRules
     /// 埋在里面的分支就成了「无法访问的代码」（CS0162），而本项目要求 0 warning。
     /// </summary>
     public static readonly bool PERF_LOG = false;
+
+    internal static bool PACK_GENEALOGY_SAVES;
 
     /// <summary>
     /// 编年文案接管开关。关闭时游戏播报仍说原版白话（"Kingdom X declared war on Y"），
@@ -376,7 +406,8 @@ public static class LineageRules
     /// 取 12 略高于原版：家族底色看得见，但不至于把原版特质挤出抽签池
     /// （BabyHelper.addTraitsFromParentToList 按 rate_birth + rate_inherit 加权）。
     /// </summary>
-    public static readonly int TRAIT_INHERIT_RATE = 12;
+    public const int TRAIT_INHERIT_RATE = 12;
+    public const int TRAIT_BONUS_INHERIT_RATE = TRAIT_INHERIT_RATE / 3;
 
     /// <summary>
     /// personality_* 键一档的量。原版这些键 normalize 到 0–1（BaseStatsLibrary），
@@ -386,11 +417,10 @@ public static class LineageRules
     public static readonly float ETHOS_WARLORD_AGGRESSION = TRAIT_PERSONALITY_STEP;
 
     // 出生掷骰（千分比）。按稀有度从高到低掷，先得者胜自然成立。
-    // 2026-11-24：四维大幅上调后，掷骰同步减半（原 1/3/4‰），保持「越强越稀」。
-    public static readonly float TRAIT_CHANCE_SUN_FACE = 0.5f;   // 天日之表（四维各 20，80 点）0.5‰＝1/2000
-    public static readonly float TRAIT_CHANCE_PRODIGY = 1.5f;    // 天纵之才（33 点）1.5‰
-    public static readonly int TRAIT_CHANCE_SAINT = 8;           // 圣质（12 点）
-    public static readonly float TRAIT_CHANCE_PHOENIX = 2f;      // 龙凤之姿（33 点）2‰
+    public const float TRAIT_CHANCE_SUN_FACE = 0.5f / 5;
+    public const float TRAIT_CHANCE_PRODIGY = 1.5f / 3;
+    public const float TRAIT_CHANCE_SAINT = 8f / 3;
+    public const float TRAIT_CHANCE_PHOENIX = 2f / 3;
     public static readonly int TRAIT_CHANCE_FIERCE = 40;         // 刚戾
     public static readonly int TRAIT_CHANCE_SUSPICIOUS = 40;     // 沉猜
 
@@ -399,6 +429,7 @@ public static class LineageRules
     public static readonly int TRAIT_RATE_THRIFTY = 8;    // 勤俭
     public static readonly int TRAIT_RATE_REBEL = 5;      // 悖逆
     public static readonly int TRAIT_RATE_STRATEGIST = 2; // 雄才大略
+    public const float TRAIT_STRATEGIST_GROWUP_ACCEPTANCE = 1f / 3;
 
     // 瓜瓞绵绵（氏族特质，手动授予）。原版 fertile 是 birth_rate 4 + multiplier_offspring 0.8。
     // 2026-11-20 定稿（用户裁决「成活优先」）：删 birth_rate（它只决定同胎多胞胎数，
@@ -456,6 +487,10 @@ public static class LineageRules
     public static readonly int EMPRESS_OFFSPRING_FLOOR = 6;
 
     // 出生掷骰：天子气 0.5‰；霸王 0.25‰（每 4000 人 1 个，全批最稀）。
-    public static readonly float TRAIT_CHANCE_MANDATE = 0.5f;
-    public static readonly float TRAIT_CHANCE_HEGEMON = 0.25f;
+    public const float TRAIT_CHANCE_MANDATE = 0.5f / 5;
+    public const float TRAIT_CHANCE_HEGEMON = 0.25f / 5;
+    public const float TRAIT_REGEN_INTERVAL = 3f;
+    public const float TRAIT_REGEN_HEGEMON = 0.05f;
+    public const float TRAIT_REGEN_MANDATE = 0.02f;
+    public const float TRAIT_REGEN_SUN_FACE = 0.04f;
 }

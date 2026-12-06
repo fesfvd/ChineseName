@@ -12,11 +12,11 @@ namespace Chinese_Name.ui;
 
 internal sealed partial class LingyanGalleryWindow
 {
-    private const float ModalWidth = 480f;
-    private const float ModalHeight = 600f;
+    private const float ModalWidth = 500f;
+    private const float ModalHeight = 640f;
     private const float DetailGap = 8f;
 
-    private bool _subDetailsOpen;
+    private bool _scoreDetailsOpen;
     private int _decreeWingDraft = 1;
     private string _decreeRankDraft = string.Empty;
 
@@ -32,7 +32,7 @@ internal sealed partial class LingyanGalleryWindow
         if (pCand == null || _window == null) return;
         if (!pKeepFold)
         {
-            _subDetailsOpen = false;
+            _scoreDetailsOpen = false;
             _decreeWingDraft = MeritHallCore.BestDisplayWing(pCand) == MeritWing.WestMilitary ? 2 : 1;
             _decreeRankDraft = pCand.decreedRank > 0 ? pCand.decreedRank.ToString(CultureInfo.InvariantCulture) : string.Empty;
         }
@@ -56,14 +56,44 @@ internal sealed partial class LingyanGalleryWindow
         Transform content = scroll.content;
         float w = scroll.ListWidth - 4f;
         Actor liveActor = !pCand.deceased ? ClanLineageCanvas.Live(pCand.actorId) : null;
+        MeritNarrativeProfile profile = MeritNarrativeCore.Build(pCand, L);
 
-        // 1. 顶头 78×78 肖像区 + 导航按钮
+        // 1. 顶头 78×78 肖像区 + 导航按钮 + 所属朝段
         BuildModalHero(content, w, pCand, liveActor);
-
-        // 2. 双轨摘要凹格（文治 C / 武功 M + 覆盖状态）
+        foreach (var honor in LineageLedger.LingyanHonors(_kingdomId, _polityIndex))
+            if (honor.actorId == pCand.actorId)
+            {
+                ModalParagraph(content, w, HonorLine(honor), UiPalette.SlabInkMuted);
+                break;
+            }
         foreach (string origin in pCand.origins)
             ModalParagraph(content, w, origin, UiPalette.SlabInkFaint);
-        BuildModalDualBoxes(content, w, pCand);
+        if (LineageLedger.TryGetOfficeRetirement(pCand.actorId, false, out var civilRetirement) &&
+            civilRetirement.kingdomId == _kingdomId && civilRetirement.dynastyIndex == _polityIndex)
+            ModalParagraph(content, w, string.Format(L("cn_lingyan_civil_retirement", "世界第 {0} 年从太守任上致仕"), civilRetirement.year), UiPalette.SlabInkMuted);
+        if (LineageLedger.TryGetOfficeRetirement(pCand.actorId, true, out var militaryRetirement) &&
+            militaryRetirement.kingdomId == _kingdomId && militaryRetirement.dynastyIndex == _polityIndex)
+            ModalParagraph(content, w, string.Format(L("cn_lingyan_military_retirement", "世界第 {0} 年从都尉任上致仕"), militaryRetirement.year), UiPalette.SlabInkMuted);
+
+        // 2. 总评与进度（只展有据轨，不向无关轨刷「历史失载」）
+        BuildModalScoreHeader(content, w, pCand, profile);
+
+        // 3. 功臣纪略（叙事摘要匣）
+        BuildModalNarrativeBox(content, w, profile);
+
+        // 4. 按主轨优先展开核心勋绩四宫格与真实事迹履历
+        if (profile.primaryWing == MeritWing.WestMilitary)
+        {
+            if (profile.hasMilitary) BuildModalMilitaryChronicle(content, w, profile);
+            if (profile.hasCivil) BuildModalCivilChronicle(content, w, profile);
+        }
+        else
+        {
+            if (profile.hasCivil) BuildModalCivilChronicle(content, w, profile);
+            if (profile.hasMilitary) BuildModalMilitaryChronicle(content, w, profile);
+        }
+
+        // 5. 覆盖缺口、资格与历史兼容注记（只在确有需要时出现）
         string coverageSummary = CandidateCoverageSummary(pCand);
         if (coverageSummary.Length > 0)
             ModalParagraph(content, w, coverageSummary, UiPalette.SlabInkMuted);
@@ -74,14 +104,10 @@ internal sealed partial class LingyanGalleryWindow
             if (pCand.decreed)
                 ModalParagraph(content, w, L("cn_lingyan_grant_retained", "已有敕入保留，可调整席次、黜出或恢复自动；恢复自动后重新判断资格。"), UiPalette.SlabInkFaint);
         }
-        if (_report.context == LingyanContext.Historical || pCand.deceased)
-            ModalParagraph(content, w, L("cn_lingyan_historical_scope", "历史兼容评定，不是当年冻结名单；未记录死亡时国属。"), UiPalette.SlabInkFaint);
-
-        // 3. 精炼四项拆解表（只展有据轨，缺证直写「历史失载」）
-        if (pCand.civilCoverage != MeritCoverage.None)
-            BuildModalCivilBreakdown(content, w, pCand);
-        if (pCand.militaryCoverage != MeritCoverage.None)
-            BuildModalMilitaryBreakdown(content, w, pCand);
+        if (pCand.deathAffiliationUnknown)
+            ModalParagraph(content, w, L("cn_lingyan_death_affiliation_unknown", "死亡国属未载"), UiPalette.SlabInkFaint);
+        if (_report.context == LingyanContext.Historical)
+            ModalParagraph(content, w, L("cn_lingyan_historical_scope", "故阁名单依现存史实评定。"), UiPalette.SlabInkFaint);
 
         if (pCand.legacySnapshot)
         {
@@ -91,41 +117,23 @@ internal sealed partial class LingyanGalleryWindow
                 : L("cn_lingyan_legacy_desc", "升级前旧规自动结果，不参与现行 60 分排名"), UiPalette.SlabInkMuted);
         }
 
-        // 4. 可折叠逐城/攻城明细（默认收起，不压垮视觉）
-        if (pCand.cityBreakdowns.Count > 0 || pCand.siegeDetails.Count > 0)
+        // 6. 可折叠功绩评分细则（保留完整透明核算，不喧宾夺主）
+        if (profile.civilScoreRows.Count > 0 || profile.militaryScoreRows.Count > 0)
         {
-            string foldLabel = _subDetailsOpen
-                ? L("cn_lingyan_fold_close", "▾ 收起逐城人口 / 攻城份额明细")
-                : L("cn_lingyan_fold_open", "▸ 查看逐城人口 / 攻城份额明细");
+            string foldLabel = _scoreDetailsOpen
+                ? L("cn_lingyan_score_fold_close", "▾ 收起功绩评分细则")
+                : L("cn_lingyan_score_fold_open", "▸ 查看功绩评分细则");
             ModalButtonRow(content, w, new ModalBtnSpec
             {
                 label = foldLabel,
                 tone = UiToolbar.ButtonTone.Stone,
-                action = delegate { _subDetailsOpen = !_subDetailsOpen; OpenPersonModal(pCand, pRank, true); }
+                action = delegate { _scoreDetailsOpen = !_scoreDetailsOpen; OpenPersonModal(pCand, pRank, true); }
             });
-            if (_subDetailsOpen)
-            {
-                if (pCand.cityBreakdowns.Count > 0)
-                    ModalParagraph(content, w, string.Format(L("cn_merit_g_city_hint", "逐城木石列封顶前贡献；个人 G 累计封顶 {0} 分。"),
-                        FormatScore(MeritHallRules.CivilMaterialCap)), UiPalette.SlabInkFaint);
-                foreach (MeritCityBreakdown b in pCand.cityBreakdowns)
-                {
-                    string cn = string.IsNullOrEmpty(b.cityName) ? "城 #" + b.cityId : b.cityName;
-                    string neg = b.hasNegativePop ? " · " + L("cn_lingyan_has_neg_pop", "含战时人口折减") : string.Empty;
-                    ModalParagraph(content, w, string.Format(L("cn_lingyan_city_detail", "· {0}：人口 {1}，木石 +{2}（{3} 段）{4}"),
-                        cn, SignedScore(b.popScore), FormatScore(b.materialScore), b.segments, neg), UiPalette.SlabInkMuted);
-                }
-                foreach (MeritSiegeDetail s in pCand.siegeDetails)
-                {
-                    string cn = string.IsNullOrEmpty(s.cityName) ? "城 #" + s.cityId : s.cityName;
-                    ModalParagraph(content, w, string.Format(L("cn_lingyan_siege_detail", "· {0} 年攻克 {1}：份额 {2}（+{3} 分）"),
-                        s.year > 0 ? s.year.ToString() : "?", cn, s.share.ToString("0.00", CultureInfo.InvariantCulture),
-                        FormatScore(s.share * MeritHallRules.MilitarySiegePoints)), UiPalette.SlabInkMuted);
-                }
-            }
+            if (_scoreDetailsOpen)
+                BuildModalScoreDetails(content, w, profile);
         }
 
-        // 5. 凌烟阁独立敕定区（仅开启敕定模式且非只读时显现）
+        // 7. 凌烟阁独立敕定区（仅开启敕定模式且非只读时显现）
         if (_editing && CanWrite())
             BuildModalDecreePanel(content, w, pCand, pRank);
 
@@ -145,10 +153,10 @@ internal sealed partial class LingyanGalleryWindow
         float rx = 4f + nicheSize + 12f;
         float rw = Mathf.Max(120f, pW - rx - 4f);
         MakeText(row, UiTextFit.Truncate(DisplayName(pCand.actorName, pCand.actorId), rw, 17),
-            17, TextAnchor.MiddleLeft, UiPalette.SlabGold, rx, 4f, rw, 24f, UiFontRole.Title);
+            17, TextAnchor.MiddleLeft, UiPalette.SlabGold, rx, 4f, rw, 25f, UiFontRole.Title);
         MakeText(row, UiTextFit.Truncate(RoleOrDeathText(pCand, pLive), rw, 12),
             12, TextAnchor.MiddleLeft, pLive != null ? AliveGreen : UiPalette.SlabInkMuted,
-            rx, 30f, rw, 18f, UiFontRole.Body);
+            rx, 31f, rw, 18f, UiFontRole.Body);
 
         string eligibilityError = MeritHallCore.LingyanEligibilityError(pCand.lingyanEligibility);
         string status = pCand.decreed ? L("cn_lingyan_status_decreed", "敕定入阁")
@@ -159,13 +167,13 @@ internal sealed partial class LingyanGalleryWindow
                 && (pCand.civilCoverage == MeritCoverage.Complete || pCand.militaryCoverage == MeritCoverage.Complete)
                 ? L("cn_lingyan_status_rising", "当朝俊彦 · 未满 60 线")
             : L("cn_lingyan_status_pending", "未达线或历史未全");
-        MakeText(row, status, 11, TextAnchor.MiddleLeft, UiPalette.SlabInkFaint, rx, 50f, rw, 17f, UiFontRole.Body);
+        MakeText(row, status, 11, TextAnchor.MiddleLeft, UiPalette.SlabInkFaint, rx, 51f, rw, 17f, UiFontRole.Body);
         SizeRow(row, pW, nicheSize + 10f);
 
         bool openActorPanel = _viewMode == RisingView;
         string navigationLabel = pLive == null ? L("cn_lingyan_btn_locate_off", "已故无活像")
             : openActorPanel ? L("cn_lingyan_btn_open_actor", "打开人物面板")
-            : L("cn_lingyan_btn_locate", "⌖ 地图定位");
+            : L("cn_lingyan_btn_locate", "地图定位");
         ModalButtonRow(pContent, pW,
             new ModalBtnSpec
             {
@@ -192,85 +200,196 @@ internal sealed partial class LingyanGalleryWindow
             });
     }
 
-    private static void BuildModalDualBoxes(Transform pContent, float pW, MeritCandidate pCand)
+    private static void BuildModalScoreHeader(Transform pContent, float pW, MeritCandidate pCand, MeritNarrativeProfile pProfile)
     {
+        if (!pProfile.hasCivil && !pProfile.hasMilitary) return;
+
         RectTransform row = Row(pContent, pW);
-        const float gap = 8f;
-        float boxW = Mathf.Floor((pW - 8f - gap) * 0.5f);
-        const float boxH = 54f;
+        if (pProfile.hasCivil && pProfile.hasMilitary)
+        {
+            const float gap = 8f;
+            float boxW = Mathf.Floor((pW - 8f - gap) * 0.5f);
+            const float boxH = 60f;
+            bool milPrimary = pProfile.primaryWing == MeritWing.WestMilitary;
 
-        BuildScoreBox(row, 4f, 2f, boxW, boxH,
-            L("cn_lingyan_civil_track", "文治 C"),
-            pCand.civilCoverage == MeritCoverage.None ? L("cn_merit_lost", "历史失载") : FormatScore(pCand.civilScore),
-            CoverageText(pCand.civilCoverage, false), UiPalette.CivilInk);
+            BuildTrackScoreCard(row, 4f, 2f, boxW, boxH,
+                L("cn_lingyan_civil_overall", "文治总评") + (!milPrimary ? " · " + L("cn_lingyan_primary_tag", "主轨") : string.Empty),
+                pCand.civilScore, pCand.civilCoverage, false, UiPalette.CivilInk);
+            BuildTrackScoreCard(row, 4f + boxW + gap, 2f, boxW, boxH,
+                L("cn_lingyan_martial_overall", "武功总评") + (milPrimary ? " · " + L("cn_lingyan_primary_tag", "主轨") : string.Empty),
+                pCand.militaryScore, pCand.militaryCoverage, pCand.militaryPartialPassed, UiPalette.MartialInk);
+            SizeRow(row, pW, boxH + 6f);
+            return;
+        }
 
-        BuildScoreBox(row, 4f + boxW + gap, 2f, boxW, boxH,
-            L("cn_lingyan_martial_track", "武功 M"),
-            pCand.militaryCoverage == MeritCoverage.None ? L("cn_merit_lost", "历史失载") : FormatScore(pCand.militaryScore),
-            CoverageText(pCand.militaryCoverage, pCand.militaryPartialPassed), UiPalette.MartialInk);
-
-        SizeRow(row, pW, boxH + 6f);
+        const float singleH = 60f;
+        bool isMil = pProfile.hasMilitary;
+        BuildTrackScoreCard(row, 4f, 2f, pW - 8f, singleH,
+            isMil ? L("cn_lingyan_martial_overall", "武功总评") : L("cn_lingyan_civil_overall", "文治总评"),
+            isMil ? pCand.militaryScore : pCand.civilScore,
+            isMil ? pCand.militaryCoverage : pCand.civilCoverage,
+            isMil && pCand.militaryPartialPassed,
+            isMil ? UiPalette.MartialInk : UiPalette.CivilInk);
+        SizeRow(row, pW, singleH + 6f);
     }
 
-    private static void BuildScoreBox(Transform pParent, float pX, float pY, float pW, float pH,
-        string pLabel, string pScore, string pCov, Color pAccent)
+    private static void BuildTrackScoreCard(Transform pParent, float pX, float pY, float pW, float pH,
+        string pLabel, double pScore, MeritCoverage pCov, bool pMilPassed, Color pAccent)
     {
         RectTransform box = MakeRecessWell(pParent, "cn_lingyan_score_box", pX, pY, pW, pH, true);
         UiKit.Hairline(box, 1f, 1f, pW - 2f, pAccent);
-        MakeText(box, pLabel, 11, TextAnchor.MiddleLeft, pAccent, 8f, 5f, pW * 0.5f, 16f, UiFontRole.Title);
-        MakeText(box, pScore, 16, TextAnchor.MiddleRight, UiPalette.SlabGold, pW * 0.45f, 4f, pW * 0.55f - 8f, 23f, UiFontRole.Title);
-        MakeText(box, pCov, 10, TextAnchor.MiddleLeft, UiPalette.SlabInkFaint, 8f, 30f, pW - 16f, 16f, UiFontRole.Body);
+
+        string scoreText = pScore >= MeritHallRules.QualifyThreshold - 1e-6
+            ? FormatScore(pScore)
+            : FormatScore(pScore) + " / 60";
+        float scoreW = Mathf.Clamp(UiTextFit.Estimate(scoreText, 16) + 12f, 68f, pW * 0.55f);
+        MakeText(box, pLabel, 12, TextAnchor.MiddleLeft, pAccent, 10f, 6f, Mathf.Max(40f, pW - scoreW - 18f), 18f, UiFontRole.Title);
+        MakeText(box, scoreText, 16, TextAnchor.MiddleRight, UiPalette.SlabGold, pW - scoreW - 10f, 4f, scoreW, 24f, UiFontRole.Title);
+
+        float pct = Mathf.Clamp01((float)(Math.Max(0.0, pScore) / MeritHallRules.QualifyThreshold));
+        BuildProgressBar(box, 10f, 32f, Mathf.Max(40f, pW - 20f), 6f, pct, pAccent);
+
+        string covText = CoverageText(pCov, pMilPassed);
+        string rightHint = pScore >= MeritHallRules.QualifyThreshold - 1e-6
+            ? L("cn_lingyan_reached_line", "已达入阁线")
+            : string.Format(L("cn_lingyan_gap_fmt", "尚差 {0}"), FormatScore(Math.Max(0.0, MeritHallRules.QualifyThreshold - pScore)));
+        float rightW = Mathf.Clamp(UiTextFit.Estimate(rightHint, 10) + 8f, 54f, pW * 0.45f);
+        MakeText(box, covText, 10, TextAnchor.MiddleLeft, UiPalette.SlabInkFaint, 10f, 41f, Mathf.Max(40f, pW - rightW - 22f), 15f, UiFontRole.Body);
+        MakeText(box, rightHint, 10, TextAnchor.MiddleRight,
+            pScore >= MeritHallRules.QualifyThreshold - 1e-6 ? AliveGreen : UiPalette.SlabInkMuted,
+            pW - rightW - 10f, 41f, rightW, 15f, UiFontRole.Body);
     }
 
-    private static void BuildModalCivilBreakdown(Transform pContent, float pW, MeritCandidate pCand)
+    private static void BuildModalNarrativeBox(Transform pContent, float pW, MeritNarrativeProfile pProfile)
     {
-        ModalSection(pContent, pW, L("cn_lingyan_civil_breakdown", "文治拆解（C = B + N + G + R）"));
-        bool partial = pCand.civilCoverage == MeritCoverage.Partial;
-        ModalKv(pContent, pW, L("cn_merit_b", "实职履历 B"),
-            string.Format(L("cn_merit_b_hint", "{0} 年（每年 1 分，封顶 30）"), pCand.civilYears),
-            "+" + FormatScore(pCand.civilBaseB), UiPalette.SlabGold);
-        ModalKv(pContent, pW, L("cn_merit_n", "人口治理 N"),
-            partial ? L("cn_merit_partial_hint", "有据片段") : L("cn_merit_n_hint", "平方根势 · 战时减半"),
-            partial && pCand.cityBreakdowns.Count == 0 ? L("cn_merit_lost", "历史失载") : SignedScore(pCand.civilPopN),
-            pCand.civilPopN < 0.0 ? UiPalette.MartialInk : UiPalette.SlabGold);
-        ModalKv(pContent, pW, L("cn_merit_g", "木石保障 G"),
-            L("cn_merit_g_hint", "三年高水位（封顶 10 · 食物首轮未启）"),
-            partial && pCand.cityBreakdowns.Count == 0 ? L("cn_merit_lost", "历史失载") : "+" + FormatScore(pCand.civilMaterialG),
-            UiPalette.SlabGold);
-        ModalKv(pContent, pW, L("cn_merit_r", "幼主辅政 R"),
-            string.Format(L("cn_merit_r_hint", "{0} 任（封顶 10）"), pCand.regentCount),
-            "+" + FormatScore(pCand.civilRegencyR), UiPalette.SlabGold);
+        if (string.IsNullOrEmpty(pProfile.summaryParagraph)) return;
+        RectTransform row = Row(pContent, pW);
+        float boxW = pW - 8f;
+        const float padX = 14f;
+        const float padTop = 26f;
+        const float padBot = 10f;
+
+        RectTransform box = MakeRecessWell(row, "cn_lingyan_narrative_box", 4f, 2f, boxW, 60f, true);
+        MakeText(box, L("cn_lingyan_sec_chronicle", "功 臣 纪 略"), 11, TextAnchor.MiddleLeft,
+            UiPalette.SlabGold, padX, 6f, boxW - padX * 2f, 16f, UiFontRole.Title);
+
+        Text body = MakeText(box, pProfile.summaryParagraph, 13, TextAnchor.UpperLeft,
+            UiPalette.SlabInk, padX, padTop, boxW - padX - 10f, 20f, UiFontRole.Body);
+        body.horizontalOverflow = HorizontalWrapMode.Wrap;
+        float textH = Mathf.Max(20f, ReaderParagraph.Place(body, padX, padTop, boxW - padX - 10f));
+        float boxH = padTop + textH + padBot;
+        UiKit.TopLeft(box, 4f, 2f, boxW, boxH);
+
+        // 左端古铜竖饰线，凸显碑传纪略感
+        var bar = new GameObject("cn_lingyan_narr_bar", typeof(RectTransform), typeof(Image));
+        bar.transform.SetParent(box, false);
+        UiKit.TopLeft(bar.transform as RectTransform, 3f, 6f, 2f, Mathf.Max(8f, boxH - 12f));
+        Image barImg = bar.GetComponent<Image>();
+        barImg.color = UiPalette.Bronze;
+        barImg.raycastTarget = false;
+
+        SizeRow(row, pW, boxH + 4f);
     }
 
-    private static void BuildModalMilitaryBreakdown(Transform pContent, float pW, MeritCandidate pCand)
+    private static void BuildModalCivilChronicle(Transform pContent, float pW, MeritNarrativeProfile pProfile)
     {
-        ModalParagraph(pContent, pW, L("cn_lingyan_martial_breakdown", "武功拆解（M = 20A + 0.75K + 15J + 30斩王 + 5战殁）"), UiPalette.SlabGold);
-        bool partial = pCand.militaryCoverage == MeritCoverage.Partial;
-        ModalKv(pContent, pW, L("cn_merit_a", "小队攻城 A"),
-            string.Format(L("cn_merit_a_hint", "{0} 标准功（份额守恒）"), pCand.militarySiegeA.ToString("0.00", CultureInfo.InvariantCulture)),
-            partial && pCand.siegeDetails.Count == 0 ? L("cn_merit_lost", "历史失载") : "+" + FormatScore(pCand.militarySiegeA * MeritHallRules.MilitarySiegePoints),
-            UiPalette.SlabGold);
-        ModalKv(pContent, pW, L("cn_merit_k", "严格敌军 K"),
-            string.Format(L("cn_merit_k_hint", "敌方战士 {0} 人"), pCand.strictKillsK),
-            partial && pCand.strictKillsK == 0 ? L("cn_merit_lost", "历史失载") : "+" + FormatScore(pCand.strictKillsK * MeritHallRules.MilitaryWarriorKillPoints),
-            UiPalette.SlabGold);
-        ModalKv(pContent, pW, L("cn_merit_j", "斩敌都尉 J"),
-            string.Format(L("cn_merit_j_hint", "斩敌战士 K 中，含都尉 {0} 人"), pCand.strictCaptainsJ),
-            partial && pCand.strictCaptainsJ == 0 ? L("cn_merit_lost", "历史失载") : "+" + FormatScore(pCand.strictCaptainsJ * MeritHallRules.MilitaryCaptainBonusPoints),
-            UiPalette.SlabGold);
-        ModalKv(pContent, pW, L("cn_merit_king", "斩敌王 King"),
-            string.Format(L("cn_merit_king_hint", "任内国战有据斩敌王 {0} 人"), pCand.kingsSlain),
-            partial && pCand.kingsSlain == 0 ? L("cn_merit_lost", "历史失载")
-                : "+" + FormatScore(pCand.kingsSlain * MeritHallRules.MilitaryKingPoints), UiPalette.SlabGold);
-        if (pCand.fallenInBattle)
+        ModalSection(pContent, pW, L("cn_lingyan_sec_civil_deeds", "文治政绩"));
+        if (pProfile.civilTiles.Count > 0)
+            BuildStatTileGrid(pContent, pW, pProfile.civilTiles, UiPalette.CivilInk);
+
+        if (pProfile.civilCityRows.Count > 0)
         {
-            ModalKv(pContent, pW, L("cn_merit_fallen", "战殁沙场"),
-                L("cn_merit_fallen_hint", "最多计一次"), "+5.0", UiPalette.SlabGold);
+            ModalSubheading(pContent, pW, L("cn_lingyan_sub_cities", "治城履历"));
+            for (int i = 0; i < pProfile.civilCityRows.Count; i++)
+                BuildDeedRowCard(pContent, pW, pProfile.civilCityRows[i], i % 2 == 1, UiPalette.CivilInk);
         }
-        if (pCand.kingsSlain > 0 || pCand.leadersSlain > 0)
+
+        if (pProfile.regencyRows.Count > 0)
         {
-            ModalParagraph(pContent, pW, string.Format(L("cn_merit_footnote_slain", "史载：斩敌王 {0}（已列计分）· 斩敌城主 {1}（只作注记）"),
-                pCand.kingsSlain, pCand.leadersSlain), UiPalette.SlabInkFaint);
+            ModalSubheading(pContent, pW, L("cn_lingyan_sub_regency", "幼主辅政"));
+            for (int i = 0; i < pProfile.regencyRows.Count; i++)
+                BuildDeedRowCard(pContent, pW, pProfile.regencyRows[i], i % 2 == 1, UiPalette.SlabGold);
+        }
+    }
+
+    private static void BuildModalMilitaryChronicle(Transform pContent, float pW, MeritNarrativeProfile pProfile)
+    {
+        ModalSection(pContent, pW, L("cn_lingyan_sec_martial_deeds", "武功战绩"));
+        if (pProfile.militaryTiles.Count > 0)
+            BuildStatTileGrid(pContent, pW, pProfile.militaryTiles, UiPalette.MartialInk);
+
+        if (pProfile.siegeRows.Count > 0)
+        {
+            ModalSubheading(pContent, pW, L("cn_lingyan_sub_sieges", "攻城拔寨"));
+            for (int i = 0; i < pProfile.siegeRows.Count; i++)
+                BuildDeedRowCard(pContent, pW, pProfile.siegeRows[i], i % 2 == 1, UiPalette.MartialInk);
+        }
+
+        if (pProfile.generalshipRows.Count > 0)
+        {
+            ModalSubheading(pContent, pW, L("cn_lingyan_sub_generalships", "统军履历"));
+            for (int i = 0; i < pProfile.generalshipRows.Count; i++)
+                BuildDeedRowCard(pContent, pW, pProfile.generalshipRows[i], i % 2 == 1, UiPalette.MartialInk);
+        }
+
+        if (!string.IsNullOrEmpty(pProfile.warSummary))
+        {
+            ModalSubheading(pContent, pW, L("cn_lingyan_sub_wars", "从征战事"));
+            ModalParagraph(pContent, pW, pProfile.warSummary, UiPalette.SlabInkMuted);
+        }
+
+        if (!string.IsNullOrEmpty(pProfile.slainFootnote))
+            ModalParagraph(pContent, pW, pProfile.slainFootnote, UiPalette.SlabInkFaint);
+    }
+
+    private static void BuildStatTileGrid(Transform pContent, float pW, List<MeritStatTile> pTiles, Color pTrackAccent)
+    {
+        if (pTiles == null || pTiles.Count == 0) return;
+        RectTransform row = Row(pContent, pW);
+        const float gap = 6f;
+        const float tileH = 64f;
+        int count = pTiles.Count;
+        float innerW = pW - 8f;
+        float tileW = Mathf.Floor((innerW - gap * (count - 1)) / count);
+        float startX = 4f + Mathf.Max(0f, (innerW - (tileW * count + gap * (count - 1))) * 0.5f);
+
+        for (int i = 0; i < count; i++)
+        {
+            MeritStatTile tile = pTiles[i];
+            RectTransform box = MakeRecessWell(row, "cn_lingyan_tile_" + i, startX + i * (tileW + gap), 2f, tileW, tileH, true);
+            Color accent = tile.emphasis == MeritEmphasis.Gold ? UiPalette.SlabGold
+                : tile.emphasis == MeritEmphasis.Muted ? UiPalette.BronzeDim
+                : pTrackAccent;
+            UiKit.Hairline(box, 1f, 1f, tileW - 2f, accent);
+
+            MakeText(box, tile.label, 10, TextAnchor.MiddleCenter, UiPalette.SlabInkMuted,
+                4f, 5f, tileW - 8f, 15f, UiFontRole.Body);
+            MakeText(box, UiTextFit.Truncate(tile.value, tileW - 8f, 15), 15, TextAnchor.MiddleCenter,
+                EmphasisColor(tile.emphasis), 4f, 21f, tileW - 8f, 22f, UiFontRole.Title);
+            MakeText(box, UiTextFit.Truncate(tile.sub, tileW - 8f, 10), 10, TextAnchor.MiddleCenter,
+                UiPalette.SlabInkFaint, 4f, 44f, tileW - 8f, 15f, UiFontRole.Body);
+        }
+        SizeRow(row, pW, tileH + 4f);
+    }
+
+    private static void BuildDeedRowCard(Transform pContent, float pW, MeritDeedRow pItem, bool pAlt, Color pStripe)
+    {
+        ChronicleDeedCard.Add(pContent, pW, pItem, pAlt, pStripe);
+    }
+
+    private static void BuildModalScoreDetails(Transform pContent, float pW, MeritNarrativeProfile pProfile)
+    {
+        if (pProfile.civilScoreRows.Count > 0)
+        {
+            ModalSubheading(pContent, pW, L("cn_lingyan_score_civil_sub", "文治各项折分（满 60 分入阁）"));
+            foreach (MeritScoreRow r in pProfile.civilScoreRows)
+                ModalKv(pContent, pW, r.label, r.detail, r.value, EmphasisColor(r.emphasis));
+        }
+        if (pProfile.militaryScoreRows.Count > 0)
+        {
+            ModalSubheading(pContent, pW, L("cn_lingyan_score_martial_sub", "武功各项折分（满 60 分入阁）"));
+            foreach (MeritScoreRow r in pProfile.militaryScoreRows)
+                ModalKv(pContent, pW, r.label, r.detail, r.value, EmphasisColor(r.emphasis));
         }
     }
 
@@ -283,7 +402,6 @@ internal sealed partial class LingyanGalleryWindow
             return;
         }
 
-        // 选择主轨（文治 / 武功）
         ModalButtonRow(pContent, pW,
             new ModalBtnSpec
             {
@@ -298,7 +416,6 @@ internal sealed partial class LingyanGalleryWindow
                 action = delegate { _decreeWingDraft = 2; OpenPersonModal(pCand, pRank, true); }
             });
 
-        // 可选指定席次 1–24（留空自动顺排）
         ModalParagraph(pContent, pW, L("cn_lingyan_rank_hint", "指定席次（1–24，留空则按分自动顺排）："), UiPalette.SlabInkMuted);
         ModalRankInput(pContent, pW, _decreeRankDraft, delegate(string v) { _decreeRankDraft = v ?? string.Empty; });
 
@@ -307,7 +424,7 @@ internal sealed partial class LingyanGalleryWindow
             {
                 label = L("cn_lingyan_btn_grant", "赐入阁 / 定序"),
                 tone = UiToolbar.ButtonTone.Gold,
-                disabled = !pCand.decreed && MeritHallCore.LingyanEligibilityError(pCand.lingyanEligibility).Length > 0,
+                disabled = !pCand.deceased && !pCand.decreed && MeritHallCore.LingyanEligibilityError(pCand.lingyanEligibility).Length > 0,
                 action = delegate { ApplyLingyanDecree(pCand.actorId, 1); }
             },
             new ModalBtnSpec
@@ -357,6 +474,8 @@ internal sealed partial class LingyanGalleryWindow
             case "lingyan_foreign_subject": return L("cn_lingyan_foreign_subject", "当前已属他国，不能参与本朝自动选拔或新获敕入；原有功绩保留。");
             case "lingyan_stateless_subject": return L("cn_lingyan_stateless_subject", "当前无文明国家归属，不能参与本朝自动选拔或新获敕入；原有功绩保留。");
             case "lingyan_affiliation_unknown": return L("cn_lingyan_affiliation_unknown", "当前国属证据不足，暂不参与自动选拔或新获敕入；不代表功绩失载。");
+            case "lingyan_foreign_at_death": return L("cn_lingyan_foreign_at_death", "死亡时已属他国");
+            case "lingyan_stateless_at_death": return L("cn_lingyan_stateless_at_death", "死亡时已无国属");
             case "lingyan_monarch_excluded": return L("cn_lingyan_monarch_excluded", "本朝君主不可入凌烟阁，请前往太庙正殿敕定。");
             case "lingyan_invalid_rank": return L("cn_lingyan_invalid_rank", "席次须留空或填 1 至 24 整数。");
             case "lingyan_rank_occupied": return L("cn_lingyan_rank_occupied", "该席已有敕定，请先调整原敕定。");
@@ -367,17 +486,25 @@ internal sealed partial class LingyanGalleryWindow
         }
     }
 
+    private static Color EmphasisColor(MeritEmphasis pEmph)
+    {
+        switch (pEmph)
+        {
+            case MeritEmphasis.Gold: return UiPalette.SlabGold;
+            case MeritEmphasis.Civil: return UiPalette.CivilInk;
+            case MeritEmphasis.Martial:
+            case MeritEmphasis.Warn: return UiPalette.MartialInk;
+            case MeritEmphasis.Muted: return UiPalette.SlabInkFaint;
+            default: return UiPalette.SlabInk;
+        }
+    }
+
     private static string CoverageText(MeritCoverage pCov, bool pMilPassed)
     {
         if (pCov == MeritCoverage.Complete) return L("cn_merit_cov_complete", "完整可评");
         if (pCov == MeritCoverage.Partial)
             return pMilPassed ? L("cn_lingyan_tag_passed", "已证功已达线 · 历史未全") : L("cn_merit_cov_partial", "有据部分 · 待证");
         return L("cn_merit_cov_none", "本轨无据");
-    }
-
-    private static string SignedScore(double pVal)
-    {
-        return (pVal >= 0.0 ? "+" : string.Empty) + pVal.ToString("0.0", CultureInfo.InvariantCulture);
     }
 
     private struct ModalBtnSpec
@@ -397,12 +524,19 @@ internal sealed partial class LingyanGalleryWindow
         SizeRow(row, pW, 30f);
     }
 
+    private static void ModalSubheading(Transform pContent, float pW, string pTitle)
+    {
+        RectTransform row = Row(pContent, pW);
+        MakeText(row, pTitle, 11, TextAnchor.MiddleLeft, UiPalette.SlabInkMuted, 4f, 2f, pW - 8f, 17f, UiFontRole.Title);
+        SizeRow(row, pW, 20f);
+    }
+
     private static void ModalKv(Transform pContent, float pW, string pKey, string pHint, string pVal, Color pValColor)
     {
         RectTransform row = Row(pContent, pW);
         float valW = 74f;
         float leftW = Mathf.Max(80f, pW - 12f - valW);
-        MakeText(row, pKey + "  " + pHint, 12, TextAnchor.MiddleLeft, UiPalette.SlabInk, 4f, 2f, leftW, 19f, UiFontRole.Body);
+        MakeText(row, UiTextFit.Truncate(pKey + "  " + pHint, leftW, 12), 12, TextAnchor.MiddleLeft, UiPalette.SlabInk, 4f, 2f, leftW, 19f, UiFontRole.Body);
         MakeText(row, pVal, 12, TextAnchor.MiddleRight, pValColor, pW - 4f - valW, 2f, valW, 19f, UiFontRole.Title);
         UiKit.Hairline(row, 4f, 23f, pW - 8f, new Color(1f, 1f, 1f, 0.05f));
         SizeRow(row, pW, 25f);

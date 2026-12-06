@@ -165,6 +165,56 @@ public sealed class ClanLineageGraph
         return BuildGenerationRanks(founderId, pDescent);
     }
 
+    /// <summary>本宗房图以合乎法度的始祖子女开支，房内只沿法理边。</summary>
+    internal ClanLineageGraph BuildFounderRoomGraph(DescentLaw pDescent, out Dictionary<long, int> pNumbers)
+    {
+        var rooms = new ClanLineageGraph { founderId = founderId };
+        pNumbers = new Dictionary<long, int>();
+        if (!nodes.TryGetValue(founderId, out KinNode founder)) return rooms;
+        rooms.nodes.Add(founderId, founder);
+
+        Dictionary<long, List<ClanLineageEdge>> children = LegalChildren(pDescent);
+        if (pDescent != DescentLaw.Bilateral && children.TryGetValue(founderId, out var roots))
+            NumberFounderRooms(roots, pDescent, pNumbers);
+
+        var pending = new Queue<long>();
+        pending.Enqueue(founderId);
+        while (pending.Count > 0)
+        {
+            long parent = pending.Dequeue();
+            if (!children.TryGetValue(parent, out var links)) continue;
+            foreach (ClanLineageEdge edge in links)
+            {
+                if (!nodes.TryGetValue(edge.childId, out KinNode child)) continue;
+                if (parent == founderId && !CanOpenFounderRoom(child, pDescent)) continue;
+                rooms.edges.Add(edge);
+                if (rooms.nodes.TryAdd(child.id, child)) pending.Enqueue(child.id);
+            }
+        }
+        return rooms;
+    }
+
+    private void NumberFounderRooms(List<ClanLineageEdge> pRoots, DescentLaw pDescent,
+                                    Dictionary<long, int> pNumbers)
+    {
+        var births = new Dictionary<int, KinNode?>();
+        foreach (ClanLineageEdge edge in pRoots)
+        {
+            if (!nodes.TryGetValue(edge.childId, out KinNode child) || child.birthEvidenceVersion <= 0) continue;
+            int order = pDescent == DescentLaw.Patrilineal ? child.fatherBirthOrder : child.motherBirthOrder;
+            if (order > 0 && !births.TryAdd(order, child)) births[order] = null;
+        }
+
+        // 原始序次包含两性；缺掉一胎就无法确认后面有几房。
+        int room = 0;
+        for (int order = 1; births.TryGetValue(order, out KinNode? child) && child.HasValue; order++)
+            if (CanOpenFounderRoom(child.Value, pDescent))
+                pNumbers.Add(child.Value.id, ++room);
+    }
+
+    private static bool CanOpenFounderRoom(KinNode pChild, DescentLaw pDescent)
+        => pDescent == DescentLaw.Bilateral || pChild.female == (pDescent == DescentLaw.Matrilineal);
+
     /// <summary>
     /// 单人世次查询（1 基）。不在图内、不是根的后代、或只经非法理槽相连时返回 false 并写 0。
     /// 每次调用会构建整张表；同一张图批量取值请用 BuildGenerationRanks 缓存字典。

@@ -13,13 +13,14 @@ internal static class AccessionKinds
     internal const string DynastyFounded = "DynastyFounded";
 
     /// <summary>
-    /// 篡位：本国领主以臣夺君继统。换太祖、换朝代，国号与国家不变（宪法 10.8.1／10.8.5／10.8.10）。
-    /// v1.34（2026-11-18）新增，旧档里不存在该值，只增不改。
+    /// 旧档篡位来路。现行领主代立用 DynastyFounded，主动夺位另用 CoupFoundedDynasty。
     /// </summary>
     internal const string Usurped = "Usurped";
 
     internal const string CoupWithinDynasty = "CoupWithinDynasty";
     internal const string CoupFoundedDynasty = "CoupFoundedDynasty";
+
+    internal static bool EndsDynastyByUsurpation(string kind) => kind == Usurped || kind == CoupFoundedDynasty;
 
     internal static bool IsActiveCoup(string kind) => kind == CoupWithinDynasty || kind == CoupFoundedDynasty;
     internal static bool IsUsurpation(string kind) => kind == Usurped || IsActiveCoup(kind);
@@ -41,4 +42,14 @@ internal static class AccessionKinds
     {
         return pKind == DynastyFounded || pKind == Usurped || pKind == CoupFoundedDynasty;
     }
+}
+
+internal static class DynastyFoundingCause
+{
+    internal const string Founded = "Founded";
+    internal const string LordSuccession = "LordSuccession";
+    internal const string SageSuccession = "SageSuccession";
+    internal const string PartitionSuccession = "PartitionSuccession";
+    internal const string CoupUsurpation = "CoupUsurpation";
+    internal const string RestorationWithdrawal = "RestorationWithdrawal";
 }

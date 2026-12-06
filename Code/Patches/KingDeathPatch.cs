@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
 using UnityEngine;
@@ -17,6 +18,10 @@ public class KingDeathPatch : IPatch
         public Actor actor;
         public DeathFact fact;
         public bool wasAlive;
+        public long actorId;
+        public long armyId;
+        public bool tracksDeathAffiliation;
+        public long? kingdomIdAtDeath;
         public long generalshipId = -1L;
     }
     [ThreadStatic] private static Stack<DeathAttempt> _attempts;
@@ -45,12 +50,21 @@ public class KingDeathPatch : IPatch
         try
         {
             __state = new DeathAttempt { actor = __instance, wasAlive = true,
+                actorId = __instance.data.id, armyId = __instance.army?.data == null ? -1L : __instance.army.getID(),
                 generalshipId = LineageLedger.ActiveGeneralshipId(__instance.data.id),
                 fact = DeathFacts.Collect(__instance.kingdom, __instance, __1.ToString()) };
             if (_attempts == null) _attempts = new Stack<DeathAttempt>();
             _attempts.Push(__state);
         }
         catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 死亡前取证失败：" + e.Message); }
+        if (__state == null) return;
+        try
+        {
+            __state.tracksDeathAffiliation = __instance.isSapient() || GenealogyArchive.ContainsNode(__state.actorId);
+            if (__state.tracksDeathAffiliation)
+                __state.kingdomIdAtDeath = LineageLedger.CaptureDeathKingdomId(__instance);
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 死亡前国属取证失败：" + e.Message); }
     }
 
     private static Exception finalize_die(Actor __instance, DeathAttempt __state, Exception __exception)
@@ -60,6 +74,13 @@ public class KingDeathPatch : IPatch
             if (__state != null && __state.wasAlive && __instance != null && !__instance.isAlive()
                 && LineageLedger.WorldReady)
             {
+                if (__state.tracksDeathAffiliation)
+                {
+                    try { LineageLedger.RecordDeathAffiliation(__state.actorId, __state.kingdomIdAtDeath); }
+                    catch (Exception e) { Debug.LogWarning("[CN_Lineage] 死亡国属落账失败：" + e.Message); }
+                }
+                try { ArmyHistoryService.ObserveDeath(__state.actorId, __state.armyId, __state.fact.year); }
+                catch (Exception e) { Debug.LogWarning("[CN_Lineage] 军志死亡取证失败：" + e.Message); }
                 try { LineageLedger.RecordGeneralshipDeath(__instance, __state.fact, __state.generalshipId); }
                 catch (Exception e) { Debug.LogWarning("[CN_Lineage] 将领死亡结任失败：" + e.Message); }
                 LineageLedger.FreezeHistoricalDeath(__instance, __state.fact);

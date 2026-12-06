@@ -240,11 +240,8 @@ namespace Chinese_Name.ui
         private void BuildStatsWell(float pWidth, ClanRecord pRecord)
         {
             string unrec = L("cn_clan_index_unrecorded", "未载");
-            int deepest = ClanIndexData.DeepestGeneration(pRecord);
-            int total = ClanIndexData.TotalMembers(pRecord);
-            int kings;
-            int lords;
-            bool offices = ClanIndexData.OfficeCounts(pRecord, out kings, out lords);
+            ClanStatistics stats = LineageLedger.ReadClanStatistics(pRecord.clanId);
+            int deepest = ClanIndexData.DeepestGeneration(pRecord, stats);
             string pedigree = ClanIndexData.PedigreePeakText(_clanId);
             int tier;
             int tierYear;
@@ -267,19 +264,23 @@ namespace Chinese_Name.ui
                     scope = L("cn_clan_scope_legal_gen", "法理世次"),
                     unrecorded = deepest <= 0 },
                 new StatItem { label = L("cn_clan_stat_total", "历史族人总计"),
-                    value = total < 0 ? unrec : People(total),
-                    scope = L("cn_clan_scope_closure", "始祖闭包"),
-                    unrecorded = total < 0, gold = total >= 0 },
+                    value = ClanIndexData.TotalMembersText(stats),
+                    scope = L("cn_clan_scope_membership", "实际族籍"),
+                    gold = stats.memberIds.Count > 0 },
                 // 已终族的现存族人是 0，不是「没有这一项」：与存续族同口径显示 0 人。
                 new StatItem { label = L("cn_clan_index_living", "现存"),
-                    value = pRecord.ended ? People(0) : People(ClanIndexData.LivingMembers(pRecord.clanId)),
+                    value = People(stats.living),
                     scope = L("cn_clan_scope_living", "在册活人") },
-                new StatItem { label = L("cn_clan_stat_kings", "历代国君"),
-                    value = offices ? string.Format(L("cn_clan_stat_kings_value", "{0} 任"), kings) : unrec,
-                    unrecorded = !offices, gold = offices && kings > 0 },
-                new StatItem { label = L("cn_clan_stat_lords", "历代太守"),
-                    value = offices ? string.Format(L("cn_clan_stat_lords_value", "{0} 位"), lords) : unrec,
-                    unrecorded = !offices },
+                new StatItem { label = L("cn_clan_stat_kings", "历任国君"),
+                    value = ClanIndexData.OfficePeopleText(stats.historicalKings, stats.currentKings),
+                    gold = stats.historicalKings > 0 },
+                new StatItem { label = L("cn_clan_stat_emperors", "历任皇帝"),
+                    value = ClanIndexData.OfficePeopleText(stats.historicalEmperors, stats.currentEmperors),
+                    gold = stats.historicalEmperors > 0 },
+                new StatItem { label = L("cn_clan_stat_lords", "历任太守"),
+                    value = ClanIndexData.OfficePeopleText(stats.historicalLords, stats.currentLords) },
+                new StatItem { label = L("cn_clan_stat_generals", "历任都尉"),
+                    value = ClanIndexData.OfficePeopleText(stats.historicalGenerals, stats.currentGenerals) },
                 new StatItem { label = L("cn_clan_stat_pedigree", "门第最高"),
                     value = pedigree,
                     unrecorded = pedigree == L("cn_pedigree_tier_none", "无门第"),
@@ -318,15 +319,15 @@ namespace Chinese_Name.ui
                 BuildStatCard(well, items[i], i, cx, cy, cardW, CardHeight);
             }
 
-            // 全宽氏族家风铭牌卡（保持上方 12 格 3×4 / 2×6 对称，单族详情只调一次 TryGetClanEthosSummary）
+            // 全宽氏族家风铭牌卡；统计格继续按当前窗宽排成两列或三列。
             float ethosY = pad + gridH + CardGap;
             float ethosH = BuildEthosCard(well, pRecord, pad, ethosY, innerW);
 
             // 底部显式口径注记（L-2 深凹条，不混用三套统计口径）
             float noteY = ethosY + ethosH + 10f;
-            string noteText = L("cn_clan_stat_reign_bound", "图外族人不计；旧档只含存档里尚存的首领与任期")
+            string noteText = L("cn_clan_stat_reign_bound", "历史按任职时族属去重，在任按实职；国君含皇帝。旧档人口标已录，失载不补猜。")
                 + "\n" + L("cn_clan_archive_scope_note",
-                    "口径说明：历史族人总计＝始祖全血缘闭包 · 现存＝世界在册活人 · 峰值＝年度巡检在册上限。");
+                    "历史人口只计实际入族及有据旧族籍，不含仅有血缘的外族后代；旧档失载者不回推。");
             RectTransform noteBox = MakeRecess(well, "cn_archive_scope_note", pad, noteY, innerW, 40f, true);
             Text noteLabel = MakeText(noteBox, noteText, 12, TextAnchor.UpperLeft,
                 UiPalette.SlabInkMuted, 10f, 7f, Mathf.Max(40f, innerW - 20f), 20f, UiFontRole.Body);

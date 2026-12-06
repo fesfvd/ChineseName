@@ -111,7 +111,8 @@ namespace Chinese_Name.diagnostics
             long deadline = Number(json, "deadlineUnixMs");
             if (deadline <= now || deadline > now + 120000) throw new InvalidDataException("deadline expired or excessive");
             string command = (string)json["command"];
-            if (command != "status" && command != "kingdoms" && command != "clans" && command != "decisions")
+            if (command != "status" && command != "kingdoms" && command != "clans" &&
+                command != "decisions" && command != "military-stats")
                 throw new InvalidDataException("command not in read-only whitelist");
             long offset = Number(json, "offset"), limit = Number(json, "limit"), since = Number(json, "since");
             if (offset < 0 || offset > int.MaxValue || limit < 1 || limit > 100 || since < 0)
@@ -119,6 +120,8 @@ namespace Chinese_Name.diagnostics
             long? entity = json["entityId"] == null || json["entityId"].Type == JTokenType.Null
                 ? (long?)null : Number(json, "entityId");
             if (entity.HasValue && entity.Value <= 0) throw new InvalidDataException("entityId must be positive");
+            if (command == "military-stats" && !entity.HasValue)
+                throw new InvalidDataException("military-stats requires entityId");
             return new RuntimeAuditRequest { Command = command, EntityId = entity,
                 Offset = (int)offset, Limit = (int)limit, Since = since };
         }

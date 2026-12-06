@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace Chinese_Name.ui;
 
-/// <summary>谱面身份档。颜色优先级：国王 &gt; 宗子 &gt; 摄理 &gt; 领主。</summary>
+/// <summary>谱面身份档。颜色优先级：国王 &gt; 宗子 &gt; 摄理 &gt; 太守／都尉。</summary>
 internal enum LineageIdentityTier
 {
     None = 0,
@@ -19,7 +19,7 @@ internal enum LineageIdentityTier
 }
 
 /// <summary>
-/// 一个人「担任过什么」的只读摘要：王号、第几代宗子、哪几城的领主。
+/// 一个人「担任过什么」的只读摘要：王号、宗子世次、太守与都尉官称。
 /// 只装文字与档位，不持 Actor；死者也能有身份，谱面因此不再一律涂灰。
 /// </summary>
 internal sealed class LineageIdentity
@@ -29,7 +29,7 @@ internal sealed class LineageIdentity
 
     internal bool Has { get { return tier != LineageIdentityTier.None && lines.Count > 0; } }
 
-    /// <summary>描边色。国王用 UiPalette.Gold，宗子紫、摄理灰青、领主银。</summary>
+    /// <summary>描边色。国王用 UiPalette.Gold，宗子紫、摄理灰青、太守与都尉银。</summary>
     internal Color Accent
     {
         get
@@ -50,7 +50,7 @@ internal sealed class LineageIdentity
 /// 谱面身份索引：打开/刷新谱面时建一次，按人取用，绝不在每帧扫城市与账本。
 /// 数据全部来自现有档案：账本任期（王）、氏族 past_chiefs + 摄理流水（宗子）、
 /// 账本城主事实层 + 城市 leaderID/past_rulers（领主）。v16 起领主读账本事实层，
-/// 不再受原版「每城只留最近 30 任」限制；更早的旧档仍只有补种到的范围。
+/// 不再受原版「每城只留最近 30 任」限制。都尉来自已有将领任职事实。
 /// </summary>
 internal sealed class LineageIdentityIndex
 {
@@ -59,6 +59,8 @@ internal sealed class LineageIdentityIndex
     private readonly Dictionary<long, List<string>> _lords = new Dictionary<long, List<string>>();
     private readonly Dictionary<long, LineageIdentity> _cache = new Dictionary<long, LineageIdentity>();
     private readonly List<string> _titles = new List<string>();
+
+    private Dictionary<long, List<string>> _officerCities;
 
     internal LineageIdentityIndex(Clan pFallbackClan)
     {
@@ -160,10 +162,27 @@ internal sealed class LineageIdentityIndex
                 info.lines.Add(string.Format(UiKit.Localize("cn_lineage_tip_lord", "{0} 领主"), cities[i]));
         }
 
+        // 仅统计太守人数的调用方不会解析身份，无需扫描都尉史。
+        if (_officerCities == null)
+        {
+            _officerCities = new Dictionary<long, List<string>>();
+            LineageLedger.MergeGeneralshipCities(_officerCities);
+        }
+
+        bool officer = _officerCities.TryGetValue(pId, out List<string> officerCities);
+        if (officer)
+        {
+            if (officerCities.Count == 0)
+                info.lines.Add(UiKit.Localize("cn_city_military_officer", "都尉"));
+            else
+                for (int i = 0; i < officerCities.Count && i < 3; i++)
+                    info.lines.Add(string.Format(UiKit.Localize("cn_lineage_tip_officer", "{0}都尉"), officerCities[i]));
+        }
+
         info.tier = king ? LineageIdentityTier.King
             : chief ? LineageIdentityTier.Chief
             : acting ? LineageIdentityTier.Acting
-            : lord ? LineageIdentityTier.Lord
+            : (lord || officer) ? LineageIdentityTier.Lord
             : LineageIdentityTier.None;
 
         _cache[pId] = info;

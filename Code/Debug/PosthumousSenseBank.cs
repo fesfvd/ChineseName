@@ -165,6 +165,7 @@ public static class PosthumousSenseBank
         new PosthumousSense("u8212", "舒", N.Neutral, A.CivilNeutral, "举事而迟曰舒", Su),
         new PosthumousSense("u6dd1", "淑", N.Neutral, A.CivilNeutral, "言行不回曰淑", Su),
         new PosthumousSense("u521a", "刚", N.Neutral, A.Steady, "追补前过曰刚", Zhou, PosthumousEligibility.Unavailable),
+        new PosthumousSense("dao_minor", "悼", N.Mourning, A.Minor, "未中身夭曰悼", Su, PosthumousEligibility.Minor),
         new PosthumousSense("shang_minor", "殇", N.Mourning, A.Minor, "短折不成曰殇", Zhou, PosthumousEligibility.Minor),
         new PosthumousSense("u5389", "厉", N.Rebuke, A.Dark, "杀戮无辜曰厉", Zhou),
         new PosthumousSense("u5e7d", "幽", N.Rebuke, A.Dark, "壅遏不通曰幽", Zhou),

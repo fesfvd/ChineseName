@@ -687,10 +687,14 @@ namespace Chinese_Name.ui
             }
 
             float noteY = hasHidden ? 22f : 8f;
+            float queryWidth = 72f;
             _note = UiKit.TextAt(bar, string.Empty, UiPalette.NoteSize, TextAnchor.MiddleLeft,
-                UiPalette.SlabInkMuted, padX, noteY, innerW, noteH);
+                UiPalette.SlabInkMuted, padX, noteY, Mathf.Max(40f, innerW - queryWidth - 6f), noteH);
             _note.supportRichText = false;
             _note.raycastTarget = false;
+            UiToolbar.CompactButton(bar, "cn_patriarchal_relationship", L("cn_patriarchal_relationship", "查关系"),
+                boxW - padX - queryWidth, noteY - 3f, () => WorldRelationshipSelection.Pick(bar, pId),
+                UiToolbar.ButtonTone.Stone, queryWidth, 22f, 11);
 
             float btnY = FooterHeight - UiToolbar.ButtonHeight - 7f;
             bool isLive = ClanLineageCanvas.Live(pId) != null;

@@ -2,6 +2,7 @@ using Chinese_Name.debug;
 using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
 using Chinese_Name.traits;
+using Chinese_Name.utils;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
 
@@ -20,6 +21,7 @@ public class LineageYearlyPatch : IPatch
         Harmony harmony = new Harmony(nameof(LineageYearlyPatch));
 
         harmony.Patch(AccessTools.Method(typeof(MapBox), "updateObjectAge"),
+            prefix: new HarmonyMethod(GetType(), nameof(before_update_object_age)),
             postfix: new HarmonyMethod(GetType(), nameof(after_update_object_age)));
 
         // 慢帧看门狗的心跳：Update 每帧都跑（暂停也跑），帧间隔过大就是主线程被同步计算占住。
@@ -33,16 +35,43 @@ public class LineageYearlyPatch : IPatch
             prefix: new HarmonyMethod(GetType(), nameof(before_remove_leader)));
     }
 
+    private static void before_update_object_age()
+    {
+        try { VeteranService.Annual(); }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 参战年结算异常：" + e);
+        }
+    }
+
     [Hotfixable]
     private static void after_update_object_age()
     {
         // 临时性能采样：每游戏年一行，见 Code/Diagnostics/YearlyPerfDump.cs。
         YearlyPerfDump.Begin();
 
+        try { WarLoyaltySystem.ObserveYear(); }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 外战忠诚年度观察异常：" + e);
+        }
+
         try { RestorationSystem.Annual(); }
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Restoration] 复国事实年度核对异常：" + e);
+        }
+
+        try { RestorationUnionSystem.Annual(); }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Restoration] 同旗归并年度核对异常：" + e);
+        }
+
+        try { RealmNamer.SyncStaleArmyPrefixes(); }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 军团国名前缀年度同步异常：" + e);
         }
 
         try
@@ -130,6 +159,12 @@ public class LineageYearlyPatch : IPatch
             UnityEngine.Debug.LogWarning("[CN_Lineage] 帝朝阶段年度观察异常：" + e);
         }
 
+        try { MagistrateService.ReviewRetirements(); }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 太守致仕巡检异常：" + e);
+        }
+
         try { MilitaryOfficerService.ReviewAll(); }
         catch (System.Exception e)
         {
@@ -145,6 +180,16 @@ public class LineageYearlyPatch : IPatch
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Lineage] 年度城市治绩观察异常：" + e);
+        }
+
+        try
+        {
+            if (LineageLedger.WorldReady)
+                LineageLedger.ObserveLingyanHonors();
+        }
+        catch (System.Exception e)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 凌烟阁留史年度观察异常：" + e);
         }
 
         try
@@ -186,6 +231,8 @@ public class LineageYearlyPatch : IPatch
         // 帧内无待写时只是一次布尔判断。
         try { GenealogyArchive.FlushIfPending(); }
         catch (System.Exception) { }
+
+        GenealogyArchive.PrepareSaveBlocks();
 
         // 年度脏族巡检的帧泵：每帧至多一族（10–15 ms），把原本一次 0.4 s 的年度批摊开。
         // 队列空时只是一次计数判断；换了地图/读档中途会自行作废。

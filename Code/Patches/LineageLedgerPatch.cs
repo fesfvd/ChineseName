@@ -3,10 +3,12 @@ using System.IO;
 using System.Reflection;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
+using Chinese_Name.diagnostics;
 using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
 using UnityEngine;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace Chinese_Name;
 
@@ -128,7 +130,7 @@ public class LineageLedgerPatch : IPatch
 
             if (!pFromLoad && __state.actor != null && __state.id != pActor.data.id)
                 LineageLedger.EndReign(__instance, __state.actor, ReignEndKind.Replaced);
-            LineageLedger.RecordAccession(__instance, __state.id, __state.name, pActor, pFromLoad,
+            AccessionCoordinator.RecordInstalledKing(__instance, __state.id, __state.name, pActor, pFromLoad,
                 !pFromLoad && RestorationSystem.IsUprisingLeader(__instance, pActor),
                 accept => RealmNamer.GenerateName(__instance, accept));
 
@@ -173,31 +175,34 @@ public class LineageLedgerPatch : IPatch
 
     private static void before_load_data(string pPath)
     {
-        // loadData 只安排异步加载；其 postfix 还拿不到新世界角色。
-        GenealogyArchive.Load(pPath);
-        GenealogyArchive.BeginWorldChange();
-        ImperialSystem.ResetWorldState();
-        UsurpationSystem.ResetWorldState();
-        DynastyPhaseSystem.ResetWorldState();
-        SuccessionEffects.ResetWorld();
-        PatriarchalSystem.ResetWorldState();
-        ChronicleEvents.ResetWorldState();
-        ChronicleYearly.ResetWorldState();
+        WorldLifecycle.Load(pPath);
         _logged_first = false;
     }
 
-    private static void before_save_world(string pFolder, bool pCompress)
+    private struct SaveState
     {
+        public SaveFileStamp MapStamp;
+        public long Start;
+        public long CaptureTicks;
+        public long MapStart;
+    }
+
+    private static void before_save_world(string pFolder, bool pCompress, out SaveState __state)
+    {
+        __state = new SaveState { Start = Stopwatch.GetTimestamp() };
         try { GenealogyArchive.CaptureLivingActors(); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 存档前补录失败：" + e); }
+        __state.CaptureTicks = Stopwatch.GetTimestamp() - __state.Start;
 
         // 记下写盘前的目标地图文件状态，postfix 用它判断这次存档是否真的落到了磁盘。
         // 手动存档 pCompress=true 写 map.wbox；自动存档 pCompress=false 写 map.wbax。
-        _mapWrittenAt = MapStamp(pFolder, pCompress);
+        __state.MapStamp = MapStamp(pFolder, pCompress);
+        __state.MapStart = Stopwatch.GetTimestamp();
     }
 
-    private static void after_save_world(string pFolder, bool pCompress, SavedMap __result)
+    private static void after_save_world(string pFolder, bool pCompress, SavedMap __result, SaveState __state)
     {
+        long mapTicks = Stopwatch.GetTimestamp() - __state.MapStart;
         // __result != null 只说明 saveMapData 返回了对象：原版写盘失败时同样返回这份 SavedMap
         // （SaveManager.saveMapData 内部捕获异常后照常 return）。所以改判目标地图文件：
         //   成功路径必过 Toolbox.MoveSafely(tmp, map.wbox / map.wbax)，mtime/length 必进；
@@ -206,20 +211,22 @@ public class LineageLedgerPatch : IPatch
         if (__result == null) return;
 
         SaveFileStamp now = MapStamp(pFolder, pCompress);
-        if (!SaveFileStampCore.WrittenAfter(_mapWrittenAt, now))
+        if (!SaveFileStampCore.WrittenAfter(__state.MapStamp, now))
         {
             Debug.LogWarning("[CN_Lineage] 本次存档未确认写入 " +
                 SaveFileStampCore.MapFileName(pCompress) + "，账本保持上一代、不写入存档槽：" + pFolder);
             return;
         }
 
-        if (!GenealogyArchive.Save(pFolder))
+        if (!GenealogyArchive.Save(pFolder, out PerfProbe.SaveTiming ledger))
         {
             // 地图已落盘、账本没跟上：存档槽里留下「旧谱系 + 新地图」。不能只写 warning——
             // 玩家看到的是「存档成功」，实际丢的是这一代婚育、立族与死亡记录（审查 S3）。
             ModClass.LogError("[CN_Lineage] 地图已保存，但传承账本未能写入存档槽 " + pFolder +
                 "：本代谱系改动缺失。请检查磁盘空间与目录权限。");
+            return;
         }
+        PerfProbe.ReportSave(Stopwatch.GetTimestamp() - __state.Start, __state.CaptureTicks, mapTicks, in ledger);
     }
 
     /// <summary>目标地图文件的存在性与时间戳快照；只读，失败一律视为「未写入」。</summary>
@@ -249,41 +256,11 @@ public class LineageLedgerPatch : IPatch
         return stamp;
     }
 
-    private static SaveFileStamp _mapWrittenAt;
-
     private static void before_new_map()
     {
-        GenealogyArchive.Reset();
-        GenealogyArchive.BeginWorldChange();
-        ImperialSystem.ResetWorldState();
-        UsurpationSystem.ResetWorldState();
-        DynastyPhaseSystem.ResetWorldState();
-        SuccessionEffects.ResetWorld();
-        PatriarchalSystem.ResetWorldState();
-        ChronicleEvents.ResetWorldState();
-        ChronicleYearly.ResetWorldState();
+        WorldLifecycle.NewMap();
         _logged_first = false;
     }
 
-    private static void after_world_ready()
-    {
-        try { GenealogyArchive.FinishWorldChange(); }
-        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 世界就绪补录失败：" + e); }
-
-        if (LineageLedger.WorldReady)
-        {
-            try { DynastyPhaseSystem.Annual(); }
-            catch (Exception e) { Debug.LogWarning("[CN_DynastyPhase] 世界就绪刷新失败：" + e); }
-        }
-
-        // P5 旧档迁移：账本已经证明即位过的人补回 reigned_ids，仅保留历史事实，不排除复位。
-        try
-        {
-            foreach (Kingdom kingdom in World.world.kingdoms)
-            {
-                SuccessionEffects.ReconcileReigned(kingdom);
-            }
-        }
-        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 即位流水重建失败：" + e); }
-    }
+    private static void after_world_ready() => WorldLifecycle.Ready();
 }

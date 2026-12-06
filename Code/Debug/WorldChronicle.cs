@@ -1,6 +1,8 @@
 using System;
+using Chinese_Name.lineage;
 using System.Collections.Generic;
 using System.Text;
+using Chinese_Name.constants;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
@@ -109,6 +111,7 @@ internal static class WorldChronicle
         // 收进去，再看见同年同国的 SplitFrom，一件事就多出一条。
         List<CountryEvent> events = new List<CountryEvent>();
         HashSet<string> splitChildren = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<long> removalHandled = new HashSet<long>();
         IReadOnlyList<CountryRecord> countries = LineageLedger.Countries();
         for (int i = 0; i < countries.Count; i++)
         {
@@ -125,12 +128,17 @@ internal static class WorldChronicle
                 {
                     splitChildren.Add(SplitKey(item.year, item.kingdomId));
                 }
+                if (item.year > 0 && (item.kind == CountryEventKind.Annexed
+                    || item.kind == CountryEventKind.PartitionDissolved))
+                {
+                    removalHandled.Add(item.kingdomId);
+                }
             }
         }
 
         for (int i = 0; i < events.Count; i++)
         {
-            AddCountryEntry(entries, events[i], splitChildren);
+            AddCountryEntry(entries, events[i], splitChildren, removalHandled);
         }
 
         AddWarEntries(entries, pCasualtyFactor > 0 ? pCasualtyFactor : 1);
@@ -187,7 +195,7 @@ internal static class WorldChronicle
     }
 
     private static void AddCountryEntry(List<WorldChronicleEntry> pEntries, CountryEvent pEvent,
-                                        HashSet<string> pSplitChildren)
+                                        HashSet<string> pSplitChildren, HashSet<long> pRemovalHandled)
     {
         if (pEvent == null || pEvent.year <= 0) return;
         pEvent = LineageLedger.ReadRestorationEvent(pEvent);
@@ -223,6 +231,10 @@ internal static class WorldChronicle
                 Add(pEntries, pEvent.year, RankDynasty, UsurpedText(pEvent), pEvent.kingdomId);
                 return;
 
+            case CountryEventKind.CoupWithinDynasty:
+                Add(pEntries, pEvent.year, RankDynasty, PalaceCoupText(pEvent), pEvent.kingdomId);
+                return;
+
             case CountryEventKind.RestorationClaimed:
             case CountryEventKind.RestorationConfirmed:
             case CountryEventKind.RestorationFailed:
@@ -241,8 +253,13 @@ internal static class WorldChronicle
                 Add(pEntries, pEvent.year, RankEnded, AnnexedText(pEvent), pEvent.kingdomId, pEvent.relatedKingdomId);
                 return;
 
+            case CountryEventKind.PartitionDissolved:
+                Add(pEntries, pEvent.year, RankEnded, PartitionDissolvedText(pEvent), pEvent.kingdomId);
+                return;
+
             case CountryEventKind.Ended:
-                // 只有国除才是「亡国」；DynastyFall 是前朝之亡、国家不亡，且与 DynastyChanged 重复。
+                // 只有国除才是「亡国」；已有 Annexed / PartitionDissolved 专条时不再重出第二条。
+                if (pRemovalHandled != null && pRemovalHandled.Contains(pEvent.kingdomId)) return;
                 CountryRecord ended;
                 if (!LineageLedger.TryGetCountry(pEvent.kingdomId, out ended) || ended == null) return;
                 if (ended.EndKind() != CountryEndKind.Removed) return;
@@ -326,6 +343,8 @@ internal static class WorldChronicle
             case CountryEventKind.ImperialRestoredMandate: return name + "复鼎。";
             case CountryEventKind.ImperialDethroned:
                 return pEvent.oldName == "ended" ? name + "亡，帝号绝。"
+                    : pEvent.oldName == "partitioned" ? name + "断统瓦解，帝号绝。"
+                    : pEvent.oldName == ImperialSystem.ForeignWarExtinction ? name + "兵祸断嗣，更朝称王，帝位暂悬。"
                     : pEvent.oldName == "defeated" ? name + "去帝号，复称王。" : string.Empty;
             default: return string.Empty;
         }
@@ -387,35 +406,135 @@ internal static class WorldChronicle
         string realm = RealmName.Derive(renamed.Length == 0 ? subject : renamed);
         string oldRealm = RealmName.Derive(subject);
 
-        // 改朝不是君主主动改号：内核只在血亲档全空（无嗣可继）时才走城主/贤者代立，
-        // 所以必须把「无嗣」写在前面，否则读成一次正常交接（2026-11-11 实机反馈）。
-        // 国号没变（新旧名剥出同一个号）时不写「改国号为」，免得出现「改国号为「元」」。
+        PolityView polity = FindPolity(pEvent);
+        string cause = polity == null ? string.Empty : Trim(polity.foundingCause);
+        string founder = polity == null ? string.Empty : Trim(polity.founderName);
+        if (cause.Length > 0 && founder.Length > 0)
+        {
+            string narrativeTail = realm == oldRealm
+                ? "改朝换代。"
+                : "改国号曰" + ChronicleText.Quoted(realm) + "。";
+            if (cause == DynastyFoundingCause.LordSuccession)
+                return subject + "绝嗣无后，诸城共推领主" + founder + "代立，" + narrativeTail;
+            if (cause == DynastyFoundingCause.SageSuccession)
+                return subject + "久无嗣君，国人推贤者" + founder + "而立，" + narrativeTail;
+            if (cause == DynastyFoundingCause.PartitionSuccession)
+                return subject + "久无君而国裂，" + founder + "据土承统，" + narrativeTail;
+            if (cause == DynastyFoundingCause.RestorationWithdrawal)
+            {
+                string note = Trim(pEvent.note).TrimEnd('。');
+                return note.Length > 0 ? subject + "，" + note + "。" : subject + "去复国之号，" + narrativeTail;
+            }
+        }
+
+        // 旧档或裸事件缺 foundingCause 时维持保守兼容口径。
         string tail = realm == oldRealm
             ? "改朝换代。"
             : "改国号为" + ChronicleText.Quoted(realm) + "。";
         return subject + "无嗣可继，异姓承统，" + tail;
     }
 
-    /// <summary>篡位：同国换王室，国号不动（宪法 10.8.10 的 Usurped：只亡本朝）。</summary>
+    /// <summary>异姓主动夺位改朝（Usurped）；旧档缺主谋快照时保守成文，不再混写无嗣领主。</summary>
     private static string UsurpedText(CountryEvent pEvent)
     {
         string subject = Trim(pEvent.oldName);
         if (subject.Length == 0) subject = Trim(pEvent.newName);
         if (subject.Length == 0) subject = RecordName(pEvent.kingdomId);
         if (subject.Length == 0) return string.Empty;
-        return subject + "无嗣可继，本国领主入继，以臣夺君，篡位改元，国号仍旧。";
+
+        string renamed = Trim(pEvent.newName);
+        string realm = RealmName.Derive(renamed.Length == 0 ? subject : renamed);
+        string oldRealm = RealmName.Derive(subject);
+        string tail = realm.Length > 0 && realm != oldRealm
+            ? "改国号曰" + ChronicleText.Quoted(realm) + "。"
+            : "改朝换代。";
+
+        CoupAttempt attempt = FindUsurpationAttempt(pEvent);
+        if (attempt != null)
+        {
+            string actor = Trim(attempt.instigatorName);
+            string actorPhrase = actor.Length > 0 ? "强臣" + actor : "强臣";
+            string verb = attempt.killPredecessor ? "弑" : "废";
+            string victim = Trim(attempt.targetTitle);
+            if (victim.Length == 0) victim = "旧君";
+            return subject + actorPhrase + "称兵作难，" + verb + victim + "自立，" + tail;
+        }
+        return subject + "为强臣所篡，" + tail;
     }
 
-    /// <summary>和平并入（宪法 5.5.5，v1.35）：无嗣无主，城民并给邻国，本国随之注销。</summary>
+    /// <summary>宗室内部夺位废立（CoupWithinDynasty）：不断朝代、不改国号。</summary>
+    private static string PalaceCoupText(CountryEvent pEvent)
+    {
+        string subject = Trim(pEvent.newName);
+        if (subject.Length == 0) subject = RecordName(pEvent.kingdomId);
+        if (subject.Length == 0) return string.Empty;
+
+        CoupAttempt attempt;
+        if (pEvent.coupAttemptId >= 0L && LineageLedger.TryGetCoupAttempt(pEvent.coupAttemptId, out attempt) && attempt != null)
+        {
+            string identity = Trim(attempt.instigatorIdentity);
+            string actor = Trim(attempt.instigatorName);
+            string who = identity + actor;
+            if (who.Length == 0) who = "宗室";
+            string verb = attempt.killPredecessor ? "弑" : "废";
+            string victim = Trim(attempt.targetTitle);
+            if (victim.Length == 0) victim = Trim(pEvent.oldName);
+            if (victim.Length == 0) victim = "旧君";
+            return subject + who + "举兵入宫，" + verb + victim + "自立。";
+        }
+
+        string note = Trim(pEvent.note).TrimEnd('。');
+        return note.Length == 0 ? subject + "宗室夺位。" : subject + note + "。";
+    }
+
+    private static PolityView FindPolity(CountryEvent pEvent)
+    {
+        if (pEvent == null || pEvent.kingdomId < 0L) return null;
+        List<PolityView> polities = LineageLedger.PolitiesOf(pEvent.kingdomId);
+        if (pEvent.dynastyIndex > 0)
+        {
+            PolityView exact = polities.Find(p => p != null && p.index == pEvent.dynastyIndex);
+            if (exact != null) return exact;
+        }
+        return polities.Find(p => p != null && p.index > 1 && p.foundedYear == pEvent.year);
+    }
+
+    private static CoupAttempt FindUsurpationAttempt(CountryEvent pEvent)
+    {
+        if (pEvent == null) return null;
+        CoupAttempt attempt;
+        if (pEvent.coupAttemptId >= 0L && LineageLedger.TryGetCoupAttempt(pEvent.coupAttemptId, out attempt) && attempt != null)
+            return attempt;
+        KingdomLedger ledger;
+        if (!LineageLedger.TryGet(pEvent.kingdomId, out ledger) || ledger == null || ledger.records == null) return null;
+        for (int i = ledger.records.Count - 1; i >= 0; i--)
+        {
+            ReignRecord reign = ledger.records[i];
+            if (reign == null || reign.coupAttemptId < 0L) continue;
+            if (pEvent.dynastyIndex > 0 && reign.dynastyIndex != pEvent.dynastyIndex) continue;
+            if (pEvent.dynastyIndex <= 0 && reign.year != pEvent.year) continue;
+            if (LineageLedger.TryGetCoupAttempt(reign.coupAttemptId, out attempt) && attempt != null)
+                return attempt;
+        }
+        return null;
+    }
+
+    /// <summary>和平并入（宪法 5.5.5）：绝嗣无主，百姓举城归附邻国，国遂除。</summary>
     private static string AnnexedText(CountryEvent pEvent)
     {
         string name = EventName(pEvent);
         if (name.Length == 0) return string.Empty;
         string to = Trim(pEvent.relatedKingdomName);
         if (to.Length == 0) to = RecordName(pEvent.relatedKingdomId);
-        return to.Length == 0
-            ? name + "无嗣无主，城民并入邻国。"
-            : name + "无嗣无主，城民并入" + to + "。";
+        return name + "绝嗣无主，百姓举城归附" + (to.Length == 0 ? "邻国" : to) + "，国遂除。";
+    }
+
+    /// <summary>断统瓦解（宪法 5.7）：久无君而国裂，诸城各自自立，国遂除。</summary>
+    private static string PartitionDissolvedText(CountryEvent pEvent)
+    {
+        string name = EventName(pEvent);
+        if (name.Length == 0) return string.Empty;
+        return name + "久无君，王纲解纽，诸城各自自立，国遂除。";
     }
 
     private static string EndedText(CountryEvent pEvent, CountryRecord pRecord)
@@ -423,9 +542,29 @@ internal static class WorldChronicle
         string name = EventName(pEvent);
         if (name.Length == 0) return string.Empty;
 
+        string cause = Trim(pRecord.endCause);
+        if (cause == CountryRemovalCause.Annexed)
+        {
+            string to = Trim(pRecord.endRelatedKingdomName);
+            if (to.Length == 0) to = RecordName(pRecord.endRelatedKingdomId);
+            return name + "绝嗣无主，百姓举城归附" + (to.Length == 0 ? "邻国" : to) + "，国遂除。";
+        }
+        if (cause == CountryRemovalCause.RestorationUnion)
+        {
+            string to = Trim(pRecord.endRelatedKingdomName);
+            if (to.Length == 0) to = RecordName(pRecord.endRelatedKingdomId);
+            return name + (to.Length == 0 ? "以同旗之故归并，国遂除。" : "并于" + to + "，国遂除。");
+        }
+        if (cause == CountryRemovalCause.Partitioned)
+            return name + "久无君，王纲解纽，诸城各自自立，国遂除。";
+
         string king = Trim(pRecord.lastKingName);
-        string destroyer = DestroyerOf(pEvent);
-        // 亡国要写「谁灭谁」：国除事件本身不带对方，只能反查最后一次失城（见 DestroyerOf）。
+        string destroyer = cause == CountryRemovalCause.Conquered
+            ? Trim(pRecord.endRelatedKingdomName)
+            : string.Empty;
+        if (destroyer.Length == 0 && (cause.Length == 0 || cause == CountryRemovalCause.Conquered || cause == CountryRemovalCause.Unknown))
+            destroyer = DestroyerOf(pEvent);
+        // 亡国要写「谁灭谁」：优先用 v39 落盘的攻灭方，旧档再反查最后一次失城。
         if (destroyer.Length > 0)
         {
             return name + "为" + destroyer + "所灭"

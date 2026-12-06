@@ -57,6 +57,15 @@
       "Callback": "Chinese_Name.NameModeSettings:SetImperialVisuals"
     },
     {
+      "Id": "map.smooth_kingdom_borders",
+      "Type": "SWITCH",
+      "IconPath": "ui/Icons/iconKings",
+      "BoolVal": true,
+      "TextVal": "map.smooth_kingdom_borders",
+      "Tooltip": "map.smooth_kingdom_borders Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetSmoothKingdomBorders"
+    },
+    {
       "Id": "heavenly_pen.enabled",
       "Type": "SWITCH",
       "IconPath": "ui/Icons/iconCulture",
@@ -73,6 +82,44 @@
       "TextVal": "chronicle.takeover",
       "Tooltip": "chronicle.takeover Description",
       "Callback": "Chinese_Name.NameModeSettings:SetChronicleTakeover"
+    },
+    {
+      "Id": "genealogy.save_compression",
+      "Type": "SWITCH",
+      "IconPath": "ui/Icons/iconClock",
+      "BoolVal": false,
+      "TextVal": "genealogy.save_compression",
+      "Tooltip": "genealogy.save_compression Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetGenealogySaveCompression"
+    }
+  ],
+  "军事与战争": [
+    {
+      "Id": "military.normal_war_policy",
+      "Type": "SWITCH",
+      "IconPath": "ui/Icons/iconKings",
+      "BoolVal": true,
+      "TextVal": "military.normal_war_policy",
+      "Tooltip": "military.normal_war_policy Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetNormalWarPolicy"
+    },
+    {
+      "Id": "military.war_loyalty",
+      "Type": "SWITCH",
+      "IconPath": "ui/Icons/iconWarriors",
+      "BoolVal": true,
+      "TextVal": "military.war_loyalty",
+      "Tooltip": "military.war_loyalty Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetWarLoyalty"
+    },
+    {
+      "Id": "military.veteran",
+      "Type": "SWITCH",
+      "IconPath": "ui/Icons/iconWarriors",
+      "BoolVal": true,
+      "TextVal": "military.veteran",
+      "Tooltip": "military.veteran Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetVeteran"
     }
   ],
   "寿命与人口": [

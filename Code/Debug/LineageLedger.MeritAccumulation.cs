@@ -25,6 +25,15 @@ internal sealed class LegacyMeritSnapshot
     public string summary = string.Empty;
 }
 
+/// <summary>凌烟阁自动正榜留史。只记录已实际观测到的入榜年份与最高席次。</summary>
+internal sealed class LingyanHonorRecord
+{
+    public long actorId = -1L;
+    public string actorName = string.Empty;
+    public int firstYear = -1;
+    public int bestRank = -1;
+}
+
 /// <summary>物理城市治绩状态账（DTO v26）：跨换任、易手、改朝与读档持续保存人口基线、恢复票据与木石高水位。</summary>
 internal sealed class CityMeritState
 {
@@ -322,11 +331,17 @@ internal static partial class LineageLedger
         return copy;
     }
 
-    public static List<SiegeCreditRecord> CopySiegeCredits()
+    public static List<SiegeCreditRecord> CopySiegeCredits() => CopySiegeCredits(null);
+
+    internal static List<SiegeCreditRecord> CopySiegeCredits(HashSet<long> generalshipIds)
     {
-        var copy = new List<SiegeCreditRecord>(_siegeCredits.Count);
+        var copy = new List<SiegeCreditRecord>(generalshipIds == null ? _siegeCredits.Count : 0);
+        if (generalshipIds?.Count == 0) return copy;
         foreach (SiegeCreditRecord s in _siegeCredits)
         {
+            if (generalshipIds != null &&
+                s.contributions?.Exists(share => share != null && generalshipIds.Contains(share.generalshipId)) != true)
+                continue;
             var r = new SiegeCreditRecord
             {
                 id = s.id, year = s.year, cityId = s.cityId, cityName = s.cityName ?? string.Empty,
@@ -944,6 +959,65 @@ internal static partial class LineageLedger
 
     // ------------------------------------------------------------ 凌烟阁独立敕定（宪法 10.13.10）
 
+    /// <summary>年度观察自动正榜，保存首次观测入阁年与历来最高席次。</summary>
+    internal static void ObserveLingyanHonors()
+    {
+        if (!WorldReady || ReadOnly) return;
+        int year = Date.getCurrentYear();
+        bool changed = false;
+        foreach (CountryRecord country in _countries.Values)
+        {
+            if (country == null || country.dynasties == null || country.dynasties.Count == 0) continue;
+            Kingdom liveKingdom = World.world?.kingdoms?.get(country.kingdomId);
+            if (liveKingdom == null || liveKingdom.data == null || liveKingdom.isRekt() || !liveKingdom.isAlive()) continue;
+            DynastyRecord dynasty = country.Current();
+            if (dynasty == null || dynasty.index <= 0 || dynasty.endedYear >= 0) continue;
+            LingyanGalleryReport report = LingyanGalleryReport.Build(country.kingdomId, dynasty.index);
+            if (!report.available || report.context != LingyanContext.Current || report.merits == null) continue;
+            if (dynasty.lingyanHonors == null) dynasty.lingyanHonors = new List<LingyanHonorRecord>();
+            foreach (MeritCandidate candidate in report.merits.ranking)
+            {
+                if (candidate == null || candidate.deceased || candidate.actorId < 0 || candidate.galleryRank <= 0) continue;
+                changed |= RecordLingyanHonor(dynasty, candidate, year);
+            }
+        }
+        if (changed)
+        {
+            _historyRevision++;
+            RequestChronicleFlush();
+        }
+    }
+
+    internal static IReadOnlyList<LingyanHonorRecord> LingyanHonors(long kingdomId, int dynastyIndex)
+    {
+        DynastyRecord dynasty = TempleDynasty(kingdomId, dynastyIndex);
+        if (dynasty == null || dynasty.lingyanHonors == null) return new List<LingyanHonorRecord>();
+        var result = new List<LingyanHonorRecord>(dynasty.lingyanHonors);
+        result.RemoveAll(p => p == null || p.actorId < 0);
+        result.Sort((a, b) => a.firstYear != b.firstYear ? a.firstYear.CompareTo(b.firstYear) : a.actorId.CompareTo(b.actorId));
+        return result;
+    }
+
+    private static bool RecordLingyanHonor(DynastyRecord dynasty, MeritCandidate candidate, int year)
+    {
+        if (dynasty == null || candidate == null || candidate.actorId < 0 || candidate.galleryRank <= 0) return false;
+        if (dynasty.lingyanHonors == null) dynasty.lingyanHonors = new List<LingyanHonorRecord>();
+        LingyanHonorRecord honor = dynasty.lingyanHonors.Find(p => p != null && p.actorId == candidate.actorId);
+        if (honor == null)
+        {
+            dynasty.lingyanHonors.Add(new LingyanHonorRecord { actorId = candidate.actorId,
+                actorName = candidate.actorName ?? string.Empty, firstYear = year, bestRank = candidate.galleryRank });
+            return true;
+        }
+        bool changed = false;
+        // 已有哨兵表示历史不可考；后续年度观察不能补猜首次年份。
+        if (honor.firstYear >= 0 && year >= 0 && year < honor.firstYear) { honor.firstYear = year; changed = true; }
+        if (honor.bestRank <= 0 || candidate.galleryRank < honor.bestRank) { honor.bestRank = candidate.galleryRank; changed = true; }
+        if (!string.IsNullOrEmpty(candidate.actorName) && honor.actorName != candidate.actorName)
+        { honor.actorName = candidate.actorName; changed = true; }
+        return changed;
+    }
+
     public static bool ClearLingyanDecree(long kingdomId, int dynastyIndex, long actorId, out string error)
     {
         return TrySetLingyanDecree(kingdomId, dynastyIndex, actorId, 0, 0, 0, string.Empty, out error);
@@ -978,6 +1052,12 @@ internal static partial class LineageLedger
             });
         }
         dynasty.lingyanDecrees = decrees;
+        if (action == 1)
+        {
+            LingyanGalleryReport updated = LingyanGalleryReport.Build(kingdomId, dynastyIndex);
+            MeritCandidate honoree = updated.merits == null ? null : updated.merits.ranking.Find(p => p.actorId == actorId);
+            RecordLingyanHonor(dynasty, honoree, updated.context == LingyanContext.Current ? Date.getCurrentYear() : -1);
+        }
         _historyRevision++;
         RequestChronicleFlush();
         return true;

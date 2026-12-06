@@ -18,6 +18,8 @@ using HarmonyLib;
 /// </summary>
 internal static class ImperialSystem
 {
+    internal const string ForeignWarExtinction = "foreign_war_extinction";
+
     private sealed class PendingWar
     {
         public long emperorId;
@@ -65,7 +67,7 @@ internal static class ImperialSystem
             if (!LineageLedger.TryGetCountry(kingdom.getID(), out record) || record == null) continue;
 
             // 战事在存档/读档或外部结束时会留下悬空标记，这里按「是否仍在交战」清掉。
-            if (record.imperialWarId >= 0L && !WarRunning(kingdom, record))
+            if (record.imperialWarId >= 0L && !WaitingForAccession(record) && !WarRunning(kingdom, record))
             { ClearWar(record); visualDirty = true; }
 
             if (record.regime != ImperialClaimCore.RegimeEmpire) continue;
@@ -107,6 +109,11 @@ internal static class ImperialSystem
 
         if (emperor == null)
         {
+            foreach (CountryRecord country in countries)
+                if (country?.imperialLostYear == year)
+                    foreach (CountryEvent item in LineageLedger.CountryEvents(country.kingdomId))
+                        if (item.year == year && item.kind == CountryEventKind.ImperialDethroned
+                            && item.oldName == ForeignWarExtinction) return (world_land, world_pop);
             for (int i = 0; i < kingdoms.Count; i++)
             {
                 Kingdom kingdom = kingdoms[i];
@@ -142,7 +149,8 @@ internal static class ImperialSystem
         pRecord = null;
         if (pKingdom == null || pKingdom.data == null || pKingdom.isRekt()) return false;
         if (!pKingdom.hasKing() || pKingdom.king == null || pKingdom.king.data == null) return false;
-        if (pKingdom.king.isRekt() || !pKingdom.king.isAlive() || !pKingdom.king.isAdult()) return false;
+        if (pKingdom.king.isRekt() || !pKingdom.king.isAlive() || !pKingdom.king.isAdult() ||
+            !PoliticalEligibility.CanHoldOffice(pKingdom.king)) return false;
         if (PatriarchalSystem.IsProvisional(pKingdom)) return false;
         if (!LineageLedger.TryGetCountry(pKingdom.getID(), out pRecord) || pRecord == null) return false;
         if (pRecord.regime == ImperialClaimCore.RegimeEmpire) return false;
@@ -218,7 +226,18 @@ internal static class ImperialSystem
         pRecord.imperialWarWith = -1L;
         pRecord.imperialWarTargetCapitalId = -1L;
         pRecord.imperialWarOwnCapitalId = -1L;
+        pRecord.orthodoxOutcomeAwaitingAccession = 0;
     }
+
+    private static bool WaitingForAccession(CountryRecord country) =>
+        country.orthodoxOutcomeAwaitingAccession != 0
+        || country.imperialWarWith >= 0L
+            && LineageLedger.TryGetCountry(country.imperialWarWith, out CountryRecord other)
+            && other.imperialWarId == country.imperialWarId && other.orthodoxOutcomeAwaitingAccession != 0;
+
+    private static bool ForeignWarVacancy(Kingdom kingdom) => kingdom?.data != null
+        && (!kingdom.hasKing() || kingdom.king == null || !kingdom.king.isAlive() || PatriarchalSystem.IsProvisional(kingdom))
+        && LineageLedger.ImperialVacancyFollowsForeignWar(kingdom);
 
     /// <summary>按「是否仍与原对手交战」判断战事是否还活着；对手已亡或已停战即视为结束。</summary>
     private static bool WarRunning(Kingdom pKingdom, CountryRecord pRecord)
@@ -238,68 +257,82 @@ internal static class ImperialSystem
         }
     }
 
-    /// <summary>正统之战：挑战者为攻方，原版 normal 战争，不吞并、不裂国（5.8.6）。</summary>
+    /// <summary>达标王国发起正统之战；同旗双方已交战时，在现有载体登记帝号目的（5.8.7、9.7.5）。</summary>
     private static void StartOrthodoxWar(Kingdom pEmperor, CountryRecord pEmperorRecord,
         Kingdom pChallenger, CountryRecord pChallengerRecord)
     {
         try
         {
-            if (_startWar == null)
+            long emperorId = pEmperor.getID();
+            long challengerId = pChallenger.getID();
+            War war = World.world.wars.getWar(pChallenger, pEmperor);
+            bool existingCarrier = war != null;
+            if (existingCarrier)
             {
-                _startWar = AccessTools.Method(typeof(DiplomacyManager), "startWar",
-                    new Type[] { typeof(Kingdom), typeof(Kingdom), typeof(WarTypeAsset), typeof(bool) });
+                if (!RestorationUnionSystem.HasWarPurpose(war, pChallenger, pEmperor) || IsOrthodoxWar(war))
+                    return;
+                MarkOrthodoxWar(war, emperorId, challengerId);
+                war.data.set(DataS.orthodox_war_settled, false);
             }
-            if (_startWar == null)
+            else
             {
-                UnityEngine.Debug.LogWarning("[CN_Lineage] 正统之战开战失败：找不到 DiplomacyManager.startWar。");
-                return;
+                war = OpenOrthodoxWar(pEmperor, pChallenger, emperorId, challengerId);
             }
+            if (war?.data == null) return;
 
-            var context = new NewWarContext
-            {
-                emperorId = pEmperor.getID(), challengerId = pChallenger.getID(),
-                // 通用 attacker_short/defender_short 仅取首字；国号剥通名复用现有唯一源，
-                // 以免「大秦国」与「大汉国」都缩成「大」，也不另抄一份后缀表。
-                naming = new OrthodoxWarNameContext(RealmName.FromName(pChallenger.name),
-                    RealmName.FromName(pEmperor.name),
-                    NeoModLoader.General.LM.Get("天干地支-" + Date.getCurrentYear() % 60))
-            };
-            NewWarContext previous = _newWar;
-            War war;
-            try
-            {
-                _newWar = context;
-                war = _startWar.Invoke(World.world.diplomacy,
-                    new object[] { pChallenger, pEmperor, WarTypeLibrary.normal, true }) as War;
-                // 同步调用期才允许命名；此处只补未经过命名补丁的边界，不改已冻结战名。
-                if (war != null && !ReferenceEquals(context.namedWar, war))
-                    TryNameNewWar(war, pChallenger, pEmperor, WarTypeLibrary.normal);
-            }
-            finally { _newWar = previous; }
-            if (war == null || war.data == null) return;
+            long warId = war.getID();
+            pEmperorRecord.imperialWarId = warId;
+            pEmperorRecord.imperialWarWith = challengerId;
+            pChallengerRecord.imperialWarId = warId;
+            pChallengerRecord.imperialWarWith = emperorId;
+            pChallengerRecord.imperialWarTargetCapitalId = pEmperor.capital?.getID() ?? -1L;
+            pChallengerRecord.imperialWarOwnCapitalId = pChallenger.capital?.getID() ?? -1L;
 
-            long war_id = war.getID();
-            pEmperorRecord.imperialWarId = war_id;
-            pEmperorRecord.imperialWarWith = pChallenger.getID();
-            pChallengerRecord.imperialWarId = war_id;
-            pChallengerRecord.imperialWarWith = pEmperor.getID();
-            // 首都 id 只记在挑战者一侧：结算时用它判「谁占了谁的都城」。
-            pChallengerRecord.imperialWarTargetCapitalId =
-                pEmperor.capital != null ? pEmperor.capital.getID() : -1L;
-            pChallengerRecord.imperialWarOwnCapitalId =
-                pChallenger.capital != null ? pChallenger.capital.getID() : -1L;
+            if (existingCarrier) RestorationUnionSystem.AfterImperialPurposeAttached(war);
 
             int year = Date.getCurrentYear();
             RecordFact(pChallenger, pChallengerRecord, CountryEventKind.ImperialWarStarted, year, pEmperorRecord);
             Publish(pChallenger, ImperialCeremonyKind.OrthodoxWarStarted, year, pEmperorRecord);
 
-            UnityEngine.Debug.Log("[CN_Lineage] " + pChallenger.name + " 于 " +
-                Date.getCurrentYear() + " 年向 " + pEmperor.name + " 发起正统之战");
+            string action = existingCarrier ? "在同旗战中争夺" + pEmperor.name + "的帝号"
+                : "向 " + pEmperor.name + " 发起正统之战";
+            UnityEngine.Debug.Log("[CN_Lineage] " + pChallenger.name + " 于 " + year + " 年" + action);
         }
         catch (Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Lineage] 正统之战开战失败：" + e.Message);
         }
+    }
+
+    private static War OpenOrthodoxWar(Kingdom emperor, Kingdom challenger, long emperorId, long challengerId)
+    {
+        _startWar ??= AccessTools.Method(typeof(DiplomacyManager), "startWar",
+            new[] { typeof(Kingdom), typeof(Kingdom), typeof(WarTypeAsset), typeof(bool) });
+        if (_startWar == null)
+        {
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 正统之战开战失败：找不到 DiplomacyManager.startWar。");
+            return null;
+        }
+
+        var context = new NewWarContext
+        {
+            emperorId = emperorId,
+            challengerId = challengerId,
+            naming = new OrthodoxWarNameContext(RealmName.FromName(challenger.name),
+                RealmName.FromName(emperor.name),
+                NeoModLoader.General.LM.Get("天干地支-" + Date.getCurrentYear() % 60))
+        };
+        NewWarContext previous = _newWar;
+        _newWar = context;
+        try
+        {
+            var war = _startWar.Invoke(World.world.diplomacy,
+                new object[] { challenger, emperor, WarTypeLibrary.normal, true }) as War;
+            if (war != null && !ReferenceEquals(context.namedWar, war))
+                TryNameNewWar(war, challenger, emperor, WarTypeLibrary.normal);
+            return war;
+        }
+        finally { _newWar = previous; }
     }
 
     /// <summary>只命名当前显式开战事务的 normal 战争，不能截获复国或其它普通战。</summary>
@@ -420,17 +453,31 @@ internal static class ImperialSystem
         int year = Date.getCurrentYear();
         MarkOrthodoxWar(pWar, pending.emperorId, pending.challengerId);
         pWar.data.set(DataS.orthodox_war_settled, true);
-        _pending.Remove(pWar.getID());
-        if (emperor_record.imperialWarId == pWar.getID()) ClearWar(emperor_record);
-        if (challenger_record.imperialWarId == pWar.getID()) ClearWar(challenger_record);
+        long warId = pWar.getID();
+        _pending.Remove(warId);
         Kingdom emperor = World.world.kingdoms.get(pending.emperorId);
-        Kingdom challenger = World.world.kingdoms.get(pending.challengerId);
-
-        if (!IsLivingCountry(emperor, emperor_record))
+        if (emperor_record.regime == ImperialClaimCore.RegimeEmpire && IsLivingCountry(emperor, emperor_record)
+            && emperor_record.imperialWarId == warId && ForeignWarVacancy(emperor))
         {
-            // 帝之国已亡：帝号空悬，次年重判（5.8.7），不直接交给胜者。
-            Dethrone(emperor_record, year);
-            if (IsLivingCountry(challenger, challenger_record))
+            emperor_record.orthodoxOutcomeAwaitingAccession = pending.outcome;
+            LineageLedger.RequestChronicleFlush();
+            return;
+        }
+        ResolveWarAward(emperor, emperor_record, challenger_record, warId, pending.outcome, year);
+    }
+
+    private static void ResolveWarAward(Kingdom emperor, CountryRecord emperor_record, CountryRecord challenger_record,
+        long warId, int outcome, int year)
+    {
+        if (emperor_record.imperialWarId == warId) ClearWar(emperor_record);
+        if (challenger_record.imperialWarId == warId) ClearWar(challenger_record);
+        Kingdom challenger = World.world.kingdoms.get(challenger_record.kingdomId);
+
+        if (!IsLivingCountry(emperor, emperor_record) || emperor_record.regime != ImperialClaimCore.RegimeEmpire)
+        {
+            // 帝之国已亡或在本次承统去号：帝位由年度虚悬入口重判。
+            if (emperor_record.regime == ImperialClaimCore.RegimeEmpire) Dethrone(emperor_record, year);
+            if (outcome == ImperialClaimCore.WarChallenger && IsLivingCountry(challenger, challenger_record))
             {
                 RecordFact(challenger, challenger_record, CountryEventKind.ImperialWarWon, year, emperor_record, "vacant");
                 Publish(challenger, ImperialCeremonyKind.OrthodoxWarChallengerWon, year, emperor_record);
@@ -438,11 +485,12 @@ internal static class ImperialSystem
             return;
         }
 
-        if (pending.outcome == ImperialClaimCore.WarChallenger)
+        if (outcome == ImperialClaimCore.WarChallenger)
         {
             RecordFact(emperor, emperor_record, CountryEventKind.ImperialDethroned, year, challenger_record, "defeated");
             Dethrone(emperor_record, year);
             emperor_record.imperialCooldownUntil = year + LineageRules.IMPERIAL_RECLAIM_COOLDOWN;
+            DynastyPhaseSystem.RefreshAfterDethrone(emperor);
             // 胜者当年仍须达标，否则同样空悬。
             bool claimed = QualifiesNow(challenger, year);
             if (IsLivingCountry(challenger, challenger_record))
@@ -461,6 +509,35 @@ internal static class ImperialSystem
         }
     }
 
+    internal static void OnSuccession(Kingdom kingdom, CountryRecord empire, int year, bool foreignExtinction)
+    {
+        long warId = empire.imperialWarId;
+        long challengerId = empire.imperialWarWith;
+        int outcome = empire.orthodoxOutcomeAwaitingAccession;
+        if (foreignExtinction)
+        {
+            if (warId >= 0L)
+            {
+                War war = World.world.wars.get(warId);
+                if (war?.data != null && !_pending.ContainsKey(warId))
+                {
+                    MarkOrthodoxWar(war, empire.kingdomId, challengerId);
+                    war.data.set(DataS.orthodox_war_settled, true);
+                }
+                // endWar 前置已取证时，保留它的后置回调，由终战确认是否胜出。
+            }
+            Dethrone(empire, year);
+            RecordFact(kingdom, empire, CountryEventKind.ImperialDethroned, year, null, ForeignWarExtinction);
+            Publish(kingdom, ImperialCeremonyKind.EmpireEnded, year);
+            DynastyPhaseSystem.RefreshAfterDethrone(kingdom);
+        }
+        if (warId < 0L || !LineageLedger.TryGetCountry(challengerId, out CountryRecord challenger)) return;
+        if (outcome != 0)
+            ResolveWarAward(kingdom, empire, challenger, warId, outcome, year);
+        else if (foreignExtinction && challenger.imperialWarId == warId)
+            ClearWar(challenger);
+    }
+
     internal static void RecordEmpireEnded(Kingdom pKingdom)
     {
         if (!LineageLedger.WorldReady || LineageLedger.ReadOnly || pKingdom == null || pKingdom.data == null) return;
@@ -470,6 +547,18 @@ internal static class ImperialSystem
         RecordFact(pKingdom, record, CountryEventKind.ImperialDethroned, year, null, "ended");
         Dethrone(record, year);
         Publish(pKingdom, ImperialCeremonyKind.EmpireEnded, year);
+    }
+
+    internal static bool DethroneByPartition(Kingdom pKingdom)
+    {
+        if (!LineageLedger.WorldReady || LineageLedger.ReadOnly || pKingdom?.data == null ||
+            !LineageLedger.TryGetCountry(pKingdom.getID(), out CountryRecord record) ||
+            record.regime != ImperialClaimCore.RegimeEmpire) return false;
+        int year = Date.getCurrentYear();
+        RecordFact(pKingdom, record, CountryEventKind.ImperialDethroned, year, null, "partitioned");
+        Dethrone(record, year);
+        Publish(pKingdom, ImperialCeremonyKind.EmpireEnded, year);
+        return true;
     }
 
     private static void RecordFact(Kingdom pKingdom, CountryRecord pRecord, string pKind, int pYear,
@@ -555,7 +644,8 @@ internal static class ImperialSystem
     {
         if (pKingdom == null || pKingdom.data == null || pKingdom.isRekt()) return false;
         if (!pKingdom.hasKing() || pKingdom.king == null || pKingdom.king.data == null) return false;
-        if (pKingdom.king.isRekt() || !pKingdom.king.isAlive() || !pKingdom.king.isAdult()) return false;
+        if (pKingdom.king.isRekt() || !pKingdom.king.isAlive() || !pKingdom.king.isAdult() ||
+            !PoliticalEligibility.CanHoldOffice(pKingdom.king)) return false;
 
         CountryRecord record;
         if (!LineageLedger.TryGetCountry(pKingdom.getID(), out record) || record == null || record.HasEnded()) return false;
@@ -575,6 +665,7 @@ internal static class ImperialSystem
     {
         try
         {
+            LineageLedger.RecordImperialRuler(pKingdom);
             if (pKingdom == null || !pKingdom.hasKing() || pKingdom.king == null || pKingdom.king.clan == null) return;
             ClanRecord record;
             if (LineageLedger.TryGetClan(pKingdom.king.clan.getID(), out record) && record != null)

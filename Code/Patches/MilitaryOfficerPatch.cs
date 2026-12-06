@@ -43,7 +43,7 @@ public sealed class MilitaryOfficerPatch : IPatch
         {
             __0.checkArmyExistence();
             if (__0.hasArmy() || !__0.hasAnyWarriors()) return false;
-            Actor selected = MilitaryOfficerService.ChooseForCity(__0);
+            Actor selected = MilitaryOfficerService.ChooseForCity(__0) ?? MilitaryOfficerService.FindFirstSoldier(__0);
             if (selected != null) World.world.armies.newArmy(selected, __0);
         }
         catch (Exception e) { ModClass.LogWarning("都尉建军选任失败：" + e.Message); }
@@ -58,16 +58,20 @@ public sealed class MilitaryOfficerPatch : IPatch
         return false;
     }
 
-    private static void before_set_captain(Army __instance, ref Actor __state)
+    private static bool before_set_captain(Army __instance, Actor __0, bool __1, out Actor __state)
     {
         __state = __instance.getCaptain();
+        // Restore the saved office long enough for the vacancy pass to close its historical term.
+        return __1 || __0 == null || PoliticalEligibility.CanHoldOffice(__0);
     }
 
-    private static void after_set_captain(Army __instance, Actor __state, bool __1)
+    private static void after_set_captain(Army __instance, Actor __state, bool __1, bool __runOriginal)
     {
+        if (!__runOriginal) return;
         MilitaryOfficerService.OnCaptainSet(__instance, __1);
         Sync(__state);
         Sync(__instance.getCaptain());
+        if (!__1) SettleClan(__instance.getCaptain());
     }
 
     private static void after_new_army(Army __result)
@@ -77,6 +81,7 @@ public sealed class MilitaryOfficerPatch : IPatch
         {
             MilitaryOfficerService.EnsureSchedule(__result);
             Sync(__result.getCaptain());
+            SettleClan(__result.getCaptain());
         }
     }
 
@@ -100,5 +105,11 @@ public sealed class MilitaryOfficerPatch : IPatch
     {
         try { MilitaryOfficerIdentity.Sync(actor); }
         catch (Exception e) { ModClass.LogWarning("都尉身份同步失败：" + e.Message); }
+    }
+
+    private static void SettleClan(Actor actor)
+    {
+        try { ClanFoundingPatch.SettleMilitaryOfficerClan(actor); }
+        catch (Exception e) { ModClass.LogWarning("都尉立族结算失败：" + e.Message); }
     }
 }

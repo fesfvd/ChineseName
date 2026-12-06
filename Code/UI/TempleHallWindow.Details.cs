@@ -127,18 +127,33 @@ internal sealed partial class TempleHallWindow
         Transform content = scroll.content;
 
         MeritPersonFact fact = _report.people.Find(p => p.actorId == person.actorId);
+        MeritNarrativeProfile profile = MeritNarrativeCore.Build(person, L);
         foreach (string origin in person.origins)
             ModalParagraph(content, width, origin, UiPalette.SlabInkFaint);
-        ModalSection(content, width, L("cn_temple_merit_facts", "配享判据"));
-        ModalParagraph(content, width, DetailMeritSummary(person), UiPalette.SlabInk);
-        string civStr = person.civilCoverage == MeritCoverage.None
-            ? L("cn_merit_lost", "历史失载") : Score(person.civilScore);
-        string milStr = person.militaryCoverage == MeritCoverage.None
-            ? L("cn_merit_lost", "历史失载") : Score(person.militaryScore);
-        ModalParagraph(content, width, string.Format(L("cn_temple_scores_v2", "文治 C {0} · 武功 M {1}（自动入庑须单轨满 60 且历史完整）"),
-            civStr, milStr), UiPalette.SlabInkMuted);
-        foreach (MeritReason reason in person.reasons) ModalParagraph(content, width, "• " + ReasonText(reason), UiPalette.SlabInkMuted);
-        if (person.reasons.Count == 0) ModalParagraph(content, width, L("cn_temple_below_threshold", "现有事实未达自动入庑门槛。"), UiPalette.SlabInkFaint);
+
+        ModalSection(content, width, L("cn_lingyan_sec_chronicle", "功 臣 纪 略"));
+        ModalParagraph(content, width, profile.summaryParagraph, UiPalette.SlabInk);
+
+        var trackParts = new List<string>();
+        if (profile.hasCivil)
+            trackParts.Add(string.Format(L("cn_temple_score_civil_clean", "文治总评 {0}"), Score(person.civilScore)));
+        if (profile.hasMilitary)
+            trackParts.Add(string.Format(L("cn_temple_score_martial_clean", "武功总评 {0}"), Score(person.militaryScore)));
+        if (trackParts.Count > 0)
+        {
+            ModalParagraph(content, width, string.Join(" · ", trackParts) + "（"
+                + L("cn_temple_threshold_clean", "自动入庑须单轨满 60 分且历史完整") + "）", UiPalette.SlabGold);
+        }
+        else
+        {
+            ModalParagraph(content, width, L("cn_temple_below_threshold", "现有事实未达自动入庑门槛。"), UiPalette.SlabInkFaint);
+        }
+
+        if (profile.hasCivil && profile.civilTiles.Count > 0)
+            ModalParagraph(content, width, FormatTileStrip(profile.civilTiles), UiPalette.CivilInk);
+        if (profile.hasMilitary && profile.militaryTiles.Count > 0)
+            ModalParagraph(content, width, FormatTileStrip(profile.militaryTiles), UiPalette.MartialInk);
+
         if (person.legacySnapshot)
         {
             ModalParagraph(content, width, L("cn_lingyan_tag_legacy", "旧规快照 · 待重评") + " · "
@@ -154,25 +169,45 @@ internal sealed partial class TempleHallWindow
                 : L("cn_temple_decreed", "敕定") + " · " + Wing((MeritWing)decree.wing), UiPalette.SlabGold);
         }
 
-        if (fact != null && fact.civilServices.Count > 0)
+        if (profile.civilCityRows.Count > 0)
         {
-            ModalSection(content, width, L("cn_temple_civil_terms", "本朝可证太守区间 · 按年并集计功"));
-            foreach (MeritServiceSpan span in fact.civilServices)
-            {
-                ModalParagraph(content, width, string.Format(L("cn_temple_civil_span", "城 #{0} · {1}–{2} 年（右端不含）"),
-                    span.cityId, Year(span.startYear), Year(span.endYearExclusive)), UiPalette.SlabInkMuted);
-            }
+            ModalSection(content, width, L("cn_lingyan_sub_cities", "治城履历"));
+            foreach (MeritDeedRow row in profile.civilCityRows)
+                ModalParagraph(content, width, FormatDeedLine(row), UiPalette.SlabInkMuted);
         }
-
-        bool hasGeneral = false;
-        foreach (GeneralshipRecord term in _report.generalships)
+        if (profile.regencyRows.Count > 0)
         {
-            if (term.actorId != person.actorId) continue;
-            if (!hasGeneral) ModalSection(content, width, L("cn_temple_general_terms", "本朝都尉任期"));
-            hasGeneral = true;
-            ModalParagraph(content, width, DisplayName(term.armyName, term.armyId) + " · " + Year(term.startYear) + "–" + Year(term.endYear)
-                + "\n" + GeneralEnd(term.endKind) + (term.statsKnown ? string.Empty : " · " + L("cn_temple_stats_unknown", "旧档补录 · 战绩失载")),
-                UiPalette.SlabInkMuted);
+            ModalSection(content, width, L("cn_lingyan_sub_regency", "幼主辅政"));
+            foreach (MeritDeedRow row in profile.regencyRows)
+                ModalParagraph(content, width, FormatDeedLine(row), UiPalette.SlabInkMuted);
+        }
+        if (profile.siegeRows.Count > 0)
+        {
+            ModalSection(content, width, L("cn_lingyan_sub_sieges", "攻城拔寨"));
+            foreach (MeritDeedRow row in profile.siegeRows)
+                ModalParagraph(content, width, FormatDeedLine(row), UiPalette.SlabInkMuted);
+        }
+        if (profile.generalshipRows.Count > 0)
+        {
+            ModalSection(content, width, L("cn_lingyan_sub_generalships", "统军履历"));
+            foreach (MeritDeedRow row in profile.generalshipRows)
+                ModalParagraph(content, width, FormatDeedLine(row), UiPalette.SlabInkMuted);
+        }
+        if (!string.IsNullOrEmpty(profile.warSummary))
+        {
+            ModalSection(content, width, L("cn_lingyan_sub_wars", "从征战事"));
+            ModalParagraph(content, width, profile.warSummary, UiPalette.SlabInkMuted);
+        }
+        if (!string.IsNullOrEmpty(profile.slainFootnote))
+            ModalParagraph(content, width, profile.slainFootnote, UiPalette.SlabInkFaint);
+
+        if (profile.civilScoreRows.Count > 0 || profile.militaryScoreRows.Count > 0)
+        {
+            ModalSection(content, width, L("cn_temple_score_details", "配享评分细则"));
+            foreach (MeritScoreRow r in profile.civilScoreRows)
+                ModalParagraph(content, width, "• " + r.label + "（" + r.detail + "）：" + r.value, UiPalette.SlabInkMuted);
+            foreach (MeritScoreRow r in profile.militaryScoreRows)
+                ModalParagraph(content, width, "• " + r.label + "（" + r.detail + "）：" + r.value, UiPalette.SlabInkMuted);
         }
 
         ModalNavigation(content, width, person.actorId);
@@ -200,6 +235,20 @@ internal sealed partial class TempleHallWindow
         }
 
         FinishDetails(scroll);
+    }
+
+    private static string FormatTileStrip(List<MeritStatTile> pTiles)
+    {
+        var parts = new List<string>(pTiles.Count);
+        foreach (MeritStatTile t in pTiles)
+            parts.Add(t.label + " " + t.value);
+        return string.Join(" · ", parts);
+    }
+
+    private static string FormatDeedLine(MeritDeedRow pRow)
+    {
+        string head = !string.IsNullOrEmpty(pRow.rightMeta) ? pRow.title + " · " + pRow.rightMeta : pRow.title;
+        return !string.IsNullOrEmpty(pRow.detail) ? head + "\n" + pRow.detail : head;
     }
 
     private struct ModalBtnSpec
@@ -354,66 +403,6 @@ internal sealed partial class TempleHallWindow
             : wing == MeritWing.WestMilitary ? L("cn_temple_west", "西庑 · 武将") : L("cn_temple_auto_wing", "自动主庑");
     }
 
-    /// <summary>详情弹层里的精炼功勋概述：按实际有据领域展示，不向文臣刷战绩失载、不向武将刷 0 年太守。</summary>
-    private static string DetailMeritSummary(MeritCandidate person)
-    {
-        var lines = new List<string>();
-        if (person.civilCoverage != MeritCoverage.None || person.wing == MeritWing.EastCivil)
-            lines.Add(CivilDeedsLine(person));
-        if (person.militaryCoverage != MeritCoverage.None || person.wing == MeritWing.WestMilitary)
-            lines.Add(MilitaryDeedsLine(person));
-        if (lines.Count == 0) lines.Add(CandidateDeedsLine(person));
-        return string.Join("\n", lines);
-    }
-
-    private static string ReasonText(MeritReason reason)
-    {
-        string format;
-        switch (reason.kind)
-        {
-            case "CivilBaseB":
-                return string.Format(L("cn_temple_reason_b", "实职履历 B：太守 {0} 年（历治 {1} 城，+{2} 分）"),
-                    reason.value, reason.secondaryValue, Score(reason.scoreValue));
-            case "CivilPopN":
-                return string.Format(L("cn_temple_reason_n", "人口治理 N：{0} 城累计 {1} 分"),
-                    reason.value, (reason.scoreValue >= 0 ? "+" : string.Empty) + Score(reason.scoreValue));
-            case "CivilMaterialG":
-                return string.Format(L("cn_temple_reason_g", "木石保障 G：+{0} 分（三年高水位）"), Score(reason.scoreValue));
-            case "CivilRegencyR":
-                return string.Format(L("cn_temple_reason_r", "幼主辅政 R：{0} 任（+{1} 分）"), reason.value, Score(reason.scoreValue));
-            case "CivilCoveragePartial":
-                return L("cn_temple_reason_civ_partial", "文治记录未全 · 部分任期早于累计采集（历史失载不计作零）");
-            case "MilitarySiegeA":
-                return string.Format(L("cn_temple_reason_a", "小队攻城 A：{0} 役按在场份额计 +{1} 分"),
-                    reason.value, Score(reason.scoreValue));
-            case "StrictWarriorKills":
-                return reason.secondaryValue > 0
-                    ? string.Format(L("cn_temple_reason_kj", "敌军战绩 K/J：斩敌战士 {0}（其中都尉 {1}，加计 {2} 分）"),
-                        reason.value, reason.secondaryValue, Score(reason.scoreValue))
-                    : string.Format(L("cn_temple_reason_k_only", "严格敌军击杀 K：敌方战士 {0}（+{1} 分）"),
-                        reason.value, Score(reason.scoreValue));
-            case "FallenInBattle":
-                return L("cn_temple_reason_fallen_v2", "战殁沙场：+5 分");
-            case "SlainKing":
-                return string.Format(L("cn_temple_reason_king_score", "斩敌王 King：{0} 人（+{1} 分）"), reason.value, Score(reason.scoreValue));
-            case "SlainLeaderFootnote":
-                return string.Format(L("cn_temple_reason_leader_fn", "史载斩敌城主 {0}（不另计捷径分）"), reason.value);
-            case "MilitaryCoveragePartial":
-                return L("cn_temple_reason_mil_partial", "武功记录未全 · 含旧档补录或早于严格口径任期");
-            case "CivilYears": format = L("cn_temple_reason_years", "太守实职累计 {0} 年"); break;
-            case "MultiCity": format = L("cn_temple_reason_cities", "历治 {0} 城"); break;
-            case "LegalRootChief": format = L("cn_temple_reason_chief", "本朝合法大宗子 · 太守实职 {0} 年"); break;
-            case "Regency": format = L("cn_temple_reason_regent", "本朝辅政 {0} 任"); break;
-            case "Campaigns": return string.Format(L("cn_temple_reason_wars", "参战 {0} 役 · 胜役 {1}"), reason.value, reason.secondaryValue);
-            case "WartimeKills": format = L("cn_temple_reason_kills", "战时击杀 {0}"); break;
-            case "SlainLeaders": return string.Format(L("cn_temple_reason_leaders", "斩敌将 {0} · 斩敌城主 {1}"), reason.value, reason.secondaryValue);
-            case "UnknownMilitaryStats": return L("cn_temple_stats_unknown", "旧档补录 · 战绩失载");
-            case "Decreed": return L("cn_temple_decreed", "敕定");
-            default: return L("cn_temple_fact_unknown", "判据失载");
-        }
-        return string.Format(format, reason.value);
-    }
-
     private static string Absence(string kind)
     {
         switch (kind)
@@ -424,19 +413,6 @@ internal sealed partial class TempleHallWindow
             case "Evil": return L("cn_temple_absence_evil", "恶谥，未立庙号");
             case "CountryFall": return L("cn_temple_absence_extinct", "亡国，未立庙号");
             default: return L("cn_temple_absence_missing", "庙号未立或缘由失载");
-        }
-    }
-
-    private static string GeneralEnd(string kind)
-    {
-        switch (kind)
-        {
-            case GeneralshipEndKind.Left: return L("cn_temple_general_left", "离任");
-            case GeneralshipEndKind.Disbanded: return L("cn_temple_general_disbanded", "军团裁撤");
-            case GeneralshipEndKind.DiedInBattle: return L("cn_temple_general_battle", "战殁");
-            case GeneralshipEndKind.DiedOther: return L("cn_temple_general_died", "身故");
-            case GeneralshipEndKind.Seeded: return L("cn_temple_general_seeded", "旧档补录");
-            default: return L("cn_temple_general_active", "在任");
         }
     }
 

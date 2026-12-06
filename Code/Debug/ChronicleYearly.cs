@@ -11,7 +11,7 @@ namespace Chinese_Name.debug;
 ///   - 饿死 / 病死计数年度增量超过阈值 → disaster（大饥 / 疫）。
 ///
 /// 所有计数都是内存快照，不落盘；换世界时 ResetWorldState 清空。
-/// 事件文本仍由 ChronicleEvents 在当年拼好，账本只存成品。
+/// 事件文本仍由 ChronicleEvents 在当年拼好；同期体量每年同批采集，账本只保存连年窗口。
 /// </summary>
 internal static class ChronicleYearly
 {
@@ -38,6 +38,12 @@ internal static class ChronicleYearly
         int worldLand = LineageLedger.WorldLand();
         int worldPopulation = LineageLedger.WorldSapientPopulation();
 
+        if (!LineageLedger.ReadOnly)
+        {
+            try { ObserveContemporaryScale(year); }
+            catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 年度同期体量观察失败：" + e.Message); }
+        }
+
         foreach (Kingdom kingdom in World.world.kingdoms)
         {
             if (kingdom == null || kingdom.data == null) continue;
@@ -57,6 +63,84 @@ internal static class ChronicleYearly
             // 疆域峰值（v20）：每年取一次，供定谥的「功」按峰值算。
             try { LineageLedger.ObserveReignCities(kingdom, worldLand, worldPopulation); }
             catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 年度疆域峰值观察失败：" + e.Message); }
+        }
+    }
+
+    private static void ObserveContemporaryScale(int year)
+    {
+        var samples = new List<ContemporaryKingdomSample>();
+        var kingdoms = new Dictionary<long, Kingdom>();
+        foreach (Kingdom kingdom in World.world.kingdoms)
+        {
+            if (kingdom == null || kingdom.data == null || kingdom.wild || !kingdom.isAlive()
+                || !kingdom.isCiv()) continue;
+            int cities = kingdom.countCities();
+            if (cities <= 0) continue;
+            long id = kingdom.getID();
+            kingdoms.Add(id, kingdom);
+            int pop = SapientPopulation(kingdom, out bool popKnown);
+            samples.Add(new ContemporaryKingdomSample { kingdomId = id, cities = cities, pop = pop, popKnown = popKnown });
+        }
+
+        Dictionary<long, int> landByKingdom = ReadContemporaryLand(kingdoms);
+        for (int i = 0; i < samples.Count; i++)
+        {
+            ContemporaryKingdomSample sample = samples[i];
+            sample.landKnown = landByKingdom.TryGetValue(sample.kingdomId, out sample.land) && sample.land >= 0;
+            samples[i] = sample;
+        }
+
+        var measures = PosthumousModelCore.MeasureContemporaryScale(samples);
+        foreach (ContemporaryKingdomSample sample in samples)
+        {
+            try
+            {
+                LineageLedger.ObserveContemporaryScale(kingdoms[sample.kingdomId], year, sample.cities,
+                    measures[sample.kingdomId]);
+            }
+            catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 在任同期体量观察失败：" + e.Message); }
+        }
+    }
+
+    private static Dictionary<long, int> ReadContemporaryLand(Dictionary<long, Kingdom> kingdoms)
+    {
+        var lands = new Dictionary<long, int>(kingdoms.Count);
+        try
+        {
+            List<TileZone> zones = World.world?.zone_calculator?.zones;
+            if (zones == null) return lands;
+            foreach (long id in kingdoms.Keys) lands.Add(id, 0);
+            foreach (TileZone zone in zones)
+            {
+                Kingdom kingdom = zone?.city?.kingdom;
+                if (kingdom?.data == null || !lands.TryGetValue(kingdom.data.id, out int land) || land < 0)
+                    continue;
+                int tiles = zone.tiles_with_ground;
+                lands[kingdom.data.id] = tiles < 0 || land > int.MaxValue - tiles ? -1 : land + tiles;
+            }
+        }
+        catch { lands.Clear(); }
+        return lands;
+    }
+
+    private static int SapientPopulation(Kingdom kingdom, out bool known)
+    {
+        try
+        {
+            int total = 0;
+            foreach (Actor actor in kingdom.getUnits())
+            {
+                if (actor == null || actor.data == null || !actor.isAlive()) continue;
+                if (actor.asset != null && actor.asset.is_boat) continue;
+                if (actor.isSapient()) total++;
+            }
+            known = true;
+            return total;
+        }
+        catch
+        {
+            known = false;
+            return 0;
         }
     }
 

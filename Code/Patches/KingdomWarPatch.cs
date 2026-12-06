@@ -24,6 +24,15 @@ public class KingdomWarPatch : IPatch
     {
         if (_initialized) return;
         Harmony harmony = new Harmony(nameof(KingdomWarPatch));
+        harmony.Patch(AccessTools.Method(typeof(WarManager), nameof(WarManager.newWar),
+                new[] { typeof(Kingdom), typeof(Kingdom), typeof(WarTypeAsset) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_start)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_start)) { after = new[] { WarNamePatch.HarmonyId } });
+        harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.wonWar), new[] { typeof(War) }),
+            postfix: new HarmonyMethod(GetType(), nameof(after_victory)));
+        harmony.Patch(AccessTools.Method(typeof(Actor), "newKillAction",
+                new[] { typeof(Actor), typeof(Kingdom), typeof(AttackType) }),
+            postfix: new HarmonyMethod(GetType(), nameof(after_kill)));
         harmony.Patch(AccessTools.Method(typeof(War), "removeFromWar", new[] { typeof(Kingdom), typeof(bool) }),
             prefix: new HarmonyMethod(GetType(), nameof(before_departure)),
             finalizer: new HarmonyMethod(GetType(), nameof(finalize_departure)));
@@ -36,7 +45,7 @@ public class KingdomWarPatch : IPatch
         harmony.Patch(AccessTools.Method(typeof(War), nameof(War.joinDefenders), new[] { typeof(Kingdom) }),
             postfix: new HarmonyMethod(GetType(), nameof(after_join)));
         _initialized = true;
-        Debug.Log("[CN_Lineage] 战事采集已挂接：removeFromWar / endWar / joinAttackers / joinDefenders");
+        Debug.Log("[CN_Lineage] 战事采集已挂接：newWar / removeFromWar / endWar / joinAttackers / joinDefenders / wonWar / newKillAction");
     }
 
     private static void before_departure(War __instance, Kingdom pKingdom, bool pInPeace, out Departure __state)
@@ -61,8 +70,11 @@ public class KingdomWarPatch : IPatch
             {
                 LineageLedger.RecordWarDeparture(__state.kingdom, __state.war, __state.outcome);
                 LineageLedger.ObserveKingdomWarBoundary(__state.kingdom.getID());
+                WarLoyaltySystem.Departure(__state.war, __state.kingdom);
+                try { RestorationUnionSystem.AfterWarDeparture(__state.war, __state.kingdom, __state.outcome == LineageLedger.WAR_PEACE); }
+                catch (Exception e) { Debug.LogWarning("[CN_Restoration] 同旗逐国离战结案失败：" + e.Message); }
             }
-            if (__state.closed && __state.war.hasEnded()) LineageLedger.RecordWarClosed(__state.war);
+            if (__state.closed && __state.war.hasEnded()) RecordClosed(__state.war);
             RestorationSystem.AfterWarFacts(__state.war);
         }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 逐国离战入账失败：" + e.Message); }
@@ -95,15 +107,61 @@ public class KingdomWarPatch : IPatch
                 if (ReferenceEquals(departure.war, pWar)) { departure.closed = true; return; }
         try
         {
-            LineageLedger.RecordWarClosed(pWar);
+            RecordClosed(pWar);
             RestorationSystem.AfterWarFacts(pWar);
-            if (pWar.data != null)
-            {
-                if (pWar.data.list_attackers != null) foreach (long kid in pWar.data.list_attackers) LineageLedger.ObserveKingdomWarBoundary(kid);
-                if (pWar.data.list_defenders != null) foreach (long kid in pWar.data.list_defenders) LineageLedger.ObserveKingdomWarBoundary(kid);
-            }
         }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 整战终结入账失败：" + e.Message); }
+    }
+
+    private static void RecordClosed(War war)
+    {
+        LineageLedger.RecordWarClosed(war);
+        if (war.data.list_attackers != null)
+            foreach (long id in war.data.list_attackers) ObserveClosedCountry(id);
+        if (war.data.list_defenders != null)
+            foreach (long id in war.data.list_defenders) ObserveClosedCountry(id);
+        try { RestorationUnionSystem.AfterWarClosed(war); }
+        catch (Exception e) { Debug.LogWarning("[CN_Restoration] 同旗整战结案失败：" + e.Message); }
+    }
+
+    private static void ObserveClosedCountry(long id)
+    {
+        LineageLedger.ObserveKingdomWarBoundary(id);
+        WarLoyaltySystem.ObserveBoundary(World.world.kingdoms.get(id));
+    }
+
+    private static void before_start(Kingdom pAttacker, Kingdom pDefender, WarTypeAsset pType, out WarLoyaltyWar __state)
+    {
+        __state = null;
+        try { __state = WarLoyaltySystem.BeforeWar(pAttacker, pDefender, pType); }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 战前忠诚证据采集失败：" + e.Message); }
+    }
+
+    private static void after_start(Kingdom pAttacker, Kingdom pDefender, War __result, WarLoyaltyWar __state)
+    {
+        if (__result == null || !LineageLedger.WorldReady) return;
+        try
+        {
+            LineageLedger.RecordWarStart(pAttacker, pDefender, __result);
+            WarLoyaltySystem.StartWar(__result, __state);
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 战事初始入账失败：" + e.Message); }
+    }
+
+    private static void after_victory(Kingdom __instance, War pWar)
+    {
+        try
+        {
+            LineageLedger.RecordWarDeparture(__instance, pWar, LineageLedger.WAR_WON);
+            WarLoyaltySystem.ObserveBoundary(__instance);
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 正式获胜入账失败：" + e.Message); }
+    }
+
+    private static void after_kill(Actor __instance, Actor pDeadUnit, Kingdom pPrevKingdom)
+    {
+        try { WarLoyaltySystem.RecordKill(__instance, pDeadUnit, pPrevKingdom); }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 战事兵员归因失败：" + e.Message); }
     }
 
     // totalWar.isDefender 对任意非主攻国都为 true；真实成员只认原版维护的 ID 列表。
@@ -122,6 +180,7 @@ public class KingdomWarPatch : IPatch
         try
         {
             LineageLedger.RecordWarParticipation(pKingdom, __instance);
+            WarLoyaltySystem.Join(__instance, pKingdom);
             LineageLedger.ObserveKingdomWarBoundary(pKingdom.getID());
         }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 参战入账失败：" + e.Message); }

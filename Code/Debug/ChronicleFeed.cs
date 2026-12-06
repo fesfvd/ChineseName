@@ -25,25 +25,100 @@ internal static class ChronicleFeed
     /// <summary>灾异播报的 id 前缀：WorldLog.logDisaster 直接把 DisasterAsset.world_log 当 asset_id 用。</summary>
     private const string DisasterPrefix = "disaster_";
     private const string RebellionFoundingMarker = "cn_rebellion_founding_v1:";
+    private const string AccessionSnapshotMarker = "cn_acc_v1:";
     private const string RebellionEraUnrecorded = "旧朝纪年失载";
 
     private sealed class RebellionFounding
     {
         public string formerRealm, era, initiator, founder;
-        public bool selfFounded, restorationBanner;
+        public bool selfFounded, restorationBanner, clearing;
+    }
+
+    private sealed class AccessionSnapshot
+    {
+        public string realm, oldRealm, kingName, era, accessionKind, foundingCause, restorationRole;
+        public string coupIdentity, coupVictim, localDate;
+        public bool imperial, restored, collateral, coupKill;
+    }
+
+    private static string L(string key, string fallback)
+    {
+#if !LEDGER_SIM
+        if (!string.IsNullOrEmpty(key) && LocalizedTextManager.stringExists(key))
+        {
+            string value = LocalizedTextManager.getText(key);
+            if (!string.IsNullOrEmpty(value)) return value;
+        }
+#endif
+        return fallback;
     }
 
     // 原版 kingdom_new 的 special2/3 不参与原版格式化，随同一条消息入库。
     internal static void AttachRebellionFounding(WorldLogMessage message, string city, string formerRealm,
-        string era, string initiator, string founder, bool selfFounded, bool restorationBanner)
+        string era, string initiator, string founder, bool selfFounded, bool restorationBanner,
+        bool clearing = false)
     {
         string payload = JsonConvert.SerializeObject(new RebellionFounding
         {
             formerRealm = formerRealm, era = era, initiator = initiator, founder = founder,
-            selfFounded = selfFounded, restorationBanner = restorationBanner
+            selfFounded = selfFounded, restorationBanner = restorationBanner, clearing = clearing
         });
         message.special2 = city;
         message.special3 = RebellionFoundingMarker + payload;
+    }
+
+    /// <summary>
+    /// 冻结即位轻快照进原版 king_new 的空闲字段 special3，保证读档重渲染回放不回查实时账本。
+    /// </summary>
+    internal static void AttachAccessionSnapshot(WorldLogMessage message, ReignRecord record,
+        string oldRealm = null, string foundingCause = null, CoupAttempt attempt = null,
+        string localDate = null)
+    {
+        if (message == null || record == null || message.asset_id != "king_new") return;
+        string realm = !string.IsNullOrEmpty(record.realm) ? record.realm : RealmOf(message.special1);
+        string snapOld = !string.IsNullOrEmpty(oldRealm) ? oldRealm : string.Empty;
+        string snapCause = !string.IsNullOrEmpty(foundingCause) ? foundingCause : string.Empty;
+        if ((snapOld.Length == 0 || snapCause.Length == 0) && message.kingdom != null)
+        {
+            List<PolityView> polities = LineageLedger.PolitiesOf(message.kingdom.getID());
+            PolityView matched = polities.Find(p => p != null && p.index == record.dynastyIndex);
+            if (matched != null)
+            {
+                if (snapOld.Length == 0) snapOld = matched.prevPolityRealm ?? string.Empty;
+                if (snapCause.Length == 0) snapCause = matched.foundingCause ?? string.Empty;
+            }
+        }
+        if (attempt == null && record.coupAttemptId >= 0L)
+            LineageLedger.TryGetCoupAttempt(record.coupAttemptId, out attempt);
+
+        var snap = new AccessionSnapshot
+        {
+            realm = realm,
+            oldRealm = snapOld,
+            kingName = Name(record.toName, Name(message.special2, "其君")),
+            era = record.EffectiveEra ?? string.Empty,
+            accessionKind = record.accessionKind ?? string.Empty,
+            foundingCause = snapCause,
+            restorationRole = record.restorationRole ?? string.Empty,
+            imperial = record.imperial,
+            restored = record.restored,
+            collateral = IsCollateral(record.relation),
+            coupKill = attempt != null && attempt.killPredecessor,
+            coupIdentity = attempt?.instigatorIdentity ?? string.Empty,
+            coupVictim = attempt?.targetTitle ?? string.Empty,
+            localDate = localDate ?? string.Empty
+        };
+        message.special3 = AccessionSnapshotMarker + JsonConvert.SerializeObject(snap);
+    }
+
+    private static bool HasAccessionSnapshot(WorldLogMessage message) =>
+        message != null && message.asset_id == "king_new"
+        && (message.special3?.StartsWith(AccessionSnapshotMarker, StringComparison.Ordinal) ?? false);
+
+    private static AccessionSnapshot ReadAccessionSnapshot(WorldLogMessage message)
+    {
+        try { return JsonConvert.DeserializeObject<AccessionSnapshot>(message.special3.Substring(AccessionSnapshotMarker.Length)); }
+        catch (JsonException) { return null; }
     }
 
     internal static string RebellionEra(Kingdom formerKingdom, int year)
@@ -68,16 +143,70 @@ internal static class ChronicleFeed
     private static string RebellionFoundingText(WorldLogMessage message, RebellionFounding facts,
         out string localDate)
     {
-        string place = "于" + Name(message.special2, "失名之城");
+        string city = Name(message.special2, "失名之城");
         string realm = Name(facts.formerRealm, "旧国");
         string era = Name(facts.era, RebellionEraUnrecorded);
         localDate = era == RebellionEraUnrecorded ? era : realm + era;
-        string first = realm + Name(facts.initiator, "有一人") + place + "起兵";
-        string founding = facts.selfFounded
-            ? "，自立"
-            : "；" + Name(facts.founder, "继起者") + "立国";
-        string title = facts.restorationBanner ? "，号" + message.special1 : "，国号" + Nation(message.special1);
-        return first + founding + title + "。";
+        string initiator = Name(facts.initiator, "有一人");
+        string newRealm = Nation(message.special1);
+        if (facts.restorationBanner)
+        {
+            string first = realm + initiator + "于" + city + "起兵";
+            string founding = facts.selfFounded
+                ? "，自立"
+                : "；" + Name(facts.founder, "继起者") + "立国";
+            return first + founding + "，号" + message.special1 + "。";
+        }
+        if (facts.clearing)
+        {
+            if (facts.selfFounded)
+                return string.Format(L("cn_wl_rebellion_clearing", "{0}宗室{1}以清君侧为名，起兵于{2}，自立为「{3}」。"),
+                    realm, initiator, city, newRealm);
+            return string.Format(L("cn_wl_rebellion_clearing_other", "{0}宗室{1}以清君侧为名，起兵于{2}；{3}立国，国号「{4}」。"),
+                realm, initiator, city, Name(facts.founder, "继起者"), newRealm);
+        }
+        if (facts.selfFounded)
+            return string.Format(L("cn_wl_rebellion_ordinary", "{0}将{1}据{2}起兵自立，国号「{3}」。"),
+                realm, initiator, city, newRealm);
+        return string.Format(L("cn_wl_rebellion_ordinary_other", "{0}将{1}据{2}起兵；{3}立国，国号「{4}」。"),
+            realm, initiator, city, Name(facts.founder, "继起者"), newRealm);
+    }
+
+    internal static string CoupFailedBroadcastText(string pRealm, string pActor)
+    {
+        return string.Format(L("cn_wl_coup_failed", "{0}臣{1}图谋不轨，事败伏诛。"),
+            Nation(pRealm), Name(pActor, "叛臣"));
+    }
+
+    internal static string RestorationSucceededBroadcastText(string pArmy, string pFounder, string pOldRealm, string pEra)
+    {
+        string eraClause = string.IsNullOrEmpty(pEra) ? string.Empty : string.Format(L("cn_wl_era_clause", "，改元{0}"), pEra);
+        return string.Format(L("cn_wl_restoration_succeeded", "{0}大破强敌，宗室{1}奉先王社稷，复立「{2}」{3}。"),
+            Name(pArmy, "义军"), Name(pFounder, "宗室"), Nation(pOldRealm), eraClause);
+    }
+
+    internal static string RestorationPeaceBroadcastText(string pArmy)
+    {
+        return string.Format(L("cn_wl_restoration_peace", "{0}与敌讲和罢兵，故国正统终未得复。"),
+            Name(pArmy, "义军"));
+    }
+
+    internal static string RestorationWithdrawnBroadcastText(string pKing, string pOldRealm, string pNewRealm)
+    {
+        return string.Format(L("cn_wl_restoration_withdrawn", "{0}既非「{1}」之宗室，遂去复国之号，改立新朝曰「{2}」。"),
+            Name(pKing, "其君"), Nation(pOldRealm), Nation(pNewRealm));
+    }
+
+    internal static string AnnexedBroadcastText(string pRealm, string pNeighbor)
+    {
+        return string.Format(L("cn_wl_annexed", "{0}绝嗣无主，百姓举城归附「{1}」，国遂除。"),
+            Nation(pRealm), Nation(pNeighbor));
+    }
+
+    internal static string PartitionDissolvedBroadcastText(string pRealm)
+    {
+        return string.Format(L("cn_wl_partition_dissolved", "{0}久无君，王纲解纽，诸城各自自立，国遂除。"),
+            Nation(pRealm));
     }
 
     /// <summary>
@@ -128,7 +257,7 @@ internal static class ChronicleFeed
         { "disaster_meteorite", "有星陨{于地}，光烛四野" },
         { "disaster_hellspawn", "{地}火煞起，焚其庐舍" },
         { "disaster_earthquake", "{地}地动，屋舍倾颓" },
-        { "disaster_greg_abominations", "{地}出异兽，形貌诡异，伤人" },
+        { "disaster_greg_abominations", "{地}出异兽，状诡，噬人" },
         { "disaster_ice_ones", "{地}冰煞至，人畜冻毙" },
         { "disaster_sudden_snowman", "{地}雪妖出，近之则僵" },
         { "disaster_garden_surprise", "{地}瓜田生妖，食人禾稼" },
@@ -139,7 +268,7 @@ internal static class ChronicleFeed
         { "disaster_tumor", "{地}巨瘤破土，近之者病" },
         { "disaster_heatwave", "{地}亢旱，河渠尽涸" },
         { "disaster_evil_mage", "妖人作乱{于地}，纵火焚城" },
-        { "disaster_underground_necromancer", "{地}地中出妖人，驱尸为乱" },
+        { "disaster_underground_necromancer", "{地}地出妖人，驱尸为乱" },
         { "disaster_mad_thoughts", "狂疾流行{于地}，人相攻杀" }
     };
 
@@ -153,7 +282,11 @@ internal static class ChronicleFeed
         if (string.IsNullOrEmpty(pAssetId) || !DisasterNames.TryGetValue(pAssetId, out template))
         {
             UnityEngine.Debug.LogWarning("[CN_Chronicle] 未收录的灾异 asset_id：" + pAssetId);
-            template = "灾异";
+            template = L("cn_wl_disaster_fallback", "灾异");
+        }
+        else
+        {
+            template = L("cn_wl_" + pAssetId, template);
         }
 
         string city = (pCity ?? string.Empty).Trim();
@@ -227,9 +360,14 @@ internal static class ChronicleFeed
         string asset = pMessage.asset_id ?? string.Empty;
         int tag = TagFor(asset, kind);
 
-        // 只有即位要用账本判「复国 / 旁支入继」，其余播报不需要先取记录。
+        // 只有即位要用账本判「复国 / 旁支入继 / 改朝 / 篡位」，并顺手把轻快照冻结进 special3。
         ReignRecord record = null;
-        if (kind == ReignEvent.ACCESSION) LineageLedger.TryGetReigningRecord(kingdom, out record);
+        if (kind == ReignEvent.ACCESSION)
+        {
+            LineageLedger.TryGetReigningRecord(kingdom, out record);
+            if (record != null && !HasAccessionSnapshot(pMessage))
+                AttachAccessionSnapshot(pMessage, record);
+        }
 
         string text = Compose(pMessage, record, out _);
         if (string.IsNullOrEmpty(text)) return false;
@@ -287,11 +425,11 @@ internal static class ChronicleFeed
         if (!TryMapKind(pMessage.asset_id, out _)) return false;
 
         int year = YearOf(pMessage);
-        string sentence = Compose(pMessage, null, out string rebellionLocalDate);
+        string sentence = Compose(pMessage, null, out string localDate);
         if (string.IsNullOrEmpty(sentence)) return false;
 
-        string date = ChronicleEvents.YearText(year);
-        if (rebellionLocalDate != null) date = "世元" + date + "（" + rebellionLocalDate + "）";
+        string date = L("cn_wl_world_era_prefix", "世元") + ChronicleEvents.YearText(year);
+        if (!string.IsNullOrEmpty(localDate)) date = date + "（" + localDate + "）";
         pText = date + "，" + sentence;
         return true;
     }
@@ -344,6 +482,15 @@ internal static class ChronicleFeed
         switch (asset)
         {
             case "king_new":
+                if (HasAccessionSnapshot(pMessage))
+                {
+                    AccessionSnapshot snap = ReadAccessionSnapshot(pMessage);
+                    if (snap != null)
+                    {
+                        if (!string.IsNullOrEmpty(snap.localDate)) rebellionLocalDate = snap.localDate;
+                        return AccessionSnapshotSentence(snap);
+                    }
+                }
                 return AccessionSentence(pMessage.special1, pMessage.special2, pRecord);
 
             case "kingdom_royal_clan_new":
@@ -478,26 +625,99 @@ internal static class ChronicleFeed
     /// 复辟（同一人再次在位）与旁支入继都不是正常父子相传，史书要交代清楚；
     /// 没有账本可查时退回最朴素的「继位 + 国位」，不猜来路。
     /// </summary>
+    private static string AccessionSnapshotSentence(AccessionSnapshot pSnap)
+    {
+        string name = Name(pSnap.kingName, "其君");
+        string realm = Name(pSnap.realm, string.Empty);
+        string oldRealm = Name(pSnap.oldRealm, realm);
+        string rank = pSnap.imperial ? L("cn_wl_rank_emperor", "帝") : L("cn_wl_rank_king", "王");
+        string era = !string.IsNullOrEmpty(pSnap.era)
+            ? string.Format(L("cn_wl_era_clause", "，改元{0}"), pSnap.era)
+            : string.Empty;
+
+        if (!string.IsNullOrEmpty(pSnap.restorationRole))
+        {
+            string phrase = pSnap.restorationRole == "首领" ? "起兵领众"
+                : pSnap.restorationRole == "继领" ? "继领义军"
+                : pSnap.restorationRole == "摄政" ? "摄理义军" : "即位";
+            return ChronicleEvents.LawText(name + phrase);
+        }
+
+        if (pSnap.accessionKind == AccessionKinds.Provisional)
+        {
+            return string.Format(L("cn_wl_acc_provisional", "{0}久无嗣君，重臣{1}暂摄国政。"),
+                realm.Length > 0 ? realm : "其国", name);
+        }
+
+        if (pSnap.accessionKind == AccessionKinds.CoupWithinDynasty)
+        {
+            string who = Name(pSnap.coupIdentity, "宗室") + name;
+            string verb = pSnap.coupKill ? L("cn_wl_coup_kill", "弑") : L("cn_wl_coup_depose", "废");
+            string victim = Name(pSnap.coupVictim, pSnap.imperial ? "帝" : "王");
+            return string.Format(L("cn_wl_acc_palace_coup", "{0}{1}举兵入宫，{2}{3}自立{4}。"),
+                realm, who, verb, victim, era);
+        }
+
+        if (pSnap.accessionKind == AccessionKinds.CoupFoundedDynasty || AccessionKinds.IsUsurpation(pSnap.accessionKind))
+        {
+            string verb = pSnap.coupKill ? L("cn_wl_coup_kill", "弑") : L("cn_wl_coup_depose", "废");
+            string victim = Name(pSnap.coupVictim, "旧君");
+            if (realm.Length > 0 && realm != oldRealm)
+                return string.Format(L("cn_wl_acc_usurp_rename", "强臣{0}称兵作难，{1}{2}自立，改国号曰「{3}」{4}。"),
+                    name, verb, victim, realm, era);
+            return string.Format(L("cn_wl_acc_usurp", "强臣{0}称兵作难，{1}{2}自立{3}。"),
+                name, verb, victim, era);
+        }
+
+        if (pSnap.accessionKind == AccessionKinds.DynastyFounded)
+        {
+            string prev = oldRealm.Length > 0 ? oldRealm : "旧国";
+            if (pSnap.foundingCause == DynastyFoundingCause.LordSuccession)
+                return string.Format(L("cn_wl_acc_lord", "{0}君崩而绝嗣，诸城共推领主{1}代立，改国号曰「{2}」{3}。"),
+                    prev, name, realm.Length > 0 ? realm : prev, era);
+            if (pSnap.foundingCause == DynastyFoundingCause.SageSuccession)
+                return string.Format(L("cn_wl_acc_sage", "{0}久无嗣君，国人共推贤者{1}而立，改国号曰「{2}」{3}。"),
+                    prev, name, realm.Length > 0 ? realm : prev, era);
+            if (pSnap.foundingCause == DynastyFoundingCause.PartitionSuccession)
+                return string.Format(L("cn_wl_acc_partition", "{0}久无君而国裂，{1}据土承统，改国号曰「{2}」{3}，余城各自为国。"),
+                    prev, name, realm.Length > 0 ? realm : prev, era);
+        }
+
+        if (realm.Length == 0) return ChronicleEvents.LawText(name + "即位" + era);
+        if (pSnap.restored)
+            return string.Format(L("cn_wl_acc_restored", "故君{0}复辟复位，重登「{1}」{2}位{3}。"),
+                name, realm, rank, era);
+        if (pSnap.collateral)
+            return string.Format(L("cn_wl_acc_collateral", "{0}无嫡嗣，旁支{1}入继大统，即「{2}」{3}位{4}。"),
+                oldRealm.Length > 0 ? oldRealm : realm, name, realm, rank, era);
+        return string.Format(L("cn_wl_acc_normal", "{0}即「{1}」{2}位{3}。"),
+            name, realm, rank, era);
+    }
+
     private static string AccessionSentence(string pKingdom, string pKing, ReignRecord pRecord)
     {
         string name = Name(pKing, "其君");
-        string title = pRecord != null && !string.IsNullOrEmpty(pRecord.realm)
-            ? pRecord.realm + (pRecord.imperial ? "帝" : "王")
-            : ThroneTitle(pKingdom, pRecord != null && pRecord.imperial);
-        if (title.Length == 0) return ChronicleEvents.LawText(name + "即位");
+        string realm = pRecord != null && !string.IsNullOrEmpty(pRecord.realm)
+            ? pRecord.realm
+            : RealmOf(pKingdom);
+        if (realm.Length == 0) return ChronicleEvents.LawText(name + "即位");
 
         if (!string.IsNullOrEmpty(pRecord?.restorationRole))
             return ChronicleEvents.LawText(name + ChronicleExport.AccessionPhrase(pRecord));
-        string act;
-        if (pRecord != null && pRecord.restored) act = "复辟，即" + title + "位";
-        else if (pRecord != null && IsCollateral(pRecord.relation)) act = "入继大统，即" + title + "位";
-        // 三路都写成「即某王位」：帝号是「秦王」，不能写成「继位秦王」——那读起来像人而不是位。
-        else act = "即" + title + "位";
 
+        string rank = pRecord != null && pRecord.imperial ? L("cn_wl_rank_emperor", "帝") : L("cn_wl_rank_king", "王");
         string era = pRecord != null && !string.IsNullOrEmpty(pRecord.EffectiveEra)
-            ? "，改元" + pRecord.EffectiveEra
+            ? string.Format(L("cn_wl_era_clause", "，改元{0}"), pRecord.EffectiveEra)
             : string.Empty;
-        return ChronicleEvents.LawText(name + act + era);
+
+        if (pRecord != null && pRecord.restored)
+            return string.Format(L("cn_wl_acc_restored", "故君{0}复辟复位，重登「{1}」{2}位{3}。"),
+                name, realm, rank, era);
+        if (pRecord != null && IsCollateral(pRecord.relation))
+            return string.Format(L("cn_wl_acc_collateral", "{0}无嫡嗣，旁支{1}入继大统，即「{2}」{3}位{4}。"),
+                realm, name, realm, rank, era);
+        return string.Format(L("cn_wl_acc_normal", "{0}即「{1}」{2}位{3}。"),
+            name, realm, rank, era);
     }
 
     /// <summary>

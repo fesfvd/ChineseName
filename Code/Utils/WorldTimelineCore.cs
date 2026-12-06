@@ -5,7 +5,7 @@ namespace Chinese_Name.utils
 {
     internal enum TimelineFilter { All, Major, Alive, Ended }
     internal enum TimelineSort { Founded, Longest, Peak, RecentEnd }
-    internal enum TimelineMarkerKind { Founded, DynastyChanged, Usurped, Imperial, LostMandate, ImperialWar, Ended, Uprising, Restoration }
+    internal enum TimelineMarkerKind { Founded, DynastyChanged, Usurped, Imperial, LostMandate, ImperialWar, Ended, Uprising, Restoration, PalaceCoup }
 
     internal sealed class TimelineCountryInput
     {
@@ -50,7 +50,6 @@ namespace Chinese_Name.utils
     {
         internal int year = -1;
         internal TimelineMarkerKind kind;
-        internal string label = string.Empty;
         internal string detail = string.Empty;
     }
 
@@ -84,7 +83,6 @@ namespace Chinese_Name.utils
     {
         internal int year;
         internal TimelineMarkerKind kind;
-        internal string label;
         internal string detail;
         internal float x;
         internal int slot;
@@ -96,6 +94,7 @@ namespace Chinese_Name.utils
         internal string displayName;
         internal bool alive;
         internal int currentPolityIndex;
+        internal int dynastyCount;
         internal int spanStart;
         internal int spanEnd;
         internal bool startApproximate;
@@ -119,6 +118,8 @@ namespace Chinese_Name.utils
     {
         internal int minYear;
         internal int maxYear;
+        internal int lastYear;
+        internal bool HasTime { get { return minYear > 0; } }
         internal int tickStep;
         internal int totalCount;
         internal int omittedCount;
@@ -133,8 +134,8 @@ namespace Chinese_Name.utils
         internal const int MajorSpanYears = 50;
         internal const float MinSegmentWidth = 6f;
         internal const int MaxTicks = 256;
-        internal const float MinPixelsPerYear = 0.02f;
-        internal const float MaxPixelsPerYear = 20f;
+        private const float MinPixelsPerYear = 0.00000001f;
+        internal const float MaxPixelsPerYear = 32f;
         private static readonly int[] Steps = { 5, 10, 25, 50, 100, 250, 500, 1000 };
 
         internal static float Scale(float pScale)
@@ -143,13 +144,18 @@ namespace Chinese_Name.utils
                 : Math.Max(MinPixelsPerYear, Math.Min(MaxPixelsPerYear, pScale));
         }
 
+        internal static float FitScale(WorldTimelineLayout layout, float usableWidth)
+        {
+            return Scale(usableWidth / Math.Max(1, layout.maxYear - layout.minYear));
+        }
+
         internal static int TickStep(float pPixelsPerYear)
         {
             float scale = Scale(pPixelsPerYear);
             for (int i = 0; i < Steps.Length; i++)
                 if (Steps[i] * scale >= 60f) return Steps[i];
             int step = Steps[Steps.Length - 1];
-            while (step * scale < 60f && step < 100000000) step *= 2;
+            while (step * scale < 60f && step <= int.MaxValue / 2) step *= 2;
             return step;
         }
 
@@ -159,39 +165,41 @@ namespace Chinese_Name.utils
             var result = new WorldTimelineLayout();
             float scale = Scale(pPixelsPerYear);
             if (pCountries == null) return result;
+            int min = int.MaxValue;
+            long max = pNow;
+            bool hasTime = false;
             foreach (TimelineCountryInput country in pCountries)
             {
                 if (country == null) continue;
                 result.totalCount++;
                 TimelineLane lane = BuildLane(country, pNow);
                 if (lane == null) { result.omittedCount++; continue; }
+                hasTime = true;
+                min = Math.Min(min, lane.spanStart);
+                result.lastYear = Math.Max(result.lastYear, lane.spanEnd);
+                max = Math.Max(max, (long)lane.spanEnd + 1);
                 if (pFilter == TimelineFilter.Alive && !lane.alive || pFilter == TimelineFilter.Ended && lane.alive
                     || pFilter == TimelineFilter.Major && lane.peakCities < MajorPeakCities
                     && lane.spanYears < MajorSpanYears && !lane.everImperial) continue;
                 result.lanes.Add(lane);
             }
             result.lanes.Sort((a, b) => Compare(a, b, pSort));
-            if (result.lanes.Count == 0) return result;
-            int min = int.MaxValue;
-            int max = 1;
-            foreach (TimelineLane lane in result.lanes)
-            {
-                min = Math.Min(min, lane.spanStart);
-                max = Math.Max(max, lane.spanEnd + 1);
-            }
+            if (!hasTime) return result;
+            result.lastYear = Math.Max(result.lastYear, pNow);
             result.tickStep = TickStep(scale);
-            result.minYear = min / result.tickStep * result.tickStep;
-            result.maxYear = (int)Math.Min(int.MaxValue, ((long)max + result.tickStep - 1) / result.tickStep * result.tickStep);
-            int sparseStep = result.tickStep;
-            while (((long)result.maxYear - result.minYear) / sparseStep + 1 > MaxTicks)
+            result.minYear = pNow > 0 ? Math.Min(min, pNow) : min;
+            result.maxYear = (int)Math.Min(int.MaxValue, max);
+            long sparseStep = result.tickStep;
+            while ((result.maxYear - (long)result.minYear) / sparseStep + 1 > MaxTicks)
                 sparseStep *= 2;
-            for (long year = result.minYear; year <= result.maxYear; year += sparseStep) result.ticks.Add((int)year);
+            long firstTick = (result.minYear + sparseStep - 1) / sparseStep * sparseStep;
+            for (long year = firstTick; year <= result.maxYear; year += sparseStep) result.ticks.Add((int)year);
             foreach (TimelineLane lane in result.lanes)
             {
                 foreach (TimelineSegment segment in lane.segments)
                 {
                     segment.x0 = (segment.startYear - result.minYear) * scale;
-                    segment.x1 = (Math.Max(segment.startYear + 1, segment.endYear) - result.minYear) * scale;
+                    segment.x1 = (Math.Max((long)segment.startYear + 1, segment.endYear) - result.minYear) * scale;
                     segment.capWidth = Math.Max(MinSegmentWidth, segment.x1 - segment.x0);
                     // 帝制区间在 BuildLane 中已剪到每朝，暂存为绝对年份，统一映射像素。
                     if (segment.hasImperial)
@@ -211,21 +219,21 @@ namespace Chinese_Name.utils
             var ticks = new List<int>();
             float scale = Scale(pPixelsPerYear);
             int step = TickStep(scale);
-            double left = Math.Max(pMinYear, pMinYear + Math.Max(0f, pOffset) / scale);
-            double right = Math.Min(pMaxYear, pMinYear + (Math.Max(0f, pOffset) + Math.Max(0f, pWidth)) / scale);
+            double left = pMinYear + Math.Max(0f, pOffset) / (double)scale;
+            double right = Math.Min(pMaxYear, pMinYear + (Math.Max(0f, pOffset) + Math.Max(0f, pWidth)) / (double)scale);
             long first = (long)Math.Ceiling(left / step) * step;
             for (long year = first; year <= right && ticks.Count < MaxTicks; year += step) ticks.Add((int)year);
             return ticks;
         }
 
-        internal static List<TimelineHitGroup> ShortHitGroups(TimelineLane lane, float scale, int minYear)
+        internal static List<TimelineHitGroup> ShortHitGroups(TimelineLane lane)
         {
             var groups = new List<TimelineHitGroup>();
             for (int index = 0; index < lane.segments.Count; index++)
             {
                 TimelineSegment segment = lane.segments[index];
-                if ((Math.Max(segment.startYear + 1, segment.endYear) - segment.startYear) * scale >= 22f) continue;
-                float center = (float)(((segment.startYear + (double)Math.Max(segment.startYear + 1, segment.endYear)) * 0.5 - minYear) * scale);
+                if (segment.x1 - segment.x0 >= 22f) continue;
+                float center = (segment.x0 + segment.x1) * 0.5f;
                 var group = new TimelineHitGroup { left = center - 11f, right = center + 11f };
                 groups.Add(group);
             }
@@ -241,8 +249,8 @@ namespace Chinese_Name.utils
             for (int index = 0; index < lane.segments.Count && firstGroup < groups.Count; index++)
             {
                 TimelineSegment segment = lane.segments[index];
-                float left = (segment.startYear - minYear) * scale;
-                float right = (Math.Max(segment.startYear + 1, segment.endYear) - minYear) * scale;
+                float left = segment.x0;
+                float right = segment.x1;
                 while (firstGroup < groups.Count && groups[firstGroup].right <= left) firstGroup++;
                 for (int group = firstGroup; group < groups.Count && groups[group].left < right; group++)
                     groups[group].segments.Add(index);
@@ -253,6 +261,7 @@ namespace Chinese_Name.utils
         private static TimelineLane BuildLane(TimelineCountryInput pCountry, int pNow)
         {
             var lane = new TimelineLane { kingdomId = pCountry.kingdomId, displayName = pCountry.currentName,
+                dynastyCount = pCountry.dynasties.Count,
                 alive = pCountry.alive, peakCities = pCountry.peakCities, peakPopulation = pCountry.peakPopulation,
                 everImperial = pCountry.everImperial || pCountry.imperialSinceYear > 0 };
             int fallback = pCountry.firstSeenYear > 0 ? pCountry.firstSeenYear : pCountry.earliestReignYear;
@@ -323,7 +332,7 @@ namespace Chinese_Name.utils
                 slot = marker.year == previousYear ? slot + 1 : 0;
                 previousYear = marker.year;
                 lane.markers.Add(new TimelineMarker { year = marker.year, kind = marker.kind,
-                    label = marker.label, detail = marker.detail, slot = slot });
+                    detail = marker.detail, slot = slot });
             }
             return lane;
         }

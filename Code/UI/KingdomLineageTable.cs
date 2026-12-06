@@ -28,8 +28,10 @@ internal static class KingdomLineageTable
     internal const float ReignPad = 4f;
     internal const float MinStyleWidth = 40f;
     // 「法统」列（宪法 10.10.1）：只设于独立宽窗，页面窄栏不设（10.10.3 把宽度让给帝系）。
-    // 宽窗字号大，列宽取 40px；页签窄栏列宽为 0，法统事实改由整行悬停读出。
+    // 宽窗至少 40px，并按本表最长徽记扩宽；页签窄栏列宽为 0，法统事实改由整行悬停读出。
     internal const float WideLawWidth = 40f;
+    private const float LawBadgeInset = 4f;
+    private const float LawBadgeGap = 4f;
     internal const float IndexWidth = 12f;
     internal const float IconSize = 16f;
     internal const float IconSlot = 18f;
@@ -143,6 +145,7 @@ internal static class KingdomLineageTable
         private readonly float _rightPad;
         private readonly float _relationWidth;
         private readonly float _lawWidth;
+        private readonly int _badgeFont;
         private readonly bool _showLaw;
         private readonly float _reignNeed;
         private int _rowIndex;
@@ -175,7 +178,18 @@ internal static class KingdomLineageTable
             _relationWidth = pWide ? 110f : RelationWidth;
             // 法统列只属于宽窗：页签窄栏把这一列整列让给帝系（宪法 10.10.1／10.10.3）。
             _showLaw = pWide;
-            _lawWidth = WideLawWidth;
+            _badgeFont = Mathf.Max(12, _fontSize - 3);
+            _lawWidth = Mathf.Max(WideLawWidth,
+                UiTextFit.Estimate(UiKit.Localize("cn_ledger_header_law", "法统"), _fontSize) + LawBadgeGap);
+            if (_showLaw && pRows != null)
+            {
+                foreach (LedgerRow row in pRows)
+                {
+                    if (row == null) continue;
+                    _lawWidth = Mathf.Max(_lawWidth,
+                        UiTextFit.Estimate(row.LawBadge, _badgeFont) + LawBadgeInset * 2f + LawBadgeGap);
+                }
+            }
             _reignNeed = Mathf.Max(
                 UiTextFit.Estimate(UiKit.Localize("cn_ledger_header_reign", "在位"), _fontSize),
                 WidestReign(pRows, _fontSize));
@@ -375,7 +389,7 @@ internal static class KingdomLineageTable
             if (_showLaw && !string.IsNullOrEmpty(pRow.LawBadge))
             {
                 Color lawColor = LawColor(pRow);
-                float badgeW = Mathf.Max(28f, columns.LawWidth - 4f);
+                float badgeW = Mathf.Max(28f, columns.LawWidth - LawBadgeGap);
                 float badgeH = Mathf.Max(22f, Mathf.Ceil((_fontSize - 2) * 1.45f));
                 GameObject badgeGo = new GameObject("cn_lineage_law_badge", typeof(RectTransform), typeof(Image));
                 badgeGo.transform.SetParent(rect, false);
@@ -396,11 +410,11 @@ internal static class KingdomLineageTable
                 frameImg.color = UiPalette.Alpha(lawColor, 0.75f);
                 frameImg.raycastTarget = false;
 
-                int badgeFont = Mathf.Max(12, _fontSize - 3);
-                float textH = Mathf.Max(badgeH - 2f, Mathf.Ceil(badgeFont * 1.42f));
-                Text law_text = UiKit.TextAt(badgeGo.transform, pRow.LawBadge, badgeFont,
-                    TextAnchor.MiddleCenter, lawColor, 0f, (badgeH - textH) * 0.5f, badgeW, textH);
-                law_text.horizontalOverflow = HorizontalWrapMode.Overflow;
+                float textH = Mathf.Max(badgeH - 2f, Mathf.Ceil(_badgeFont * 1.42f));
+                Text law_text = UiKit.TextAt(badgeGo.transform, pRow.LawBadge, _badgeFont,
+                    TextAnchor.MiddleCenter, lawColor, LawBadgeInset, (badgeH - textH) * 0.5f,
+                    badgeW - LawBadgeInset * 2f, textH);
+                law_text.horizontalOverflow = HorizontalWrapMode.Wrap;
                 law_text.supportRichText = false;
                 law_text.raycastTarget = false;
             }

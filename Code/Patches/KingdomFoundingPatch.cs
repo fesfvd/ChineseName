@@ -213,7 +213,7 @@ public class KingdomFoundingPatch : IPatch
         // 建国来源（v19）：断统/清君侧在我们自己的入口已声明来源，这里只在没有上下文时定性。
         // pRebellion 是原版叛乱建国（城市反出旧国），其余是城主治下自立。
         LineageLedger.EnsurePendingOrigin(
-            pRebellion ? CountryOrigins.RebellionFounded : CountryOrigins.Founded,
+            pRebellion ? CountryOrigins.UprisingFounded : CountryOrigins.Founded,
             __instance.kingdom != null ? __instance.kingdom.getID() : -1L);
         return true;
     }

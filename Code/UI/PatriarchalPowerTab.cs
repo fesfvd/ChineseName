@@ -97,6 +97,22 @@ public sealed class PatriarchalPowerTab : IPatch
             }
             tab.AddPowerButton("Default", button);
         }
+        const string relationshipId = "cn_patriarchal_relationship";
+        if (tab.transform.Find(relationshipId) == null)
+        {
+            PowerButton button = PowerButtonCreator.CreateSimpleButton(relationshipId, OpenRelationships,
+                SpriteTextureLoader.getSprite("ui/Icons/iconClanList"), tab.transform);
+            TipButton tip = button.GetComponent<TipButton>();
+            if (tip != null)
+            {
+                tip.textOnClick = relationshipId;
+                tip.textOnClickDescription = relationshipId + "_description";
+                tip.text_description_2 = string.Empty;
+                tip.text_override_non_steam = string.Empty;
+                tip.description_override_non_steam = string.Empty;
+            }
+            tab.AddPowerButton("Default", button);
+        }
         // NML 同时重建按钮集合与邻居导航；不能只设置父容器。
         tab.UpdateLayout();
     }
@@ -132,6 +148,13 @@ public sealed class PatriarchalPowerTab : IPatch
             return;
         }
         ModGuideWindow.Open(main.canvas_windows.transform);
+    }
+
+    private static void OpenRelationships()
+    {
+        CanvasMain main = CanvasMain.instance;
+        if (main != null && main.canvas_windows != null)
+            WorldRelationshipWindow.Open(main.canvas_windows.transform);
     }
 
     private static void OpenSettings()

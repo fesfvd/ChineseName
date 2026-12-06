@@ -17,6 +17,8 @@ public struct DeathFact
     public string force;    // 施加暴力的政权名（当时快照）
     public string killer;   // 动手者姓名
     public string war;      // 在册战名
+    public long? foreignWarId;
+    public long foreignWarVictimKingdomId;
     public bool away;       // 死在都城之外（都城有据时才为真）
     public int year;        // 死亡调用前现场快照；<=0 未知
     public int age;         // <=0 未知

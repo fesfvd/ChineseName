@@ -61,6 +61,10 @@ public class ChronicleSourcePatch : IPatch
             prefix: nameof(before_join_another_kingdom),
             postfix: nameof(after_join_another_kingdom))) _failedHooks++;
 
+        if (!Patch(harmony, typeof(CityManager), "removeObject", new[] { typeof(City) },
+            prefix: nameof(before_remove_last_city),
+            postfix: nameof(after_remove_last_city))) _failedHooks++;
+
         if (!Patch(harmony, typeof(Kingdom), "setCapital", new[] { typeof(City) },
             prefix: nameof(before_set_capital),
             postfix: nameof(after_set_capital))) _failedHooks++;
@@ -186,6 +190,19 @@ public class ChronicleSourcePatch : IPatch
 
     // ── 同盟 ──────────────────────────────────────────────────────
 
+    internal static bool HasAllianceBreakForActor(Actor pActor, int pYear)
+    {
+        if (!LineageLedger.TryGetRecordForActor(pActor.kingdom, pActor.data.id, out ReignRecord record)
+            || record.events == null) return false;
+
+        foreach (ReignEvent entry in record.events)
+        {
+            if (entry != null && entry.year == pYear && entry.kind == ReignEvent.DIPLOMACY
+                && ReignTag.Has(entry.tag, ReignTag.AllianceDestroy)) return true;
+        }
+        return false;
+    }
+
     private static void after_new_alliance(Kingdom __0, Kingdom __1, Alliance __result)
     {
         try
@@ -288,7 +305,9 @@ public class ChronicleSourcePatch : IPatch
             Kingdom newKingdom = pNewSetKingdom;
 
             if (!IsRealKingdom(oldKingdom) || !IsRealKingdom(newKingdom)) return;
-            if (oldKingdom == newKingdom) return;
+            if (oldKingdom == newKingdom || __instance.kingdom != newKingdom) return;
+            if (pCaptured && !pRebellion)
+                Chinese_Name.lineage.NormalWarPolicyService.RecordCapture(oldKingdom, newKingdom);
             if (!LineageLedger.WorldReady) return;
 
             int year = Date.getCurrentYear();
@@ -297,10 +316,14 @@ public class ChronicleSourcePatch : IPatch
             // 国家史的城池归属是结构事实，与编年播报分开记：叛乱也要记双侧转属。
             LineageLedger.RecordCountryCityTransfer(__instance.getID(), city,
                 oldKingdom.getID(), oldKingdom.name, newKingdom.getID(), newKingdom.name,
-                year, pRebellion ? "叛乱易主" : "城陷易主");
+                year, pRebellion ? "叛乱易主" : pCaptured ? "城陷易主" : "城池易主",
+                pCaptured && !pRebellion && oldKingdom.countCities() == 0 ? CountryRemovalCause.Conquered : null);
+
+            Chinese_Name.lineage.WarLoyaltySystem.RecordCityTransfer(
+                __instance, oldKingdom, newKingdom, pCaptured, pRebellion);
 
             // 陷都并入本役收场句（宪法 10.8.17）；叛乱不是外敌陷都，不挂。
-            if (__state.wasCapital && !pRebellion)
+            if (__state.wasCapital && pCaptured && !pRebellion)
                 LineageLedger.NoteCapitalFall(oldKingdom.getID(), newKingdom.getID(), city);
 
             if (pRebellion)
@@ -312,6 +335,7 @@ public class ChronicleSourcePatch : IPatch
                 return;
             }
 
+            if (!pCaptured) return;
             ChronicleEvents.Register(oldKingdom, year, ReignEvent.TERRITORY,
                 ChronicleEvents.CityLostText(city,
                     ChronicleEvents.Seed(oldKingdom, year, "city_lost|" + city)));
@@ -323,6 +347,31 @@ public class ChronicleSourcePatch : IPatch
         {
             Debug.LogWarning("[CN_Chronicle] 城陷入账失败：" + e.Message);
         }
+    }
+
+    private static void before_remove_last_city(City pObject,
+        out (Kingdom kingdom, long cityId, string cityName) __state)
+    {
+        __state = default;
+        try
+        {
+            Kingdom kingdom = pObject?.kingdom;
+            if (LineageLedger.WorldReady && IsRealKingdom(kingdom) && kingdom.countCities() == 1)
+                __state = (kingdom, pObject.getID(), pObject.name);
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 末城销毁取证失败：" + e.Message); }
+    }
+
+    private static void after_remove_last_city((Kingdom kingdom, long cityId, string cityName) __state)
+    {
+        try
+        {
+            if (__state.kingdom == null || __state.kingdom.countCities() != 0) return;
+            LineageLedger.RecordCountryCityTransfer(__state.cityId, __state.cityName,
+                __state.kingdom.getID(), __state.kingdom.name, -1L, null, Date.getCurrentYear(), "末城毁弃",
+                CountryRemovalCause.Disaster);
+        }
+        catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 末城销毁入账失败：" + e.Message); }
     }
 
     // ── 迁都 ──────────────────────────────────────────────────────

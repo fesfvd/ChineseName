@@ -50,11 +50,11 @@ namespace Chinese_Name.lineage
         }
 
         /// <summary>写正式账本；返回 false 表示这一代没写进槽（只读态、无目录、写盘失败）。</summary>
-        public static bool Save(string pFolder)
+        public static bool Save(string pFolder, out PerfProbe.SaveTiming pTiming)
         {
             using (PerfProbe.Measure("LedgerSave"))
             {
-                return LineageLedger.Save(pFolder);
+                return LineageLedger.Save(pFolder, out pTiming);
             }
         }
 
@@ -75,6 +75,11 @@ namespace Chinese_Name.lineage
         public static void FlushIfPending()
         {
             LineageLedger.FlushPending();
+        }
+
+        public static void PrepareSaveBlocks()
+        {
+            LineageLedger.PrepareGenealogyBlocks();
         }
 
         public static void CaptureActor(Actor pActor)

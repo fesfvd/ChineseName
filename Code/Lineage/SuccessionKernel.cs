@@ -143,6 +143,7 @@ namespace Chinese_Name.lineage
             int lords = 0;
             int lord_female = 0;
             int lord_minor = 0;
+            int lord_ineligible = 0;
             if (pRequest.Lords != null)
             {
                 for (int i = 0; i < pRequest.Lords.Count; i++)
@@ -152,10 +153,12 @@ namespace Chinese_Name.lineage
                     lords++;
                     if (lord.Female) lord_female++;
                     if (!lord.Adult) lord_minor++;
+                    if (lord.PoliticalIneligible) lord_ineligible++;
                 }
             }
 
-            string text = "血亲 " + pEligibleHeirs + " · 城主 " + lords + "（女 " + lord_female + " · 幼 " + lord_minor + "）";
+            string text = "血亲 " + pEligibleHeirs + " · 城主 " + lords + "（女 " + lord_female +
+                " · 幼 " + lord_minor + " · 无政治资格 " + lord_ineligible + "）";
 
             if (!pSagesChecked)
                 return text + " · 贤者未及评估（有城主即不再择贤）";
@@ -613,7 +616,7 @@ namespace Chinese_Name.lineage
             {
                 LordCandidate lord = pRequest.Lords[i];
                 if (lord == null || lord.Id <= 0L || lord.Id == pRequest.PreviousId) continue;
-                if (!lord.Alive || !lord.Adult) continue;
+                if (!lord.Alive || !lord.Adult || lord.PoliticalIneligible) continue;
                 // 改朝即立新朝太祖；女性可以继承既有法统，但任何法度下都不得为太祖（宪法 11.21）。
                 if (lord.Female) continue;
                 if (!SexAllowed(lord.Female, pRequest.Gender)) continue;

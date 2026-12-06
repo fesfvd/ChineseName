@@ -9,6 +9,29 @@ using Chinese_Name.constants;
 /// </summary>
 public static class LifespanRuleCore
 {
+    public static bool IsValidLifespan(float lifespan)
+    {
+        return lifespan > 0f && !float.IsInfinity(lifespan);
+    }
+
+    public static double RetirementAge(float lifespan, double willingness)
+    {
+        return System.Math.Ceiling(lifespan * (0.90 + 0.10 * willingness));
+    }
+
+    public static double RetirementWillingness(long actorId)
+    {
+        // SplitMix64 尾混合：用固定致仕用途种子打散顺序分配的人物 ID。
+        unchecked
+        {
+            ulong x = (ulong)actorId + 0xD1B54A32D192ED03UL;
+            x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL;
+            x = (x ^ (x >> 27)) * 0x94D049BB133111EBUL;
+            x ^= x >> 31;
+            return (x >> 11) * (1.0 / 9007199254740992.0);
+        }
+    }
+
     /// <summary>真实寿命开关（读 LineageRules.REALISTIC_LIFESPAN，补丁不直接碰规则层）。</summary>
     public static bool RealisticEnabled
     {

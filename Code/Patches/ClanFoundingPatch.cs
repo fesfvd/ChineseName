@@ -42,28 +42,35 @@ public class ClanFoundingPatch : IPatch
     // 原版调用方（无族国王/城主/开文明）不知道宗支键：prefix 只记下「这次是别子立小宗」，
     // 等原版 newClan 真正建出族后，postfix 再写 parent/tier/支名。不用 prefix 里递归
     // 调 newClan，因为 Harmony 在原方法被 prefix 跳过时仍会执行 postfix。
-    private static long _pendingSublineFounderId = -1L;
-    private static long _pendingSublineOriginId = -1L;
+    private struct FoundingState
+    {
+        public string cause;
+        public Clan origin;
+    }
 
     /// <summary>
     /// 建族单入口（宪法 8.3.7）：原版的「无族国王 / 无族城主 / 开文明」三条路径、
     /// 以及本模组自己的立族与分宗，全都从这里过一遍 DecideClanFounding。
     ///   · 归宗 / 入别支：这里直接改族籍并取消建族（国王顺手重设皇家氏族）；
     ///   · 别子立小宗：放行原版建族，postfix 写宗支键（tier 2 + parent + 支名）；
-    ///   · 立根族：太祖/补立资格或实际在任太守，仍受成年、男性等硬门约束；
+    ///   · 立根族：太祖/补立资格或实际在任太守；在位国王豁免成年，其余硬门继续有效；
     ///   · 其余：取消，保持无族（宪法 8.2.4 允许国王无族）。
     /// </summary>
-    private static bool before_new_clan(Actor pFounder, ref Clan __result)
+    private static bool before_new_clan(Actor pFounder, ref Clan __result, out FoundingState __state)
     {
-        // 每次建族都先清路由；上一次的原版 newClan 失败时 postfix 可能没跑到。
-        ClearPendingSubline();
+        __state = default;
 
         try
         {
             // 礼制内部建族（五服分宗、别子立族）已经在 PatriarchalSystem 里过过宪法，
             // 这里再按软水位裁决一次会把它判成归宗、把原族当结果返回，
             // 调用方随即把原族写成自己的小宗（存档 7 天水镇范氏案）。直接放行。
-            if (PatriarchalSystem.CeremonialFoundingInProgress) return true;
+            if (PatriarchalSystem.CeremonialFoundingInProgress)
+            {
+                __state.cause = _ceremonialRootFounder == pFounder
+                    ? LineageLedger.CaptureClanFoundingCause(pFounder) : ClanFoundingCauses.Subline;
+                return true;
+            }
 
             if (pFounder == null || pFounder.data == null) return true;
 
@@ -88,11 +95,12 @@ public class ClanFoundingPatch : IPatch
 
                 case ClanFoundingDecisionKind.FoundSubline:
                     // 放行原版建族；postfix 用这组路由证据补写宗支键，避免它落成 tier=1。
-                    _pendingSublineFounderId = pFounder.data.id;
-                    _pendingSublineOriginId = origin == null ? -1L : origin.getID();
+                    __state.cause = ClanFoundingCauses.Subline;
+                    __state.origin = origin;
                     return true;
 
                 case ClanFoundingDecisionKind.FoundNew:
+                    __state.cause = LineageLedger.CaptureClanFoundingCause(pFounder);
                     return true;
 
                 default:
@@ -112,65 +120,37 @@ public class ClanFoundingPatch : IPatch
     /// 原版 newClan 建成后补写别子小宗的宗支键。只在 prefix 记下 FoundSubline 时生效；
     /// 写键用 KinUtils 的单一入口，和本模组自己的立族/分宗共用同一口径。
     /// </summary>
-    private static void after_new_clan(Clan __result, Actor pFounder, bool __runOriginal)
+    private static void after_new_clan(Clan __result, Actor pFounder, bool __runOriginal, FoundingState __state)
     {
-        // 本次未执行建族时，即使归宗者就是旧始祖，也不能重记立族。
-        if (!__runOriginal)
-        {
-            ClearPendingSubline();
-            return;
-        }
-        long founder_id = _pendingSublineFounderId;
-        long origin_id = _pendingSublineOriginId;
+        if (!__runOriginal || __result?.data == null || pFounder?.data == null ||
+            __result.data.founder_actor_id != pFounder.data.id) return;
 
-        // 氏族档案（D151）：执行标记已排除归宗，再核对结果始祖才记本次立族年。
-        if (LineageLedger.WorldReady && __result != null && __result.data != null
-            && pFounder != null && pFounder.data != null
-            && __result.data.founder_actor_id == pFounder.data.id)
-        {
-            try
-            {
-                ClanRecord record = LineageLedger.EnsureClan(__result, pFounder.data.id, pFounder.getName(), true);
-                if (record != null && origin_id >= 0L)
-                {
-                    LineageLedger.RecordClanParent(__result.getID(), origin_id);
-                }
-            }
-            catch (System.Exception e)
-            {
-                UnityEngine.Debug.LogWarning("[CN_Lineage] 建族档案记录失败：" + e);
-            }
-        }
-
-        if (founder_id < 0L) return;
-
-        ClearPendingSubline();
+        if (pFounder.isKing())
+            UnityEngine.Debug.Log("[CN_Lineage] 氏族立成：" + __result.data.name +
+                "（#" + __result.getID() + "），始祖：" + pFounder.getName());
 
         try
         {
-            if (__result == null || __result.data == null) return;
-            if (pFounder == null || pFounder.data == null || pFounder.data.id != founder_id) return;
-
-            Clan origin = origin_id >= 0L ? World.world.clans.get(origin_id) : null;
-            if (origin == null || origin.data == null || origin.isRekt()) return;
-
-            // 自环防御：若原版/别的补丁把本宗又当成了新族，宁可这次不写。
-            if (__result == origin || __result.getID() == origin.getID()) return;
-
-            KinUtils.BindBranchClan(origin, __result, pFounder.data.generation);
-            KinUtils.RenameAsBranch(__result, pFounder, origin);
+            Clan origin = __state.origin;
+            bool hasOrigin = origin?.data != null && !origin.isRekt() && origin.getID() != __result.getID();
+            if (LineageLedger.WorldReady)
+            {
+                LineageLedger.RecordClanFounding(__result, pFounder, __state.cause);
+                if (hasOrigin) LineageLedger.RecordClanParent(__result.getID(), origin.getID());
+            }
+            if (hasOrigin)
+            {
+                KinUtils.BindBranchClan(origin, __result, pFounder.data.generation);
+                KinUtils.RenameAsBranch(__result, pFounder, origin);
+            }
         }
         catch (System.Exception e)
         {
-            UnityEngine.Debug.LogWarning("[CN_Lineage] 别子小宗补写宗支键失败：" + e);
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 建族档案或宗支记录失败：" + e);
         }
     }
 
-    private static void ClearPendingSubline()
-    {
-        _pendingSublineFounderId = -1L;
-        _pendingSublineOriginId = -1L;
-    }
+    private static Actor _ceremonialRootFounder;
 
     /// <summary>不走新建：直接并入已有氏族，并取消本次 newClan。</summary>
     private static bool JoinClanInstead(Actor pFounder, Clan pTarget, ref Clan __result)
@@ -210,7 +190,7 @@ public class ClanFoundingPatch : IPatch
     private static void on_update_age(Actor __instance)
     {
         // 与 ActorAgeNamePatch 同挂 updateAge。全表每人每年都进这里，但真正要判立族的
-        // 只有「成年、文明、无族、从没入过族」那一小撮，所以先过一道廉价判定再开探针。
+        // 只有「成年或在位国王、文明、无族、从没入过族」那一小撮，先廉价判定再开探针。
         try
         {
             if (!NeedsClanFoundingSettlement(__instance)) return;
@@ -236,7 +216,7 @@ public class ClanFoundingPatch : IPatch
         pActor.data.get(DataS.ever_clan, out int ever, 0);
         if (ever != 0) return false;
 
-        if (!pActor.isAdult()) return false;
+        if (!ClanSweepCore.MeetsFoundingAge(pActor.isAdult(), pActor.isKing())) return false;
         // 氏族是文明建制。
         return pActor.hasKingdom() && pActor.kingdom != null && pActor.kingdom.isCiv();
     }
@@ -248,11 +228,9 @@ public class ClanFoundingPatch : IPatch
         Actor father = KinUtils.GetFather(__instance);
 
         // 廉价短路：父已亡且没有本宗记录，就没有可依附的宗。
-        // 例外：开国君主（无父可考）必须放行到宪法判定，否则原版立族被拦后
-        // 他会一直无族。在任无族太守另由原版 checkLeaderClan 的单入口结算。
+        // 无可归本宗的在位君主与都尉仍须进入宪法判定。
         __instance.data.get(DataS.origin_clan, out long stored_origin, -1L);
-        bool may_found_root = __instance.isKing() && __instance.hasKingdom() &&
-                              __instance.kingdom != null && __instance.kingdom.isCiv();
+        bool may_found_root = __instance.isKing() || MilitaryOfficerService.IsCurrent(__instance);
         if (stored_origin < 0L && !KinUtils.IsAvailable(father) && !may_found_root) return;
 
         Clan origin;
@@ -285,6 +263,13 @@ public class ClanFoundingPatch : IPatch
                 FoundClan(__instance, null);
                 break;
         }
+    }
+
+    internal static void SettleMilitaryOfficerClan(Actor actor)
+    {
+        if (!LineageLedger.WorldReady || LineageLedger.ReadOnly ||
+            !NeedsClanFoundingSettlement(actor) || !MilitaryOfficerService.IsCurrent(actor)) return;
+        SettleClanFounding(actor);
     }
 
     /// <summary>
@@ -328,6 +313,8 @@ public class ClanFoundingPatch : IPatch
 
         // 宪法已判「别子立族」，闸门不得二次裁决（与 PatriarchalSystem.Split 同口径）。
         Clan founded;
+        Actor previousRoot = _ceremonialRootFounder;
+        if (pOrigin == null) _ceremonialRootFounder = pFounder;
         PatriarchalSystem.BeginCeremonialFounding();
         try
         {
@@ -336,6 +323,7 @@ public class ClanFoundingPatch : IPatch
         finally
         {
             PatriarchalSystem.EndCeremonialFounding();
+            _ceremonialRootFounder = previousRoot;
         }
 
         if (founded == null || founded.data == null) return null;

@@ -164,6 +164,8 @@ public sealed class ImperialEdictBanner : IPatch
         bool lostStyle = false;
         bool warStyle = false;
 
+        string yearText = ImperialEdictText.WorldYearText(pNotice.year);
+
         switch (pNotice.kind)
         {
             case ImperialCeremonyKind.Claimed:
@@ -184,39 +186,47 @@ public sealed class ImperialEdictBanner : IPatch
                 warStyle = true;
                 title = L("cn_edict_title_war_started", "正统之战");
                 body = secondary.Length > 0
-                    ? string.Format(L("cn_edict_body_war_started", "{0}兴兵问鼎，与{1}决正统（第 {2} 年）"), primary, secondary, pNotice.year)
-                    : string.Format(L("cn_edict_body_war_started_single", "{0}兴兵问鼎，正统之战爆发（第 {1} 年）"), primary, pNotice.year);
+                    ? string.Format(L("cn_edict_body_war_started", "{0}兴师问鼎，移檄天下，与{1}争正统（世元{2}）"), primary, secondary, yearText)
+                    : string.Format(L("cn_edict_body_war_started_single", "{0}兴师问鼎，移檄天下，争天下正统（世元{1}）"), primary, yearText);
                 break;
 
             case ImperialCeremonyKind.OrthodoxWarChallengerWon:
                 title = L("cn_edict_title_challenger_won", "问鼎克胜");
                 body = secondary.Length > 0
-                    ? string.Format(L("cn_edict_body_challenger_won", "{0}克胜{1}，正统易主（第 {2} 年）"), primary, secondary, pNotice.year)
-                    : string.Format(L("cn_edict_body_challenger_won_single", "{0}胜出正统之战（第 {1} 年）"), primary, pNotice.year);
+                    ? string.Format(L("cn_edict_body_challenger_won", "{0}大破{1}之师，九鼎既移，天下归{0}（世元{2}）"), primary, secondary, yearText)
+                    : string.Format(L("cn_edict_body_challenger_won_single", "{0}克胜正统之战，九鼎既移（世元{1}）"), primary, yearText);
                 break;
 
             case ImperialCeremonyKind.OrthodoxWarEmperorDefended:
                 title = L("cn_edict_title_defended", "天子守成");
                 body = secondary.Length > 0
-                    ? string.Format(L("cn_edict_body_defended", "{0}平定{1}问鼎之役，皇统犹安（第 {2} 年）"), primary, secondary, pNotice.year)
-                    : string.Format(L("cn_edict_body_defended_single", "{0}守成正统之战，皇统犹安（第 {1} 年）"), primary, pNotice.year);
+                    ? string.Format(L("cn_edict_body_defended", "{0}击退{1}问鼎之师，四海复靖，皇统犹安（世元{2}）"), primary, secondary, yearText)
+                    : string.Format(L("cn_edict_body_defended_single", "{0}击退问鼎之师，四海复靖，皇统犹安（世元{1}）"), primary, yearText);
                 break;
 
             case ImperialCeremonyKind.LostMandate:
                 lostStyle = true;
                 title = L("cn_edict_title_lost_mandate", "天下失鼎");
-                body = string.Format(L("cn_edict_body_lost_mandate", "{0}疆域不及三成半，天命动摇（第 {1} 年）"), primary, pNotice.year);
+                body = string.Format(L("cn_edict_body_lost_mandate", "{0}疆土渐失，王室式微，天下诸侯始怀二心（世元{1}）"), primary, yearText);
                 break;
 
             case ImperialCeremonyKind.RestoredMandate:
                 title = L("cn_edict_title_restored_mandate", "重光复鼎");
-                body = string.Format(L("cn_edict_body_restored_mandate", "{0}疆域重返四成半，天下复鼎（第 {1} 年）"), primary, pNotice.year);
+                body = string.Format(L("cn_edict_body_restored_mandate", "{0}再振疆宇，威加海内，九鼎重安（世元{1}）"), primary, yearText);
                 break;
 
             case ImperialCeremonyKind.EmpireEnded:
                 lostStyle = true;
-                title = L("cn_edict_title_empire_ended", "帝国覆灭");
-                body = string.Format(L("cn_edict_body_empire_ended", "{0}国除，帝统中绝（第 {1} 年）"), primary, pNotice.year);
+                if (IsPartitionDethrone(pNotice.primaryKingdomId, pNotice.year))
+                {
+                    title = L("cn_edict_title_empire_partitioned", "断统去帝");
+                    body = string.Format(L("cn_edict_body_empire_partitioned", "{0}久无嗣君，疆土分崩，帝统遂绝（世元{1}）"), primary, yearText);
+                }
+                else
+                {
+                    title = L("cn_edict_title_empire_ended", "帝国覆灭");
+                    body = string.Format(L("cn_edict_body_empire_ended", "{0}社稷既倾，国除，帝统中绝（世元{1}）"), primary, yearText);
+                }
                 break;
 
             default:
@@ -272,6 +282,20 @@ public sealed class ImperialEdictBanner : IPatch
     {
         if (_lostMandateIcon == null) _lostMandateIcon = SpriteTextureLoader.getSprite(TraitIds.ICON_LOST_MANDATE);
         return _lostMandateIcon;
+    }
+
+    private static bool IsPartitionDethrone(long pKingdomId, int pYear)
+    {
+        if (pKingdomId < 0L) return false;
+        IReadOnlyList<CountryEvent> events = LineageLedger.CountryEvents(pKingdomId);
+        for (int i = events.Count - 1; i >= 0; i--)
+        {
+            CountryEvent item = events[i];
+            if (item == null || item.kind != CountryEventKind.ImperialDethroned) continue;
+            if (pYear > 0 && item.year != pYear) continue;
+            return string.Equals(item.oldName, "partitioned", StringComparison.Ordinal);
+        }
+        return false;
     }
 
     private static string L(string pKey, string pFallback)
@@ -498,17 +522,9 @@ public sealed class ImperialEdictBanner : IPatch
             UiKit.TopLeft(_titleText.rectTransform, textX, 4f, textW, titleH);
             _titleText.color = pItem.lostStyle ? UiPalette.DecreeBarText : UiPalette.SlabGold;
             _titleText.text = UiTextFit.Truncate(pItem.title ?? string.Empty, textW, 12f);
-            bool claim = pItem.kind == ImperialCeremonyKind.Claimed;
-            _bodyText.text = claim ? pItem.body ?? string.Empty
-                : UiTextFit.Truncate(pItem.body ?? string.Empty, textW, 10f);
+            _bodyText.text = pItem.body ?? string.Empty;
             UiKit.ApplyFont(_panel);
-            if (claim)
-                bodyH = Mathf.Max(bodyH, ReaderParagraph.Place(_bodyText, textX, 24f, textW));
-            else
-            {
-                _bodyText.horizontalOverflow = HorizontalWrapMode.Overflow;
-                UiKit.TopLeft(_bodyText.rectTransform, textX, 24f, textW, bodyH);
-            }
+            bodyH = Mathf.Max(bodyH, ReaderParagraph.Place(_bodyText, textX, 24f, textW));
             float height = Mathf.Max(BannerHeight, 24f + bodyH + 6f);
             _panel.sizeDelta = new Vector2(availW, height);
             UiKit.TopLeft(_topRule.rectTransform, 0f, 0f, availW, UiPalette.LineHeight);

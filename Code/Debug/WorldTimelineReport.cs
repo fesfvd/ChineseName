@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Chinese_Name.ui;
-using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
-using UnityEngine;
 
 namespace Chinese_Name.debug
 {
@@ -12,33 +9,29 @@ namespace Chinese_Name.debug
     {
         internal int now;
         internal readonly List<TimelineCountryInput> countries = new List<TimelineCountryInput>();
-        internal readonly Dictionary<long, Color> colors = new Dictionary<long, Color>();
-        internal readonly Dictionary<long, Kingdom> kingdoms = new Dictionary<long, Kingdom>();
 
-        internal static WorldTimelineReport Build()
+        internal static WorldTimelineReport Build(CountryReadContext pContext, string pUnnamed)
         {
             var report = new WorldTimelineReport();
             if (!LineageLedger.WorldReady) return report;
-            report.now = Date.getCurrentYear();
+            report.now = pContext.currentYear;
             IReadOnlyList<CountryRecord> records = LineageLedger.Countries();
             var wars = new Dictionary<long, WarRecord>();
             foreach (WarRecord war in LineageLedger.Wars()) if (war != null) wars[war.id] = war;
             foreach (CountryRecord record in records)
             {
                 if (record == null || record.kingdomId < 0) continue;
-                TimelineCountryInput country = ReadCountry(record, report.now, wars);
+                TimelineCountryInput country = ReadCountry(record, pContext, wars, pUnnamed);
                 report.countries.Add(country);
-                Kingdom visual = ResolveKingdomVisual(country.kingdomId);
-                report.kingdoms[country.kingdomId] = visual;
-                report.colors[country.kingdomId] = ResolveCountryColor(country.kingdomId, visual);
+
             }
             return report;
         }
 
-        private static TimelineCountryInput ReadCountry(CountryRecord record, int now, Dictionary<long, WarRecord> wars)
+        private static TimelineCountryInput ReadCountry(CountryRecord record, CountryReadContext context, Dictionary<long, WarRecord> wars, string unnamed)
         {
             var country = new TimelineCountryInput { kingdomId = record.kingdomId,
-                firstSeenYear = record.firstSeenYear, alive = !CountryIndexData.IsPast(record),
+                firstSeenYear = record.firstSeenYear, alive = !CountryReadModel.IsPast(record, context),
                 imperialSinceYear = record.imperialSinceYear, imperialLostYear = record.imperialLostYear,
                 imperialEndYear = record.regime == 0 && record.imperialLostYear >= record.imperialSinceYear
                     ? record.imperialLostYear : -1,
@@ -74,7 +67,7 @@ namespace Chinese_Name.debug
                 PolityView polity = polities[i];
                 RestorationAccession restoration = polity.restoration;
                 var dynasty = new TimelineDynastyInput { polityIndex = polity.index, openPosition = i + 1,
-                    label = CountryIndexData.Name(polity), founderName = polity.founderName,
+                    label = CountryReadModel.Name(polity, unnamed), founderName = polity.founderName,
                     restored = restoration != null, restorationYear = restoration?.year ?? -1,
                     restorationSource = restoration?.sourceName ?? string.Empty,
                     restorationSuccessor = restoration?.successorName ?? string.Empty,
@@ -124,6 +117,7 @@ namespace Chinese_Name.debug
                 }
                 else if (item.kind == CountryEventKind.DynastyChanged) kind = TimelineMarkerKind.DynastyChanged;
                 else if (item.kind == CountryEventKind.Usurped) kind = TimelineMarkerKind.Usurped;
+                else if (item.kind == CountryEventKind.CoupWithinDynasty) kind = TimelineMarkerKind.PalaceCoup;
                 else if (item.kind == CountryEventKind.Ended) kind = TimelineMarkerKind.Ended;
                 else continue;
                 AddMarker(country, item.year, kind, item.note);
@@ -137,7 +131,7 @@ namespace Chinese_Name.debug
             if (country.imperialLostYear >= country.imperialSinceYear && country.imperialLostYear > 0
                 && (terminal <= 0 || country.imperialLostYear <= terminal))
                 AddMarker(country, country.imperialLostYear, TimelineMarkerKind.LostMandate,
-                    L("cn_world_timeline_lost_note", "最近一次失鼎或去帝号记录；恢复年份未载。"));
+                    string.Empty);
             // 历史 normal 战争没有持久正统战标识，只消费仍在的显式关联。
             WarRecord currentWar;
             if (record.imperialWarId >= 0 && wars.TryGetValue(record.imperialWarId, out currentWar))
@@ -149,7 +143,7 @@ namespace Chinese_Name.debug
                 int joined = participant != null ? participant.joinedYear : currentWar.startUnknown ? -1 : currentWar.startYear;
                 if (belongs && joined > 0) AddMarker(country, joined, TimelineMarkerKind.ImperialWar, currentWar.name);
             }
-            if (string.IsNullOrEmpty(country.currentName)) country.currentName = L("cn_country_unnamed", "无名之国");
+            if (string.IsNullOrEmpty(country.currentName)) country.currentName = unnamed;
             return country;
         }
 
@@ -163,36 +157,8 @@ namespace Chinese_Name.debug
                 return;
             }
             country.markers.Add(new TimelineMarkerInput { year = year, kind = kind,
-                label = MarkerName(kind), detail = detail ?? string.Empty });
+                detail = detail ?? string.Empty });
         }
 
-        internal static string MarkerName(TimelineMarkerKind kind)
-        {
-            string[] names = { "立国", "改朝", "篡立", "称帝", "失鼎／去帝号", "正统之战", "亡国", "起兵", RestorationAccession.Label };
-            return L("cn_world_timeline_mark_" + (int)kind, names[(int)kind]);
-        }
-
-        internal static Kingdom ResolveKingdomVisual(long kingdomId)
-        {
-            Kingdom live = World.world == null || World.world.kingdoms == null ? null : World.world.kingdoms.get(kingdomId);
-            return live ?? CountryIndexData.DeadKingdom(kingdomId);
-        }
-
-        internal static Color ResolveCountryColor(long kingdomId)
-        {
-            return ResolveCountryColor(kingdomId, ResolveKingdomVisual(kingdomId));
-        }
-
-        internal static Color ResolveCountryColor(long kingdomId, Kingdom source)
-        {
-            ColorAsset asset = source == null ? null : source.getColor();
-            if (asset != null) return asset.getColorMain();
-            Color[] palette = { UiPalette.IdentityActing, UiPalette.Adopted, UiPalette.ReaderGold,
-                UiPalette.LineageFemale, UiPalette.LineageMale, UiPalette.ReaderMuted };
-            uint hash = unchecked((uint)kingdomId ^ (uint)(kingdomId >> 32));
-            return Color.Lerp(UiPalette.TableRow, palette[hash % (uint)palette.Length], 0.65f);
-        }
-
-        private static string L(string key, string fallback) { return UiKit.Localize(key, fallback); }
     }
 }

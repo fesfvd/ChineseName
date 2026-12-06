@@ -8,19 +8,45 @@ internal enum MeritWing { Auto = 0, EastCivil = 1, WestMilitary = 2 }
 internal enum MeritCoverage { None = 0, Partial = 1, Complete = 2 }
 internal enum MeritAffiliation { Unknown = 0, Domestic = 1, Foreign = 2, Stateless = 3 }
 internal enum LingyanContext { Unknown = 0, Current = 1, Historical = 2 }
-internal enum LingyanEligibility { Unknown = 0, Eligible = 1, Foreign = 2, Stateless = 3, Historical = 4, Monarch = 5 }
+internal enum LingyanEligibility
+{
+    Unknown = 0, Eligible = 1, Foreign = 2, Stateless = 3, Historical = 4, Monarch = 5,
+    ForeignAtDeath = 6, StatelessAtDeath = 7
+}
 
 internal sealed class MeritServiceSpan
 {
     public long cityId = -1;
+    public string cityName = string.Empty;
     public int startYear = -1, endYearExclusive = -1;
+    public bool ongoing;
 }
 
-internal sealed class MeritWarFact { public long warId = -1; public bool won; }
+internal sealed class MeritRegencyFact
+{
+    public string monarchName = string.Empty;
+    public int startYear = -1;
+    public int endYear = -1;
+}
+
+internal sealed class MeritWarFact
+{
+    public long warId = -1;
+    public string warName = string.Empty;
+    public int startYear = -1;
+    public int endYear = -1;
+    public bool ended;
+    public bool won;
+}
 
 internal sealed class MeritGeneralFact
 {
     public long id = -1;
+    public string armyName = string.Empty;
+    public string cityName = string.Empty;
+    public int startYear = -1;
+    public int endYear = -1;
+    public string endKind = string.Empty;
     public bool statsKnown, fallenInBattle;
     public int meritRuleVersion;
     public int kills, totalKills, kingsSlain, captainsSlain, leadersSlain;
@@ -54,7 +80,9 @@ internal sealed class MeritPersonFact
     public string actorName = string.Empty;
     public bool deceased, inMainHall, isDynastyMonarch, legalRootChief;
     public MeritAffiliation currentAffiliation;
+    public MeritAffiliation deathAffiliation;
     public int deathYear = -1;
+    public int militaryCurrentYear = -1;
     public string currentRole = string.Empty;
     public int currentRoleKind; // 0=无 1=太守 2=队长
     public string currentRolePlace = string.Empty;
@@ -70,6 +98,7 @@ internal sealed class MeritPersonFact
     public MeritWing legacyWing;
     public string legacySummary = string.Empty;
     public List<MeritServiceSpan> civilServices = new List<MeritServiceSpan>();
+    public List<MeritRegencyFact> regencies = new List<MeritRegencyFact>();
     public List<MeritGeneralFact> generalships = new List<MeritGeneralFact>();
     public List<MeritCityBreakdown> cityBreakdowns = new List<MeritCityBreakdown>();
     public List<MeritSiegeDetail> siegeDetails = new List<MeritSiegeDetail>();
@@ -99,6 +128,7 @@ internal sealed class MeritCandidate
     public string currentRolePlace = string.Empty;
     public bool deceased, inMainHall, isDynastyMonarch;
     public LingyanEligibility lingyanEligibility;
+    public bool deathAffiliationUnknown;
     public int deathYear = -1;
     public MeritWing wing;
     public MeritCoverage civilCoverage, militaryCoverage;
@@ -109,12 +139,18 @@ internal sealed class MeritCandidate
     public int decreedRank;
     public int galleryRank;
     public int civilYears, cityCount, regentCount;
+    public int militaryYears;
     public int wars, wins, kills, kingsSlain, captainsSlain, leadersSlain;
     public int strictKillsK, strictCaptainsJ;
     public double civilBaseB, civilPopN, civilMaterialG, civilRegencyR;
     public double militarySiegeA;
+    public double militaryTenureScore;
     public double civilScore, militaryScore, totalScore;
     public List<MeritReason> reasons = new List<MeritReason>();
+    public List<MeritServiceSpan> civilServices = new List<MeritServiceSpan>();
+    public List<MeritRegencyFact> regencies = new List<MeritRegencyFact>();
+    public List<MeritGeneralFact> generalships = new List<MeritGeneralFact>();
+    public List<MeritWarFact> warFacts = new List<MeritWarFact>();
     public List<MeritCityBreakdown> cityBreakdowns = new List<MeritCityBreakdown>();
     public List<MeritSiegeDetail> siegeDetails = new List<MeritSiegeDetail>();
 }
@@ -189,7 +225,7 @@ internal static class MeritHallCore
         MeritDecreeFact existing;
         bool retainedGrant = commands.TryGetValue(pActorId, out existing) && existing.action == 1;
         string eligibilityError = LingyanEligibilityError(GetLingyanEligibility(target, pContext));
-        if (!retainedGrant && eligibilityError.Length > 0) return Invalid(eligibilityError);
+        if (!target.deceased && !retainedGrant && eligibilityError.Length > 0) return Invalid(eligibilityError);
         if (pWing == 0 && Score(target).wing == MeritWing.Auto)
             return Invalid("merit_wing_required");
         if (pRank > 0)
@@ -299,7 +335,16 @@ internal static class MeritHallCore
     {
         if (person == null) return LingyanEligibility.Unknown;
         if (person.isDynastyMonarch) return LingyanEligibility.Monarch;
-        if (person.deceased || context == LingyanContext.Historical) return LingyanEligibility.Historical;
+        if (context == LingyanContext.Historical) return LingyanEligibility.Historical;
+        if (person.deceased)
+        {
+            if (context == LingyanContext.Current)
+            {
+                if (person.deathAffiliation == MeritAffiliation.Foreign) return LingyanEligibility.ForeignAtDeath;
+                if (person.deathAffiliation == MeritAffiliation.Stateless) return LingyanEligibility.StatelessAtDeath;
+            }
+            return LingyanEligibility.Historical;
+        }
         if (context != LingyanContext.Current) return LingyanEligibility.Unknown;
         switch (person.currentAffiliation)
         {
@@ -318,6 +363,8 @@ internal static class MeritHallCore
             case LingyanEligibility.Historical: return string.Empty;
             case LingyanEligibility.Foreign: return "lingyan_foreign_subject";
             case LingyanEligibility.Stateless: return "lingyan_stateless_subject";
+            case LingyanEligibility.ForeignAtDeath: return "lingyan_foreign_at_death";
+            case LingyanEligibility.StatelessAtDeath: return "lingyan_stateless_at_death";
             case LingyanEligibility.Monarch: return "lingyan_monarch_excluded";
             default: return "lingyan_affiliation_unknown";
         }
@@ -405,6 +452,7 @@ internal static class MeritHallCore
             MeritCandidate c = Score(p);
             if (p.isDynastyMonarch) continue;
             c.lingyanEligibility = GetLingyanEligibility(p, context);
+            c.deathAffiliationUnknown = p.deceased && p.deathAffiliation == MeritAffiliation.Unknown;
             result.candidates.Add(c);
             if (p.legacySnapshot) result.legacySnapshots.Add(c);
 
@@ -522,7 +570,28 @@ internal static class MeritHallCore
         var cities = new HashSet<long>();
         if (p.civilServices != null) foreach (MeritServiceSpan s in p.civilServices)
             if (s != null && s.cityId >= 0 && s.startYear > 0 && s.endYearExclusive > s.startYear)
-            { spans.Add(s); cities.Add(s.cityId); }
+            {
+                spans.Add(s);
+                cities.Add(s.cityId);
+                c.civilServices.Add(new MeritServiceSpan
+                {
+                    cityId = s.cityId,
+                    cityName = s.cityName ?? string.Empty,
+                    startYear = s.startYear,
+                    endYearExclusive = s.endYearExclusive,
+                    ongoing = s.ongoing
+                });
+            }
+        if (p.regencies != null) foreach (MeritRegencyFact r in p.regencies)
+            if (r != null)
+            {
+                c.regencies.Add(new MeritRegencyFact
+                {
+                    monarchName = r.monarchName ?? string.Empty,
+                    startYear = r.startYear,
+                    endYear = r.endYear
+                });
+            }
         c.cityCount = cities.Count;
         c.civilYears = UnionYears(spans);
         c.civilBaseB = Math.Min(MeritHallRules.CivilTenureCap, MeritHallRules.CivilTenurePerYear * c.civilYears);
@@ -553,10 +622,44 @@ internal static class MeritHallCore
         var terms = new HashSet<long>();
         var anonymous = new HashSet<MeritGeneralFact>();
         var wars = new Dictionary<long, bool>();
+        var warDetails = new Dictionary<long, MeritWarFact>();
         bool fallen = false, unknown = false;
         if (p.generalships != null) foreach (MeritGeneralFact g in p.generalships)
         {
             if (g == null || (g.id >= 0 ? !terms.Add(g.id) : !anonymous.Add(g))) continue;
+            var copiedTerm = new MeritGeneralFact
+            {
+                id = g.id,
+                armyName = g.armyName ?? string.Empty,
+                cityName = g.cityName ?? string.Empty,
+                startYear = g.startYear,
+                endYear = g.endYear,
+                endKind = g.endKind ?? string.Empty,
+                statsKnown = g.statsKnown,
+                fallenInBattle = g.fallenInBattle,
+                meritRuleVersion = g.meritRuleVersion,
+                kills = g.kills,
+                totalKills = g.totalKills,
+                kingsSlain = g.kingsSlain,
+                captainsSlain = g.captainsSlain,
+                leadersSlain = g.leadersSlain,
+                strictWarriorKills = g.strictWarriorKills,
+                strictCaptainsSlain = g.strictCaptainsSlain
+            };
+            if (g.wars != null) foreach (MeritWarFact w in g.wars)
+            {
+                if (w == null || w.warId < 0) continue;
+                copiedTerm.wars.Add(new MeritWarFact
+                {
+                    warId = w.warId,
+                    warName = w.warName ?? string.Empty,
+                    startYear = w.startYear,
+                    endYear = w.endYear,
+                    ended = w.ended,
+                    won = w.won
+                });
+            }
+            c.generalships.Add(copiedTerm);
             fallen |= g.fallenInBattle;
             if (!g.statsKnown) { unknown = true; continue; }
             c.statsKnown = true;
@@ -572,12 +675,37 @@ internal static class MeritHallCore
                 bool won;
                 wars.TryGetValue(w.warId, out won);
                 wars[w.warId] = won || w.won;
+                MeritWarFact existingWar;
+                if (!warDetails.TryGetValue(w.warId, out existingWar))
+                {
+                    warDetails[w.warId] = new MeritWarFact
+                    {
+                        warId = w.warId,
+                        warName = w.warName ?? string.Empty,
+                        startYear = w.startYear,
+                        endYear = w.endYear,
+                        ended = w.ended,
+                        won = w.won
+                    };
+                }
+                else
+                {
+                    existingWar.won |= w.won;
+                    existingWar.ended |= w.ended;
+                    if (string.IsNullOrEmpty(existingWar.warName) && !string.IsNullOrEmpty(w.warName))
+                        existingWar.warName = w.warName;
+                }
             }
         }
         c.wars = wars.Count;
         foreach (bool won in wars.Values) if (won) c.wins++;
+        foreach (MeritWarFact wf in warDetails.Values) c.warFacts.Add(wf);
+        c.warFacts.Sort((a, b) => a.startYear != b.startYear ? a.startYear.CompareTo(b.startYear) : a.warId.CompareTo(b.warId));
         c.fallenInBattle = fallen;
         c.militarySiegeA = Math.Max(0.0, p.siegeCreditsA);
+        c.militaryYears = UnionGeneralshipYears(c.generalships, p.militaryCurrentYear);
+        c.militaryTenureScore = Math.Min(MeritHallRules.MilitaryTenureCap,
+            MeritHallRules.MilitaryTenurePerYear * c.militaryYears);
         if (p.siegeDetails != null) foreach (MeritSiegeDetail s in p.siegeDetails)
             if (s != null) c.siegeDetails.Add(new MeritSiegeDetail
             {
@@ -587,7 +715,8 @@ internal static class MeritHallCore
 
         if (c.militaryCoverage != MeritCoverage.None)
         {
-            c.militaryScore = MeritHallRules.MilitarySiegePoints * c.militarySiegeA
+            c.militaryScore = c.militaryTenureScore
+                + MeritHallRules.MilitarySiegePoints * c.militarySiegeA
                 + MeritHallRules.MilitaryWarriorKillPoints * c.strictKillsK
                 + MeritHallRules.MilitaryCaptainBonusPoints * c.strictCaptainsJ
                 + MeritHallRules.MilitaryKingPoints * c.kingsSlain
@@ -605,6 +734,7 @@ internal static class MeritHallCore
             : Math.Max(0.0, c.civilScore) + Math.Max(0.0, c.militaryScore);
 
         if (c.militarySiegeA > Eps) Reason(c, "MilitarySiegeA", c.siegeDetails.Count, 0, MeritHallRules.MilitarySiegePoints * c.militarySiegeA);
+        if (c.militaryYears > 0) Reason(c, "MilitaryTenure", c.militaryYears, 0, c.militaryTenureScore);
         if (c.strictKillsK > 0) Reason(c, "StrictWarriorKills", c.strictKillsK, c.strictCaptainsJ,
             MeritHallRules.MilitaryWarriorKillPoints * c.strictKillsK + MeritHallRules.MilitaryCaptainBonusPoints * c.strictCaptainsJ);
         if (fallen) Reason(c, "FallenInBattle", 1, 0, MeritHallRules.MilitaryFallenPoints);
@@ -645,6 +775,30 @@ internal static class MeritHallCore
             MeritServiceSpan s = spans[i];
             if (s.startYear <= end) end = Math.Max(end, s.endYearExclusive);
             else { total += (long)end - start; start = s.startYear; end = s.endYearExclusive; }
+        }
+        return (int)Math.Min(int.MaxValue, total + (long)end - start);
+    }
+
+    private static int UnionGeneralshipYears(List<MeritGeneralFact> terms, int currentYear)
+    {
+        if (terms == null || terms.Count == 0) return 0;
+        var intervals = new List<(int start, int end)>();
+        foreach (MeritGeneralFact term in terms)
+        {
+            if (term == null || term.startYear <= 0) continue;
+            int endExclusive = term.endYear > 0 ? term.endYear : currentYear;
+            if (endExclusive <= term.startYear) continue;
+            intervals.Add((term.startYear, endExclusive));
+        }
+        if (intervals.Count == 0) return 0;
+        intervals.Sort((a, b) => a.start != b.start ? a.start.CompareTo(b.start) : a.end.CompareTo(b.end));
+        long total = 0;
+        int start = intervals[0].start, end = intervals[0].end;
+        for (int i = 1; i < intervals.Count; i++)
+        {
+            var interval = intervals[i];
+            if (interval.start <= end) end = Math.Max(end, interval.end);
+            else { total += (long)end - start; start = interval.start; end = interval.end; }
         }
         return (int)Math.Min(int.MaxValue, total + (long)end - start);
     }

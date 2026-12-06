@@ -5,7 +5,7 @@ using NeoModLoader.api;
 
 namespace Chinese_Name;
 
-public static class NameModeSettings
+public static partial class NameModeSettings
 {
     private const string SchemaVersion = "1";
     private static readonly string[] Races = { "human", "elf", "orc", "dwarf" };
@@ -16,12 +16,13 @@ public static class NameModeSettings
     // 开机要读的开关可能分布在任意配置组里；漏一组，ReadSwitch 就会静默回落缺省值。
     // 这张表必须与 default_config.json 里所有回调本类的 SWITCH 所在组一致（Tools/scripts/validate-assets.ps1 有门）；
     // "Modset" 是旧版遗留组名，仅用于读回老配置。
-    private static readonly string[] Groups = { "命名模式", "词库风格", "编年与史官", "寿命与人口", "Modset" };
+    private static readonly string[] Groups = { "命名模式", "词库风格", "编年与史官", "寿命与人口", "军事与战争", "Modset" };
     private static readonly string[] Styles = { "realistic", "realistic", "realistic", "realistic" };
     private static ModConfig _config;
 
     /// <summary>仅供缓存失效使用；持久迁移版本在 DataS.name_style_schema。</summary>
     public static int Version { get; private set; }
+    internal static bool SmoothKingdomBordersEnabled { get; private set; } = true;
 
     public static void Initialize()
     {
@@ -63,10 +64,15 @@ public static class NameModeSettings
             migrated = true;
         }
         LineageRules.CHRONICLE_TAKEOVER = ReadSwitch(DataS.chronicle_takeover_config, true);
+        SetGenealogySaveCompression(ReadSwitch(DataS.genealogy_save_compression_config, false));
         LineageRules.HEAVENLY_PEN_ENABLED = ReadSwitch(DataS.heavenly_pen_config, false);
         LineageRules.IMPERIAL_VISUALS_ENABLED = ReadSwitch(DataS.imperial_visuals_config, true);
+        SetSmoothKingdomBorders(ReadSwitch(DataS.smooth_kingdom_borders_config, true));
         LineageRules.REALISTIC_LIFESPAN = ReadSwitch(DataS.realistic_lifespan_config, true);
         LineageRules.GENERATION_CHAR = ReadSwitch(DataS.generation_char_config, true);
+        SetNormalWarPolicy(ReadSwitch(DataS.normal_war_policy_config, true));
+        SetWarLoyalty(ReadSwitch(DataS.war_loyalty_config, true));
+        SetVeteran(ReadSwitch(DataS.veteran_config, true));
         if (migrated) _config.Save();
         if (changed) Version++;
     }
@@ -146,9 +152,22 @@ public static class NameModeSettings
         LineageRules.CHRONICLE_TAKEOVER = value;
     }
 
+    public static void SetGenealogySaveCompression(bool value) => LineageRules.PACK_GENEALOGY_SAVES = value;
+
     public static void SetHeavenlyPen(bool value)
     {
         LineageRules.HEAVENLY_PEN_ENABLED = value;
+    }
+
+    public static void SetNormalWarPolicy(bool value) => LineageRules.NORMAL_WAR_POLICY_ENABLED = value;
+
+    public static void SetWarLoyalty(bool value) => LineageRules.WAR_LOYALTY_ENABLED = value;
+
+    public static void SetVeteran(bool value)
+    {
+        if (LineageRules.VETERAN_ENABLED == value) return;
+        LineageRules.VETERAN_ENABLED = value;
+        VeteranService.RefreshBonusRecipients();
     }
 
     public static void SetImperialVisuals(bool value)
@@ -157,6 +176,8 @@ public static class NameModeSettings
         ImperialCeremonyEvents.NotifyVisualsEnabledChanged(value);
         ImperialCeremonyEvents.NotifyMapVisualDirty();
     }
+
+    public static void SetSmoothKingdomBorders(bool value) => SmoothKingdomBordersEnabled = value;
 
     /// <summary>字辈开关：只影响之后生成的名称，既有名字不追改。</summary>
     public static void SetGenerationChar(bool value)

@@ -51,7 +51,8 @@ internal static class UsurpationPlots
     {
         if (asset == null || asset.id != AssetId) throw new ArgumentException("非本路谋位资产", nameof(asset));
         asset.can_be_done_by_king = false;
-        asset.can_be_done_by_leader = asset.can_be_done_by_clan_member = true;
+        asset.can_be_done_by_leader = false;
+        asset.can_be_done_by_clan_member = true;
         asset.check_is_possible = UsurpationSystem.CanAttempt;
         asset.check_can_be_forced = UsurpationSystem.CanAttempt;
         asset.try_to_start_advanced = TryStart;
@@ -62,11 +63,19 @@ internal static class UsurpationPlots
 
     internal static void ShapeAttempt(Actor actor, IList<PlotAsset> pool)
     {
-        PlotAsset asset = AssetManager.plots_library.get(AssetId);
-        if (asset == null || !pool.Contains(asset)) return;
-        UsurpationCore.ShapeAttempt(pool, asset, asset.pot_rate, LineageRules.USURPATION_RESERVE_WEIGHT,
-            UsurpationSystem.IntentMultiplier(actor),
-            () => UnityEngine.Random.Range(1, int.MaxValue) / (double)int.MaxValue);
+        PlotAsset coup = AssetManager.plots_library.get(AssetId);
+        if (coup != null && !pool.Contains(coup)) coup = null;
+        PlotAsset rebellion = PlotsLibrary.rebellion;
+        double rebellionMultiplier = rebellion != null && pool.Contains(rebellion)
+            ? UsurpationCore.TraitBonuses(actor.hasTrait).RebellionMultiplier : 1;
+        PlotAsset foreignWar = NormalWarPolicyService.Asset;
+        double warMultiplier = foreignWar != null && pool.Contains(foreignWar)
+            ? NormalWarPolicyService.SelectionWeight(actor) : 1;
+        if (coup == null && rebellionMultiplier == 1 && warMultiplier == 1) return;
+        UsurpationCore.ShapeAttempt(pool, coup, coup?.pot_rate ?? 0, LineageRules.USURPATION_RESERVE_WEIGHT,
+            coup != null ? UsurpationSystem.IntentMultiplier(actor) : 0,
+            () => UnityEngine.Random.Range(1, int.MaxValue) / (double)int.MaxValue,
+            rebellion, rebellionMultiplier, foreignWar, warMultiplier);
     }
 
     internal static bool TryStart(Actor actor, PlotAsset asset, bool forced)
@@ -127,39 +136,30 @@ internal static class UsurpationPlots
         if (attempt.state == CoupStates.Recorded) return true;
         if (attempt.state == CoupStates.Preparing)
         {
-            if (!UsurpationSystem.ValidatePreparing(attempt, out kingdom, out actor))
+            if (!UsurpationSystem.ValidatePreparing(attempt, out kingdom, out actor, out string evidence))
             {
                 UsurpationSystem.CancelPreparing(attempt, "公开前重验失败，取消不处死");
                 plot.finishPlot(PlotState.Cancelled, actor);
                 return false;
             }
-            if (!LineageLedger.TryGetReigningRecord(kingdom, out ReignRecord reign) ||
-                !LineageLedger.TryGetCountry(kingdom.getID(), out CountryRecord country)) return false;
-            DynastyRecord dynasty = country.Current();
-            if (!PatriarchalContextResolver.TryResolveExisting(actor, out LineageContext context)) return Pending(attempt,"主谋法理宗属待证");
-            var repository = new GenealogyRepository(LineageLedger.Graph);
-            GenealogyProof proof = repository.Prove(dynasty.founderId,actor.getID(),context.Descent);
-            if (proof.Kind == RelationKind.Unknown) return Pending(attempt,"本朝宗属待证");
+            if (!LineageLedger.TryGetReigningRecord(kingdom, out ReignRecord reign)) return false;
+            if (!PatriarchalSystem.TryPreviewKing(kingdom, kingdom.king, out Actor heir))
+                return Pending(attempt, "有效首顺位待证");
             bool cruelOrBloodthirsty = actor.hasTrait(TraitIds.VANILLA_CRUEL) || actor.hasTrait(TraitIds.VANILLA_BLOODLUST);
             bool benevolent = actor.hasTrait(TraitIds.MERCIFUL);
             if (!UsurpationCore.TryKillPredecessorPercent(cruelOrBloodthirsty,benevolent,out double killPercent))
                 return Pending(attempt,"宽仁与残酷/嗜血冲突：未公开、不掷骰");
-            bool royal = LineageLedger.IsRestorationRoyal(dynasty.founderId,actor.getID());
-            string newName = royal ? kingdom.name : RealmNamer.GenerateName(kingdom,
-                name => LineageLedger.IsCoupRealmNameAvailable(country, kingdom.name, name));
-            if (string.IsNullOrWhiteSpace(newName)) return Pending(attempt,"新国号未生成，不公开掷骰");
-            attempt.royalKinProven = royal;
-            attempt.royalKinEvidence = "founder=" + dynasty.founderId + ";kind=" + proof.Kind;
-            attempt.newName = newName; attempt.newRealm = RealmName.Derive(newName);
+            attempt.royalKinProven = true;
+            attempt.royalKinEvidence = evidence + ";firstHeir=" + heir.getID() +
+                ";bypassed=" + (heir != actor);
+            attempt.newName = kingdom.name;
+            attempt.newRealm = RealmName.Derive(kingdom.name);
             attempt.houseSurname = KinUtils.GetSurname(actor);
             Actor ruler = kingdom.king;
             attempt.actualRegent = UsurpationSystem.ActualRegent(actor, kingdom, reign);
-            UsurpationSystem.ReadMilitaryContext(actor, kingdom, out attempt.hasTerritory,
-                out attempt.cityTroops, out attempt.capitalTroops);
             attempt.candidateTotal = UsurpationSystem.Total(actor); attempt.rulerTotal = UsurpationSystem.Total(ruler);
             attempt.candidateWar = actor.warfare; attempt.rulerWar = ruler.warfare;
-            attempt.successPercent = UsurpationCore.SuccessPercent(attempt.candidateWar,attempt.rulerWar,
-                attempt.actualRegent,attempt.hasTerritory,attempt.cityTroops,attempt.capitalTroops);
+            attempt.successPercent = UsurpationSystem.SuccessPercent(actor, kingdom, reign);
             attempt.successRoll = UnityEngine.Random.value * 100d;
             attempt.won = attempt.successRoll < attempt.successPercent;
             attempt.killPercent = killPercent;

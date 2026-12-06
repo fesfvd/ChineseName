@@ -38,18 +38,26 @@ internal static class UsurpationCore
         return encourage * suppress;
     }
 
-    internal static double SuccessPercent(int candidateWar, int rulerWar, bool actualRegent,
-        bool hasTerritory, int cityTroops, int capitalTroops)
+    internal static (double RebellionMultiplier, double CoupBonus) TraitBonuses(Func<string, bool> hasTrait)
     {
-        double troops = 0;
-        long sum = (long)cityTroops + capitalTroops;
-        if (hasTerritory && cityTroops >= 0 && capitalTroops >= 0 && sum > 0)
-            troops = LineageRules.USURPATION_TROOP_FACTOR * ((double)cityTroops - capitalTroops) / sum;
+        if (hasTrait(TraitIds.HEGEMON))
+            return (LineageRules.REBELLION_HEGEMON_WEIGHT, LineageRules.USURPATION_TOP_TRAIT_BONUS);
+        if (hasTrait(TraitIds.SUN_FACE) || hasTrait(TraitIds.MANDATE))
+            return (LineageRules.REBELLION_EXCEPTIONAL_TRAIT_WEIGHT, LineageRules.USURPATION_TOP_TRAIT_BONUS);
+        if (hasTrait(TraitIds.PHOENIX) || hasTrait(TraitIds.STRATEGIST))
+            return (LineageRules.REBELLION_EXCEPTIONAL_TRAIT_WEIGHT, LineageRules.USURPATION_OTHER_TRAIT_BONUS);
+        return (1, 0);
+    }
+
+    internal static double SuccessPercent(int candidateWar, int rulerWar, bool actualRegent,
+        int rulerPrestige, double coupBonus = 0)
+    {
         double war = Math.Max(-LineageRules.USURPATION_WAR_LIMIT,
             Math.Min(LineageRules.USURPATION_WAR_LIMIT, (double)candidateWar - rulerWar));
-        return Math.Max(LineageRules.USURPATION_SUCCESS_MIN, Math.Min(LineageRules.USURPATION_SUCCESS_MAX,
-            LineageRules.USURPATION_SUCCESS_BASE + war + troops +
-            (actualRegent ? LineageRules.USURPATION_REGENT_BONUS : 0)));
+        double unopposed = Math.Max(LineageRules.USURPATION_SUCCESS_MIN,
+            Math.Min(LineageRules.USURPATION_SUCCESS_MAX, LineageRules.USURPATION_SUCCESS_BASE + war +
+                coupBonus + (actualRegent ? LineageRules.USURPATION_REGENT_BONUS : 0)));
+        return Math.Max(0, unopposed - rulerPrestige);
     }
 
     internal static bool TryKillPredecessorPercent(bool cruelOrBloodthirsty, bool benevolent, out double percent)
@@ -80,28 +88,56 @@ internal static class UsurpationCore
     }
 
     internal static void ShapeAttempt<T>(IList<T> pool, T coup, double baseWeight, double reserveWeight,
-        double multiplier, Func<double> random)
+        double multiplier, Func<double> random, T rebellion = default, double rebellionMultiplier = 1,
+        T foreignWar = default, double foreignWarMultiplier = 1)
     {
-        bool present = false;
-        for (int i = pool.Count - 1; i >= 0; i--)
-            if (EqualityComparer<T>.Default.Equals(pool[i], coup)) { pool.RemoveAt(i); present = true; }
-        if (!present || !IncludeInAttempt(baseWeight, reserveWeight, multiplier, random())) return;
-        double weight = baseWeight * multiplier;
-        double u = random();
-        if (!(u > 0 && u < 1) || weight <= 0) return;
-        double coupTime = -Math.Log(u) / weight;
+        int coupTickets = coup is null ? 0 : TakeTickets(pool, coup);
+        double coupTime = coupTickets != 0 && IncludeInAttempt(baseWeight, reserveWeight, multiplier, random())
+            ? DrawArrival(baseWeight * multiplier, random) : double.PositiveInfinity;
+        int rebellionTickets = rebellion is not null && rebellionMultiplier > 1 ? TakeTickets(pool, rebellion) : 0;
+        double rebellionTime = rebellionTickets != 0
+            ? DrawArrival(rebellionTickets * rebellionMultiplier, random) : double.PositiveInfinity;
+        int warTickets = foreignWar is not null && foreignWarMultiplier > 1 ? TakeTickets(pool, foreignWar) : 0;
+        double warTime = warTickets != 0
+            ? DrawArrival(warTickets * foreignWarMultiplier, random) : double.PositiveInfinity;
+        var arrivals = new List<(T Option, double Time)>(3);
+        if (!double.IsPositiveInfinity(coupTime)) arrivals.Add((coup, coupTime));
+        if (!double.IsPositiveInfinity(rebellionTime)) arrivals.Add((rebellion, rebellionTime));
+        if (!double.IsPositiveInfinity(warTime)) arrivals.Add((foreignWar, warTime));
+        if (arrivals.Count == 0) return;
+        arrivals.Sort((left, right) => left.Time.CompareTo(right.Time));
+
+        // 原版已均匀打乱普通票。按剩余票数生成相邻名次的间隔，再插入加权候选。
+        // 同一阴谋的原版票可重复，原版开始尝试时仍只尝试一次。
         int position = 0;
+        int arrival = 0;
         double time = 0;
         for (int remaining = pool.Count; remaining > 0; remaining--)
         {
-            u = random();
-            if (!(u > 0 && u < 1)) return;
-            time += -Math.Log(u) / remaining;
-            if (time > coupTime) break;
+            time += DrawArrival(remaining, random);
+            while (arrival < arrivals.Count && time > arrivals[arrival].Time)
+            {
+                pool.Insert(position++, arrivals[arrival++].Option);
+            }
+            if (arrival == arrivals.Count) return;
             position++;
         }
-        pool.Insert(position, coup);
+        while (arrival < arrivals.Count) pool.Insert(position++, arrivals[arrival++].Option);
     }
+
+    private static int TakeTickets<T>(IList<T> pool, T option)
+    {
+        int count = 0;
+        for (int i = pool.Count - 1; i >= 0; i--)
+        {
+            if (!EqualityComparer<T>.Default.Equals(pool[i], option)) continue;
+            pool.RemoveAt(i);
+            count++;
+        }
+        return count;
+    }
+
+    private static double DrawArrival(double weight, Func<double> random) => -Math.Log(1 - random()) / weight;
 
     internal static bool ReviewDue(int year, int accessionYear, int cooldownUntilYear,
         int nextReviewYear, long reviewedReignId, long activeAttemptId)
@@ -114,7 +150,10 @@ internal static class UsurpationCore
     internal static bool CancelPreparing(bool preparing, bool stillValid) => preparing && !stillValid;
 
     internal static bool Eligible(bool alive, bool adult, bool ownCountry, bool hasClan, bool isRuler,
-        bool nearRoyalKin, bool holdsOffice, bool protectionKnown, bool motive, bool protectedRuler) =>
-        alive && adult && ownCountry && hasClan && !isRuler && (nearRoyalKin || holdsOffice) &&
-        protectionKnown && motive && !protectedRuler;
+        bool female, bool elf, bool territorialLord, bool royalKin, bool lawfulHeir,
+        int reignYears, bool ownChild, bool hasLawfulChild,
+        bool protectionKnown, bool motive, bool protectedRuler) =>
+        alive && adult && ownCountry && hasClan && !isRuler && (!female || elf) && !territorialLord &&
+        royalKin && lawfulHeir && protectionKnown && motive && !protectedRuler &&
+        (!RulerPrestigeCore.IsLongReign(reignYears) || !hasLawfulChild || ownChild);
 }

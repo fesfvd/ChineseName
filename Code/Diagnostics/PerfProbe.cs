@@ -23,6 +23,29 @@ namespace Chinese_Name.diagnostics
             public double LastMs;
         }
 
+        internal struct SaveTiming
+        {
+            internal long BodyTicks;
+            internal long FlushTicks;
+            internal long CommitTicks;
+            internal long ChiefTicks;
+            internal long GenealogyPrepareTicks;
+            internal long GenealogyEncodeTicks;
+            internal int GenealogyEncodedNodes;
+            internal string GenealogyFormat;
+        }
+
+        internal static double Milliseconds(long pTicks) => pTicks * 1000.0 / Stopwatch.Frequency;
+
+        internal static void ReportSave(long pTotal, long pCapture, long pMap, in SaveTiming pLedger)
+        {
+            double total = Milliseconds(pTotal);
+            if (total < SlowWatch.ReportMs && !LineageRules.PERF_LOG) return;
+
+            UnityEngine.Debug.Log(System.FormattableString.Invariant(
+                $"[CN_Lineage] SavePhases total_ms={total:F1} capture_ms={Milliseconds(pCapture):F1} map_ms={Milliseconds(pMap):F1} body_ms={Milliseconds(pLedger.BodyTicks):F1} fsync_ms={Milliseconds(pLedger.FlushTicks):F1} commit_ms={Milliseconds(pLedger.CommitTicks):F1} chief_ms={Milliseconds(pLedger.ChiefTicks):F1} genealogy={pLedger.GenealogyFormat} genealogy_prepare_max_ms={Milliseconds(pLedger.GenealogyPrepareTicks):F2} genealogy_encode_ms={Milliseconds(pLedger.GenealogyEncodeTicks):F2} genealogy_encoded_nodes={pLedger.GenealogyEncodedNodes}"));
+        }
+
         /// <summary>只在 using 作用域里用；struct 不会装箱。</summary>
         internal struct Scope : System.IDisposable
         {

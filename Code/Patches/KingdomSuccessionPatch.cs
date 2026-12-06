@@ -89,7 +89,8 @@ public class KingdomSuccessionPatch : IPatch
     private static bool takeover_execute(Kingdom pKingdom)
     {
         if (pKingdom == null || pKingdom.data == null) return true;
-        if (SuccessionEffects.ActiveCoupInProgress(pKingdom) || LineageLedger.CoupOwnsVacancy(pKingdom)) return false;
+        if (SuccessionEffects.ActiveCoupInProgress(pKingdom) || LineageLedger.CoupOwnsVacancy(pKingdom) ||
+            LineageLedger.MilitaryOwnsVacancy(pKingdom)) return false;
         if (pKingdom.data.timer_new_king > 0f) return true;
         if (pKingdom.hasKing() && pKingdom.king.isAlive()) return true;
 
@@ -140,7 +141,7 @@ public class KingdomSuccessionPatch : IPatch
     {
         if (SuccessionEffects.ActiveCoupInProgress(__instance))
             return SuccessionEffects.InTransaction(__instance, pActor);
-        if (!pFromLoad && LineageLedger.CoupOwnsVacancy(__instance)) return false;
+        if (!pFromLoad && (LineageLedger.CoupOwnsVacancy(__instance) || LineageLedger.MilitaryOwnsVacancy(__instance))) return false;
         try
         {
             return PatriarchalSystem.AllowSetKing(__instance, pActor, pFromLoad);
@@ -185,12 +186,17 @@ public class KingdomSuccessionPatch : IPatch
             prefix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(pick_from_leaders)));
 
         harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.setKing)),
+            prefix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(guard_legacy_set_king)),
             postfix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(on_set_king)));
 
         // 旧皇家氏族灭绝时原版会清 royal_clan_id；这里在每次检查后补回。
         harmony.Patch(AccessTools.Method(typeof(ai.behaviours.KingdomBehCheckKing), "execute"),
             postfix: new HarmonyMethod(typeof(KingdomSuccessionPatch), nameof(on_check_king)));
     }
+
+    private static bool guard_legacy_set_king(Kingdom __instance, Actor __0, bool __1) =>
+        __1 || __0 == null || SuccessionEffects.InTransaction(__instance, __0) ||
+        PoliticalEligibility.CanHoldOffice(__0);
 
     [Hotfixable]
     private static bool pick_king(Kingdom pKingdom, Actor pExcludeActor, ref Actor __result)

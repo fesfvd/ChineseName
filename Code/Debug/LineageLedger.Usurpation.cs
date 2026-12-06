@@ -48,6 +48,8 @@ internal sealed class DynastyPhaseObservation
 {
     public int year = -1;
     public long land = -1, population = -1, worldLand = -1, worldPopulation = -1;
+    public long landRegions = -1;
+    public bool imperial, lostMandate, peaceKnown, atWar;
 }
 
 internal sealed class DynastyPhaseRecord
@@ -58,22 +60,70 @@ internal sealed class DynastyPhaseRecord
     public string initializationSource = string.Empty;
     public List<DynastyPhaseObservation> observations = new List<DynastyPhaseObservation>();
 
-    internal DynastyPhaseRecord Inherit(int year)
+    public int firstImperialClaimYear = -1;
+    public long stableLand = -1, stablePopulation = -1, troughLand = -1, troughPopulation = -1;
+    // V5 keeps the historical fields above intact and owns a separate current window/episode.
+    public List<DynastyPhaseObservation> currentObservations = new List<DynastyPhaseObservation>();
+    public long episodeLand = -1, episodePopulation = -1;
+    public int regime = -1, peaceObservedYear = -1, peaceYears, lastWarYear = -1;
+
+    internal bool IsObserving() => evidenceVersion < DynastyPhaseCore.EvidenceVersion ||
+        phase == DynastyPhaseCore.Inherited || phase == DynastyPhaseCore.Unknown;
+
+    internal DynastyPhaseRecord Inherit(int year) => new DynastyPhaseRecord
     {
-        var next = new DynastyPhaseRecord
+        phase = DynastyPhaseCore.InheritPhase(phase),
+        initializedYear = year,
+        evidenceVersion = DynastyPhaseCore.EvidenceVersion,
+        initializationSource = "NewDynasty"
+    };
+
+    internal void Migrate(DynastyRecord dynasty, int verifiedClaimYear, bool imperial = false)
+    {
+        if (dynasty == null || dynasty.endedYear >= 0 || evidenceVersion >= DynastyPhaseCore.EvidenceVersion) return;
+        int priorVersion = evidenceVersion;
+        if (initializationSource == "ObservedFirstImperialClaim" && initializedYear >= 0 &&
+            (dynasty.foundedYear < 0 || initializedYear >= dynasty.foundedYear) &&
+            (dynasty.endedYear < 0 || initializedYear <= dynasty.endedYear) &&
+            (verifiedClaimYear < 0 || initializedYear < verifiedClaimYear))
+            verifiedClaimYear = initializedYear;
+        if (firstImperialClaimYear < 0) firstImperialClaimYear = verifiedClaimYear;
+        // Copy real observations only. Replaying Observe here would manufacture
+        // confirmation years and peaceful coverage under rules the old game never ran.
+        var source = observations?.FindAll(p => p != null && p.year >= 0 &&
+            (lastObservedYear < 0 || p.year <= lastObservedYear) &&
+            (dynasty.foundedYear < 0 || p.year >= dynasty.foundedYear) &&
+            !(initializationSource == "InheritedDynasty" && p.year == dynasty.foundedYear) &&
+            (firstImperialClaimYear < 0 || p.year >= firstImperialClaimYear))
+            ?? new List<DynastyPhaseObservation>();
+        source.Sort((a, b) => a.year.CompareTo(b.year));
+        currentObservations = new List<DynastyPhaseObservation>();
+        int previousYear = -1;
+        foreach (DynastyPhaseObservation point in source)
         {
-            phase = phase, lastObservedYear = lastObservedYear, initializedYear = year,
-            pacificationStartedYear = pacificationStartedYear, evidenceVersion = evidenceVersion,
-            initializationSource = "InheritedDynasty"
-        };
-        if (observations != null)
-            foreach (DynastyPhaseObservation sample in observations)
-                if (sample != null) next.observations.Add(new DynastyPhaseObservation
-                {
-                    year = sample.year, land = sample.land, population = sample.population,
-                    worldLand = sample.worldLand, worldPopulation = sample.worldPopulation
-                });
-        return next;
+            if (point.year != previousYear + 1) currentObservations.Clear();
+            if (point.year == previousYear) { previousYear = point.year; continue; }
+            currentObservations.Add(new DynastyPhaseObservation
+            {
+                year = point.year, land = point.land, population = point.population,
+                landRegions = priorVersion >= 3 ? point.landRegions : -1,
+                worldLand = point.worldLand, worldPopulation = point.worldPopulation
+            });
+            previousYear = point.year;
+        }
+        if (lastObservedYear < 0) lastObservedYear = previousYear;
+        if (previousYear != lastObservedYear) currentObservations.Clear();
+        int surplus = currentObservations.Count - LineageRules.DYNASTY_PHASE_CURRENT_YEARS;
+        if (surplus > 0) currentObservations.RemoveRange(0, surplus);
+        phase = imperial && DynastyPhaseCore.InPacification(firstImperialClaimYear, lastObservedYear)
+            ? DynastyPhaseCore.Pacification : DynastyPhaseCore.Inherited;
+        pendingPhase = DynastyPhaseCore.Unknown;
+        confirmationYears = 0;
+        episodeLand = episodePopulation = -1;
+        regime = imperial ? 1 : 0;
+        peaceObservedYear = -1;
+        peaceYears = 0;
+        evidenceVersion = DynastyPhaseCore.EvidenceVersion;
     }
 }
 
@@ -81,6 +131,8 @@ internal sealed class DynastyPhaseRecord
 internal interface ICoupWorld
 {
     Actor FindActor(long id);
+    bool CanCommit(CoupAttempt attempt);
+    void FreezeLocalResponse(Kingdom kingdom, CoupAttempt attempt);
     bool RemoveKing(Kingdom kingdom);
     bool InstallKing(Kingdom kingdom, Actor actor);
     void PrepareAccession(Kingdom kingdom, Actor actor);
@@ -93,7 +145,6 @@ internal static partial class LineageLedger
 {
     private static readonly Dictionary<long, CoupAttempt> _coupAttempts = new Dictionary<long, CoupAttempt>();
     private static long _nextCoupAttemptId = 1;
-    internal static CoupAttempt CurrentCoupAttempt;
     private static Actor _coupExecutionVictim;
     private static DeathFact _coupExecutionDeath;
 
@@ -128,7 +179,6 @@ internal static partial class LineageLedger
     {
         _coupAttempts.Clear();
         _nextCoupAttemptId = 1;
-        CurrentCoupAttempt = null;
         _coupExecutionVictim = null;
         _coupExecutionDeath = default;
     }
@@ -139,6 +189,14 @@ internal static partial class LineageLedger
         CountryRecord country;
         return _countries.TryGetValue(kingdomId, out country) && country != null
             && (state = country.coupState) != null;
+    }
+
+    internal static IEnumerable<CoupAttempt> CancelledCoups(long kingdomId, int dynastyIndex)
+    {
+        foreach (CoupAttempt attempt in _coupAttempts.Values)
+            if (attempt.kingdomId == kingdomId && attempt.dynastyIndex == dynastyIndex &&
+                attempt.state == CoupStates.Cancelled && !attempt.oldReignEnded)
+                yield return attempt;
     }
 
     internal static bool HasCancelledCoupSince(long kingdomId, long reignId, int sinceYear)
@@ -208,6 +266,11 @@ internal static partial class LineageLedger
         CoupAttempt attempt;
         if (ReadOnly || !WorldReady || !TryGetCoupAttempt(attemptId, out attempt)
             || attempt.state != CoupStates.Preparing) return false;
+        return CancelCoupBeforeEffects(attempt, reason);
+    }
+
+    private static bool CancelCoupBeforeEffects(CoupAttempt attempt, string reason)
+    {
         attempt.state = CoupStates.Cancelled;
         attempt.diagnostic = reason ?? string.Empty;
         if (TryGetCoupCountryState(attempt.kingdomId, out CoupCountryState schedule) &&
@@ -266,6 +329,27 @@ internal static partial class LineageLedger
         RequestChronicleFlush();
     }
 
+    private static void ObserveDynastyPhaseWar(long kingdomId, int year)
+    {
+        if (ReadOnly || !WorldReady || year < 0 ||
+            !_countries.TryGetValue(kingdomId, out CountryRecord country) || country.HasEnded()) return;
+        DynastyRecord dynasty = country.Current();
+        if (dynasty == null || dynasty.endedYear >= 0) return;
+        DynastyPhaseRecord phase = EnsureDynastyPhase(kingdomId, dynasty.index);
+        if (phase == null) return;
+        phase.Migrate(dynasty, FirstProvenImperialClaim(kingdomId, dynasty.index),
+            country.regime == ImperialClaimCore.RegimeEmpire);
+        if (phase.lastWarYear >= year && phase.peaceYears == 0) return;
+        phase.lastWarYear = Math.Max(phase.lastWarYear, year);
+        phase.peaceYears = 0;
+        if (phase.pendingPhase == DynastyPhaseCore.Peace)
+        {
+            phase.pendingPhase = DynastyPhaseCore.Unknown;
+            phase.confirmationYears = 0;
+        }
+        MarkDynastyPhaseDirty();
+    }
+
     private static void LoadCoupState(LedgerFileDto dto)
     {
         _coupAttempts.Clear();
@@ -297,26 +381,35 @@ internal static partial class LineageLedger
                     throw new InvalidOperationException("活跃谋位案件引用失配");
                 if (CoupStates.Terminal(attempt.state)) state.activeAttemptId = -1;
             }
-            int pacificationStart = -1;
             if (country.dynasties != null)
                 foreach (DynastyRecord dynasty in country.dynasties)
                 {
-                    DynastyPhaseRecord phase = dynasty?.phaseState;
+                    if (dynasty == null || dynasty.endedYear >= 0 || country.HasEnded() ||
+                        dynasty != country.Current()) continue;
+                    int claimYear = FirstProvenImperialClaim(country.kingdomId, dynasty.index);
+                    if (dynasty.phaseState == null && claimYear >= 0)
+                        dynasty.phaseState = new DynastyPhaseRecord();
+                    DynastyPhaseRecord phase = dynasty.phaseState;
                     if (phase == null) continue;
-                    // 早期 v37 尚无独立起点，只沿有证的首次称帝及后继朝次恢复，不回拨已转阶段。
-                    if (phase.pacificationStartedYear < 0)
-                    {
-                        if (phase.initializationSource == "ObservedFirstImperialClaim")
-                            phase.pacificationStartedYear = phase.initializedYear;
-                        else if (phase.initializationSource == "InheritedDynasty")
-                            phase.pacificationStartedYear = pacificationStart;
-                    }
-                    pacificationStart = phase.pacificationStartedYear;
+                    phase.Migrate(dynasty, claimYear, country.regime == ImperialClaimCore.RegimeEmpire);
                     List<DynastyPhaseObservation> samples = phase.observations;
                     int surplus = (samples?.Count ?? 0) - LineageRules.DYNASTY_PHASE_OBSERVATIONS;
                     if (surplus > 0) samples.RemoveRange(0, surplus);
+                    samples = phase.currentObservations;
+                    surplus = (samples?.Count ?? 0) - LineageRules.DYNASTY_PHASE_CURRENT_YEARS;
+                    if (surplus > 0) samples.RemoveRange(0, surplus);
                 }
         }
+    }
+
+    internal static int FirstProvenImperialClaim(long kingdomId, int dynastyIndex)
+    {
+        int year = -1;
+        foreach (CountryEvent item in CountryEvents(kingdomId))
+            if (item != null && item.kind == CountryEventKind.ImperialClaimed &&
+                item.dynastyIndex == dynastyIndex && item.year >= 0 && (year < 0 || item.year < year))
+                year = item.year;
+        return year;
     }
 
     private static ReignRecord FindCoupReign(long kingdomId, long reignId)
@@ -333,15 +426,19 @@ internal static partial class LineageLedger
         return false;
     }
 
+    private static bool HasCoupDeposition(ReignRecord reign, CoupAttempt attempt) =>
+        reign != null && reign.reignEndYear == attempt.resolvedYear && reign.endKind == ReignEndKind.Deposed
+        && reign.endSource == "ActiveCoup:" + attempt.attemptId;
+
     // 恢复中的空席归本案，直到主谋失效或账本已转入另一任。
     internal static bool CoupOwnsVacancy(Kingdom kingdom)
     {
         if (ReadOnly || !WorldReady || kingdom?.data == null || kingdom.king != null ||
             !TryGetCoupCountryState(kingdom.getID(), out CoupCountryState state) ||
             !TryGetCoupAttempt(state.activeAttemptId, out CoupAttempt attempt) ||
-            attempt.state != CoupStates.ResolutionDecided || !attempt.won || !attempt.oldReignEnded ||
+            attempt.state != CoupStates.ResolutionDecided || !attempt.won ||
             !TryGetLastRecord(kingdom, out ReignRecord latest) || latest.reignId != attempt.targetReignId ||
-            latest.endKind != ReignEndKind.Deposed || latest.endSource != "ActiveCoup:" + attempt.attemptId)
+            !HasCoupDeposition(latest, attempt))
             return false;
         Actor actor = World.world?.units?.get(attempt.instigatorId);
         return KinUtils.IsAvailable(actor) && actor.isAlive() && actor.kingdom == kingdom;
@@ -375,18 +472,25 @@ internal static partial class LineageLedger
         long rulerId = ruler?.data == null ? -1 : ruler.data.id;
         Actor instigator = world.FindActor(attempt.instigatorId);
         Actor predecessor = world.FindActor(attempt.targetActorId);
+        bool deposited = HasCoupDeposition(target, attempt);
         if (rulerId != attempt.targetActorId && rulerId != attempt.instigatorId
-            && !(rulerId < 0 && (attempt.oldKingRemoved || attempt.oldReignEnded))) return CoupConflict(attempt, "现君已变，停止恢复");
+            && !(rulerId < 0 && deposited)) return CoupConflict(attempt, "现君已变，停止恢复");
         if (!attempt.won && (rulerId != attempt.targetActorId || !targetIsLatest || target.reignEndYear >= 0
             || predecessor == null || !predecessor.isAlive())) return CoupConflict(attempt, "失败案件现君失配");
-        if (attempt.won && targetIsLatest && target.reignEndYear >= 0
-            && (target.endKind != ReignEndKind.Deposed || target.reignEndYear != attempt.resolvedYear
-                || target.endSource != "ActiveCoup:" + attempt.attemptId))
+        if (attempt.won && targetIsLatest && target.reignEndYear >= 0 && !deposited)
             return CoupConflict(attempt, "旧任已由其他事实结束");
         if (attempt.won && rulerId == attempt.targetActorId && !targetIsLatest)
             return CoupConflict(attempt, "目标人物已另开任期，停止恢复");
         if (attempt.won && rulerId == attempt.instigatorId && attempt.accessionRecorded && !installedIsLatest)
             return CoupConflict(attempt, "新君任期已变，停止恢复");
+        bool effectsStarted = deposited || installedIsLatest || attempt.executionApplied;
+        if (!effectsStarted)
+        {
+            if (rulerId != attempt.targetActorId || target.reignEndYear >= 0)
+                return CoupConflict(attempt, "首次执行缺少原在位君主");
+            if (!world.CanCommit(attempt))
+                return CancelCoupBeforeEffects(attempt, "公开决议资格已失效，未执行废立或处决");
+        }
         state.cooldownUntilYear = Math.Max(state.cooldownUntilYear, attempt.resolvedYear + LineageRules.USURPATION_COOLDOWN_YEARS);
         MarkCoupStateDirty();
         if (!attempt.won)
@@ -406,16 +510,16 @@ internal static partial class LineageLedger
             if (string.IsNullOrEmpty(attempt.royalKinEvidence)) return CoupConflict(attempt, "宗属分类证据失载");
             if (attempt.actualRegent && string.IsNullOrEmpty(attempt.instigatorIdentity))
                 attempt.instigatorIdentity = "辅政";
-            if (!attempt.oldReignEnded)
+            if (!deposited)
             {
-                if (target.reignEndYear >= 0 && (target.endKind != ReignEndKind.Deposed || target.reignEndYear != attempt.resolvedYear))
-                    return CoupConflict(attempt, "旧任已由其他事实结束");
+                if (attempt.royalKinProven) world.FreezeLocalResponse(kingdom, attempt);
                 if (rulerId == attempt.targetActorId && (predecessor == null || !predecessor.isAlive()))
                     return CoupConflict(attempt, "公开决议目标已自然失效");
                 EndReignRecord(kingdom, target, attempt.resolvedYear, ReignEndKind.Deposed, "ActiveCoup:" + attempt.attemptId);
-                attempt.oldReignEnded = true;
-                MarkCoupStateDirty();
+                if (!HasCoupDeposition(target, attempt)) return CoupConflict(attempt, "旧任未完成废黜入账");
             }
+            attempt.oldReignEnded = true;
+            MarkCoupStateDirty();
             if (rulerId == attempt.targetActorId)
             {
                 if (!world.RemoveKing(kingdom) || kingdom.king == predecessor) return CoupConflict(attempt, "旧君卸任未完成");
@@ -433,11 +537,8 @@ internal static partial class LineageLedger
             if (!attempt.accessionRecorded)
             {
                 world.PrepareAccession(kingdom, instigator);
-                CurrentCoupAttempt = attempt;
-                CurrentAccessionKind = attempt.royalKinProven ? AccessionKinds.CoupWithinDynasty : AccessionKinds.CoupFoundedDynasty;
-                CurrentHouseSurname = attempt.houseSurname;
-                try { RecordAccession(kingdom, attempt.targetActorId, target.toName, instigator, false); }
-                finally { CurrentCoupAttempt = null; CurrentAccessionKind = CurrentHouseSurname = string.Empty; }
+                RecordAccession(kingdom, attempt.targetActorId, target.toName, instigator, false,
+                    pContext: AccessionContextBridge.Current.ForCoup(attempt));
                 ReignRecord installed;
                 if (!TryGetReigningRecord(kingdom, out installed) || installed.toId != attempt.instigatorId
                     || installed.coupAttemptId != attempt.attemptId || !AccessionKinds.IsActiveCoup(installed.accessionKind)) return CoupConflict(attempt, "新任入账未完成");
@@ -450,6 +551,7 @@ internal static partial class LineageLedger
                 if (!attempt.royalKinProven)
                 {
                     kingdom.setName(attempt.newName, false);
+                    RealmNamer.ResetVanillaHistoryForNewDynasty(kingdom);
                     RecordCountryDynastyChanged(attempt.kingdomId, attempt.oldRealm, attempt.oldName, attempt.newName,
                         attempt.resolvedYear, "主谋夺位，改朝更号", CountryEndKind.Usurped, attempt.houseSurname);
                 }
@@ -477,6 +579,16 @@ internal static partial class LineageLedger
             if (fact == null) return false;
             fact.transactionId = attempt.attemptId;
             fact.year = attempt.resolvedYear;
+            if (attempt.won && attempt.royalKinProven)
+            {
+                string actor = string.IsNullOrEmpty(attempt.instigatorName) ? "主谋失载" : attempt.instigatorName;
+                string identity = string.IsNullOrEmpty(attempt.instigatorIdentity) ? actor : attempt.instigatorIdentity + actor;
+                string predecessorName = string.IsNullOrEmpty(attempt.targetTitle) ? target.toName : attempt.targetTitle;
+                RecordCountryEvent(attempt.kingdomId, CountryEventKind.CoupWithinDynasty, attempt.resolvedYear,
+                    -1L, -1L, null, predecessorName, attempt.oldName,
+                    identity + (attempt.killPredecessor ? "弑旧君而自立" : "废旧君而自立"),
+                    pDynastyIndex: attempt.dynastyIndex, pCoupAttemptId: attempt.attemptId);
+            }
             attempt.politicalFactRecorded = true;
         }
         attempt.state = CoupStates.Recorded;

@@ -34,6 +34,12 @@ namespace Chinese_Name.ui
         private readonly List<RectTransform> _centuryRows = new List<RectTransform>();
         private readonly List<string> _centuryLabels = new List<string>();
         private readonly List<UiToolbar.StoneButton> _centuryButtons = new List<UiToolbar.StoneButton>();
+        private UiToolbar.StoneButton _eraPrevBtn;
+        private UiToolbar.StoneButton _eraNextBtn;
+        private Text _eraPageText;
+        private int _eraPage;
+        private int _eraPerPage = 8;
+        private int _activeEra = -1;
 
         private UiWindow _window;
         private ClanScrollList _scroll;
@@ -124,12 +130,14 @@ namespace Chinese_Name.ui
             UiKit.Clear(_column);
             _centuryRows.Clear();
             _centuryLabels.Clear();
+            _eraPage = 0;
+            _activeEra = -1;
             ClearCenturyButtons();
 
             List<WorldChronicleSection> sections = book == null ? null : book.sections;
             bool empty = sections == null || sections.Count == 0 || book.IsEmpty;
 
-            // 先扫描跨越的百年时代，供工具带排布快跳钮（仅跨 1 个百年以上时显示，不筛事件）
+            // 扫描全部跨越的百年时代（不设 600 年上限），超出一行时自动分页切览
             bool showCenturies = false;
             if (!empty)
             {
@@ -150,14 +158,7 @@ namespace Chinese_Name.ui
                     lastC = c;
                     _centuryLabels.Add(CenturyShortLabel(c));
                 }
-                for (int i = 0; i < _centuryLabels.Count && i < 6; i++)
-                {
-                    int idx = i;
-                    UiToolbar.StoneButton btn = UiToolbar.CompactButton(_toolbarBar, "cn_wc_era_" + i,
-                        _centuryLabels[i], 0f, 0f, delegate { ScrollToCentury(idx); },
-                        UiToolbar.ButtonTone.Stone, 0f, 24f, 12);
-                    _centuryButtons.Add(btn);
-                }
+                RebuildCenturyButtons();
             }
 
             Layout();
@@ -214,6 +215,82 @@ namespace Chinese_Name.ui
                 }
             }
             _centuryButtons.Clear();
+            if (_eraPrevBtn != null && _eraPrevBtn.rect != null)
+            {
+                _eraPrevBtn.rect.gameObject.SetActive(false);
+                Destroy(_eraPrevBtn.rect.gameObject);
+            }
+            if (_eraNextBtn != null && _eraNextBtn.rect != null)
+            {
+                _eraNextBtn.rect.gameObject.SetActive(false);
+                Destroy(_eraNextBtn.rect.gameObject);
+            }
+            if (_eraPageText != null)
+            {
+                _eraPageText.gameObject.SetActive(false);
+                Destroy(_eraPageText.gameObject);
+            }
+            _eraPrevBtn = null;
+            _eraNextBtn = null;
+            _eraPageText = null;
+        }
+
+        private void RebuildCenturyButtons()
+        {
+            ClearCenturyButtons();
+            if (_centuryLabels.Count == 0 || _toolbarBar == null || _window == null) return;
+
+            float width = Mathf.Max(120f, _window.ContentWidth - PageInset * 2f);
+            // 预留翻页箭与页码宽度，单行容纳尽量多的百年按钮，支持任意千年长局不丢纪元
+            _eraPerPage = Mathf.Max(3, Mathf.FloorToInt((width - 118f) / 86f));
+            int totalPages = (_centuryLabels.Count + _eraPerPage - 1) / _eraPerPage;
+            _eraPage = Mathf.Clamp(_eraPage, 0, Mathf.Max(0, totalPages - 1));
+
+            bool paged = totalPages > 1;
+            if (paged)
+            {
+                _eraPrevBtn = UiToolbar.SquareButton(_toolbarBar, "cn_wc_era_prev", "‹", 0f, 0f,
+                    delegate { ChangeEraPage(-1); }, 24f);
+                _eraPrevBtn.SetInteractable(_eraPage > 0);
+            }
+
+            int start = _eraPage * _eraPerPage;
+            int end = Mathf.Min(_centuryLabels.Count, start + _eraPerPage);
+            for (int i = start; i < end; i++)
+            {
+                int idx = i;
+                UiToolbar.ButtonTone tone = idx == _activeEra ? UiToolbar.ButtonTone.Gold : UiToolbar.ButtonTone.Stone;
+                UiToolbar.StoneButton btn = UiToolbar.CompactButton(_toolbarBar, "cn_wc_era_" + i,
+                    _centuryLabels[i], 0f, 0f, delegate { ScrollToCentury(idx); },
+                    tone, 0f, 24f, 12);
+                _centuryButtons.Add(btn);
+            }
+
+            if (paged)
+            {
+                _eraNextBtn = UiToolbar.SquareButton(_toolbarBar, "cn_wc_era_next", "›", 0f, 0f,
+                    delegate { ChangeEraPage(1); }, 24f);
+                _eraNextBtn.SetInteractable(_eraPage < totalPages - 1);
+
+                string pageLabel = (_eraPage + 1) + " / " + totalPages;
+                _eraPageText = UiKit.TextAt(_toolbarBar, pageLabel, 12, TextAnchor.MiddleRight,
+                    UiPalette.SlabInkMuted, 0f, 0f, 44f, 24f);
+                _eraPageText.name = "cn_wc_era_page";
+                _eraPageText.supportRichText = false;
+                _eraPageText.raycastTarget = false;
+            }
+        }
+
+        private void ChangeEraPage(int pDelta)
+        {
+            if (_centuryLabels.Count == 0) return;
+            int totalPages = (_centuryLabels.Count + _eraPerPage - 1) / _eraPerPage;
+            int next = Mathf.Clamp(_eraPage + pDelta, 0, Mathf.Max(0, totalPages - 1));
+            if (next == _eraPage) return;
+            _eraPage = next;
+            RebuildCenturyButtons();
+            Layout();
+            UiKit.ApplyFont(_toolbarBar);
         }
 
         private void Layout()
@@ -244,22 +321,38 @@ namespace Chinese_Name.ui
                 _exportBtn.SetPosition(padX + _timelineBtn.width + 6f, topY);
             }
 
-            // 若有跨百年时代快跳钮，在第二紧凑行排布
+            // 若有跨百年时代快跳钮，在第二紧凑行排布（超出一行时用 ‹ / › 翻页覆盖全部纪元）
             if (_centuryButtons.Count > 0)
             {
                 topY += rowH + 6f;
                 float cx = padX;
                 const float bh = 24f;
+                float rightLimit = contentW - padX;
+                if (_eraPageText != null)
+                {
+                    const float pageW = 46f;
+                    UiKit.TopLeft(_eraPageText.rectTransform, rightLimit - pageW, topY, pageW, bh);
+                    rightLimit -= pageW + 4f;
+                }
+                if (_eraPrevBtn != null)
+                {
+                    _eraPrevBtn.SetPosition(cx, topY);
+                    cx += _eraPrevBtn.width + 6f;
+                }
                 for (int i = 0; i < _centuryButtons.Count; i++)
                 {
                     UiToolbar.StoneButton btn = _centuryButtons[i];
-                    if (cx > padX && cx + btn.width > contentW - padX)
+                    if (cx > padX && cx + btn.width > rightLimit - (_eraNextBtn != null ? _eraNextBtn.width + 6f : 0f))
                     {
                         cx = padX;
                         topY += bh + 5f;
                     }
                     btn.SetPosition(cx, topY);
                     cx += btn.width + 6f;
+                }
+                if (_eraNextBtn != null)
+                {
+                    _eraNextBtn.SetPosition(cx, topY);
                 }
                 rowH = bh;
             }
@@ -282,6 +375,10 @@ namespace Chinese_Name.ui
         private void ScrollToCentury(int pIndex)
         {
             if (pIndex < 0 || pIndex >= _centuryRows.Count) return;
+            _activeEra = pIndex;
+            RebuildCenturyButtons();
+            Layout();
+            UiKit.ApplyFont(_toolbarBar);
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(_scroll.content);
             _scroll.scroll.StopMovement();

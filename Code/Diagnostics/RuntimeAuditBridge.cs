@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using Chinese_Name.constants;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
+using Chinese_Name.utils;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -134,12 +137,15 @@ namespace Chinese_Name.diagnostics
                 return new { year = Date.getCurrentYear(), ledgerReady = LineageLedger.WorldReady,
                     ledgerReadOnly = LineageLedger.ReadOnly, foreignLedgerVersion = LineageLedger.ForeignVersion,
                     kingdoms = World.world.kingdoms.list.Count, clans = World.world.clans.list.Count,
+                    militaryRules = new { normalWar = LineageRules.NORMAL_WAR_POLICY_ENABLED,
+                        warLoyalty = LineageRules.WAR_LOYALTY_ENABLED, veteran = LineageRules.VETERAN_ENABLED },
                     decisionObserved = _sequence, decisionCaptured = _captured, decisionThrottled = _throttled,
                     decisionErrors = _errors, decisionEvicted = _evicted, spoolLost = _spoolLost,
                     decisionSource = "kernel evaluations include UI previews; no commitment inferred",
                     decisionSpool = Path.Combine(_root, "decisions"), maxSpoolBytes = SegmentBytes * SegmentCount };
             if (request.Command == "kingdoms") return Kingdoms(request);
             if (request.Command == "clans") return Clans(request);
+            if (request.Command == "military-stats") return MilitaryStats(request);
             if (request.Command == "decisions")
             {
                 if (request.EntityId.HasValue)
@@ -173,8 +179,45 @@ namespace Chinese_Name.diagnostics
                 if (kingdom == null || kingdom.data == null || (request.EntityId.HasValue && kingdom.data.id != request.EntityId.Value)) continue;
                 int index = matches++;
                 if (index < request.Offset || entries.Count >= request.Limit) continue;
+                var loyalty = WarLoyaltySystem.Read(kingdom);
+                var capacity = RealmCapacityService.Read(kingdom);
+                LineageLedger.TryGetCountry(kingdom.data.id, out CountryRecord country);
+                var phase = country?.Current()?.phaseState;
+                bool currentPhase = phase != null && phase.evidenceVersion >= DynastyPhaseCore.EvidenceVersion;
+                long currentLand = -1, currentPopulation = -1;
+                if (currentPhase)
+                    DynastyPhaseCore.CurrentBaseline(DynastyPhaseSystem.Read(phase), out currentLand, out currentPopulation);
+                int prestige = RulerPrestigeService.Read(kingdom);
                 entries.Add(new { id = kingdom.data.id, name = Clip(kingdom.data.name),
-                    kingId = kingdom.data.kingID, royalClanId = kingdom.data.royal_clan_id });
+                    kingId = kingdom.data.kingID, royalClanId = kingdom.data.royal_clan_id,
+                    rulerPrestige = new { points = prestige, loyalty = prestige / 2,
+                        statsDirty = kingdom.king?.isStatsDirty() },
+                    dynasty = new { index = country?.Current()?.index,
+                        phase = currentPhase ? (int?)phase.phase : null,
+                        observing = phase?.IsObserving() ?? true,
+                        evidenceVersion = phase?.evidenceVersion,
+                        lastObservedYear = phase?.lastObservedYear,
+                        stableLand = phase?.stableLand, stablePopulation = phase?.stablePopulation,
+                        currentLand, currentPopulation, currentSamples = phase?.currentObservations?.Count,
+                        episodeLand = phase?.episodeLand, episodePopulation = phase?.episodePopulation,
+                        peaceYears = phase?.peaceYears, peaceObservedYear = phase?.peaceObservedYear, lastWarYear = phase?.lastWarYear,
+                        troughLand = phase?.troughLand, troughPopulation = phase?.troughPopulation,
+                        firstImperialClaimYear = phase?.firstImperialClaimYear,
+                        phaseLoyalty = DynastyPhaseSystem.LoyaltyFor(kingdom),
+                        imperialLoyalty = DynastyPhaseSystem.ImperialLoyaltyFor(kingdom),
+                        pacificationLoyalty = DynastyPhaseSystem.PacificationLoyaltyFor(kingdom) },
+                    realmCapacity = new {
+                        evidence = capacity.Evidence.ToString(), rulerId = capacity.RulerId,
+                        stewardshipBeforeMultipliers = capacity.StewardshipBeforeMultipliers,
+                        speciesCapacity = capacity.SpeciesCapacity,
+                        otherActorCapacity = capacity.OtherActorCapacity,
+                        vanillaManagementCapacity = capacity.VanillaManagementCapacity,
+                        managementMultiplier = capacity.ManagementMultiplier,
+                        vanillaCapacity = capacity.VanillaCapacity,
+                        effectiveCapacity = capacity.EffectiveCapacity },
+                    warLoyalty = new { applied = LineageRules.WAR_LOYALTY_ENABLED,
+                        victory = loyalty.Victory, victoryKnown = loyalty.VictoryKnown,
+                        pressure = loyalty.Pressure, pressureKnown = loyalty.Pressure.HasValue } });
             }
             return new { entries, matches, offset = request.Offset, limit = request.Limit,
                 hasMore = (long)request.Offset + entries.Count < matches, year = Date.getCurrentYear() };
@@ -197,7 +240,95 @@ namespace Chinese_Name.diagnostics
                 hasMore = (long)request.Offset + entries.Count < matches, year = Date.getCurrentYear() };
         }
 
-        internal static Evaluation Begin(string kind, object request)
+        private static object MilitaryStats(RuntimeAuditRequest request)
+        {
+            long actorId = request.EntityId.Value;
+            Actor actor = World.world.units == null ? null : World.world.units.get(actorId);
+            if (actor == null || actor.data == null || actor.data.id != actorId || !actor.isAlive())
+                return new { actorId, status = "not_found", year = Date.getCurrentYear(), generation = _generation };
+
+            Kingdom kingdom = actor.kingdom;
+            City city = actor.city;
+            Army army = actor.army;
+            if (actor.isStatsDirty())
+                return new { actorId, status = "stale_stats", statsDirty = true,
+                    year = Date.getCurrentYear(), generation = _generation };
+
+            BaseStats stats = actor.stats;
+            if (stats == null)
+                return new { actorId, status = "unavailable", reason = "stats_missing",
+                    year = Date.getCurrentYear(), generation = _generation };
+
+            bool immortal = actor.hasTrait("immortal");
+            float lifespan = stats["lifespan"];
+            bool hasLifespan = !immortal && lifespan > 0 && !float.IsInfinity(lifespan);
+            VeteranProgress veteran = LineageLedger.WorldReady
+                ? LineageLedger.ReadVeteran(actorId) : VeteranProgress.Unknown;
+            bool veteranApplied = MilitaryCommandService.TryGetAppliedVeteranTier(actor, out int veteranTier);
+            bool militaryApplied = MilitaryCommandService.TryGetAppliedMilitaryTiers(actor,
+                out int commandTier, out int sovereignTier);
+            bool movementKnown = MilitaryCommandService.TryGetSovereignMovement(actor,
+                out bool inCombat, out float movementFactor);
+            // Pump runs after MapBox.Update; the vanilla Parallel.ForEach jobs have joined.
+            // This is a clean cached attribute read, not a new attribute settlement.
+            return new {
+                actorId,
+                status = "ready",
+                year = Date.getCurrentYear(),
+                generation = _generation,
+                sample = "clean_cached_stats_at_map_update_end",
+                sampledFrame = Time.frameCount,
+                statsDirty = false,
+                name = Clip(actor.data.name),
+                age = actor.getAge(),
+                ageKnown = true,
+                immortal,
+                effectiveLifespan = hasLifespan ? (float?)lifespan : null,
+                effectiveLifespanKnown = hasLifespan,
+                kingdomId = kingdom == null || kingdom.data == null ? -1L : kingdom.data.id,
+                cityId = city == null || city.data == null ? -1L : city.data.id,
+                armyId = army == null || army.data == null ? -1L : army.data.id,
+                isKing = actor.isKing(),
+                isCityLeader = actor.isCityLeader(),
+                isWarrior = actor.isWarrior(),
+                diplomacy = stats["diplomacy"],
+                stewardship = stats["stewardship"],
+                warfare = stats["warfare"],
+                intelligence = stats["intelligence"],
+                damage = stats["damage"],
+                maximumHealth = actor.getMaxHealth(),
+                armor = stats["armor"],
+                speed = stats["speed"],
+                appliedCommandTier = militaryApplied ? (int?)commandTier : null,
+                appliedCommandTierKnown = militaryApplied,
+                sovereignBonus = new {
+                    appliedTier = militaryApplied ? (int?)sovereignTier : null,
+                    appliedKnown = militaryApplied,
+                    armor = militaryApplied ? (int?)MilitaryCommandCore.GetSovereignArmor(sovereignTier) : null,
+                    outOfCombatSpeedBonus = militaryApplied ? (float?)MilitaryCommandCore.GetSovereignMovement(sovereignTier) : null,
+                    movementKnown,
+                    inCombat = movementKnown ? (bool?)inCombat : null,
+                    movementFactor = movementKnown ? (float?)movementFactor : null },
+                veteranBonus = new {
+                    firstObservedYear = veteran.FirstObservedYear,
+                    completedYears = veteran.CompletedYears,
+                    earnedTier = veteran.Tier,
+                    appliedTier = veteranApplied ? (int?)veteranTier : null,
+                    appliedKnown = veteranApplied,
+                    damageMultiplier = veteranApplied ? (float?)VeteranCore.DamageBonus(veteranTier) : null,
+                    speedMultiplier = veteranApplied ? (float?)VeteranCore.SpeedBonus(veteranTier) : null,
+                    armor = veteranApplied ? (int?)VeteranCore.ArmorBonus(veteranTier) : null
+                },
+                unmodifiedCombatBaseline = actor.isWarrior() && MilitaryCommandService.TryGetUnmodified(actor,
+                    out float baseHealth, out float baseDamage)
+                    ? (object)new { damage = baseDamage, maximumHealth = baseHealth }
+                    : null
+            };
+        }
+
+        internal static bool CanObserve => _enabled && _ready;
+
+        internal static Evaluation Begin(string kind, object request, string source = "kernel_evaluation_may_include_ui_preview")
         {
             if (!_enabled || !_ready) return null;
             _sequence++;
@@ -211,7 +342,7 @@ namespace Chinese_Name.diagnostics
                     ["protocol"] = RuntimeAuditProtocol.Version, ["session"] = Session,
                     ["generation"] = _generation, ["sequence"] = _sequence,
                     ["capturedUnixMs"] = now, ["year"] = Date.getCurrentYear(), ["kind"] = kind,
-                    ["entityUnknown"] = true, ["source"] = "kernel_evaluation_may_include_ui_preview",
+                    ["entityUnknown"] = true, ["source"] = source,
                     ["committedTransaction"] = false, ["request"] = copy.Value,
                     ["collectionCounts"] = copy.CollectionCounts,
                     ["truncated"] = copy.Truncated, ["replayable"] = copy.Complete };

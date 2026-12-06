@@ -163,7 +163,7 @@ namespace Chinese_Name.lineage
                 pRequest.BranchFull,
                 pRequest.EligibleAsFounder,
                 pRequest.IsLegitFounder,
-                pRequest.IsCityLeader && !pRequest.IsKing);
+                (pRequest.IsCityLeader || pRequest.IsMilitaryOfficer) && !pRequest.IsKing);
 
             switch (route)
             {

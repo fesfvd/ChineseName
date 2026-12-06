@@ -1,3 +1,4 @@
+using Chinese_Name.constants;
 using Chinese_Name.lineage;
 using HarmonyLib;
 
@@ -22,8 +23,35 @@ public class DynastyLoyaltyPatch : IPatch
     internal static void Register(LoyaltyLibrary library)
     {
         if (library == null) return;
-        foreach (LoyaltyAsset item in library.list) if (item.id == AssetId) return;
-        library.add(new LoyaltyAsset { id = AssetId, translation_key = LocaleKey,
+        foreach (LoyaltyAsset item in library.list)
+        {
+            if (item.id == "king_diplomacy")
+                item.calc = city => RulerPrestigeService.Governance(city?.kingdom?.king);
+            else if (item.id == "leader_diplomacy")
+                item.calc = city => -RulerPrestigeService.Governance(city?.leader);
+            else if (item.id == "king_rule")
+            {
+                item.translation_key = "loyalty_ruler_prestige";
+                item.calc = city => RulerPrestigeService.Read(city?.kingdom) / 2;
+            }
+            else if (item.id == "cities")
+                item.calc = city => RealmCapacityService.OverCapacityLoyalty(city);
+        }
+        AddIfMissing(library, new LoyaltyAsset { id = AssetId, translation_key = LocaleKey,
             calc = city => DynastyPhaseSystem.LoyaltyFor(city?.kingdom) });
+        AddIfMissing(library, new LoyaltyAsset { id = "chinese_imperial_title", translation_key = "loyalty_imperial_title",
+            calc = city => DynastyPhaseSystem.ImperialLoyaltyFor(city?.kingdom) });
+        AddIfMissing(library, new LoyaltyAsset { id = "chinese_imperial_pacification", translation_key = "loyalty_imperial_pacification",
+            calc = city => DynastyPhaseSystem.PacificationLoyaltyFor(city?.kingdom) });
+        AddIfMissing(library, new LoyaltyAsset { id = "chinese_war_victory", translation_key = "loyalty_war_victory",
+            calc = city => LineageRules.WAR_LOYALTY_ENABLED ? WarLoyaltySystem.ReadVictory(city?.kingdom).Points : 0 });
+        AddIfMissing(library, new LoyaltyAsset { id = "chinese_war_pressure", translation_key = "loyalty_war_pressure",
+            calc = city => LineageRules.WAR_LOYALTY_ENABLED ? WarLoyaltySystem.ReadPressure(city?.kingdom) ?? 0 : 0 });
+    }
+
+    private static void AddIfMissing(LoyaltyLibrary library, LoyaltyAsset asset)
+    {
+        foreach (LoyaltyAsset item in library.list) if (item.id == asset.id) return;
+        library.add(asset);
     }
 }

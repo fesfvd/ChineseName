@@ -5,6 +5,8 @@ using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
 
+internal delegate bool ReadDeathAffiliation(long pActorId, out long? pKingdomId);
+
 /// <summary>太庙与凌烟阁共用的显式事实输入。仅保存只读事实视图，构建过程中不采集或补写历史。</summary>
 internal sealed class TempleHallSource
 {
@@ -13,6 +15,7 @@ internal sealed class TempleHallSource
     internal bool kingdomStatusKnown, kingdomAlive;
     internal int currentDynastyIndex;
     internal Dictionary<long, MeritAffiliation> actorAffiliations = new Dictionary<long, MeritAffiliation>();
+    internal ReadDeathAffiliation tryReadDeathAffiliation;
     internal int meritTrackingStartYear = -1;
     internal KingdomLedger ledger;
     internal CountryRecord country;
@@ -79,7 +82,7 @@ internal sealed class TempleHallReport
                     clans = source.clans, chiefs = source.chiefs, generalships = source.generalships,
                     wars = source.wars, civilMeritEntries = source.civilMeritEntries,
                     siegeCredits = source.siegeCredits, collectionIssues = source.collectionIssues,
-                    liveRoles = source.liveRoles
+                    liveRoles = source.liveRoles, tryReadDeathAffiliation = source.tryReadDeathAffiliation
                 };
                 predecessors.Add(prior);
             }
@@ -122,6 +125,7 @@ internal sealed class TempleHallReport
         return new TempleHallSource
         {
             kingdomId = pKingdomId,
+            tryReadDeathAffiliation = LineageLedger.TryReadDeathAffiliation,
             kingdomStatusKnown = kingdomKnown,
             kingdomAlive = liveKingdom != null && liveKingdom.data != null && liveKingdom.isAlive() && liveKingdom.isCiv(),
             currentDynastyIndex = current == null ? 0 : current.index,
@@ -253,6 +257,7 @@ internal sealed class TempleHallReport
         target.isDynastyMonarch |= source.isDynastyMonarch;
         target.legalRootChief |= source.legalRootChief;
         target.deathYear = Math.Max(target.deathYear, source.deathYear);
+        target.militaryCurrentYear = Math.Max(target.militaryCurrentYear, source.militaryCurrentYear);
         target.regentCount += source.regentCount;
         target.popScoreN += source.popScoreN;
         target.materialScoreG += source.materialScoreG;
@@ -263,6 +268,7 @@ internal sealed class TempleHallReport
         target.civilIssues |= source.civilIssues;
         target.militaryIssues |= source.militaryIssues;
         target.civilServices.AddRange(source.civilServices);
+        target.regencies.AddRange(source.regencies);
         target.generalships.AddRange(source.generalships);
         target.cityBreakdowns.AddRange(source.cityBreakdowns);
         target.siegeDetails.AddRange(source.siegeDetails);
@@ -347,7 +353,16 @@ internal sealed class TempleHallReport
                 if (r.regentId < 0) continue;
                 MeritPersonFact regent = Person(byActor, pSource.graph, deceased, r.regentId, string.Empty);
                 string identity = r.reignId >= 0 ? "r" + r.reignId : "s" + r.seq + "|" + r.toId + "|" + r.year;
-                if (regencies.Add(identity + "|" + r.regentId)) regent.regentCount++;
+                if (regencies.Add(identity + "|" + r.regentId))
+                {
+                    regent.regentCount++;
+                    regent.regencies.Add(new MeritRegencyFact
+                    {
+                        monarchName = r.toName ?? string.Empty,
+                        startYear = r.year,
+                        endYear = r.reignEndYear
+                    });
+                }
                 if (InWindow(r.year, from, to)) AddYear(localYears, r.regentId, r.year);
             }
         AddRestorationSuccess(report, pSource, dynasty, genealogy, deceased, dynastyMonarchs, byActor);
@@ -502,7 +517,7 @@ internal sealed class TempleHallReport
     }
 
     private static void AddCivilAccumulation(TempleHallSource source, int dynastyIndex,
-        Dictionary<long, MeritPersonFact> people, HashSet<long> deceased)
+        Dictionary<long, MeritPersonFact> people, DeathEvidence deceased)
     {
         if (source.civilMeritEntries == null) return;
         foreach (CivilMeritEntry e in source.civilMeritEntries)
@@ -526,7 +541,7 @@ internal sealed class TempleHallReport
 
     private static void AddMilitaryFacts(TempleHallReport report, TempleHallSource source, int dynastyIndex,
         int from, int to, Dictionary<long, MeritPersonFact> people, Dictionary<long, List<int>> localYears,
-        HashSet<long> deceased)
+        DeathEvidence deceased)
     {
         var wars = new Dictionary<long, WarRecord>();
         if (source.wars != null) foreach (WarRecord war in source.wars)
@@ -537,6 +552,7 @@ internal sealed class TempleHallReport
             if (g == null || g.actorId < 0 || g.kingdomId != source.kingdomId || g.dynastyIndex != dynastyIndex) continue;
             report.generalships.Add(CopyGeneralship(g));
             MeritPersonFact person = Person(people, source.graph, deceased, g.actorId, g.actorName);
+            person.militaryCurrentYear = report.currentYear;
             if (!g.statsKnown || g.meritRuleVersion < MeritHallRules.RuleVersion)
                 person.militaryIssues |= MeritCoverageIssue.StatisticsUnknown;
             if (g.meritCollectionVersion < MeritCoverageCore.CollectionVersion)
@@ -547,7 +563,13 @@ internal sealed class TempleHallReport
                     person.militaryIssues |= issue.reason;
             var fact = new MeritGeneralFact
             {
-                id = g.id, statsKnown = g.statsKnown, meritRuleVersion = g.meritRuleVersion,
+                id = g.id,
+                armyName = g.armyName ?? string.Empty,
+                cityName = g.cityName ?? string.Empty,
+                startYear = g.startYear,
+                endYear = g.endYear,
+                endKind = g.endKind ?? string.Empty,
+                statsKnown = g.statsKnown, meritRuleVersion = g.meritRuleVersion,
                 kills = g.kills, totalKills = g.totalKills,
                 kingsSlain = g.kingsSlain, captainsSlain = g.captainsSlain, leadersSlain = g.leadersSlain,
                 strictWarriorKills = g.strictWarriorKills, strictCaptainsSlain = g.strictCaptainsSlain,
@@ -557,7 +579,15 @@ internal sealed class TempleHallReport
             {
                 WarRecord war;
                 if (wars.TryGetValue(warId, out war))
-                    fact.wars.Add(new MeritWarFact { warId = warId, won = Won(war, source.kingdomId) });
+                    fact.wars.Add(new MeritWarFact
+                    {
+                        warId = warId,
+                        warName = war.name ?? string.Empty,
+                        startYear = war.startYear,
+                        endYear = war.endYear,
+                        ended = war.ended,
+                        won = Won(war, source.kingdomId)
+                    });
             }
             person.generalships.Add(fact);
             if (InWindow(g.startYear, from, to)) AddYear(localYears, g.actorId, g.startYear);
@@ -565,7 +595,7 @@ internal sealed class TempleHallReport
     }
 
     private static void AddSiegeCredits(TempleHallSource source, int dynastyIndex,
-        Dictionary<long, MeritPersonFact> people, HashSet<long> deceased)
+        Dictionary<long, MeritPersonFact> people, DeathEvidence deceased)
     {
         if (source.siegeCredits == null) return;
         foreach (SiegeCreditRecord s in source.siegeCredits)
@@ -586,7 +616,7 @@ internal sealed class TempleHallReport
         }
     }
 
-    private static void ApplyLegacySnapshots(DynastyRecord dynasty, KinGraph graph, HashSet<long> deceased,
+    private static void ApplyLegacySnapshots(DynastyRecord dynasty, KinGraph graph, DeathEvidence deceased,
         Dictionary<long, MeritPersonFact> people)
     {
         if (dynasty == null || dynasty.legacyMeritSnapshots == null) return;
@@ -602,7 +632,7 @@ internal sealed class TempleHallReport
 
     private static void AddCivilServices(TempleHallReport report, TempleHallSource source,
         int from, int to, Dictionary<long, MeritPersonFact> people, Dictionary<long, List<int>> years,
-        HashSet<long> deceased)
+        DeathEvidence deceased)
     {
         var cities = new Dictionary<long, List<LordshipRecord>>();
         if (source.lordships != null) foreach (LordshipRecord fact in source.lordships)
@@ -624,19 +654,32 @@ internal sealed class TempleHallReport
                 }
                 if (fact.year <= 0 || from <= 0 || to <= from) continue;
                 int end = -1;
+                bool ongoing = false;
                 if (i + 1 < city.Count) end = city[i + 1].year;
                 else
                 {
                     long current;
                     if (source.currentLords != null && source.currentLords.TryGetValue(fact.cityId, out current)
-                        && current == fact.actorId) end = AfterYear(report.currentYear);
+                        && current == fact.actorId)
+                    {
+                        end = AfterYear(report.currentYear);
+                        ongoing = true;
+                    }
                 }
                 if (end <= fact.year) continue;
                 int start = Math.Max(from, fact.year);
-                end = Math.Min(to, end);
-                if (end <= start) continue;
+                int clampedEnd = Math.Min(to, end);
+                if (clampedEnd <= start) continue;
+                if (clampedEnd < end) ongoing = false;
                 Person(people, source.graph, deceased, fact.actorId, fact.actorName).civilServices.Add(
-                    new MeritServiceSpan { cityId = fact.cityId, startYear = start, endYearExclusive = end });
+                    new MeritServiceSpan
+                    {
+                        cityId = fact.cityId,
+                        cityName = fact.cityName ?? string.Empty,
+                        startYear = start,
+                        endYearExclusive = clampedEnd,
+                        ongoing = ongoing
+                    });
             }
     }
 
@@ -668,7 +711,7 @@ internal sealed class TempleHallReport
 
     /// <summary>独立接统证据不随任期正文裁剪；只投影本国本朝，不回写任期或补造庙号。</summary>
     private static void AddRestorationSuccess(TempleHallReport report, TempleHallSource source,
-        DynastyRecord dynasty, GenealogyRepository genealogy, HashSet<long> deceased,
+        DynastyRecord dynasty, GenealogyRepository genealogy, DeathEvidence deceased,
         HashSet<long> monarchs, Dictionary<long, MeritPersonFact> people)
     {
         RestorationClaim claim = source.country.restoration;
@@ -707,7 +750,19 @@ internal sealed class TempleHallReport
         return 1 + proof.DownDepth - proof.UpDepth;
     }
 
-    private static HashSet<long> KnownDeaths(TempleHallSource source)
+    private readonly struct DeathEvidence
+    {
+        internal readonly HashSet<long> LegacyActorIds;
+        internal readonly ReadDeathAffiliation ReadConfirmedDeath;
+
+        internal DeathEvidence(HashSet<long> pLegacyActorIds, ReadDeathAffiliation pReadConfirmedDeath)
+        {
+            LegacyActorIds = pLegacyActorIds;
+            ReadConfirmedDeath = pReadConfirmedDeath;
+        }
+    }
+
+    private static DeathEvidence KnownDeaths(TempleHallSource source)
     {
         var result = new HashSet<long>();
         if (source.ledger != null && source.ledger.records != null) foreach (ReignRecord r in source.ledger.records)
@@ -716,11 +771,11 @@ internal sealed class TempleHallReport
         if (source.generalships != null) foreach (GeneralshipRecord g in source.generalships)
             if (g != null && g.actorId >= 0 && (g.endKind == GeneralshipEndKind.DiedInBattle || g.endKind == GeneralshipEndKind.DiedOther))
                 result.Add(g.actorId);
-        return result;
+        return new DeathEvidence(result, source.tryReadDeathAffiliation);
     }
 
     private static MeritPersonFact Person(Dictionary<long, MeritPersonFact> people, KinGraph graph,
-        HashSet<long> deceased, long actor, string name)
+        DeathEvidence deceased, long actor, string name)
     {
         MeritPersonFact person;
         if (!people.TryGetValue(actor, out person))
@@ -741,10 +796,11 @@ internal sealed class TempleHallReport
         return person;
     }
 
-    private static bool IsDeceased(KinGraph graph, HashSet<long> deceased, long actor)
+    private static bool IsDeceased(KinGraph graph, DeathEvidence deceased, long actor)
     {
+        if (deceased.ReadConfirmedDeath != null && deceased.ReadConfirmedDeath(actor, out _)) return true;
         KinNode node;
-        return graph != null && graph.TryGet(actor, out node) ? !node.alive : deceased.Contains(actor);
+        return graph != null && graph.TryGet(actor, out node) ? !node.alive : deceased.LegacyActorIds.Contains(actor);
     }
 
     private static bool InWindow(int year, int from, int to) { return from > 0 && to > from && year >= from && year < to; }

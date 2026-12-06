@@ -1,22 +1,9 @@
 [
   {
     "id": "army_name",
-    "default_template": {
-      "format": "$kingdom$#军#"
-    },
+    "default_template": { "format": "$kingdom$#-#$city$#-#<军号:designation>" },
     "templates": [
-      {
-        "format": "$kingdom$#军团#",
-        "weight": 5
-      },
-      {
-        "format": "$city$#卫队#",
-        "weight": 2
-      },
-      {
-        "format": "<军队根词><军队后缀>",
-        "weight": 2
-      }
+      { "format": "$kingdom$#-#$city$#-#<军号:designation>", "weight": 1 }
     ]
   }
 ]

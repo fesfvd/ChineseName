@@ -36,6 +36,17 @@ public sealed class MilitaryCommandPatch : IPatch
         harmony.Patch(AccessTools.Method(typeof(City), nameof(City.setArmy)),
             prefix: new HarmonyMethod(GetType(), nameof(before_city_army)),
             postfix: new HarmonyMethod(GetType(), nameof(after_city_army)));
+        harmony.Patch(AccessTools.Method(typeof(City), "setKingdom", new[] { typeof(Kingdom), typeof(bool) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_city_army)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_city_army)));
+        harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.setKing), new[] { typeof(Actor), typeof(bool) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_ruler_change)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_ruler_change)));
+        harmony.Patch(AccessTools.Method(typeof(Kingdom), "removeKing", Type.EmptyTypes),
+            prefix: new HarmonyMethod(GetType(), nameof(before_ruler_change)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_ruler_change)));
+        harmony.Patch(AccessTools.Method(typeof(Actor), "getMovementDelta", new[] { typeof(float), typeof(float) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_movement_delta)));
         harmony.Patch(AccessTools.Method(typeof(ArmyManager), nameof(ArmyManager.update), new[] { typeof(float) }),
             postfix: new HarmonyMethod(GetType(), nameof(after_armies_update)));
         _initialized = true;
@@ -92,6 +103,20 @@ public sealed class MilitaryCommandPatch : IPatch
     {
         MilitaryCommandService.Invalidate(__state);
         MilitaryCommandService.Invalidate(__instance.army);
+    }
+
+    private static void before_ruler_change(Kingdom __instance, out Actor __state) { __state = __instance.king; }
+
+    private static void after_ruler_change(Kingdom __instance, Actor __state)
+    {
+        if (__instance.king != __state) MilitaryCommandService.Invalidate(__instance);
+    }
+
+    private static void before_movement_delta(Actor __instance, ref float __0)
+    {
+        if (__instance.army != null &&
+            MilitaryCommandService.TryGetSovereignMovement(__instance, out _, out float factor))
+            __0 *= factor;
     }
 
     private static void after_armies_update(float __0)

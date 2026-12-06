@@ -60,6 +60,7 @@ public static class TraitIds
     public const string RISK_TAKING = "cn_risk_taking";
     public const string STRENGTH_ADMIRING = "cn_strength_admiring";
     public const string MERCIFUL = "cn_merciful";
+    public const string VANILLA_FIRE_PROOF = "fire_proof";
     public const string VANILLA_CRUEL = "evil";
     public const string VANILLA_BLOODLUST = "bloodlust";
 

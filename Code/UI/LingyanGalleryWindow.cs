@@ -637,7 +637,10 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
         MakeText(rect, scoreTxt, 13, TextAnchor.MiddleRight, UiPalette.SlabGold,
             bodyX + bodyW - scoreW, 7f, scoreW, 19f, UiFontRole.Title);
 
-        MakeText(rect, UiTextFit.Truncate(RoleOrDeathText(pCand, liveActor), bodyW, 11), 11, TextAnchor.MiddleLeft,
+        string roleLine = RoleOrDeathText(pCand, liveActor);
+        string highlight = ShortEpigram(pCand);
+        string subLine = !string.IsNullOrEmpty(highlight) ? roleLine + " · " + highlight : roleLine;
+        MakeText(rect, UiTextFit.Truncate(subLine, bodyW, 11), 11, TextAnchor.MiddleLeft,
             AliveGreen, bodyX, 27f, bodyW, 16f, UiFontRole.Body);
 
         // 硬边像素进度槽（零渐变）
@@ -651,6 +654,7 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
         MakeText(rect, gapTxt, 10, TextAnchor.MiddleRight,
             pCand.popHasNegative && track == MeritWing.EastCivil ? UiPalette.MartialInk : UiPalette.SlabInkFaint,
             bodyX + barW + 6f, 44f, gapW, 16f, UiFontRole.Body);
+        UiRowTip.Attach(go, DisplayName(pCand.actorName, pCand.actorId), subLine + " · " + scoreTxt);
 
         if (liveActor != null)
         {
@@ -665,6 +669,20 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
 
     private void RenderSpecialView(float pListW, float pSideX, float pHallW)
     {
+        var honors = LineageLedger.LingyanHonors(_kingdomId, _polityIndex);
+        if (honors.Count > 0)
+        {
+            BuildDividerRow(pListW, pSideX, pHallW, L("cn_lingyan_honors", "历届入阁记录"));
+            foreach (var honor in honors)
+            {
+                RectTransform row = Row(_scroll.content, pListW);
+                string name = DisplayName(honor.actorName, honor.actorId);
+                string line = HonorLine(honor);
+                UiCompactRow.Create(row, pHallW, SurnameChar(name), UiCompactRow.SealStyle.Gold, name,
+                    string.Empty, line, false, null, pSideX, 0f, UiCompactRow.DefaultHeight, name, line);
+                SizeRow(row, pListW, UiCompactRow.DefaultHeight);
+            }
+        }
         if (_report.merits.affiliationPending.Count > 0)
             BuildSpecialListWell(pListW, pSideX, pHallW, L("cn_lingyan_sec_affiliation", "国 属 未 知 · 资 格 待 核"),
                 FilterAndSort(_report.merits.affiliationPending, false), false, string.Empty);
@@ -675,6 +693,13 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
         BuildDividerRow(pListW, pSideX, pHallW, L("cn_lingyan_sec_legacy", "旧 规 自 动 结 果 · 待 重 评"));
         BuildSpecialListWell(pListW, pSideX, pHallW, string.Empty,
             _report.merits.legacySnapshots, true, L("cn_lingyan_empty_legacy", "无旧规迁移快照"));
+    }
+
+    private static string HonorLine(LingyanHonorRecord honor)
+    {
+        string year = honor.firstYear < 0 ? L("cn_lingyan_year_unknown", "年份失载")
+            : string.Format(L("cn_lingyan_honor_year", "{0}年"), honor.firstYear);
+        return string.Format(L("cn_lingyan_honor_line", "首次入阁：{0} · 最高第 {1} 席"), year, honor.bestRank);
     }
 
     private void BuildSpecialListWell(float pListW, float pSideX, float pHallW, string pTitle,
@@ -867,7 +892,7 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
 
     private void BuildLocateButton(Transform pParent, MeritCandidate pCandidate, float pX, float pY, float pSize, int pFontSize)
     {
-        UiToolbar.CompactButton(pParent, "cn_lingyan_pin_" + pCandidate.actorId, "⌖", pX, pY,
+        UiToolbar.CompactButton(pParent, "cn_lingyan_pin_" + pCandidate.actorId, L("cn_lingyan_pin_short", "寻"), pX, pY,
             () => LocateLivingActor(pCandidate.actorId, pCandidate.actorName),
             pFixedWidth: pSize, pHeight: pSize, pFontSize: pFontSize);
     }
@@ -1031,22 +1056,7 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
 
     private static string ShortEpigram(MeritCandidate pCand)
     {
-        if (pCand.decreed && !pCand.civilQualified && !pCand.militaryQualified)
-            return L("cn_lingyan_ep_decreed", "敕赐入阁绘像");
-        MeritWing w = MeritHallCore.BestDisplayWing(pCand);
-        if (w == MeritWing.WestMilitary)
-        {
-            if (pCand.militarySiegeA >= 1.5 && pCand.fallenInBattle) return L("cn_lingyan_ep_siege_fallen", "连克名城 · 战殁沙场");
-            if (pCand.militarySiegeA >= 1.5) return string.Format(L("cn_lingyan_ep_siege", "攻城 {0} 功 · 勇冠三军"), FormatScore(pCand.militarySiegeA));
-            if (pCand.strictCaptainsJ >= 3) return string.Format(L("cn_lingyan_ep_cap", "斩敌都尉 {0} · 阵前夺旗"), pCand.strictCaptainsJ);
-            if (pCand.strictKillsK > 0) return string.Format(L("cn_lingyan_ep_kill", "亲斩敌军 {0} 级"), pCand.strictKillsK);
-            if (pCand.fallenInBattle) return L("cn_temple_mil_fallen", "战殁沙场");
-            return L("cn_temple_mil_seeded", "统军征战");
-        }
-        if (pCand.civilPopN >= 25.0) return string.Format(L("cn_lingyan_ep_pop", "治邑 {0} 载 · 民庶繁盛"), pCand.civilYears);
-        if (pCand.regentCount > 0) return string.Format(L("cn_temple_civil_regent", "辅政 {0} 任"), pCand.regentCount);
-        if (pCand.civilYears > 0) return string.Format(L("cn_temple_civil_single", "太守实职 {0} 年"), pCand.civilYears);
-        return L("cn_temple_civil_brief", "文治入祀");
+        return MeritNarrativeCore.BuildShortHighlight(pCand, L);
     }
 
     private static string SurnameChar(string pName)

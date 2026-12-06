@@ -898,7 +898,8 @@ internal static class ReignScore
     private static void CountEvents(ReignRecord pRecord, ref ReignMetrics m, int pYears, PosthumousInput input)
     {
         if (pRecord == null || pRecord.events == null) return;
-        int cityRevolt = 0, civil = 0, schism = 0;
+        int cityRevolt = 0, civil = 0;
+        HashSet<int> breakYears = null;
         int famine = 0, plague = 0, otherDisaster = 0;
         int books = 0, alliances = 0, broken = 0, stop = 0;
         int newLang = 0, newRel = 0, newCul = 0, changeLang = 0, changeCul = 0, changeRel = 0;
@@ -910,21 +911,21 @@ internal static class ReignScore
             ReignEvent e = pRecord.events[i];
             if (e == null) continue;
             if (e.kind == ReignEvent.BUILD) buildCount++;
-            if (e.kind == ReignEvent.DIPLOMACY) diplomacyCount++;
+            bool allianceBreak = ReignTag.Has(e.tag, ReignTag.AllianceDestroy);
+            if (e.kind == ReignEvent.DIPLOMACY && !allianceBreak) diplomacyCount++;
 
             int tag = e.tag;
             if (tag != 0)
             {
                 if (ReignTag.Has(tag, ReignTag.CityRevolt)) cityRevolt++;
                 if (ReignTag.Has(tag, ReignTag.CivilWar)) civil++;
-                if (ReignTag.Has(tag, ReignTag.Schism)) schism++;
                 if (ReignTag.Has(tag, ReignTag.Famine)) famine++;
                 if (ReignTag.Has(tag, ReignTag.Plague)) plague++;
                 if (ReignTag.Has(tag, ReignTag.OtherDisaster)) otherDisaster++;
                 if (ReignTag.Has(tag, ReignTag.Book)) books++;
                 if (ReignTag.Has(tag, ReignTag.NewCity)) m.newCities++;
                 if (ReignTag.Has(tag, ReignTag.AllianceCreate) || ReignTag.Has(tag, ReignTag.AllianceJoin)) alliances++;
-                if (ReignTag.Has(tag, ReignTag.AllianceDestroy)) broken++;
+                if (ReignTag.Has(tag, ReignTag.AllianceDestroy) && (breakYears ??= new HashSet<int>()).Add(e.year)) broken++;
                 if (ReignTag.Has(tag, ReignTag.StopWar)) stop++;
                 if (ReignTag.Has(tag, ReignTag.NewLanguage)) newLang++;
                 if (ReignTag.Has(tag, ReignTag.NewReligion)) newRel++;
@@ -966,7 +967,6 @@ internal static class ReignScore
                     civil++;
                 else cityRevolt++;
             }
-            else if (e.kind == ReignEvent.DIVISION) schism++;
             else if (e.kind == ReignEvent.DIPLOMACY)
             {
                 if (text.IndexOf("绝盟", StringComparison.Ordinal) >= 0
@@ -974,7 +974,11 @@ internal static class ReignScore
                     || text.IndexOf("解盟", StringComparison.Ordinal) >= 0
                     || text.IndexOf("盟散", StringComparison.Ordinal) >= 0
                     || text.IndexOf("盟解", StringComparison.Ordinal) >= 0
-                    || text.IndexOf("盟罢", StringComparison.Ordinal) >= 0) broken++;
+                    || text.IndexOf("盟罢", StringComparison.Ordinal) >= 0)
+                {
+                    diplomacyCount--;
+                    if ((breakYears ??= new HashSet<int>()).Add(e.year)) broken++;
+                }
                 else if (text.IndexOf("盟", StringComparison.Ordinal) >= 0) alliances++;
                 else if (text.IndexOf("罢兵", StringComparison.Ordinal) >= 0
                     || text.IndexOf("和", StringComparison.Ordinal) >= 0) stop++;
@@ -982,8 +986,8 @@ internal static class ReignScore
         }
 
         float decay = 1f + pYears / 20f;
-        m.unrest = Clamp((cityRevolt * 0.3f + civil * 0.8f + schism * 0.8f) / decay, 0f, 1f);
-        m.calamity = Clamp((famine * 0.7f + plague * 0.4f + otherDisaster * 0.3f) / decay, 0f, 1f);
+        m.unrest = Clamp((cityRevolt * 0.3f + civil * 0.8f) / decay, 0f, 1f);
+        m.calamity = Clamp((famine * 0.7f + plague * 0.4f) / decay, 0f, 1f);
         m.building = Clamp(buildCount / (1f + pYears / 3f), 0f, 1f);
         m.diplomacy = Clamp((alliances + stop) / (1f + pYears / 5f), 0f, 1f);
 
@@ -994,7 +998,7 @@ internal static class ReignScore
         m.brokenAlliances = broken;
         m.ascensions = ascension;
         m.madnessRite = madnessRite;
-        m.revolts = cityRevolt + civil + schism;
+        m.revolts = cityRevolt + civil;
         m.disasters = famine + plague + otherDisaster;
         m.famines = famine;
         m.plagues = plague;
@@ -1016,7 +1020,6 @@ internal static class ReignScore
         {
             input.cityRevolt = cityRevolt;
             input.civilWar = civil;
-            input.schism = schism;
             input.famine = famine;
             input.plague = plague;
             input.otherDisaster = otherDisaster;
@@ -1085,10 +1088,12 @@ internal static class ReignScore
         input.personalKills = record.personalKills;
         input.personalLoot = record.personalLoot;
         input.isUsurper = AccessionKinds.IsUsurpation(record.accessionKind);
+        input.activeUsurpation = AccessionKinds.IsActiveCoup(record.accessionKind);
         input.imperial = record.imperial;
         input.restored = record.restored;
         input.countryEnded = record.endKind == ReignEndKind.CountryEnded;
         input.statsKnown = record.statsKnown;
+        input.contemporaryScaleQualified = record.contemporaryScaleQualified;
         return input;
     }
 

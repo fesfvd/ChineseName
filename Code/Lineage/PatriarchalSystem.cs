@@ -108,7 +108,7 @@ namespace Chinese_Name.lineage
                 request.ActorId = pFounder.data.id;
                 request.Female = pFounder.data.sex == ActorSex.Female;
                 request.Alive = pFounder.isAlive() && !pFounder.isRekt();
-                request.CivilizationMember = pFounder.isSapient();
+                request.CivilizationMember = PoliticalEligibility.CanHoldOffice(pFounder);
             }
 
             return PatriarchalConstitution.DecideFounding(request);
@@ -130,7 +130,7 @@ namespace Chinese_Name.lineage
         public static bool CanFoundClan(Actor pActor)
         {
             if (pActor == null || pActor.data == null) return false;
-            if (pActor.data.sex == ActorSex.Female) return false;
+            if (!PoliticalEligibility.CanHoldOffice(pActor) || pActor.data.sex == ActorSex.Female) return false;
             if (pActor.hasClan() && IsActingChief(pActor.clan, pActor)) return false;
             return pActor.isAlive() && !pActor.isRekt();
         }
@@ -375,7 +375,7 @@ namespace Chinese_Name.lineage
                 if (member.kingdom != pKingdom) continue;
                 if (!member.isAlive() || member.isRekt()) continue;
                 if (member.isKing()) continue;
-                if (!member.isUnitFitToRule()) continue;
+                if (!PoliticalEligibility.CanHoldOffice(member) || !member.isUnitFitToRule()) continue;
                 if (!SexMatchesLaw(gender, member.data.sex == ActorSex.Female)) continue;
                 candidates.Add(member);
             }
@@ -1005,6 +1005,7 @@ namespace Chinese_Name.lineage
             if (pActor == null || pActor.data == null) return true;
             if (pFromLoad) return true;
             if (SuccessionEffects.InTransaction(pKingdom, pActor)) return true;
+            if (!PoliticalEligibility.CanHoldOffice(pActor)) return false;
 
             // 开国（新王国第一任）由 KingdomFoundingPatch 的六处入口把守，这里放行。
             if (pKingdom.data.total_kings == 0) return true;
@@ -1134,7 +1135,7 @@ namespace Chinese_Name.lineage
             // 纯字段前置筛：这几条在 KingEligible 里与档位无关地必判不合格，证明再好也进不了池。
             // 幼主不在这里挡——KingTier 明确「不因未成年降档」，成年只是同档并列时的次序。
             if (!pActor.isAlive() || pActor.isRekt()) return null;
-            if (!pActor.isUnitFitToRule() || pActor.isKing()) return null;
+            if (!PoliticalEligibility.CanHoldOffice(pActor) || !pActor.isUnitFitToRule() || pActor.isKing()) return null;
             if (!SuccessionKernel.SexAllowed(pActor.data.sex == ActorSex.Female, pGender)) return null;
 
             GenealogyProof proof = GenealogyArchive.Prove(pPreviousId, id, pDescent);
@@ -1246,7 +1247,7 @@ namespace Chinese_Name.lineage
                 Actor member = members[i];
                 if (member == null || member.data == null) continue;
                 if (member.data.id == pPreviousId) continue;
-                if (!member.isAlive() || member.isRekt()) continue;
+                if (!member.isAlive() || member.isRekt() || !PoliticalEligibility.CanHoldOffice(member)) continue;
                 // 性别挡在取证之前：宗祧与摄理同一条族法（ChiefEligible 与摄理池都用它）。
                 if (!SuccessionKernel.SexAllowed(member.data.sex == ActorSex.Female, pGender))
                     continue;
@@ -1301,6 +1302,7 @@ namespace Chinese_Name.lineage
                 lord.Female = leader.data.sex == ActorSex.Female;
                 lord.Adult = leader.isAdult();
                 lord.Alive = true;
+                lord.PoliticalIneligible = !PoliticalEligibility.CanHoldOffice(leader);
                 lords.Add(lord);
             }
 
@@ -1322,7 +1324,7 @@ namespace Chinese_Name.lineage
                 if (actor == null || actor.data == null) continue;
                 if (actor.kingdom != pKingdom) continue;
                 if (!actor.isAlive() || actor.isRekt()) continue;
-                if (!actor.isAdult() || !actor.isSapient()) continue;
+                if (!actor.isAdult() || !PoliticalEligibility.CanHoldOffice(actor)) continue;
 
                 SageCandidate sage = new SageCandidate();
                 sage.Id = actor.data.id;
@@ -1692,13 +1694,15 @@ namespace Chinese_Name.lineage
             }
 
             bool sex_matches = SuccessionKernel.SexAllowed(request.Female, gender);
-            request.EligibleAsFounder = CanFoundClan(pActor) && sex_matches && pActor.isAdult() &&
+            request.IsKing = pActor.isKing();
+            request.EligibleAsFounder = CanFoundClan(pActor) && sex_matches &&
+                                        ClanSweepCore.MeetsFoundingAge(pActor.isAdult(), request.IsKing) &&
                                         pActor.hasKingdom() && pActor.kingdom != null &&
                                         pActor.kingdom.isCiv();
             // 宪法 8.3.7：实际在任太守另有立根族资格，不冒充太祖；本宗/别支仍先分流。
             request.IsLegitFounder = IsLegitFounder(pActor);
-            request.IsKing = pActor.isKing();
             request.IsCityLeader = pActor.isCityLeader() && pActor.city.kingdom == pActor.kingdom;
+            request.IsMilitaryOfficer = !request.IsKing && MilitaryOfficerService.IsCurrent(pActor);
 
             return PatriarchalConstitution.DecideClanFounding(request);
         }
@@ -2000,7 +2004,7 @@ namespace Chinese_Name.lineage
             if (pActor == null || pActor.data == null) return false;
             if (!pActor.isAlive() || pActor.isRekt() || !pActor.isAdult()) return false;
             // 与王位候选同一道通用闸门：不能治国者不入继（僵尸、现行国王等）。
-            if (!pActor.isUnitFitToRule() || pActor.isKing()) return false;
+            if (!PoliticalEligibility.CanHoldOffice(pActor) || !pActor.isUnitFitToRule() || pActor.isKing()) return false;
 
             GenealogyProof proof = GenealogyArchive.Prove(pRootFounder, pActor.data.id, pDescent);
             if (proof.Kind != RelationKind.Direct || proof.DownDepth < 1) return false;
@@ -2073,7 +2077,7 @@ namespace Chinese_Name.lineage
             {
                 Actor member = members[i];
                 if (member == null || member.data == null) continue;
-                if (!member.isAlive() || member.isRekt()) continue;
+                if (!member.isAlive() || member.isRekt() || !PoliticalEligibility.CanHoldOffice(member)) continue;
 
                 ChiefVacancyCore.Member pick = new ChiefVacancyCore.Member();
                 pick.Id = member.data.id;
@@ -2822,7 +2826,7 @@ namespace Chinese_Name.lineage
             ChronicleEvents.RegisterForRoyalClan(pOrigin, split_year, ReignEvent.DIVISION,
                 ChronicleEvents.BranchSplitText(pCandidate.getName(), founded.data.name,
                     ChronicleEvents.ActorSeed(pCandidate.getID(), split_year, "branch_split")),
-                ReignTag.Schism);
+                ReignTag.None);
             YearlyPerfDump.Mark(YearlyPerfDump.SegSplitLedger, ledger_stamp);
 
             pNewChief = pCandidate;
@@ -3084,20 +3088,8 @@ namespace Chinese_Name.lineage
             bool founderCannotFound = isKing && state.DynastyFounderId > 0L &&
                 !HasUsableRoyalClan(pActor.kingdom) && CannotFoundAnyMore(
                     state.DynastyFounderId, pActor.kingdom);
-            bool legit = ClanSweepCore.IsLegitFounder(state.Authority, state.DynastyFounderId,
+            return ClanSweepCore.IsLegitFounder(state.Authority, state.DynastyFounderId,
                 pActor.data.id, isKing, founderCannotFound);
-            if (legit && state.DynastyFounderId <= 0L)
-            {
-                UnityEngine.Debug.Log("[CN_Lineage] 旧档缺太祖记录，按现任国王立根族：" +
-                    pActor.getName() + "（" + pActor.kingdom.name + "）");
-            }
-            else if (legit && founderCannotFound)
-            {
-                UnityEngine.Debug.Log("[CN_Lineage] 太祖未立族，由现任国王补立根族：" +
-                    pActor.getName() + "（" + pActor.kingdom.name + "）");
-            }
-
-            return legit;
         }
 
         /// <summary>

@@ -66,7 +66,7 @@ internal static class ExportTables
         text.Append("君主人次：").Append(reigns).Append('\n');
         text.Append("战事：").Append(wars.Count).Append("（未结 ").Append(ongoing).Append("）\n");
         text.Append("立国来源：").Append(OriginSummary(origins)).Append('\n');
-        text.Append("体例：国祚按政体算，改朝另起元年，国号不随朝代改；「之王」是账本最后记到的那位君主。\n");
+        text.Append("体例：国祚按政体算，改朝另起元年；「之王」是账本最后记到的那位君主。\n");
 
         AppendAlive(text, countries, pYear);
         AppendDead(text, countries, pYear);
@@ -79,7 +79,7 @@ internal static class ExportTables
         var order = new[]
         {
             CountryOrigins.DivinePlaced, CountryOrigins.Founded, CountryOrigins.RebellionFounded,
-            CountryOrigins.Seceded, CountryOrigins.Restored, string.Empty
+            CountryOrigins.UprisingFounded, CountryOrigins.Seceded, CountryOrigins.Restored, string.Empty
         };
         var text = new StringBuilder(128);
         for (int i = 0; i < order.Length; i++)

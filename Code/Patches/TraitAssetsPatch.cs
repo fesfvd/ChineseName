@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Chinese_Name.traits;
 using Chinese_Name.constants;
 using HarmonyLib;
@@ -22,6 +23,7 @@ namespace Chinese_Name;
 public class TraitAssetsPatch : IPatch
 {
     private static bool _initialized;
+    [ThreadStatic] private static Actor _growingActor;
 
     public void Initialize()
     {
@@ -35,7 +37,13 @@ public class TraitAssetsPatch : IPatch
         harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.checkTraitMutationOnBirth)),
             postfix: new HarmonyMethod(GetType(), nameof(on_trait_mutation_birth)));
         harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.addTrait), new[] { typeof(ActorTrait), typeof(bool) }),
-            prefix: new HarmonyMethod(GetType(), nameof(BeforeAddTrait)));
+            prefix: new HarmonyMethod(GetType(), nameof(BeforeAddTrait)),
+            postfix: new HarmonyMethod(GetType(), nameof(AfterAddTrait)));
+        harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.checkTraitMutationGrowUp)),
+            prefix: new HarmonyMethod(GetType(), nameof(BeforeGrowUp)),
+            finalizer: new HarmonyMethod(GetType(), nameof(AfterGrowUp)));
+        harmony.Patch(AccessTools.Method(typeof(TraitTools), nameof(TraitTools.loadTraits)),
+            postfix: new HarmonyMethod(GetType(), nameof(AfterLoadTraits)));
 
         // 模组晚于资源初始化加载时，资源已经建好，直接补一次。
         EnsureAssets();
@@ -48,6 +56,8 @@ public class TraitAssetsPatch : IPatch
         bool conflicts = __0.id switch
         {
             TraitIds.VANILLA_CRUEL or TraitIds.VANILLA_BLOODLUST => __instance.hasTrait(TraitIds.MERCIFUL),
+            TraitIds.STRATEGIST => ReferenceEquals(__instance, _growingActor) &&
+                TraitLifecycle.ShouldSkipGrowUpStrategist(__instance),
             TraitIds.MERCIFUL => __instance.hasTrait(TraitIds.VANILLA_CRUEL) || __instance.hasTrait(TraitIds.VANILLA_BLOODLUST),
             TraitIds.DELIBERATE => __instance.hasTrait(TraitIds.RISK_TAKING),
             TraitIds.RISK_TAKING => __instance.hasTrait(TraitIds.DELIBERATE),
@@ -56,6 +66,27 @@ public class TraitAssetsPatch : IPatch
         if (!conflicts) return true;
         __result = false;
         return false;
+    }
+
+    private static void BeforeGrowUp(Actor __instance, out Actor __state)
+    {
+        __state = _growingActor;
+        _growingActor = __instance;
+    }
+
+    private static void AfterGrowUp(Actor __state)
+    {
+        _growingActor = __state;
+    }
+
+    private static void AfterAddTrait(Actor __instance, ActorTrait __0, bool __result)
+    {
+        if (__result && __0.id == TraitIds.HEGEMON) __instance.addTrait(TraitIds.VANILLA_FIRE_PROOF);
+    }
+
+    private static void AfterLoadTraits(Actor __0, List<string> __1)
+    {
+        if (__1?.Contains(TraitIds.HEGEMON) == true) __0.addTrait(TraitIds.VANILLA_FIRE_PROOF);
     }
 
     [Hotfixable]

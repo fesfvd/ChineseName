@@ -119,6 +119,7 @@ internal sealed class LedgerRow
         {
             if (!recorded) return "补录";
             if (accessionKind == AccessionKinds.Provisional) return "摄政";
+            if (accessionKind == AccessionKinds.CoupWithinDynasty) return "宗室夺位";
             if (AccessionKinds.IsUsurpation(accessionKind)) return "篡位";
             if (accessionKind == AccessionKinds.DynastyFounded) return "改朝";
             if (regentId > 0L || regentKind == RegentKinds.RecordedCounsel) return "幼主";
@@ -154,6 +155,7 @@ internal sealed class LedgerRow
             if (!recorded) return "补录";
             if (restored) return "复辟";
             if (accessionKind == AccessionKinds.Provisional) return "摄政";
+            if (accessionKind == AccessionKinds.CoupWithinDynasty) return "宗室夺位";
             if (AccessionKinds.IsUsurpation(accessionKind)) return "篡位";
             if (accessionKind == AccessionKinds.DynastyFounded) return "改朝";
             if (regentId > 0L || regentKind == RegentKinds.RecordedCounsel) return "幼主";
@@ -184,6 +186,8 @@ internal sealed class LedgerRow
         {
             if (!recorded) return "补录（无族谱快照）";
             if (accessionKind == AccessionKinds.Provisional) return "摄政（空悬期满临时执政）";
+            if (accessionKind == AccessionKinds.CoupWithinDynasty) return "宗室夺位";
+            if (accessionKind == AccessionKinds.CoupFoundedDynasty) return "夺位改朝";
             if (AccessionKinds.IsUsurpation(accessionKind)) return "篡位";
             if (accessionKind == AccessionKinds.DynastyFounded) return isFirst ? "开国" : "改朝";
             if (accessionKind == AccessionKinds.LawfulAccession)
@@ -403,7 +407,7 @@ internal static class LineageReport
 
     /// <summary>亡国/旧档的 ledger-only 本纪：不读活 Kingdom，现任统计一律走冻结快照。</summary>
     public static List<LedgerRow> BuildHistory(long pKingdomId, out LedgerSummary pSummary,
-                                               DynastyScope pScope)
+                                               DynastyScope pScope, int pOnlyDynasty = 0)
     {
         CountryRecord country;
         LineageLedger.TryGetCountry(pKingdomId, out country);
@@ -411,7 +415,7 @@ internal static class LineageReport
             ? country.EndedYear()
             : Date.getCurrentYear();
 
-        return BuildCore(pKingdomId, null, null, -1L, pScope, current_year, out pSummary);
+        return BuildCore(pKingdomId, null, null, -1L, pScope, current_year, out pSummary, pOnlyDynasty);
     }
 
     private static List<LedgerRow> BuildCore(long pKingdomId, List<LeaderEntry> pPast,
@@ -487,6 +491,16 @@ internal static class LineageReport
                 ReignRecord record = ledger.records[i];
                 if (record == null) continue;
 
+                // 旧档可能在五代窗口内固化为「无共同祖先」，而当前谱图已能完整追出血缘。
+                // 只修正本次只读投影，不回写冻结叙事或存档字段。
+                KinshipResult displayKinship;
+                bool correctedKinship = TryCorrectLegacyKinship(record, out displayKinship);
+                string displayRelation = correctedKinship
+                    ? KinTermText.Normalize(displayKinship.term)
+                    : KinTermText.Normalize(record.relation);
+                string displayTier = correctedKinship ? displayKinship.tier : record.tier;
+                KinDegree displayDegree = correctedKinship ? displayKinship.degree : (KinDegree)record.degree;
+
                 DynastyEpoch epoch = record.dynastyIndex > 0
                     ? epochs.Find(candidate => candidate.index == record.dynastyIndex)
                     : !hasDynastyFacts ? DynastyEpochs.Find(epochs, i) : null;
@@ -508,18 +522,18 @@ internal static class LineageReport
                     fromName = record.fromName,
                     toName = record.toName,
                     // 旧存档里落盘的是「第 2 子」，显示与导出统一翻成「次子」
-                    relation = KinTermText.Normalize(record.relation),
-                    tier = record.tier,
+                    relation = displayRelation,
+                    tier = displayTier,
                     recorded = true,
                     isFirst = record.fromId < 0L,
-                    degree = (KinDegree)record.degree,
+                    degree = displayDegree,
                     sameClan = record.sameClan,
                     clanName = record.clanName,
-                    detail = BuildDetail(record),
-                    narrative = BuildNarrative(record),
-                    brief = record.degree == (int)KinDegree.Direct
+                    detail = correctedKinship ? BuildDetail(record, displayKinship) : BuildDetail(record),
+                    narrative = correctedKinship ? BuildNarrative(record, displayKinship) : BuildNarrative(record),
+                    brief = displayDegree == KinDegree.Direct
                         ? string.Empty
-                        : (record.note ?? string.Empty),
+                        : correctedKinship ? (displayKinship.note ?? string.Empty) : (record.note ?? string.Empty),
                     generation = record.dynastyGeneration,
                     generationKnown = record.generationKnown,
                     restored = record.restored,
@@ -801,6 +815,31 @@ internal static class LineageReport
         return builder.ToString();
     }
 
+    private static string BuildDetail(ReignRecord pRecord, KinshipResult pKinship)
+    {
+        if (pRecord.fromId < 0L) return "王朝首任，无前任可比";
+        StringBuilder builder = new StringBuilder(pKinship.note ?? string.Empty);
+        if (pRecord.regentId > 0L || !string.IsNullOrEmpty(pRecord.regentKind))
+            builder.Append("\n      辅政记录：").Append(RegentText(pRecord.regentKind));
+
+        string fromPath = (pKinship.fromPath ?? string.Empty).Replace(" → ", "至");
+        string toPath = (pKinship.toPath ?? string.Empty).Replace(" → ", "至");
+        if (!string.IsNullOrEmpty(fromPath)) builder.Append("\n      前任一线：").Append(fromPath);
+        if (!string.IsNullOrEmpty(toPath)) builder.Append("\n      继任一线：").Append(toPath);
+        return builder.ToString();
+    }
+
+    private static bool TryCorrectLegacyKinship(ReignRecord pRecord, out KinshipResult pKinship)
+    {
+        pKinship = new KinshipResult();
+        if (pRecord == null || pRecord.fromId < 0L || pRecord.toId < 0L
+            || pRecord.degree != (int)KinDegree.Unrelated)
+            return false;
+
+        pKinship = KinshipRules.Describe(LineageLedger.Graph, pRecord.fromId, pRecord.toId);
+        return pKinship.known && pKinship.related;
+    }
+
     /// <summary>承继叙述：只用账本里固化的证据，旧档也能确定性派生（Q46）。</summary>
     private static string BuildNarrative(ReignRecord pRecord)
     {
@@ -808,6 +847,18 @@ internal static class LineageReport
             pRecord.accessionKind == AccessionKinds.DynastyFounded, (KinDegree)pRecord.degree, pRecord.sameClan,
             pRecord.relation, pRecord.lcaName, pRecord.fromDistance, pRecord.toDistance,
             pRecord.fromPath, pRecord.toPath, pRecord.pathVersion,
+            pRecord.accessionKind == AccessionKinds.Usurped,
+            pRecord.accessionKind == AccessionKinds.Provisional,
+            pRecord.accessionKind == AccessionKinds.CoupWithinDynasty,
+            pRecord.accessionKind == AccessionKinds.CoupFoundedDynasty);
+    }
+
+    private static string BuildNarrative(ReignRecord pRecord, KinshipResult pKinship)
+    {
+        return ChronicleText.SuccessionNarrative(true, pRecord.fromId < 0L, pRecord.restored,
+            pRecord.accessionKind == AccessionKinds.DynastyFounded, pKinship.degree, pRecord.sameClan,
+            KinTermText.Normalize(pKinship.term), pKinship.lcaName, pKinship.fromDistance, pKinship.toDistance,
+            pKinship.fromPath, pKinship.toPath, 1,
             pRecord.accessionKind == AccessionKinds.Usurped,
             pRecord.accessionKind == AccessionKinds.Provisional,
             pRecord.accessionKind == AccessionKinds.CoupWithinDynasty,

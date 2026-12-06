@@ -46,21 +46,23 @@ namespace Chinese_Name.lineage
             foreach (City city in parent.getCities())
                 foreach (Actor member in city.units)
                     if (Eligible(member, parent) && seen.Add(member.getID())) actors.Add(member);
+            int year = Date.getCurrentYear();
             foreach (CountryRecord country in LineageLedger.Countries())
             {
-                if (country == null || !country.HasEnded() || country.EndKind() != CountryEndKind.Removed) continue;
-                DynastyRecord dynasty = country.Current();
-                if (dynasty == null || dynasty.founderId <= 0L || dynasty.index <= 0 ||
-                    dynasty.endedYear < 0 || string.IsNullOrEmpty(dynasty.realm) || string.IsNullOrEmpty(country.Name())) continue;
-                if (!LineageLedger.CanRaiseRestorationBanner(country.kingdomId, dynasty.index, Date.getCurrentYear(), out _)) continue;
-                foreach (Actor member in actors)
+                if (country?.dynasties == null) continue;
+                foreach (DynastyRecord dynasty in country.dynasties)
                 {
-                    if (!PatriarchalContextResolver.TryResolveExisting(member, out LineageContext context)) continue;
-                    LineageLedger.StoreContext(context);
-                    if (!LineageLedger.IsRestorationRoyal(dynasty.founderId, member.getID())) continue;
-                    candidates.Add(new RestorationCandidate { ActorId = member.getID(),
-                        SourceKingdomId = country.kingdomId, SourceDynastyIndex = dynasty.index,
-                        EndedYear = dynasty.endedYear });
+                    if (!LineageLedger.IsRestorableDynasty(country, dynasty) ||
+                        !LineageLedger.CanRaiseRestorationBanner(country.kingdomId, dynasty.index, year, out _)) continue;
+                    foreach (Actor member in actors)
+                    {
+                        if (!PatriarchalContextResolver.TryResolveExisting(member, out LineageContext context)) continue;
+                        LineageLedger.StoreContext(context);
+                        if (!LineageLedger.IsRestorationRoyal(dynasty.founderId, member.getID())) continue;
+                        candidates.Add(new RestorationCandidate { ActorId = member.getID(),
+                            SourceKingdomId = country.kingdomId, SourceDynastyIndex = dynasty.index,
+                            EndedYear = dynasty.endedYear });
+                    }
                 }
             }
             if (candidates.Count == 0) return null;
@@ -73,8 +75,8 @@ namespace Chinese_Name.lineage
             if (!Eligible(leader, parent)) return null;
             CountryRecord source;
             if (!LineageLedger.TryGetCountry(chosen.SourceKingdomId, out source)) return null;
-            DynastyRecord sourceDynasty = source.Current();
-            if (sourceDynasty == null || sourceDynasty.index != chosen.SourceDynastyIndex) return null;
+            DynastyRecord sourceDynasty = LineageLedger.RestorationDynasty(source, chosen.SourceDynastyIndex);
+            if (!LineageLedger.IsRestorableDynasty(source, sourceDynasty)) return null;
             var occupied = new HashSet<string>(StringComparer.Ordinal);
             foreach (CountryRecord known in LineageLedger.Countries())
             {
@@ -91,7 +93,7 @@ namespace Chinese_Name.lineage
                 originalActorId = originalActorId, cityId = actor.city.getID(),
                 year = Date.getCurrentYear(), worldGraph = LineageLedger.Graph,
                 naming = new RestorationWarNameContext(sourceDynasty.realm, actor.city.name, leader.getName()),
-                name = names?.uprising ?? source.Name(), countryNames = names, banner = BannerOf(source) };
+                name = names?.uprising ?? sourceDynasty.lastName, countryNames = names, banner = BannerOf(source, sourceDynasty) };
             if (_attempts == null) _attempts = new Stack<Attempt>();
             _attempts.Push(attempt);
             return attempt;
@@ -220,13 +222,18 @@ namespace Chinese_Name.lineage
                 bannerAsset = source.getActorAsset().banner_id };
         }
 
-        private static RestorationBanner BannerOf(CountryRecord source)
+        private static RestorationBanner BannerOf(CountryRecord source, DynastyRecord dynasty)
         {
             if (source.banner != null) return source.banner;
-            // 旧国DB只补视觉，不用其人员/国名猜宣称或法统。
-            if (Config.disable_db) return null;
             try
             {
+                if (dynasty.endKind == CountryEndKind.Usurped)
+                {
+                    Kingdom live = World.world.kingdoms.get(source.kingdomId);
+                    if (live?.data != null && !live.isRekt()) return SnapshotBanner(live);
+                }
+                // 旧国DB只补视觉，不用其人员或国名猜宣称与法统。
+                if (Config.disable_db) return null;
                 Kingdom visual = World.world.kingdoms.db_get(source.kingdomId);
                 return visual == null || visual.data == null ? null : SnapshotBanner(visual);
             }
@@ -328,7 +335,10 @@ namespace Chinese_Name.lineage
                 ? PolityState.Provisional(current.ProvisionalHolderId, country.Current().founderId)
                 : PolityState.Dynastic(country.Current().founderId));
             if (LineageLedger.TryConfirmRestorationName(live.getID(), live.name, Date.getCurrentYear(), out string name))
+            {
                 live.data.name = name;
+                RealmNamer.SyncKingdomArmies(live);
+            }
         }
     }
 }

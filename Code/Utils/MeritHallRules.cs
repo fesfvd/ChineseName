@@ -24,7 +24,9 @@ internal static class MeritHallRules
     public const double CivilRegencyPerTerm = 5.0;
     public const double CivilRegencyCap = 10.0;
 
-    // 武功 M = 20*A + 0.75*K + 15*J + 30*King + 5*Fallen
+    // 武功 M = S + 20*A + 0.75*K + 15*J + 30*King + 5*Fallen
+    public const double MilitaryTenurePerYear = 1.0;
+    public const double MilitaryTenureCap = 30.0;
     public const double MilitarySiegePoints = 20.0;
     public const double MilitaryWarriorKillPoints = 0.75;
     public const double MilitaryCaptainBonusPoints = 15.0;

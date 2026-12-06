@@ -70,6 +70,7 @@ internal static partial class LineageLedger
 {
     private static readonly List<GeneralshipRecord> _generalships = new List<GeneralshipRecord>();
     private static readonly Dictionary<long, GeneralshipRecord> _generalshipsById = new Dictionary<long, GeneralshipRecord>();
+    private static readonly Dictionary<long, List<GeneralshipRecord>> _generalshipsByArmy = new Dictionary<long, List<GeneralshipRecord>>();
     private static readonly Dictionary<long, GeneralshipRecord> _activeGeneralshipByActor = new Dictionary<long, GeneralshipRecord>();
     private static readonly Dictionary<long, GeneralshipRecord> _activeGeneralshipByArmy = new Dictionary<long, GeneralshipRecord>();
     private static readonly Dictionary<long, Dictionary<long, GeneralshipRecord>> _activeGeneralshipsByKingdom = new Dictionary<long, Dictionary<long, GeneralshipRecord>>();
@@ -81,6 +82,7 @@ internal static partial class LineageLedger
     private static void ResetTempleGeneralships()
     {
         _generalships.Clear(); _generalshipsById.Clear();
+        _generalshipsByArmy.Clear();
         _activeGeneralshipByActor.Clear(); _activeGeneralshipByArmy.Clear();
         _activeGeneralshipsByKingdom.Clear(); _activeGeneralshipArmies.Clear();
         _generalshipVictims.Clear();
@@ -99,7 +101,7 @@ internal static partial class LineageLedger
             if (record.id >= _nextGeneralshipId) _nextGeneralshipId = checked(record.id + 1L);
             if (record.warIds == null) record.warIds = new List<long>();
             record.warIds = new List<long>(new HashSet<long>(record.warIds));
-            _generalships.Add(record); _generalshipsById.Add(record.id, record);
+            AddGeneralship(record);
             if (record.endYear < 0 && string.IsNullOrEmpty(record.endKind))
             {
                 if (_activeGeneralshipByActor.ContainsKey(record.actorId) || _activeGeneralshipByArmy.ContainsKey(record.armyId))
@@ -111,10 +113,45 @@ internal static partial class LineageLedger
         }
     }
 
+    /// <summary>按人物汇总有据的任职城名；空列表表示任过都尉但城名失载。</summary>
+    internal static void MergeGeneralshipCities(Dictionary<long, List<string>> target)
+    {
+        foreach (GeneralshipRecord term in _generalships)
+        {
+            if (term.actorId <= 0L) continue;
+            if (!target.TryGetValue(term.actorId, out List<string> cities))
+            {
+                cities = new List<string>();
+                target.Add(term.actorId, cities);
+            }
+
+            if (!string.IsNullOrWhiteSpace(term.cityName) && !cities.Contains(term.cityName))
+                cities.Add(term.cityName);
+        }
+    }
+
     public static List<GeneralshipRecord> CopyGeneralships()
     {
         List<GeneralshipRecord> result = new List<GeneralshipRecord>(_generalships.Count);
         foreach (GeneralshipRecord r in _generalships) result.Add(CopyGeneralship(r));
+        return result;
+    }
+
+    private static void AddGeneralship(GeneralshipRecord record)
+    {
+        _generalships.Add(record);
+        _generalshipsById.Add(record.id, record);
+        if (!_generalshipsByArmy.TryGetValue(record.armyId, out List<GeneralshipRecord> terms))
+            _generalshipsByArmy[record.armyId] = terms = new List<GeneralshipRecord>();
+        terms.Add(record);
+    }
+
+    internal static List<GeneralshipRecord> CopyGeneralshipsForArmy(long armyId)
+    {
+        if (!_generalshipsByArmy.TryGetValue(armyId, out List<GeneralshipRecord> terms))
+            return new List<GeneralshipRecord>();
+        var result = new List<GeneralshipRecord>(terms.Count);
+        foreach (GeneralshipRecord term in terms) result.Add(CopyGeneralship(term));
         return result;
     }
 
@@ -135,6 +172,12 @@ internal static partial class LineageLedger
     public static List<WarRecord> CopyWars()
     {
         return JsonConvert.DeserializeObject<List<WarRecord>>(JsonConvert.SerializeObject(_wars));
+    }
+
+    internal static WarRecord CopyWarById(long warId)
+    {
+        WarRecord war = FindWar(warId);
+        return war == null ? null : JsonConvert.DeserializeObject<WarRecord>(JsonConvert.SerializeObject(war));
     }
 
     public static GeneralshipRecord RecordGeneralshipStart(Army army, Actor actor)
@@ -160,7 +203,7 @@ internal static partial class LineageLedger
             actorId = actor.data.id, actorName = SafeActorName(actor), clanId = actor.clan == null ? -1 : actor.clan.getID(),
             startYear = Date.getCurrentYear(), meritRuleVersion = MeritHallRules.RuleVersion,
             meritCollectionVersion = MilitaryMeritCollectorsReady ? MeritCoverageCore.CollectionVersion : 0 };
-        _generalships.Add(record); _generalshipsById.Add(record.id, record);
+        AddGeneralship(record);
         _activeGeneralshipByActor[record.actorId] = record; _activeGeneralshipByArmy[record.armyId] = record;
         _activeGeneralshipArmies[record.armyId] = army; IndexGeneralshipKingdom(record);
         // 就任时已参战的战争有据，零击杀仍然可记参战。
@@ -354,7 +397,7 @@ internal static partial class LineageLedger
             actorId = actorId, actorName = name ?? string.Empty, startYear = start, endYear = end,
             endKind = active ? string.Empty : GeneralshipEndKind.Seeded, statsKnown = false,
             clanId = active ? ClanIdOf(actorId) : -1 };
-        _generalships.Add(record); _generalshipsById.Add(record.id, record);
+        AddGeneralship(record);
         if (active) { _activeGeneralshipByArmy[record.armyId] = record; _activeGeneralshipByActor[record.actorId] = record;
             _activeGeneralshipArmies[record.armyId] = army; IndexGeneralshipKingdom(record); }
         _historyRevision++;

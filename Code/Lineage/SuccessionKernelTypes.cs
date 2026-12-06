@@ -89,6 +89,7 @@ namespace Chinese_Name.lineage
         public bool Female;
         public bool Adult;
         public bool Alive;
+        public bool PoliticalIneligible;
     }
 
     /// <summary>

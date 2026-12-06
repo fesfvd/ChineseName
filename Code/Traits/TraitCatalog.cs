@@ -360,24 +360,21 @@ internal static class TraitCatalog
         AddOpposite(TraitIds.CROWN_PRINCE, TraitIds.HEIR);
         AddOpposite(TraitIds.HEIR, TraitIds.CROWN_PRINCE);
 
-        // ── 天生禀性六条（分则 T3）：出生掷骰，不进随机出生池，靠 rate_inherit 遗传 ──
-        AddNature(TraitIds.SUN_FACE, TraitIds.ICON_SUN_FACE, Rarity.R3_Legendary);
+        // ── 天生禀性（分则 T3）：独立出生掷骰，顶级禀性不遗传 ──
+        AddNature(TraitIds.SUN_FACE, TraitIds.ICON_SUN_FACE, Rarity.R3_Legendary, pInheritRate: 0, pRegen: LineageRules.TRAIT_REGEN_SUN_FACE);
         if (library.get(TraitIds.SUN_FACE) != null)
         {
-            // 四维各 +20（用户 2026-11-24 定）：全套禀赋里唯一「四维齐加」的一档，
-            // 也是唯一保证四项全绿的（原版界面 ≥20 画绿，普通人 8–12）。其余禀赋只给
-            // 单项或双项 20+，绿色项数因此成为稀有度的可视签名（分则 T3.8）。
-            AddStat(TraitIds.SUN_FACE, StatDiplomacy, 20f);
-            AddStat(TraitIds.SUN_FACE, StatWarfare, 20f);
-            AddStat(TraitIds.SUN_FACE, StatStewardship, 20f);
-            AddStat(TraitIds.SUN_FACE, StatIntelligence, 20f);
+            AddStat(TraitIds.SUN_FACE, StatDiplomacy, 35f);
+            AddStat(TraitIds.SUN_FACE, StatWarfare, 35f);
+            AddStat(TraitIds.SUN_FACE, StatStewardship, 35f);
+            AddStat(TraitIds.SUN_FACE, StatIntelligence, 35f);
             // 帝王广嗣：宗法制最重子嗣绵延，给档位里最稀的一条加生育（少量）
             AddStat(TraitIds.SUN_FACE, StatBirthRate, 1f);
             AddStat(TraitIds.SUN_FACE, StatOffspring, 0.25f);
         }
 
         // 天纵之才：生而知之。主项智力 20+ 一绿，余项落在 5–8 的点缀；战力为 0——才具不在兵事。
-        AddNature(TraitIds.PRODIGY, TraitIds.ICON_PRODIGY, Rarity.R3_Legendary);
+        AddNature(TraitIds.PRODIGY, TraitIds.ICON_PRODIGY, Rarity.R3_Legendary, LineageRules.TRAIT_BONUS_INHERIT_RATE);
         if (library.get(TraitIds.PRODIGY) != null)
         {
             AddStat(TraitIds.PRODIGY, StatIntelligence, 20f);
@@ -385,7 +382,7 @@ internal static class TraitCatalog
             AddStat(TraitIds.PRODIGY, StatDiplomacy, 5f);
         }
 
-        AddNature(TraitIds.SAINT, TraitIds.ICON_SAINT, Rarity.R2_Epic);
+        AddNature(TraitIds.SAINT, TraitIds.ICON_SAINT, Rarity.R2_Epic, LineageRules.TRAIT_BONUS_INHERIT_RATE);
         if (library.get(TraitIds.SAINT) != null)
         {
             AddStat(TraitIds.SAINT, StatDiplomacy, 7f);
@@ -399,13 +396,13 @@ internal static class TraitCatalog
             AddOpposite(TraitIds.SAINT, TraitIds.REBEL);
         }
 
-        // 龙凤之姿：主项容止（外交 20+）一绿，才识 7、仪度 4、兵事 2 作点缀。
-        AddNature(TraitIds.PHOENIX, TraitIds.ICON_PHOENIX, Rarity.R3_Legendary);
+        // 龙凤之姿：主项为外交，兼具智略与管理。
+        AddNature(TraitIds.PHOENIX, TraitIds.ICON_PHOENIX, Rarity.R3_Legendary, LineageRules.TRAIT_BONUS_INHERIT_RATE);
         if (library.get(TraitIds.PHOENIX) != null)
         {
-            AddStat(TraitIds.PHOENIX, StatDiplomacy, 20f);
-            AddStat(TraitIds.PHOENIX, StatIntelligence, 7f);
-            AddStat(TraitIds.PHOENIX, StatStewardship, 4f);
+            AddStat(TraitIds.PHOENIX, StatDiplomacy, 26f);
+            AddStat(TraitIds.PHOENIX, StatIntelligence, 10f);
+            AddStat(TraitIds.PHOENIX, StatStewardship, 6f);
             AddStat(TraitIds.PHOENIX, StatWarfare, 2f);
         }
 
@@ -428,21 +425,14 @@ internal static class TraitCatalog
             AddOpposite(TraitIds.SUSPICIOUS, TraitIds.SAINT);
         }
 
-        // 天子气（宪法 5.8、分则 T3.6，2026-11-24 四维重排）：四维全给，体魄四项大增；
-        // 仍是纯增益，不减免任何年限/比例（用户 m00210）。
-        //
-        // 四维为何这样配：原版人物界面把 ≥20 画成绿色、<4 画成红色（UnitStatsElement.
-        // showAttribute），普通人四维多在 8–12。原 8/6/5/5 加在普通人身上是 16–18，
-        // 一个绿都不出——与天日之表同为 1‰，反倒比 3‰ 的天纵之才、4‰ 的龙凤之姿更不显眼。
-        // 今配 20/20/8/5：外交与智略双 20+，成两绿；管理留 18、战争留 15，兵事让给霸王。
-        // 与天日之表的四绿、天纵/龙凤/霸王的一绿连成递减阶梯（分则 T3.8）。
-        AddNature(TraitIds.MANDATE, TraitIds.ICON_MANDATE, Rarity.R3_Legendary);
+        // 天子气重治国与统军。称帝资格仍依宪法 5.8。
+        AddNature(TraitIds.MANDATE, TraitIds.ICON_MANDATE, Rarity.R3_Legendary, pInheritRate: 0, pRegen: LineageRules.TRAIT_REGEN_MANDATE);
         if (library.get(TraitIds.MANDATE) != null)
         {
-            AddStat(TraitIds.MANDATE, StatDiplomacy, 20f);
-            AddStat(TraitIds.MANDATE, StatIntelligence, 20f);
-            AddStat(TraitIds.MANDATE, StatStewardship, 8f);
-            AddStat(TraitIds.MANDATE, StatWarfare, 5f);
+            AddStat(TraitIds.MANDATE, StatDiplomacy, 35f);
+            AddStat(TraitIds.MANDATE, StatIntelligence, 10f);
+            AddStat(TraitIds.MANDATE, StatStewardship, 40f);
+            AddStat(TraitIds.MANDATE, StatWarfare, 35f);
             AddStat(TraitIds.MANDATE, StatMultiplierHealth, 0.30f);
             AddStat(TraitIds.MANDATE, StatMultiplierDamage, 0.25f);
             AddStat(TraitIds.MANDATE, StatMultiplierSpeed, 0.15f);
@@ -451,15 +441,15 @@ internal static class TraitCatalog
         }
 
         // 霸王的数值见分则 T3.6、T3.9，战斗命中规则由 HegemonCombatPatch 接入。
-        AddNature(TraitIds.HEGEMON, TraitIds.ICON_HEGEMON, Rarity.R3_Legendary);
+        AddNature(TraitIds.HEGEMON, TraitIds.ICON_HEGEMON, Rarity.R3_Legendary, pInheritRate: 0, pRegen: LineageRules.TRAIT_REGEN_HEGEMON);
         if (library.get(TraitIds.HEGEMON) != null)
         {
-            AddStat(TraitIds.HEGEMON, StatWarfare, 25f);
+            AddStat(TraitIds.HEGEMON, StatWarfare, 40f);
             AddStat(TraitIds.HEGEMON, StatStewardship, 2f);
             AddStat(TraitIds.HEGEMON, StatIntelligence, 2f);
             AddStat(TraitIds.HEGEMON, StatDamage, 80f);
-            AddStat(TraitIds.HEGEMON, StatMultiplierHealth, 5f);
-            AddStat(TraitIds.HEGEMON, StatMultiplierDamage, 3f);
+            AddStat(TraitIds.HEGEMON, StatMultiplierHealth, 8f);
+            AddStat(TraitIds.HEGEMON, StatMultiplierDamage, 4.5f);
             AddStat(TraitIds.HEGEMON, StatMultiplierAttackSpeed, 0.50f);
             AddStat(TraitIds.HEGEMON, StatArmor, 25f);
             AddStat(TraitIds.HEGEMON, StatMultiplierSpeed, 0.20f);
@@ -506,9 +496,9 @@ internal static class TraitCatalog
             LineageRules.TRAIT_RATE_STRATEGIST, TraitType.Positive);
         if (library.get(TraitIds.STRATEGIST) != null)
         {
-            AddStat(TraitIds.STRATEGIST, StatWarfare, 10f);
-            AddStat(TraitIds.STRATEGIST, StatStewardship, 5f);
-            AddStat(TraitIds.STRATEGIST, StatIntelligence, 3f);
+            AddStat(TraitIds.STRATEGIST, StatWarfare, 16f);
+            AddStat(TraitIds.STRATEGIST, StatStewardship, 8f);
+            AddStat(TraitIds.STRATEGIST, StatIntelligence, 5f);
             // 临阵决机，一击制胜
             AddStat(TraitIds.STRATEGIST, StatCritical, 0.05f);
         }
@@ -639,16 +629,32 @@ internal static class TraitCatalog
         return IsMine(pTrait.id);
     }
 
-    private static void AddNature(string pId, string pIcon, Rarity pRarity)
+    private static void AddNature(string pId, string pIcon, Rarity pRarity,
+        int pInheritRate = LineageRules.TRAIT_INHERIT_RATE, float pRegen = 0f)
     {
         ActorTraitLibrary library = AssetManager.traits;
-        if (library == null || library.get(pId) != null) return;
+        if (library == null) return;
 
-        ActorTrait trait = NewActor(pId, TraitIds.GROUP_NATURE, pIcon, pRarity,
-            pId == TraitIds.FIERCE || pId == TraitIds.SUSPICIOUS ? TraitType.Negative : TraitType.Positive);
-        // 遗传沿用原版：父母携带时按 rate_inherit 权重进子女抽签（BabyHelper）。
-        trait.rate_inherit = LineageRules.TRAIT_INHERIT_RATE;
-        library.add(trait);
+        ActorTrait trait = library.get(pId);
+        if (trait == null)
+        {
+            trait = NewActor(pId, TraitIds.GROUP_NATURE, pIcon, pRarity,
+                pId == TraitIds.FIERCE || pId == TraitIds.SUSPICIOUS ? TraitType.Negative : TraitType.Positive);
+            library.add(trait);
+        }
+
+        // BabyHelper 的遗传和克隆均检查这两个权重，重入时也要同步已有资产。
+        trait.rate_birth = 0;
+        trait.rate_inherit = pInheritRate;
+        if (pRegen > 0f)
+        {
+            trait.special_effect_interval = LineageRules.TRAIT_REGEN_INTERVAL;
+            trait.action_special_effect = (target, tile) =>
+            {
+                if (target is Actor actor && actor.isAlive()) actor.restoreHealthPercent(pRegen);
+                return true;
+            };
+        }
     }
 
     private static void AddVirtue(ActorTraitLibrary pLibrary, string pId, string pIcon, Rarity pRarity,

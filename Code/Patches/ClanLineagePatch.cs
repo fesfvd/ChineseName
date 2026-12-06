@@ -203,6 +203,9 @@ public class ClanLineagePatch : IPatch
             // 有人入族 = 该族的人数与谱系可能变了，交给每游戏年的分宗脏集。
             PatriarchalSystem.MarkClanDirty(pObject);
 
+            // 记录实际入族，与是否启用族姓归一无关；分宗后的新生后代只记其真实氏族。
+            LineageLedger.RecordClanMembership(__instance);
+
             if (!PatriarchalSystem.NormalizeSurnameOnClanJoin) return;
             if (__instance == null || __instance.data == null || pObject == null) return;
 

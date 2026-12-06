@@ -67,7 +67,13 @@ internal sealed class LingyanGalleryReport
         report.dynastyEnded = report.context == LingyanContext.Historical;
         foreach (MeritPersonFact person in report.people)
         {
-            if (person.deceased) continue;
+            if (person.deceased)
+            {
+                if (pSource.tryReadDeathAffiliation != null
+                    && pSource.tryReadDeathAffiliation(person.actorId, out long? kingdomId))
+                    person.deathAffiliation = ToAffiliation(kingdomId, report.kingdomId);
+                continue;
+            }
             MeritAffiliation affiliation;
             person.currentAffiliation = readAffiliation != null ? readAffiliation(person.actorId)
                 : pSource.actorAffiliations != null && pSource.actorAffiliations.TryGetValue(person.actorId, out affiliation)
@@ -125,10 +131,13 @@ internal sealed class LingyanGalleryReport
         Actor actor = World.world.units.get(actorId);
         if (actor == null || actor.data == null || actor.data.id != actorId || !actor.isAlive())
             return MeritAffiliation.Unknown;
-        Kingdom kingdom = actor.kingdom;
-        if (kingdom == null) return MeritAffiliation.Stateless;
-        if (kingdom.data == null || !kingdom.isAlive()) return MeritAffiliation.Unknown;
-        if (!kingdom.isCiv()) return MeritAffiliation.Stateless;
-        return kingdom.getID() == kingdomId ? MeritAffiliation.Domestic : MeritAffiliation.Foreign;
+        return ToAffiliation(LineageLedger.CaptureDeathKingdomId(actor), kingdomId);
+    }
+
+    private static MeritAffiliation ToAffiliation(long? pActualKingdomId, long pReportKingdomId)
+    {
+        if (!pActualKingdomId.HasValue) return MeritAffiliation.Unknown;
+        if (pActualKingdomId == LineageLedger.StatelessKingdomId) return MeritAffiliation.Stateless;
+        return pActualKingdomId == pReportKingdomId ? MeritAffiliation.Domestic : MeritAffiliation.Foreign;
     }
 }

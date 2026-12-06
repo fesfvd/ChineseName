@@ -270,6 +270,7 @@ namespace Chinese_Name.lineage
 
         /// <summary>实际在任太守，不含候选或曾任；仍须先过立族硬门及归宗/入支分流。</summary>
         public bool IsCityLeader;
+        public bool IsMilitaryOfficer;
     }
 
     public sealed class ClanFoundingDecision

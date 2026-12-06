@@ -244,29 +244,35 @@ internal static partial class LineageLedger
         if (!WithdrawRestoration(kingdom, country, king, year, generateName, out string name)) return false;
         DynastyRecord dynasty = country.Current();
         string oldName = kingdom.name;
+        bool openedNewDynasty = false;
         if (dynasty?.index == country.restoration.claimedDynastyIndex)
         {
             int boundaryYear = reign.year >= country.restoration.year ? reign.year : year;
-            CloseCurrentDynasty(country, dynasty.realm, oldName, boundaryYear, CountryEndKind.Usurped);
-            OpenDynasty(country, RealmName.Derive(name), name, boundaryYear);
+            string nextRealm = RealmName.Derive(name);
+            CloseCurrentDynasty(country, dynasty.realm, oldName, boundaryYear, CountryEndKind.DynastyFall);
+            dynasty.endedByName = reign.toName;
+            dynasty.endedNextRealm = nextRealm;
+            OpenDynasty(country, nextRealm, name, boundaryYear);
             dynasty = country.Current();
             dynasty.founderId = king.data.id;
             dynasty.founderName = king.getName();
-            reign.accessionKind = AccessionKinds.Usurped;
+            dynasty.foundingCause = DynastyFoundingCause.RestorationWithdrawal;
+            reign.accessionKind = AccessionKinds.DynastyFounded;
             reign.dynastyIndex = dynasty.index;
             reign.dynastyGeneration = 1;
             reign.generationKnown = true;
-            RecordCountryEvent(country.kingdomId, CountryEventKind.Usurped, year, -1L, -1L,
+            RecordCountryEvent(country.kingdomId, CountryEventKind.DynastyChanged, boundaryYear, -1L, -1L,
                 null, oldName, name, "补核故朝宗室失位，撤称改朝", pDynastyIndex: dynasty.index);
+            openedNewDynasty = true;
         }
         if (dynasty != null) dynasty.realm = RealmName.Derive(name);
         reign.realm = RealmName.Derive(name);
         reign.restorationRole = string.Empty;
-        ApplyWithdrawalName(kingdom, name, year);
+        ApplyWithdrawalName(kingdom, name, year, openedNewDynasty);
         return true;
     }
 
-    private static void ApplyWithdrawalName(Kingdom kingdom, string name, int year)
+    private static void ApplyWithdrawalName(Kingdom kingdom, string name, int year, bool resetVanillaHistory = false)
     {
         string oldName = kingdom.name;
         kingdom.data.name = name;
@@ -275,6 +281,8 @@ internal static partial class LineageLedger
         if (_kingdoms.TryGetValue(kingdom.getID(), out KingdomLedger ledger)) ledger.name = name;
         if (_countries.TryGetValue(kingdom.getID(), out CountryRecord country) && country.Current()?.founderId > 0L)
             PolityStateStore.Write(kingdom, PolityState.Dynastic(country.Current().founderId));
+        if (resetVanillaHistory) RealmNamer.ResetVanillaHistoryForNewDynasty(kingdom);
+        else RealmNamer.SyncKingdomArmies(kingdom);
     }
 
     internal static RestorationAccession ReadRestorationAccession(CountryRecord country, int dynastyIndex)
@@ -315,13 +323,10 @@ internal static partial class LineageLedger
         CountryRecord country;
         CountryRecord source;
         if (!_countries.TryGetValue(pKingdomId, out country) || country.restoration != null ||
-            country.HasEnded() || !_countries.TryGetValue(pSourceKingdomId, out source) ||
-            !source.HasEnded()) return false;
+            country.HasEnded() || !_countries.TryGetValue(pSourceKingdomId, out source)) return false;
         DynastyRecord old = RestorationDynasty(source, pSourceDynastyIndex);
         DynastyRecord current = country.Current();
-        if (old == null || current == null || old.founderId <= 0L ||
-            string.IsNullOrEmpty(old.realm) || old.endKind != CountryEndKind.Removed ||
-            old.endedYear < 0 || pYear < old.endedYear) return false;
+        if (current == null || !IsRestorableDynasty(source, old) || pYear < old.endedYear) return false;
         if (pCountryNames != null && !string.Equals(country.Name(), pCountryNames.uprising, StringComparison.Ordinal))
             return false;
         if (!CanRaiseRestorationBanner(pSourceKingdomId, pSourceDynastyIndex, pYear, out _)) return false;
@@ -379,10 +384,9 @@ internal static partial class LineageLedger
         RestorationClaim claim = country.restoration;
         RestorationNamingSnapshot snapshot = claim?.naming;
         if (snapshot == null || string.IsNullOrEmpty(snapshot.realm) || claim.claimedDynastyIndex != dynasty.index
-            || !_countries.TryGetValue(claim.sourceKingdomId, out CountryRecord source) || !source.HasEnded()) return false;
+            || !_countries.TryGetValue(claim.sourceKingdomId, out CountryRecord source)) return false;
         DynastyRecord former = RestorationDynasty(source, claim.sourceDynastyIndex);
-        return former != null && former.endKind == CountryEndKind.Removed && former.founderId > 0L
-            && former.endedYear >= 0 && claim.year >= former.endedYear
+        return IsRestorableDynasty(source, former) && claim.year >= former.endedYear
             && string.Equals(former.realm, snapshot.realm, StringComparison.Ordinal)
             && string.Equals(dynasty.realm, snapshot.realm, StringComparison.Ordinal);
     }
@@ -462,8 +466,7 @@ internal static partial class LineageLedger
         bool currentSurvival = pSurvives && !country.HasEnded() && country.Current()?.index == claim.claimedDynastyIndex;
         bool won = pOutcome == WAR_WON && (historicalSurvival || currentSurvival) && claimed != null &&
             (claimed.foundedYear < 0 || claimed.foundedYear <= pYear) &&
-            (claimed.endedYear < 0 || claimed.endedYear > pYear) && old != null && old.founderId > 0L &&
-            old.endKind == CountryEndKind.Removed && !string.IsNullOrEmpty(old.realm) &&
+            (claimed.endedYear < 0 || claimed.endedYear > pYear) && IsRestorableDynasty(source, old) &&
             DisqualifiedRestorationReign(country, old, pYear) == null;
         claim.resolvedYear = pYear;
         claim.status = won ? RestorationStatus.Confirmed
@@ -488,6 +491,9 @@ internal static partial class LineageLedger
                 ReignTitling.GrantRestorationEra(ledger, pSovereign, pYear);
                 if (pSovereign.eraStartYear == pYear) claim.success.era = pSovereign.era;
                 GrantRestorationHonor(country, ledger, pSovereign, pYear);
+                SettleCoupPosthumousAtAccession(ledger, pSovereign, pYear);
+                if (!ReferenceEquals(country, source) && _kingdoms.TryGetValue(source.kingdomId, out KingdomLedger sourceLedger))
+                    SettleCoupPosthumousAtAccession(sourceLedger, pSovereign, pYear, old.index);
             }
         }
         RecordRestorationEvents(country, source,
@@ -606,6 +612,26 @@ internal static partial class LineageLedger
         }
     }
 
+    private static void SettleCoupPosthumousAfterRestoration(KingdomLedger source, ReignRecord subject, int year)
+    {
+        if (source == null || World.world?.kingdoms == null) return;
+        int position = source.records.IndexOf(subject);
+        ReignRecord displaced = position > 0 ? source.records[position - 1] : null;
+        if (displaced?.toId != subject.fromId || displaced.dynastyIndex <= 0) return;
+        foreach (CountryRecord country in _countries.Values)
+        {
+            RestorationClaim claim = country.restoration;
+            if (country.kingdomId == source.kingdomId || country.HasEnded() || claim == null
+                || claim.status != RestorationStatus.Confirmed || claim.confirmedYear > year
+                || claim.sourceKingdomId != source.kingdomId || claim.sourceDynastyIndex != displaced.dynastyIndex
+                || country.Current()?.index != claim.claimedDynastyIndex) continue;
+            Kingdom restoration = World.world.kingdoms.get(country.kingdomId);
+            if (!TryGetReigningRecord(restoration, out ReignRecord court)) continue;
+            SettleCoupPosthumous(source, subject, court, year);
+            if (subject.posthumousFinalized) return;
+        }
+    }
+
     private static void GrantRestorationHonor(CountryRecord country, KingdomLedger ledger, ReignRecord grantor, int year)
     {
         RestorationClaim claim = country.restoration;
@@ -666,7 +692,15 @@ internal static partial class LineageLedger
         return count == 0 ? string.Empty : ChronicleEvents.CountText(count + 1) + "兴";
     }
 
-    private static DynastyRecord RestorationDynasty(CountryRecord pCountry, int pIndex)
+    internal static bool IsRestorableDynasty(CountryRecord country, DynastyRecord dynasty) =>
+        country != null && dynasty != null && dynasty.index > 0 && dynasty.founderId > 0L &&
+        dynasty.endedYear >= 0 && !string.IsNullOrEmpty(dynasty.realm) &&
+        HasRestorationTerminalKind(dynasty);
+
+    private static bool HasRestorationTerminalKind(DynastyRecord dynasty) =>
+        dynasty?.endKind == CountryEndKind.Removed || dynasty?.endKind == CountryEndKind.Usurped;
+
+    internal static DynastyRecord RestorationDynasty(CountryRecord pCountry, int pIndex)
     {
         if (pCountry == null || pCountry.dynasties == null || pIndex <= 0) return null;
         foreach (DynastyRecord dynasty in pCountry.dynasties)
@@ -713,10 +747,9 @@ internal static partial class LineageLedger
             claim.confirmedYear < claim.year || claim.claimedDynastyIndex != pDynasty.index ||
             claim.sourceKingdomId == pCountry.kingdomId) return false;
         CountryRecord source;
-        if (!_countries.TryGetValue(claim.sourceKingdomId, out source) || !source.HasEnded()) return false;
+        if (!_countries.TryGetValue(claim.sourceKingdomId, out source)) return false;
         DynastyRecord old = RestorationDynasty(source, claim.sourceDynastyIndex);
-        return old != null && old.endKind == CountryEndKind.Removed && old.founderId > 0L &&
-            old.founderId == pDynasty.founderId && !string.IsNullOrEmpty(old.realm) &&
+        return IsRestorableDynasty(source, old) && old.founderId == pDynasty.founderId &&
             (string.Equals(old.realm, pDynasty.realm, StringComparison.Ordinal) ||
              RealmWasDecreed(pCountry.kingdomId, pDynasty.index));
     }

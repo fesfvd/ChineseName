@@ -6,12 +6,13 @@ namespace Chinese_Name;
 
 public class WarNamePatch : IPatch
 {
+    internal const string HarmonyId = nameof(set_war_name);
     private static bool _initialized;
 
     public void Initialize()
     {
         if (_initialized) return;
-        new Harmony(nameof(set_war_name)).Patch(AccessTools.Method(typeof(WarManager), nameof(WarManager.newWar)),
+        new Harmony(HarmonyId).Patch(AccessTools.Method(typeof(WarManager), nameof(WarManager.newWar)),
             postfix: new HarmonyMethod(typeof(WarNamePatch), nameof(set_war_name)));
         _initialized = true;
     }
@@ -19,6 +20,7 @@ public class WarNamePatch : IPatch
     private static void set_war_name(War __result, Kingdom pAttacker, Kingdom pDefender, WarTypeAsset pType)
     {
         if (__result == null || pType == null) return;
+        if (RestorationUnionSystem.TryNameNewWar(__result, pAttacker, pDefender, pType)) return;
         if (ImperialSystem.TryNameNewWar(__result, pAttacker, pDefender, pType)) return;
         if (RestorationSystem.TryNameNewWar(__result, pAttacker, pDefender, pType)) return;
         if (pDefender != null && pDefender.getAge() <= 1)

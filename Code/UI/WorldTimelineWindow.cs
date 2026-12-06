@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using UnityEngine;
@@ -22,12 +23,12 @@ namespace Chinese_Name.ui
     internal sealed class WorldTimelineWindow : MonoBehaviour, IPanTarget,
         IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler
     {
-        private const float RowHeight = 38f;
+        private const float RowHeight = 42f;
         private const float BandTop = 4f;
         private const float BandHeight = 28f;
         private const float RulerHeight = 30f;
         private const float ScrollTrackWidth = 8f;
-        private const float HScrollHeight = 10f;
+        private const float HScrollHeight = 22f;
         private const float RightPad = 14f;
         private const float DefaultDrawerWidth = 280f;
         private const float WideThreshold = 780f;
@@ -42,6 +43,8 @@ namespace Chinese_Name.ui
         private static WorldTimelineWindow _instance;
         private UiWindow _window;
         private WorldTimelineReport _report;
+        private readonly Dictionary<long, Color> _colors = new Dictionary<long, Color>();
+        private readonly Dictionary<long, Kingdom> _kingdoms = new Dictionary<long, Kingdom>();
         private WorldTimelineLayout _layout;
         private TimelineFilter _filter;
         private TimelineSort _sort;
@@ -51,6 +54,7 @@ namespace Chinese_Name.ui
         private RectTransform _toolbar;
         private UiToolbar.SegmentedGroup _filterGroup;
         private UiToolbar.SegmentedGroup _sortGroup;
+        private UiToolbar.StoneButton _zoomOut, _zoomIn, _fitButton, _nowButton;
         private Text _summary;
 
         // 主时间轴区
@@ -63,11 +67,13 @@ namespace Chinese_Name.ui
         private RectTransform _viewport;
         private RectTransform _grid;
         private RectTransform _nowLine;
+        private RectTransform _focusLine;
+        private Text _nowLabel, _focusLabel;
         private RectTransform _scrollTrack;
         private RectTransform _scrollThumb;
         private RectTransform _hScrollTrack;
         private RectTransform _hScrollThumb;
-        private RectTransform _hScrollCorner;
+        private RectTransform _hScrollNow;
         private Text _empty;
 
         // 右侧 280px 凸起石板史要栏
@@ -92,20 +98,21 @@ namespace Chinese_Name.ui
         private bool _drawerOpen;
         private bool _fitted = true;
         private bool _needVScroll;
-        private bool _needHScroll;
-        private int _contentMaxYear;
         private float _lastMainW = -1f;
         private float _lastViewW = -1f;
         private float _lastBodyH = -1f;
         private bool _lastNeedV;
-        private bool _lastNeedH;
+        private bool _lastHasTime;
         private float _scale = 1f;
         private float _offsetX;
         private float _offsetY;
+        private float _overviewGrab;
+        private int? _focusYear;
         private float _suppressUntil;
         private int _dragPointerId = int.MinValue;
         private bool _touchContinuation;
         private bool _dragging;
+        private bool _dragNamesOnly;
         private Vector2 _dragStart;
         private Vector2 _dragOrigin;
         private bool _pinching;
@@ -131,6 +138,7 @@ namespace Chinese_Name.ui
             internal Image stripe;
             internal Image stripeDiv;
             internal Text label;
+            internal Text contLeft;
             internal Text contRight;
             internal RectTransform goldTop;
             internal RectTransform goldBottom;
@@ -173,7 +181,14 @@ namespace Chinese_Name.ui
             window.SetSubtitle(L("subtitle", "诸国并世兴衰 · 历朝更迭一览"));
             var shell = window.gameObject.AddComponent<WorldTimelineWindow>();
             shell._window = window;
-            shell._report = WorldTimelineReport.Build();
+            shell._report = WorldTimelineReport.Build(CountryReadAdapter.Capture(),
+                UiKit.Localize("cn_country_unnamed", "无名之国"));
+            foreach (TimelineCountryInput country in shell._report.countries)
+            {
+                Kingdom visual = CountryIndexData.ResolveKingdomVisual(country.kingdomId);
+                shell._kingdoms[country.kingdomId] = visual;
+                shell._colors[country.kingdomId] = CountryIndexData.ResolveCountryColor(country.kingdomId, visual);
+            }
             shell._canvas = window.GetComponentInParent<Canvas>();
             shell._language = LocalizedTextManager.current_language;
             _instance = shell;
@@ -190,8 +205,7 @@ namespace Chinese_Name.ui
 
             _narrowMode = width < WideThreshold;
             _drawerWidth = Mathf.Min(DefaultDrawerWidth, Mathf.Max(220f, width - 20f));
-            _drawerOpen = !_narrowMode;
-            _nameWidth = _narrowMode ? 132f : 174f;
+            _nameWidth = _narrowMode ? 150f : 176f;
 
             BuildHeaderToggle();
             float toolbarHeight = BuildToolbar(root, width);
@@ -233,24 +247,19 @@ namespace Chinese_Name.ui
             string[] sortNames = { L("founded", "开国"), L("longest", "存续久"), L("peak", "峰值"), L("recent", "近亡") };
 
             _filterGroup = UiToolbar.CreateSegmented(_toolbar, "cn_tl_filter_seg", filterNames, (int)_filter,
-                delegate(int idx) { _filter = (TimelineFilter)idx; Rebuild(true); }, 0f, 0f, 12, 18f);
+                delegate(int idx) { _filter = (TimelineFilter)idx; Rebuild(false); }, 0f, 0f, 12, 18f);
             RectTransform sepLeft = UiToolbar.Separator(_toolbar, 0f, 0f, 18f);
             _sortGroup = UiToolbar.CreateSegmented(_toolbar, "cn_tl_sort_seg", sortNames, (int)_sort,
-                delegate(int idx) { _sort = (TimelineSort)idx; Rebuild(true); }, 0f, 0f, 12, 18f);
+                delegate(int idx) { _sort = (TimelineSort)idx; Rebuild(false, true); }, 0f, 0f, 12, 18f);
 
-            UiToolbar.StoneButton btnOut = UiToolbar.SquareButton(_toolbar, "cn_tl_zoom_out", "−", 0f, 0f,
-                delegate { Zoom(_viewport.rect.width * 0.5f, _scale * 0.75f); });
-            UiToolbar.StoneButton btnIn = UiToolbar.SquareButton(_toolbar, "cn_tl_zoom_in", "+", 0f, 0f,
-                delegate { Zoom(_viewport.rect.width * 0.5f, _scale * 1.333333f); });
-            UiToolbar.StoneButton btnFit = UiToolbar.CompactButton(_toolbar, "cn_tl_zoom_fit", L("fit", "全览"),
-                0f, 0f, delegate { Rebuild(true); }, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 12);
-            UiToolbar.StoneButton btnNow = UiToolbar.CompactButton(_toolbar, "cn_tl_zoom_now", L("now", "今岁"),
-                0f, 0f, delegate
-                {
-                    if (_layout == null || _viewport == null) return;
-                    _offsetX = (_report.now - _layout.minYear) * _scale - _viewport.rect.width + RightPad * 2f;
-                    Paint();
-                }, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 12);
+            var btnOut = _zoomOut = UiToolbar.SquareButton(_toolbar, "cn_tl_zoom_out", "−", 0f, 0f,
+                delegate { Zoom(ZoomAnchor(), _scale * 0.75f); });
+            var btnIn = _zoomIn = UiToolbar.SquareButton(_toolbar, "cn_tl_zoom_in", "+", 0f, 0f,
+                delegate { Zoom(ZoomAnchor(), _scale * 1.333333f); });
+            var btnFit = _fitButton = UiToolbar.CompactButton(_toolbar, "cn_tl_zoom_fit", L("fit", "全览"),
+                0f, 0f, FitOverview, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 12);
+            var btnNow = _nowButton = UiToolbar.CompactButton(_toolbar, "cn_tl_zoom_now", L("now", "今岁"),
+                0f, 0f, FocusNow, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 12);
             RectTransform sepRight = UiToolbar.Separator(_toolbar, 0f, 0f, 18f);
 
             const float padX = 12f;
@@ -345,12 +354,17 @@ namespace Chinese_Name.ui
             StretchHairline(_rulerBar, 0f, false, UiPalette.EdgeDark);
 
             _nameHead = MakeRect(_rulerBar, "cn_timeline_name_head", 0f, 0f, _nameWidth, RulerHeight);
-            Text headText = MakeText(_nameHead, L("country_head", "诸 国 名 录"), 12, TextAnchor.MiddleLeft,
+            Text headText = MakeText(_nameHead, L("country_head", "国家 / 存续年数"), 12, TextAnchor.MiddleLeft,
                 UiPalette.SlabGold, 12f, 5f, _nameWidth - 18f, 20f, UiFontRole.Body);
             headText.horizontalOverflow = HorizontalWrapMode.Wrap;
             UiKit.VLine(_nameHead, _nameWidth - 1f, 0f, RulerHeight, UiPalette.EdgeDark);
 
             _ruler = MakeClip(_rulerBar, "cn_timeline_ruler", _nameWidth, 0f, 100f, RulerHeight, UiPalette.Transparent);
+            _nowLabel = MakeText(_ruler, string.Empty, 11, TextAnchor.MiddleLeft, UiPalette.SlabGold,
+                0f, 4f, 80f, 20f, UiFontRole.Body);
+            _focusLabel = MakeText(_ruler, string.Empty, 11, TextAnchor.MiddleLeft, UiPalette.SlabInk,
+                0f, 4f, 64f, 20f, UiFontRole.Body);
+            _ruler.gameObject.AddComponent<AxisBarDrag>().onClick = point => FocusAt(point.x);
             _rulerRightEdge = MakeBox(_rulerBar, "cn_timeline_ruler_edge", 0f, 0f, 1f, RulerHeight, UiPalette.EdgeDark);
             _rulerRightEdge.gameObject.SetActive(false);
 
@@ -361,6 +375,7 @@ namespace Chinese_Name.ui
 
             _grid = MakeRect(_viewport, "cn_timeline_grid", 0f, 0f, 100f, _workspaceHeight - RulerHeight - 2f);
             _nowLine = MakeBox(_viewport, "cn_timeline_now", 0f, 0f, 1f, _workspaceHeight - RulerHeight - 2f, UiPalette.SlabGold);
+            _focusLine = MakeBox(_viewport, "cn_timeline_focus", 0f, 0f, 1f, _workspaceHeight - RulerHeight - 2f, UiPalette.SlabInk);
 
             _empty = MakeText(_viewport, L("empty", "尚无可定位年份的国家档案"), 14, TextAnchor.MiddleCenter,
                 UiPalette.SlabInkMuted, 16f, 24f, 320f, 36f, UiFontRole.Body);
@@ -376,22 +391,20 @@ namespace Chinese_Name.ui
             vDrag.onDrag = DragVerticalScroll;
             _scrollTrack.gameObject.SetActive(false);
 
-            // 横向滚动条（仅在放大后时间轴宽于视口时显现于底部，支持点击与拖动横移）
+            // 全史定位条显示当前视口与今岁。
             _hScrollTrack = MakeBox(_mainArea, "cn_timeline_htrack", 1f + _nameWidth, 0f, 100f, HScrollHeight, UiPalette.SlabDeep);
             _hScrollTrack.GetComponent<Image>().raycastTarget = true;
             StretchHairline(_hScrollTrack, 0f, true, UiPalette.EdgeDark);
-            _hScrollThumb = MakeBox(_hScrollTrack, "cn_timeline_hthumb", 0f, 2f, 40f, HScrollHeight - 3f, UiPalette.Bronze);
+            _hScrollThumb = MakeBox(_hScrollTrack, "cn_timeline_hthumb", 0f, 6f, 40f, HScrollHeight - 12f, UiPalette.Bronze);
             StretchHairline(_hScrollThumb, 0f, true, UiPalette.BronzeHi);
+            _hScrollNow = MakeBox(_hScrollTrack, "cn_timeline_hnow", 0f, 3f, 2f, HScrollHeight - 6f, UiPalette.SlabGold);
             AxisBarDrag hDrag = _hScrollTrack.gameObject.AddComponent<AxisBarDrag>();
+            hDrag.onPress = BeginHorizontalScroll;
             hDrag.onDrag = DragHorizontalScroll;
             _hScrollTrack.gameObject.SetActive(false);
 
-            _hScrollCorner = MakeBox(_mainArea, "cn_timeline_corner", 0f, 0f, ScrollTrackWidth, HScrollHeight, UiPalette.SlabDeep);
-            _hScrollCorner.gameObject.SetActive(false);
-
             KinPanRelay.Attach(_viewport.gameObject, this);
             KinPanRelay.Attach(_names.gameObject, this);
-            KinPanRelay.Attach(_ruler.gameObject, this);
         }
 
         private void BuildDrawer(Transform pRoot, float pTotalWidth)
@@ -457,77 +470,67 @@ namespace Chinese_Name.ui
 
         private float ContentWidthPx()
         {
-            if (_layout == null || _layout.lanes.Count == 0) return 0f;
-            return (_contentMaxYear - _layout.minYear) * _scale + RightPad;
+            return _layout != null && _layout.HasTime ? TimeX(_layout.maxYear) + RightPad : 0f;
         }
+
+        private float TimeX(int year) { return (year - _layout.minYear) * _scale; }
 
         private float FitScale(float pViewW)
         {
-            if (_layout == null || _layout.lanes.Count == 0) return 1f;
+            if (_layout == null || !_layout.HasTime) return 1f;
             float usable = Mathf.Max(40f, pViewW - RightPad);
-            return WorldTimelineCore.Scale(usable / Math.Max(1, _contentMaxYear - _layout.minYear));
+            return WorldTimelineCore.FitScale(_layout, usable);
         }
 
-        private void UpdateContentMaxYear()
+        private float ZoomAnchor()
         {
-            if (_layout == null || _layout.lanes.Count == 0)
-            {
-                _contentMaxYear = 0;
-                return;
-            }
-            int maxEnd = _layout.minYear + 1;
-            bool anyAlive = false;
-            for (int i = 0; i < _layout.lanes.Count; i++)
-            {
-                TimelineLane lane = _layout.lanes[i];
-                if (lane.spanEnd > maxEnd) maxEnd = lane.spanEnd;
-                if (lane.alive) anyAlive = true;
-            }
-            if (anyAlive && _report.now > maxEnd) maxEnd = _report.now;
-            _contentMaxYear = Math.Max(_layout.minYear + 1, maxEnd);
+            float width = _viewport.rect.width;
+            if (!_focusYear.HasValue) return width * 0.5f;
+            float point = TimeX(_focusYear.Value) - _offsetX;
+            return point >= 0f && point <= width ? point : width * 0.5f;
         }
 
-        private void ComputeWorkspaceMetrics(bool pForceNoHScroll, out float pMainW, out float pViewW,
-                                             out float pBodyH, out bool pNeedV, out bool pNeedH)
+        private void FocusNow()
         {
-            pMainW = CurrentMainWidth();
-            float rawBodyH = Mathf.Max(80f, _workspaceHeight - RulerHeight - 2f);
-            float rawViewW = Mathf.Max(80f, pMainW - 2f - _nameWidth);
-
-            int laneCount = _layout == null ? 0 : _layout.lanes.Count;
-            pNeedV = laneCount * RowHeight > rawBodyH + 0.5f;
-            pViewW = pNeedV ? Mathf.Max(80f, rawViewW - ScrollTrackWidth) : rawViewW;
-
-            pNeedH = !pForceNoHScroll && laneCount > 0 && ContentWidthPx() > pViewW + 1.5f;
-            pBodyH = pNeedH ? Mathf.Max(60f, rawBodyH - HScrollHeight) : rawBodyH;
-
-            if (!pNeedV && laneCount * RowHeight > pBodyH + 0.5f)
-            {
-                pNeedV = true;
-                pViewW = Mathf.Max(80f, rawViewW - ScrollTrackWidth);
-                if (!pForceNoHScroll && !pNeedH && laneCount > 0 && ContentWidthPx() > pViewW + 1.5f)
-                {
-                    pNeedH = true;
-                    pBodyH = Mathf.Max(60f, rawBodyH - HScrollHeight);
-                }
-            }
+            if (!_layout.HasTime || _report.now <= 0) return;
+            _focusYear = _report.now;
+            float width = _viewport.rect.width;
+            float x = TimeX(_report.now);
+            if (x < _offsetX || x > _offsetX + width - 2f)
+                _offsetX = x - width + RightPad;
+            Paint();
         }
 
-        private void ApplyWorkspaceGeometry(bool pForce = true, bool pForceNoHScroll = false)
+        private void FitOverview()
+        {
+            if (_layout.HasTime) FitScaleToCurrentViewport();
+            Paint();
+        }
+
+        private void FocusAt(float pX)
+        {
+            if (!_layout.HasTime) return;
+            double year = _layout.minYear + (_offsetX + pX) / (double)_scale;
+            _focusYear = (int)Math.Round(Math.Max(_layout.minYear, Math.Min(_layout.lastYear, year)));
+            Paint();
+        }
+
+        private void ApplyWorkspaceGeometry(bool pForce = true)
         {
             float totalW = _window.ContentWidth;
-            ComputeWorkspaceMetrics(pForceNoHScroll, out float mainW, out float viewW, out float bodyH,
-                out bool needV, out bool needH);
-
+            bool hasTime = _layout != null && _layout.HasTime;
+            float mainW = CurrentMainWidth();
+            float bodyH = Mathf.Max(60f, _workspaceHeight - RulerHeight - 2f - (hasTime ? HScrollHeight : 0f));
+            bool needV = _layout != null && _layout.lanes.Count * RowHeight > bodyH + 0.5f;
+            float viewW = Mathf.Max(80f, mainW - 2f - _nameWidth - (needV ? ScrollTrackWidth : 0f));
             _needVScroll = needV;
-            _needHScroll = needH;
 
             bool geomChanged = pForce
                 || Mathf.Abs(mainW - _lastMainW) > 0.5f
                 || Mathf.Abs(viewW - _lastViewW) > 0.5f
                 || Mathf.Abs(bodyH - _lastBodyH) > 0.5f
                 || needV != _lastNeedV
-                || needH != _lastNeedH;
+                || hasTime != _lastHasTime;
 
             if (geomChanged)
             {
@@ -535,7 +538,7 @@ namespace Chinese_Name.ui
                 _lastViewW = viewW;
                 _lastBodyH = bodyH;
                 _lastNeedV = needV;
-                _lastNeedH = needH;
+                _lastHasTime = hasTime;
 
                 UiKit.TopLeft(_mainArea, 0f, _workspaceTop, mainW, _workspaceHeight);
                 UiKit.TopLeft(_rulerBar, 1f, 1f, mainW - 2f, RulerHeight);
@@ -551,12 +554,8 @@ namespace Chinese_Name.ui
                 _scrollTrack.gameObject.SetActive(needV);
                 if (needV) UiKit.TopLeft(_scrollTrack, mainW - 1f - ScrollTrackWidth, 1f + RulerHeight, ScrollTrackWidth, bodyH);
 
-                _hScrollTrack.gameObject.SetActive(needH);
-                if (needH) UiKit.TopLeft(_hScrollTrack, 1f + _nameWidth, 1f + RulerHeight + bodyH, viewW, HScrollHeight);
-
-                _hScrollCorner.gameObject.SetActive(needV && needH);
-                if (needV && needH)
-                    UiKit.TopLeft(_hScrollCorner, mainW - 1f - ScrollTrackWidth, 1f + RulerHeight + bodyH, ScrollTrackWidth, HScrollHeight);
+                _hScrollTrack.gameObject.SetActive(hasTime);
+                if (hasTime) UiKit.TopLeft(_hScrollTrack, 1f + _nameWidth, 1f + RulerHeight + bodyH, viewW, HScrollHeight);
             }
 
             _drawer.gameObject.SetActive(_drawerOpen);
@@ -581,79 +580,62 @@ namespace Chinese_Name.ui
         private void SetDrawerOpen(bool pOpen)
         {
             if (_drawerOpen == pOpen) return;
+            float anchorX = ZoomAnchor();
+            float anchorRatio = anchorX / Mathf.Max(1f, _viewport.rect.width);
+            float anchorOffset = _offsetX + anchorX;
             _drawerOpen = pOpen;
-            ApplyWorkspaceGeometry(true, _fitted);
-
-            if (_layout != null && _layout.lanes.Count > 0)
+            ApplyWorkspaceGeometry();
+            if (_layout != null && _layout.HasTime)
             {
-                float fit = FitScale(_viewport.rect.width);
-                if (_fitted || _scale < fit)
-                {
-                    FitScaleToCurrentViewport();
-                }
+                if (_fitted) FitScaleToCurrentViewport();
+                else _offsetX = anchorOffset - anchorRatio * _viewport.rect.width;
             }
-            foreach (RowView row in _rows) row.index = -1;
             Paint();
         }
 
         /// <summary>按当前视口真实宽度重算刚好铺满全史的缩放比例，确保收起/展开史要栏及全览不留右侧空档。</summary>
         private void FitScaleToCurrentViewport()
         {
-            if (_layout == null || _layout.lanes.Count == 0) return;
             _fitted = true;
-            ApplyWorkspaceGeometry(true, true);
-            float viewW = Mathf.Max(80f, _viewport.rect.width);
-            int prevMin = _layout.minYear;
-            _scale = FitScale(viewW);
             _offsetX = 0f;
-            _layout = WorldTimelineCore.Build(_report.countries, _report.now, _scale, _filter, _sort);
-            UpdateContentMaxYear();
-            // 若 tickStep 跳档导致左侧 minYear 变化，补算一次保证右端贴齐视口。
-            if (_layout.minYear != prevMin)
-            {
-                _scale = FitScale(viewW);
-                _layout = WorldTimelineCore.Build(_report.countries, _report.now, _scale, _filter, _sort);
-                UpdateContentMaxYear();
-            }
+            float fit = FitScale(_viewport.rect.width);
+            if (_scale == fit) return;
+            _scale = fit;
+            BuildLayout();
         }
 
-        private void Rebuild(bool fit)
+        private void BuildLayout()
         {
             _layout = WorldTimelineCore.Build(_report.countries, _report.now, _scale, _filter, _sort);
-            UpdateContentMaxYear();
-            if (fit && _layout.lanes.Count > 0)
-            {
-                _offsetY = 0f;
-                FitScaleToCurrentViewport();
-            }
-            else
-            {
-                ApplyWorkspaceGeometry(true, false);
-            }
+            SyncSelectionAfterRebuild();
+            foreach (RowView row in _rows) row.index = -1;
+        }
+
+        private void Rebuild(bool fit, bool resetRows = false)
+        {
+            TimelineLane firstLane = _layout == null || _layout.lanes.Count == 0 ? null
+                : _layout.lanes[Mathf.Min(_layout.lanes.Count - 1, Mathf.FloorToInt(_offsetY / RowHeight))];
+            BuildLayout();
+            ApplyWorkspaceGeometry();
+            if (_layout.HasTime && (fit || _fitted)) FitScaleToCurrentViewport();
+
+            int firstIndex = firstLane == null || resetRows ? -1
+                : _layout.lanes.FindIndex(lane => lane.kingdomId == firstLane.kingdomId);
+            _offsetY = firstIndex < 0 ? 0f : firstIndex * RowHeight + _offsetY % RowHeight;
 
             _filterGroup.SetSelected((int)_filter);
             _sortGroup.SetSelected((int)_sort);
 
-            foreach (RowView row in _rows) row.index = -1;
-
-            if (_layout.lanes.Count == 0)
-            {
-                _summary.text = string.Format(L("summary", "{0}/{1} 国 · {2}—{3} 年 · 无年份省略 {4} 国"),
-                    0, _layout.totalCount, 0, 0, _layout.omittedCount);
-                _selectedLane = null;
-                _selectedSegment = null;
-            }
-            else
-            {
-                string compact = string.Format(L("stats_compact", "{0} 国 · {1}—{2} 年"),
-                    _layout.lanes.Count, _layout.minYear, _contentMaxYear);
-                _summary.text = compact;
-                string tip = string.Format(L("summary", "{0}/{1} 国 · {2}—{3} 年 · 无年份省略 {4} 国"),
-                    _layout.lanes.Count, _layout.totalCount, _layout.minYear, _contentMaxYear, _layout.omittedCount);
-                UiRowTip.Attach(_summary.gameObject, L("title", "天下年表"), tip);
-
-                SyncSelectionAfterRebuild();
-            }
+            _summary.text = _layout.HasTime ? string.Format(L("stats_compact", "{0} 国 · {1}—{2} 年"),
+                _layout.lanes.Count, _layout.minYear, _layout.lastYear)
+                : string.Format(L("country_count", "{0} 国"), 0);
+            string tip = string.Format(L("summary", "{0}/{1} 国 · {2}—{3} 年 · 无年份省略 {4} 国"),
+                _layout.lanes.Count, _layout.totalCount, _layout.minYear, _layout.lastYear, _layout.omittedCount);
+            UiRowTip.Attach(_summary.gameObject, L("title", "天下年表"), tip);
+            _fitButton.SetInteractable(_layout.HasTime);
+            _nowButton.SetInteractable(_layout.HasTime && _report.now > 0);
+            _empty.text = _layout.HasTime ? L("empty_filter", "当前筛选下没有国家")
+                : L("empty", "尚无可定位年份的国家档案");
 
             RenderDrawer();
             Paint();
@@ -667,20 +649,19 @@ namespace Chinese_Name.ui
                 if (found != null)
                 {
                     _selectedLane = found;
-                    int segIndex = _selectedSegment == null ? -1
-                        : found.segments.FindIndex(s => s.polityIndex == _selectedSegment.polityIndex);
-                    _selectedSegment = segIndex >= 0 ? found.segments[segIndex] : found.segments[found.segments.Count - 1];
+                    if (_selectedSegment != null)
+                        _selectedSegment = found.segments.Find(s => s.polityIndex == _selectedSegment.polityIndex);
                     return;
                 }
             }
-            _selectedLane = _layout.lanes[0];
-            _selectedSegment = _selectedLane.segments[_selectedLane.segments.Count - 1];
+            _selectedLane = null;
+            _selectedSegment = null;
         }
 
         private void Paint()
         {
             if (_layout == null) return;
-            ApplyWorkspaceGeometry(false, false);
+            ApplyWorkspaceGeometry(false);
             float viewW = Mathf.Max(1f, _viewport.rect.width);
             float viewH = Mathf.Max(1f, _viewport.rect.height);
 
@@ -714,12 +695,7 @@ namespace Chinese_Name.ui
                 _rows[i].bandRoot.gameObject.SetActive(false);
             }
 
-            PaintTicks(viewW, viewH);
-
-            _nowLine.SetAsLastSibling();
-            float nowX = (_report.now - _layout.minYear) * _scale - _offsetX;
-            _nowLine.gameObject.SetActive(_layout.lanes.Count > 0 && nowX >= 0f && nowX <= viewW);
-            UiKit.TopLeft(_nowLine, nowX, 0f, 1f, viewH);
+            PaintTimeAxis(viewW, viewH);
 
             if (_needVScroll)
             {
@@ -730,14 +706,20 @@ namespace Chinese_Name.ui
                     ScrollTrackWidth - 2f, thumbHeight);
             }
 
-            if (_needHScroll)
+            if (_layout.HasTime)
             {
                 float totalW = Mathf.Max(viewW, contentW);
-                float thumbW = Mathf.Clamp(viewW * viewW / totalW, 32f, viewW);
-                float travelX = Mathf.Max(0f, viewW - thumbW);
-                UiKit.TopLeft(_hScrollThumb, maxOffsetX <= 0f ? 0f : travelX * _offsetX / maxOffsetX,
-                    2f, thumbW, HScrollHeight - 3f);
+                float thumbW = Mathf.Max(2f, viewW * viewW / totalW);
+                UiKit.TopLeft(_hScrollThumb, Mathf.Min(viewW - thumbW, viewW * _offsetX / totalW),
+                    6f, thumbW, HScrollHeight - 12f);
+                _hScrollNow.gameObject.SetActive(_report.now > 0);
+                UiKit.TopLeft(_hScrollNow, Mathf.Clamp(TimeX(_report.now) / totalW * viewW, 0f, viewW - 2f),
+                    3f, 2f, HScrollHeight - 6f);
             }
+            bool zoomOutEnabled = _layout.HasTime && !_fitted && _scale > FitScale(viewW);
+            bool zoomInEnabled = _layout.HasTime && _scale < WorldTimelineCore.MaxPixelsPerYear;
+            if (_zoomOut.button.interactable != zoomOutEnabled) _zoomOut.SetInteractable(zoomOutEnabled);
+            if (_zoomIn.button.interactable != zoomInEnabled) _zoomIn.SetInteractable(zoomInEnabled);
         }
 
         private void DragVerticalScroll(Vector2 pLocal)
@@ -755,17 +737,25 @@ namespace Chinese_Name.ui
             Paint();
         }
 
+        private void BeginHorizontalScroll(Vector2 pLocal)
+        {
+            float start = _hScrollThumb.anchoredPosition.x;
+            float width = _hScrollThumb.rect.width;
+            _overviewGrab = pLocal.x >= start && pLocal.x <= start + width ? pLocal.x - start : width * 0.5f;
+            DragHorizontalScroll(pLocal);
+        }
+
         private void DragHorizontalScroll(Vector2 pLocal)
         {
-            if (_layout == null || !_needHScroll) return;
+            if (!_layout.HasTime) return;
             float viewW = Mathf.Max(1f, _viewport.rect.width);
-            float contentW = Mathf.Max(viewW, ContentWidthPx());
-            float maxOffsetX = Mathf.Max(0f, contentW - viewW);
-            if (maxOffsetX <= 0f) return;
-            float thumbW = Mathf.Clamp(viewW * viewW / contentW, 32f, viewW);
-            float travel = Mathf.Max(1f, viewW - thumbW);
-            float t = Mathf.Clamp01((pLocal.x - thumbW * 0.5f) / travel);
-            _offsetX = t * maxOffsetX;
+            float contentW = ContentWidthPx();
+            if (contentW <= viewW + 0.01f)
+            {
+                FocusAt(pLocal.x);
+                return;
+            }
+            _offsetX = (pLocal.x - _overviewGrab) / viewW * contentW;
             Paint();
         }
 
@@ -784,17 +774,12 @@ namespace Chinese_Name.ui
             UiKit.VLine(row.nameRoot, _nameWidth - 1f, 0f, RowHeight, UiPalette.EdgeDark);
             UiKit.Hairline(row.nameRoot, 0f, RowHeight - 1f, _nameWidth, UiPalette.EdgeDark);
 
-            // 盾徽容器（22×22）
-            row.bannerSlot = MakeRect(row.nameRoot, "cn_timeline_banner", 8f, (RowHeight - 22f) * 0.5f, 22f, 22f);
+            row.bannerSlot = MakeRect(row.nameRoot, "cn_timeline_banner", 8f, 2f, 18f, 18f);
 
-            // 存/亡状态标与米白国名
-            const float statusW = 20f;
-            float nameX = 36f;
-            float nameW = Mathf.Max(40f, _nameWidth - nameX - statusW - 8f);
-            row.name = MakeText(row.nameRoot, string.Empty, 13, TextAnchor.MiddleLeft,
-                UiPalette.SlabInk, nameX, (RowHeight - 20f) * 0.5f, nameW, 20f, UiFontRole.Body);
-            row.status = MakeText(row.nameRoot, string.Empty, 11, TextAnchor.MiddleRight,
-                UiPalette.SlabInkFaint, _nameWidth - statusW - 8f, (RowHeight - 18f) * 0.5f, statusW, 18f, UiFontRole.Body);
+            row.name = MakeText(row.nameRoot, string.Empty, UiPalette.ReaderNoteSize, TextAnchor.MiddleLeft,
+                UiPalette.SlabInk, 31f, 0f, _nameWidth - 39f, 20f, UiFontRole.Body);
+            row.status = MakeText(row.nameRoot, string.Empty, UiPalette.ReaderNoteSize, TextAnchor.MiddleLeft,
+                UiPalette.SlabInkMuted, 8f, 21f, _nameWidth - 16f, 20f, UiFontRole.Body);
 
             row.bandRoot = MakeRect(_viewport, "cn_timeline_lane", 0f, 0f, _viewport.rect.width, RowHeight);
             row.bandBg = row.bandRoot.gameObject.AddComponent<Image>();
@@ -810,17 +795,17 @@ namespace Chinese_Name.ui
         {
             row.index = index;
             row.hitGroups.Clear();
-            row.hitGroups.AddRange(WorldTimelineCore.ShortHitGroups(lane, _scale, _layout.minYear));
+            row.hitGroups.AddRange(WorldTimelineCore.ShortHitGroups(lane));
 
-            float nameW = Mathf.Max(40f, _nameWidth - 64f);
-            row.name.text = UiTextFit.Truncate(lane.displayName, nameW, 13);
-            row.status.text = lane.alive ? L("alive_short", "存") : L("ended_short", "亡");
-            row.status.color = lane.alive ? UiPalette.SlabAlive : UiPalette.SlabInkFaint;
+            string dynastyCount = lane.dynastyCount > 1 ? string.Format(L("dynasty_count", " · {0}朝"), lane.dynastyCount) : string.Empty;
+            row.name.text = UiTextFit.Truncate(lane.displayName, row.name.rectTransform.rect.width
+                - UiTextFit.Estimate(dynastyCount, row.name.fontSize), row.name.fontSize) + dynastyCount;
+            row.status.text = CountryYearsText(lane) + " · " + CountryStatus(lane);
+            row.status.color = lane.alive ? UiPalette.SlabAlive : UiPalette.SlabInkMuted;
 
-            Color rawColor = _report.colors.ContainsKey(lane.kingdomId) ? _report.colors[lane.kingdomId] : UiPalette.SlabBase;
+            Color rawColor = _colors.ContainsKey(lane.kingdomId) ? _colors[lane.kingdomId] : UiPalette.SlabBase;
             Color mutedColor = UiPalette.MuteForSurface(rawColor);
             Color stripeColor = UiPalette.AccentStripe(rawColor);
-            Color inkColor = UiPalette.ReadableTextOn(mutedColor);
 
             if (row.boundKingdomId != lane.kingdomId || row.boundAlive != lane.alive)
             {
@@ -833,8 +818,7 @@ namespace Chinese_Name.ui
             row.nameButton.onClick.AddListener(delegate
             {
                 if (SuppressClick) return;
-                TimelineSegment pick = lane.segments.Count > 0 ? lane.segments[lane.segments.Count - 1] : null;
-                Select(lane, pick, true);
+                Select(lane, null, true);
             });
             UiRowTip.Attach(row.nameRoot.gameObject, EscapeTip(lane.displayName), EscapeTip(LaneDetail(lane)));
 
@@ -844,9 +828,12 @@ namespace Chinese_Name.ui
                 BandView bv = row.bands[i];
                 TimelineSegment segment = lane.segments[i];
 
-                bv.face.color = mutedColor;
+                Color faceColor = i % 2 == 0 ? mutedColor : Color.Lerp(mutedColor, UiPalette.SlabDeep, 0.22f);
+                Color inkColor = UiPalette.ReadableTextOn(faceColor);
+                bv.face.color = faceColor;
                 bv.stripe.color = stripeColor;
                 bv.label.color = inkColor;
+                bv.contLeft.color = inkColor;
                 bv.contRight.color = inkColor;
 
                 bv.button.onClick.RemoveAllListeners();
@@ -892,7 +879,7 @@ namespace Chinese_Name.ui
                     }
                 });
                 UiRowTip.Attach(capButton.gameObject, L("pick_dynasty", "选择朝代"),
-                    L("pick_note", "短朝或大事重叠时，点此列表中的朝代查看国史。"));
+                    L("pick_note", "短朝重叠时，选择一朝查看史要。"));
             }
             for (int i = row.hitGroups.Count; i < row.caps.Count; i++)
                 row.caps[i].gameObject.SetActive(false);
@@ -902,17 +889,17 @@ namespace Chinese_Name.ui
         {
             UiKit.Clear(pSlot);
             Kingdom visual;
-            _report.kingdoms.TryGetValue(pKingdomId, out visual);
+            _kingdoms.TryGetValue(pKingdomId, out visual);
             if (visual != null)
             {
-                CountryIndexData.AddBanner(pSlot, visual, 0f, 0f, 22f);
+                CountryIndexData.AddBanner(pSlot, visual, 0f, 0f, pSlot.rect.width);
                 if (pSlot.Find("cn_country_banner") != null) return;
                 // 若原版 prefab 缺失（走入了 fallback），改用简洁国色小方标
                 UiKit.Clear(pSlot);
             }
 
             // 回退国色小方标（12×12，1px 深边 + 内嵌古铜微框）
-            RectTransform frame = MakeBox(pSlot, "cn_timeline_swatch", 5f, 5f, 12f, 12f, UiPalette.EdgeDark);
+            RectTransform frame = MakeBox(pSlot, "cn_timeline_swatch", 3f, 3f, 12f, 12f, UiPalette.EdgeDark);
             MakeBox(frame, "cn_timeline_swatch_in", 1f, 1f, 10f, 10f, pAlive ? pStripeColor : DeadSwatchColor);
         }
 
@@ -935,7 +922,9 @@ namespace Chinese_Name.ui
             // 朝代文字（高对比度，12pt 对应 20px 矩形高 >= 1.375）
             bv.label = MakeText(bv.rect, string.Empty, 12, TextAnchor.MiddleLeft, UiPalette.SlabInk,
                 10f, 3f, 20f, 20f, UiFontRole.Body);
-            bv.contRight = MakeText(bv.rect, "▸", 11, TextAnchor.MiddleRight, UiPalette.SlabInk,
+            bv.contLeft = MakeText(bv.rect, "<", 11, TextAnchor.MiddleLeft, UiPalette.SlabInk,
+                0f, 3f, 14f, 20f, UiFontRole.Body);
+            bv.contRight = MakeText(bv.rect, ">", 11, TextAnchor.MiddleRight, UiPalette.SlabInk,
                 0f, 3f, 14f, 20f, UiFontRole.Body);
             bv.contRight.gameObject.SetActive(false);
 
@@ -981,8 +970,8 @@ namespace Chinese_Name.ui
             for (int i = 0; i < lane.segments.Count; i++)
             {
                 TimelineSegment segment = lane.segments[i];
-                float x0 = (segment.startYear - _layout.minYear) * _scale - _offsetX;
-                float x1 = (Math.Max(segment.startYear + 1, segment.endYear) - _layout.minYear) * _scale - _offsetX;
+                float x0 = segment.x0 - _offsetX;
+                float x1 = segment.x1 - _offsetX;
                 bool visible = x1 >= 0f && x0 <= viewW;
                 BandView bv = row.bands[i];
                 bv.rect.gameObject.SetActive(visible);
@@ -1015,18 +1004,22 @@ namespace Chinese_Name.ui
                 UiKit.TopLeft(bv.boundary, 0f, 0f, 1f, BandHeight - 3f);
 
                 bool showContRight = clipRight && visW >= 24f;
+                bool showContLeft = clipLeft && visW >= 24f;
+                bv.contLeft.gameObject.SetActive(showContLeft);
+                if (showContLeft)
+                    UiKit.TopLeft(bv.contLeft.rectTransform, visLeft - drawLeft + 2f, 3f, 14f, 20f);
                 bv.contRight.gameObject.SetActive(showContRight);
                 if (showContRight)
                     UiKit.TopLeft(bv.contRight.rectTransform, visRight - drawLeft - 16f, 3f, 14f, 20f);
 
-                float labelLeft = clipLeft ? (0f - drawLeft + 6f) : (showStripe ? 10f : 3f);
+                float labelLeft = clipLeft ? visLeft - drawLeft + (showContLeft ? 16f : 3f) : (showStripe ? 10f : 3f);
                 float rightReserve = showContRight ? 18f : 5f;
                 float labelW = Mathf.Max(0f, (visRight - drawLeft) - labelLeft - rightReserve);
                 bool showLabel = labelW >= 14f;
                 bv.label.gameObject.SetActive(showLabel);
                 if (showLabel)
                 {
-                    string prefix = (clipLeft ? "◂ " : string.Empty) + (!segment.startKnown ? "+" : string.Empty);
+                    string prefix = !clipLeft && !segment.startKnown ? "+" : string.Empty;
                     bv.label.text = UiTextFit.Truncate(prefix + segment.label, labelW, 12);
                     UiKit.TopLeft(bv.label.rectTransform, labelLeft, 3f, labelW, 20f);
                 }
@@ -1079,12 +1072,13 @@ namespace Chinese_Name.ui
                 while (end < lane.markers.Count && lane.markers[end].year == year)
                 {
                     TimelineMarker item = lane.markers[end++];
-                    if (item.kind == TimelineMarkerKind.Ended || item.kind == TimelineMarkerKind.Usurped)
+                    if (item.kind == TimelineMarkerKind.Ended || item.kind == TimelineMarkerKind.Usurped
+                        || item.kind == TimelineMarkerKind.PalaceCoup)
                         primaryKind = item.kind;
-                    detail += (detail.Length == 0 ? string.Empty : "\n") + item.label
-                        + (string.IsNullOrEmpty(item.detail) ? string.Empty : " · " + item.detail);
+                    detail += (detail.Length == 0 ? string.Empty : "\n") + MarkerName(item.kind)
+                        + (string.IsNullOrEmpty(MarkerDetail(item)) ? string.Empty : " · " + MarkerDetail(item));
                 }
-                float x = (year - _layout.minYear) * _scale - _offsetX;
+                float x = marker.x - _offsetX;
                 i = end;
                 if (x < 0f || x > viewW) continue;
 
@@ -1144,6 +1138,18 @@ namespace Chinese_Name.ui
             return button;
         }
 
+        private static string MarkerName(TimelineMarkerKind pKind)
+        {
+            string[] names = { "立国", "改朝", "篡立", "称帝", "失鼎／去帝号", "正统之战", "亡国", "起兵", RestorationAccession.Label, "宗室夺位" };
+            return L("mark_" + (int)pKind, names[(int)pKind]);
+        }
+
+        private static string MarkerDetail(TimelineMarker pMarker)
+        {
+            return pMarker.kind == TimelineMarkerKind.LostMandate
+                ? L("lost_note", "最近一次失鼎或去帝号记录；恢复年份未载。") : pMarker.detail;
+        }
+
         private static Color MarkerColor(TimelineMarkerKind pKind)
         {
             switch (pKind)
@@ -1151,26 +1157,44 @@ namespace Chinese_Name.ui
                 case TimelineMarkerKind.Imperial: return UiPalette.SlabGold;
                 case TimelineMarkerKind.Founded:
                 case TimelineMarkerKind.DynastyChanged: return UiPalette.Bronze;
+                case TimelineMarkerKind.PalaceCoup: return UiPalette.MartialInk;
                 default: return UiPalette.SealInk;
             }
         }
 
         private static TimelineSegment SegmentAtYear(TimelineLane pLane, int pYear)
         {
+            TimelineSegment match = null;
             for (int i = 0; i < pLane.segments.Count; i++)
             {
                 TimelineSegment s = pLane.segments[i];
-                if (pYear >= s.startYear && pYear <= s.endYear) return s;
+                if (pYear < s.startYear || pYear > s.endYear) continue;
+                if (match != null) return null;
+                match = s;
             }
-            return pLane.segments.Count > 0 ? pLane.segments[pLane.segments.Count - 1] : null;
+            return match;
         }
 
-        private void PaintTicks(float viewW, float viewH)
+        private void PaintTimeAxis(float viewW, float viewH)
         {
-            List<int> ticks = WorldTimelineCore.VisibleTicks(_layout.minYear, _contentMaxYear, _scale, _offsetX, viewW);
-            if (_layout.lanes.Count == 0) ticks.Clear();
+            List<int> ticks = _layout.HasTime
+                ? WorldTimelineCore.VisibleTicks(_layout.minYear, _layout.lastYear, _scale, _offsetX, viewW)
+                : null;
+            bool nowFocused = _focusYear.HasValue && _focusYear.Value == _report.now;
+            UiToolbar.ButtonTone nowTone = nowFocused ? UiToolbar.ButtonTone.Gold : UiToolbar.ButtonTone.Stone;
+            if (_nowButton.tone != nowTone) _nowButton.SetTone(nowTone);
+            bool nowVisible = PaintYearCursor(_report.now, _nowLine, _nowLabel, viewW, viewH,
+                nowFocused ? 2f : 1f, true);
+            bool focusVisible = PaintYearCursor(nowFocused ? 0 : _focusYear.GetValueOrDefault(), _focusLine,
+                _focusLabel, viewW, viewH, 2f, false);
+            if (nowVisible && focusVisible && LabelOverlap(_nowLabel, _focusLabel.rectTransform.anchoredPosition.x,
+                _focusLabel.rectTransform.rect.width))
+            {
+                _nowLabel.gameObject.SetActive(false);
+            }
 
-            for (int i = 0; i < ticks.Count; i++)
+            int count = ticks == null ? 0 : ticks.Count;
+            for (int i = 0; i < count; i++)
             {
                 if (i == _ticks.Count)
                 {
@@ -1182,7 +1206,7 @@ namespace Chinese_Name.ui
                     _ticks.Add(tv);
                 }
 
-                float x = (ticks[i] - _layout.minYear) * _scale - _offsetX;
+                float x = TimeX(ticks[i]) - _offsetX;
                 TickView view = _ticks[i];
                 view.line.gameObject.SetActive(true);
                 view.tickMark.gameObject.SetActive(true);
@@ -1192,15 +1216,17 @@ namespace Chinese_Name.ui
 
                 string text = string.Format(L("year_suffix", "{0}年"), ticks[i]);
                 float lblW = Mathf.Ceil(UiTextFit.Estimate(text, 11)) + 4f;
-                bool showLbl = x + 5f + lblW <= viewW - 2f;
+                float labelX = x + 5f;
+                bool showLbl = labelX + lblW <= viewW - 2f && !LabelOverlap(_nowLabel, labelX, lblW)
+                    && !LabelOverlap(_focusLabel, labelX, lblW);
                 view.label.gameObject.SetActive(showLbl);
                 if (showLbl)
                 {
                     view.label.text = text;
-                    UiKit.TopLeft(view.label.rectTransform, x + 5f, 5f, lblW, 20f);
+                    UiKit.TopLeft(view.label.rectTransform, labelX, 5f, lblW, 20f);
                 }
             }
-            for (int i = ticks.Count; i < _ticks.Count; i++)
+            for (int i = count; i < _ticks.Count; i++)
             {
                 _ticks[i].line.gameObject.SetActive(false);
                 _ticks[i].tickMark.gameObject.SetActive(false);
@@ -1208,11 +1234,36 @@ namespace Chinese_Name.ui
             }
         }
 
+        private bool PaintYearCursor(int year, RectTransform line, Text label, float viewW, float viewH,
+            float lineWidth, bool isNow)
+        {
+            float x = year > 0 && _layout.HasTime ? TimeX(year) - _offsetX : -1f;
+            bool visible = x >= 0f && x < viewW;
+            line.gameObject.SetActive(visible);
+            label.gameObject.SetActive(visible);
+            if (!visible) return false;
+
+            line.SetAsLastSibling();
+            UiKit.TopLeft(line, Mathf.Min(x, viewW - lineWidth), 0f, lineWidth, viewH);
+            string yearText = YearText(year);
+            label.text = isNow ? L("now", "今岁") + " " + yearText : yearText;
+            float width = Mathf.Ceil(UiTextFit.Estimate(label.text, label.fontSize)) + 4f;
+            float labelX = x + width + 5f <= viewW ? x + 5f : Mathf.Max(0f, x - width - 4f);
+            UiKit.TopLeft(label.rectTransform, labelX, 5f, width, 20f);
+            return true;
+        }
+
+        private static bool LabelOverlap(Text label, float x, float width)
+        {
+            if (!label.gameObject.activeSelf) return false;
+            float start = label.rectTransform.anchoredPosition.x;
+            return x < start + label.rectTransform.rect.width + 3f && x + width + 3f > start;
+        }
+
         private void Select(TimelineLane pLane, TimelineSegment pSegment, bool pEnsureDrawerOpen)
         {
             _selectedLane = pLane;
-            _selectedSegment = pSegment ?? (pLane != null && pLane.segments.Count > 0
-                ? pLane.segments[pLane.segments.Count - 1] : null);
+            _selectedSegment = pSegment;
             if (pEnsureDrawerOpen && !_drawerOpen)
             {
                 SetDrawerOpen(true);
@@ -1227,31 +1278,58 @@ namespace Chinese_Name.ui
             UiKit.Clear(_drScroll.content);
             float w = _drScroll.ListWidth - 2f;
 
-            if (_selectedLane == null || _selectedSegment == null)
+            if (_selectedLane == null)
             {
                 _drTitle.text = L("title", "天下年表");
                 _drSub.text = string.Empty;
                 _drHistoryBtn.SetInteractable(false);
                 _drChronicleBtn.SetInteractable(false);
-                AddDrawerParagraph(w, L("drawer_empty", "点选左侧国名或年表朝代条带，可于此处速览该朝史要与大事。"), UiPalette.SlabInkMuted);
+                AddDrawerParagraph(w, L("drawer_empty", "尚未选择国家或朝代。"), UiPalette.SlabInkMuted);
                 FinishDrawerScroll();
                 return;
             }
 
             TimelineLane lane = _selectedLane;
             TimelineSegment seg = _selectedSegment;
-            _drTitle.text = UiTextFit.Truncate(lane.displayName, _drawerWidth - 62f, 19);
-            string statusStr = lane.alive ? L("alive", "存续") : L("ended", "已亡");
-            _drSub.text = UiTextFit.Truncate(statusStr + " · " + SpanRangeText(lane, seg), _drawerWidth - 30f, 12);
+            string title = seg == null ? lane.displayName : seg.label;
+            _drTitle.text = UiTextFit.Truncate(title, _drTitle.rectTransform.rect.width, _drTitle.fontSize);
+            _drSub.text = seg == null ? CountryYearsText(lane) + " · " + CountryStatus(lane)
+                : string.Format(L("polity_no", "第{0}朝"), seg.polityIndex);
 
-            _drHistoryBtn.SetInteractable(true);
-            _drChronicleBtn.SetInteractable(true);
+            bool canOpen = SelectedPolityIndex() > 0;
+            _drHistoryBtn.SetInteractable(canOpen);
+            _drChronicleBtn.SetInteractable(canOpen);
 
-            AddDrawerKv(w, L("k_dynasty", "所选朝代"), seg.label);
-            AddDrawerKv(w, L("k_span", "朝代起讫"), SpanRangeText(lane, seg));
+            if (seg != null)
+            {
+                AddDrawerParagraph(w, seg.label, UiPalette.SlabInk);
+                AddDrawerKv(w, L("k_span", "朝代起讫"), SpanRangeText(lane, seg));
+            }
+            else AddDrawerParagraph(w, lane.displayName, UiPalette.SlabInk);
+            AddDrawerKv(w, L("country_span", "国家起讫"), CountryRangeText(lane));
+            if (!lane.alive && !lane.endKnown)
+                AddDrawerKv(w, L("last_seen", "末见年份"), YearText(lane.spanEnd));
+            AddDrawerKv(w, L("k_peak", "全国峰值"), string.Format(L("peak_fmt", "{0} 城 / {1} 人"),
+                lane.peakCities < 0 ? "—" : lane.peakCities.ToString(),
+                lane.peakPopulation < 0 ? "—" : lane.peakPopulation.ToString()));
+
+            if (seg == null)
+            {
+                if (canOpen)
+                    AddDrawerKv(w, L("book_target", "史书朝次"), string.Format(L("polity_no", "第{0}朝"), SelectedPolityIndex()));
+                if (lane.segments.Count > 1)
+                {
+                    RectTransform row = MakeDrawerRow(w, 30f);
+                    UiToolbar.CompactButton(row, "cn_timeline_choose_polity", L("pick_dynasty", "选择朝代"),
+                        0f, 1f, delegate { OpenPicker(lane, null); });
+                }
+                FinishDrawerScroll();
+                return;
+            }
+
             if (seg.restored)
             {
-                AddDrawerKv(w, L("k_nature", "朝段性质"), WorldTimelineReport.MarkerName(TimelineMarkerKind.Restoration));
+                AddDrawerKv(w, L("k_nature", "朝段性质"), MarkerName(TimelineMarkerKind.Restoration));
                 AddDrawerKv(w, L("k_source", "接续故朝"), KnownOrUnknown(seg.restorationSource));
                 AddDrawerKv(w, L("k_successor", "接统之君"), KnownOrUnknown(seg.restorationSuccessor));
                 AddDrawerKv(w, L("k_restored_year", "接统年"), seg.restorationYear > 0
@@ -1260,11 +1338,9 @@ namespace Chinese_Name.ui
             AddDrawerKv(w, seg.restored ? L("k_original_founder", "故朝太祖") : L("k_founder", "开国之君"),
                 KnownOrUnknown(seg.founderName));
             AddDrawerKv(w, L("k_reigns", "历任君主"), string.Format(L("reigns_fmt", "{0} 任"), seg.reignCount));
-            AddDrawerKv(w, L("k_imperial", "称帝规制"), seg.hasImperial ? L("imperial_yes", "已称帝（顶金边）") : L("imperial_no", "诸侯王制"));
+            AddDrawerKv(w, L("k_imperial", "称帝规制"), seg.hasImperial ? L("imperial_yes", "已称帝（顶金边）")
+                : L("imperial_unconfirmed", "无可证称帝区间"));
             AddDrawerKv(w, L("k_end", "终局状态"), EndText(lane, seg));
-            AddDrawerKv(w, L("k_peak", "峰值规模"), string.Format(L("peak_fmt", "{0} 城 / {1} 人"),
-                lane.peakCities < 0 ? "—" : lane.peakCities.ToString(),
-                lane.peakPopulation < 0 ? "—" : lane.peakPopulation.ToString()));
 
             // 朝代大事列表
             AddDrawerSection(w, L("events_head", "朝 代 大 事"));
@@ -1272,21 +1348,10 @@ namespace Chinese_Name.ui
             for (int i = 0; i < lane.markers.Count; i++)
             {
                 TimelineMarker m = lane.markers[i];
-                if (m.year < seg.startYear || m.year > seg.endYear) continue;
-                string line = "◆ " + m.year + "年 · " + m.label + (string.IsNullOrEmpty(m.detail) ? string.Empty : "（" + m.detail + "）");
+                if (SegmentAtYear(lane, m.year) != seg) continue;
+                string line = YearText(m.year) + " · " + MarkerName(m.kind) + (string.IsNullOrEmpty(MarkerDetail(m)) ? string.Empty : "（" + MarkerDetail(m) + "）");
                 AddDrawerParagraph(w, line, UiPalette.SlabInkMuted);
                 shown++;
-            }
-            if (shown == 0 && lane.markers.Count > 0)
-            {
-                // 若本朝区间无事件但本国有事件，列出该国全部事件便于查阅
-                for (int i = 0; i < lane.markers.Count; i++)
-                {
-                    TimelineMarker m = lane.markers[i];
-                    string line = "◆ " + m.year + "年 · " + m.label + (string.IsNullOrEmpty(m.detail) ? string.Empty : "（" + m.detail + "）");
-                    AddDrawerParagraph(w, line, UiPalette.SlabInkMuted);
-                    shown++;
-                }
             }
             if (shown == 0) AddDrawerParagraph(w, L("events_none", "本段无大事记录。"), UiPalette.SlabInkFaint);
 
@@ -1296,11 +1361,18 @@ namespace Chinese_Name.ui
         private void AddDrawerKv(float pWidth, string pKey, string pValue)
         {
             const float rowH = 26f;
-            RectTransform row = MakeDrawerRow(pWidth, rowH);
+            const int fontSize = 12;
+            string value = pValue ?? string.Empty;
             float keyW = Mathf.Min(82f, pWidth * 0.36f);
             float valW = Mathf.Max(40f, pWidth - keyW - 6f);
-            MakeText(row, pKey, 12, TextAnchor.MiddleLeft, UiPalette.SlabInkFaint, 0f, 3f, keyW, 20f, UiFontRole.Body);
-            MakeText(row, UiTextFit.Truncate(pValue ?? string.Empty, valW, 12), 12, TextAnchor.MiddleRight,
+            if (UiTextFit.Estimate(value, fontSize) > valW)
+            {
+                AddDrawerParagraph(pWidth, pKey + "　" + value, UiPalette.SlabInk);
+                return;
+            }
+            RectTransform row = MakeDrawerRow(pWidth, rowH);
+            MakeText(row, pKey, fontSize, TextAnchor.MiddleLeft, UiPalette.SlabInkFaint, 0f, 3f, keyW, 20f, UiFontRole.Body);
+            MakeText(row, value, fontSize, TextAnchor.MiddleRight,
                 UiPalette.SlabInk, keyW + 6f, 3f, valW, 20f, UiFontRole.Body);
             UiKit.Hairline(row, 0f, rowH - 1f, pWidth, RowDividerColor);
         }
@@ -1344,16 +1416,23 @@ namespace Chinese_Name.ui
             _drScroll.ResetToTop();
         }
 
+        private int SelectedPolityIndex()
+        {
+            return _selectedSegment?.polityIndex ?? _selectedLane.currentPolityIndex;
+        }
+
         private void OpenSelectedHistory()
         {
-            if (_selectedLane == null || _selectedSegment == null || SuppressClick) return;
-            CountryHistoryWindow.Open(_selectedLane.kingdomId, _selectedSegment.openPosition, _window.Content);
+            if (_selectedLane == null || SuppressClick) return;
+            int polityIndex = SelectedPolityIndex();
+            if (polityIndex > 0) CountryHistoryWindow.OpenPolity(_selectedLane.kingdomId, polityIndex, _window.Content);
         }
 
         private void OpenSelectedChronicle()
         {
             if (_selectedLane == null || SuppressClick) return;
-            ChronicleWindow.OpenHistory(_selectedLane.kingdomId, _window.Content);
+            int polityIndex = SelectedPolityIndex();
+            if (polityIndex > 0) ChronicleWindow.OpenHistory(_selectedLane.kingdomId, _window.Content, DynastyScope.Current, polityIndex);
         }
 
         /// <summary>极短朝重叠选择：改用 UI 3.4 紧凑居中弹层 UiWindow.OpenModal + UiCompactRow。</summary>
@@ -1366,7 +1445,7 @@ namespace Chinese_Name.ui
 
             UiWindow picker = _picker;
             float width = picker.ContentWidth;
-            Text note = MakeText(picker.Content, lane.displayName + " · " + L("pick_note", "短朝或大事重叠时，点此列表中的朝代查看国史。"),
+            Text note = MakeText(picker.Content, lane.displayName,
                 13, TextAnchor.UpperLeft, UiPalette.SlabInkMuted, 0f, 4f, width, 40f, UiFontRole.Body);
             note.horizontalOverflow = HorizontalWrapMode.Wrap;
             float noteH = Mathf.Max(22f, ReaderParagraph.Place(note, 0f, 4f, width)) + 10f;
@@ -1394,7 +1473,6 @@ namespace Chinese_Name.ui
                     {
                         picker.Close();
                         Select(lane, segment, true);
-                        CountryHistoryWindow.Open(lane.kingdomId, segment.openPosition, _window.Content);
                     }, 0f, 0f, UiCompactRow.DefaultHeight, segment.label, SegmentDetail(lane, segment));
             }
 
@@ -1407,17 +1485,37 @@ namespace Chinese_Name.ui
 
         private static string SpanRangeText(TimelineLane pLane, TimelineSegment pSeg)
         {
-            return (pSeg.startKnown ? string.Empty : "+") + pSeg.startYear + "—"
-                + (pSeg.current && pLane.alive ? L("now", "今岁")
-                    : pSeg.endKnown ? pSeg.endYear.ToString() : L("end_unknown", "终年失载"));
+            return RangeText(pSeg.startYear, pSeg.startKnown, pSeg.endYear, pSeg.endKnown || (pSeg.current && pLane.alive));
+        }
+
+        private static string YearText(int year) { return string.Format(L("year_suffix", "{0}年"), year); }
+
+        private static string RangeText(int first, bool startKnown, int last, bool endKnown)
+        {
+            string start = startKnown ? YearText(first) : string.Format(L("first_seen", "始见{0}年"), first);
+            string end = endKnown ? YearText(last) : L("end_unknown", "终年失载");
+            return start + "—" + end;
+        }
+
+        private static string CountryRangeText(TimelineLane lane)
+        {
+            return RangeText(lane.spanStart, !lane.startApproximate, lane.spanEnd, lane.alive || lane.endKnown);
+        }
+
+        private static string CountryStatus(TimelineLane lane)
+        {
+            return lane.alive ? L("alive", "存续") : L("ended", "已亡");
+        }
+
+        private static string CountryYearsText(TimelineLane lane)
+        {
+            return lane.startApproximate || (!lane.alive && !lane.endKnown)
+                ? string.Format(L("at_least", "至少{0}年"), lane.spanYears) : YearText(lane.spanYears);
         }
 
         private static string LaneDetail(TimelineLane lane)
         {
-            return string.Format(L("lane_detail", "{0}{1}—{2} · 峰值 {3} 城 / {4} 人（快照）"),
-                lane.startApproximate ? "+" : string.Empty, lane.spanStart,
-                lane.alive ? L("now", "今岁") : lane.endKnown ? lane.spanEnd.ToString() : L("end_unknown", "终年失载"),
-                lane.peakCities < 0 ? "—" : lane.peakCities.ToString(), lane.peakPopulation < 0 ? "—" : lane.peakPopulation.ToString());
+            return CountryRangeText(lane) + "\n" + CountryYearsText(lane) + " · " + CountryStatus(lane);
         }
 
         private static string SegmentDetail(TimelineLane lane, TimelineSegment segment)
@@ -1457,9 +1555,11 @@ namespace Chinese_Name.ui
         public void PanBegin(PointerEventData e)
         {
             if (!KinPanInput.IsPanButton(e)) return;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, e.pressPosition,
+                e.pressEventCamera, out _dragStart)) return;
             _dragging = true;
             _dragPointerId = e.pointerId;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, e.position, e.pressEventCamera, out _dragStart);
+            _dragNamesOnly = RectTransformUtility.RectangleContainsScreenPoint(_names, e.pressPosition, e.pressEventCamera);
             _dragOrigin = new Vector2(_offsetX, _offsetY);
             e.eligibleForClick = false;
         }
@@ -1468,8 +1568,8 @@ namespace Chinese_Name.ui
         {
             if (!_dragging || _touchContinuation || e.pointerId != _dragPointerId || _pinching || Input.touchCount > 1) return;
             Vector2 point;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, e.position, e.pressEventCamera, out point);
-            _offsetX = _dragOrigin.x - (point.x - _dragStart.x);
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, e.position, e.pressEventCamera, out point)) return;
+            if (!_dragNamesOnly) _offsetX = _dragOrigin.x - (point.x - _dragStart.x);
             _offsetY = _dragOrigin.y + point.y - _dragStart.y;
             e.eligibleForClick = false;
             Paint();
@@ -1488,36 +1588,42 @@ namespace Chinese_Name.ui
 
         public void PanScroll(PointerEventData e)
         {
-            Vector2 point;
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, e.position, e.enterEventCamera, out point)) return;
-            float anchorX = Mathf.Clamp(point.x, 0f, Mathf.Max(1f, _viewport.rect.width));
-            Zoom(anchorX, _scale * Mathf.Pow(PanZoomMath.ScrollStep, e.scrollDelta.y));
+            if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
+            {
+                float anchorX = ZoomAnchor();
+                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, e.position, e.enterEventCamera,
+                    out Vector2 point) && point.x >= 0f && point.x <= _viewport.rect.width)
+                    anchorX = point.x;
+                Zoom(anchorX, _scale * Mathf.Pow(PanZoomMath.ScrollStep, e.scrollDelta.y));
+            }
+            else
+            {
+                _offsetY -= e.scrollDelta.y * RowHeight * 2f;
+                Paint();
+            }
             e.Use();
         }
 
         private void Zoom(float pointX, float scale)
         {
-            if (_layout == null || _layout.lanes.Count == 0) return;
+            if (_layout == null || !_layout.HasTime) return;
             float viewW = Mathf.Max(1f, _viewport.rect.width);
             float minScale = FitScale(viewW);
             float next = WorldTimelineCore.Scale(Mathf.Max(minScale, scale));
-            bool nowFitted = next <= minScale + 0.0005f;
-            if (nowFitted)
+            if (next == minScale)
             {
                 FitScaleToCurrentViewport();
-                foreach (RowView row in _rows) row.index = -1;
                 Paint();
                 return;
             }
             _fitted = false;
             float yearOffset = (_offsetX + pointX) / _scale;
             _offsetX = yearOffset * next - pointX;
-            _scale = next;
-            int min = _layout.minYear;
-            _layout = WorldTimelineCore.Build(_report.countries, _report.now, _scale, _filter, _sort);
-            UpdateContentMaxYear();
-            _offsetX += (min - _layout.minYear) * _scale;
-            foreach (RowView row in _rows) row.index = -1;
+            if (_scale != next)
+            {
+                _scale = next;
+                BuildLayout();
+            }
             Paint();
         }
 
@@ -1671,29 +1777,41 @@ namespace Chinese_Name.ui
             img.raycastTarget = false;
         }
 
-        private sealed class AxisBarDrag : MonoBehaviour, IPointerDownHandler, IDragHandler
+        private sealed class AxisBarDrag : MonoBehaviour, IPointerDownHandler, IPointerClickHandler, IBeginDragHandler, IDragHandler
         {
+            internal Action<Vector2> onPress;
+            internal Action<Vector2> onClick;
             internal Action<Vector2> onDrag;
 
             public void OnPointerDown(PointerEventData pEvent)
             {
-                Dispatch(pEvent);
+                Dispatch(pEvent, onPress ?? onDrag);
+            }
+
+            public void OnPointerClick(PointerEventData pEvent)
+            {
+                Dispatch(pEvent, onClick);
+            }
+
+            public void OnBeginDrag(PointerEventData pEvent)
+            {
+                pEvent.eligibleForClick = false;
             }
 
             public void OnDrag(PointerEventData pEvent)
             {
-                Dispatch(pEvent);
+                Dispatch(pEvent, onDrag);
             }
 
-            private void Dispatch(PointerEventData pEvent)
+            private void Dispatch(PointerEventData pEvent, Action<Vector2> action)
             {
-                if (onDrag == null || pEvent == null) return;
+                if (action == null || pEvent == null || pEvent.button != PointerEventData.InputButton.Left) return;
                 RectTransform rect = transform as RectTransform;
                 if (rect == null) return;
                 Vector2 local;
                 if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, pEvent.position, pEvent.pressEventCamera, out local))
                 {
-                    onDrag(local);
+                    action(local);
                     pEvent.Use();
                 }
             }

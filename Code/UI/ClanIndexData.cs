@@ -24,11 +24,19 @@ namespace Chinese_Name.ui
             LargestPeak = 2  // 峰值最大
         }
 
+        /// <summary>目录范围（窗口顶行单选）：含今存 / 仅存续 / 仅往昔。</summary>
+        internal enum ClanIndexScope
+        {
+            All = 0,
+            LiveOnly = 1,
+            PastOnly = 2
+        }
+
         /// <summary>目录过滤（窗口按钮单选）。亡因口径与 EndKindText 同源。</summary>
         internal enum ClanIndexFilter
         {
             All = 0,
-            LiveOnly = 1,       // 只看存续
+            LiveOnly = 1,       // 兼容旧调用：只看存续
             ExtinctOnly = 2,    // 只看绝嗣
             DisbandedOnly = 3,  // 只看散族
             EnforcedOnly = 4    // 只看被并裁
@@ -38,8 +46,14 @@ namespace Chinese_Name.ui
         {
             public long id;
             public string name;
+            public string firstName;
             public string surname;
+            public long founderId = -1L;
             public string founder;
+            public long parentClanId = -1L;
+            public string parentClanName;
+            public string foundingCause;
+            public string foundingCauseText;
             public int foundedYear = -1;
             public bool foundedKnown;
             public int firstSeenYear = -1;
@@ -52,8 +66,17 @@ namespace Chinese_Name.ui
             public string status;
             /// <summary>存续年数（排序键）：起年=立族年>0 否则始见年；终年=灭亡年>0 否则当年；起年无据则 -1。</summary>
             public int spanYears = -1;
+            /// <summary>门第最高档快照（O(1) 直读账本）。</summary>
+            public int pedigreeTier = PedigreeTierCore.None;
+            public int pedigreeYear = -1;
+            public string pedigreeName;
+            public int booksAuthored;
+            public int imperialReigns;
+            public bool hasLiveClan;
+            public bool hasLineageSnapshot;
             /// <summary>家风持久化快照（O(1) 直读 ClanRecord，严禁在目录循环全表扫摘要）。</summary>
             public string ethos;
+            public string ethosName;
             public int ethosYear = -1;
             public string prevEthos;
             public int ethosShiftedYear = -1;
@@ -71,12 +94,20 @@ namespace Chinese_Name.ui
         }
 
         /// <summary>
-        /// 目录数据源（带筛选排序）：过滤按亡因裁行；排序键在收数时一次算好，
+        /// 目录数据源（带范围、亡因、关键词检索与排序）：排序键在收数时一次算好，
         /// 比较函数只碰 Row 字段（确定性，口径与 CountryIndexData 同链）。
         /// </summary>
         internal static List<Row> Gather(ClanIndexSort pSort, ClanIndexFilter pFilter)
         {
+            return Gather(pSort, ClanIndexScope.All, pFilter, null);
+        }
+
+        internal static List<Row> Gather(ClanIndexSort pSort, ClanIndexScope pScope,
+                                         ClanIndexFilter pFilter, string pQuery)
+        {
             int current_year = Date.getCurrentYear();
+            string[] terms = SplitTerms(pQuery);
+            KinGraph graph = LineageLedger.Graph;
             List<Row> rows = new List<Row>();
             IReadOnlyList<ClanRecord> records = LineageLedger.Clans();
             for (int i = 0; i < records.Count; i++)
@@ -87,8 +118,17 @@ namespace Chinese_Name.ui
                 Row row = new Row();
                 row.id = record.clanId;
                 row.name = ClanName(record);
+                string first = record.FirstName();
+                row.firstName = !string.IsNullOrEmpty(first) && first != row.name ? first : string.Empty;
                 row.surname = record.surname;
+                row.founderId = record.founderId;
                 row.founder = record.founderName;
+                row.parentClanId = record.parentClanId;
+                row.parentClanName = record.parentClanId >= 0L ? PeerName(record.parentClanId) : string.Empty;
+                row.foundingCause = record.foundingCause ?? string.Empty;
+                row.foundingCauseText = string.IsNullOrEmpty(row.foundingCause)
+                    ? string.Empty
+                    : ClanFoundingUi.Text(record);
                 row.foundedYear = record.foundedYear;
                 row.foundedKnown = record.foundedKnown;
                 row.firstSeenYear = record.firstSeenYear;
@@ -100,12 +140,34 @@ namespace Chinese_Name.ui
                 row.span = Span(row);
                 row.status = Status(row);
                 row.spanYears = SpanYears(row, pCurrentYear: current_year);
+                int tier;
+                int tierYear;
+                if (LineageLedger.PedigreePeak(record.clanId, out tier, out tierYear)
+                    && tier > PedigreeTierCore.None)
+                {
+                    row.pedigreeTier = tier;
+                    row.pedigreeYear = tierYear;
+                    row.pedigreeName = TierName(tier);
+                }
+                else
+                {
+                    row.pedigreeTier = PedigreeTierCore.None;
+                    row.pedigreeYear = -1;
+                    row.pedigreeName = string.Empty;
+                }
+                row.booksAuthored = record.booksAuthored;
+                row.imperialReigns = record.imperialReigns;
+                row.hasLiveClan = FindLiveClan(record.clanId) != null;
+                row.hasLineageSnapshot = record.founderId >= 0L && graph != null && graph.TryGet(record.founderId, out _);
                 row.ethos = record.ethos;
+                row.ethosName = ClanEthosUi.HasEthos(record.ethos) ? ClanEthosUi.Name(record.ethos) : string.Empty;
                 row.ethosYear = record.ethosYear;
                 row.prevEthos = record.prevEthos;
                 row.ethosShiftedYear = record.ethosShiftedYear;
 
+                if (!PassScope(row, pScope)) continue;
                 if (!PassFilter(row, pFilter)) continue;
+                if (terms != null && !MatchesTerms(row, terms)) continue;
                 rows.Add(row);
             }
 
@@ -116,6 +178,57 @@ namespace Chinese_Name.ui
                 default: rows.Sort(Compare); break;
             }
             return rows;
+        }
+
+        private static bool PassScope(Row pRow, ClanIndexScope pScope)
+        {
+            switch (pScope)
+            {
+                case ClanIndexScope.LiveOnly: return !pRow.ended;
+                case ClanIndexScope.PastOnly: return pRow.ended;
+                default: return true;
+            }
+        }
+
+        private static string[] SplitTerms(string pQuery)
+        {
+            if (string.IsNullOrWhiteSpace(pQuery)) return null;
+            string[] parts = pQuery.Trim().Split(new[] { ' ', '\t', '　' }, StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length == 0 ? null : parts;
+        }
+
+        private static bool MatchesTerms(Row pRow, string[] pTerms)
+        {
+            for (int i = 0; i < pTerms.Length; i++)
+            {
+                string term = pTerms[i];
+                if (!Contains(pRow.name, term)
+                    && !Contains(pRow.firstName, term)
+                    && !Contains(pRow.surname, term)
+                    && !Contains(pRow.founder, term)
+                    && !Contains(pRow.parentClanName, term)
+                    && !Contains(pRow.foundingCauseText, term)
+                    && !Contains(pRow.ethosName, term)
+                    && !Contains(pRow.pedigreeName, term)
+                    && !Contains(pRow.status, term))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool Contains(string pText, string pTerm)
+        {
+            return !string.IsNullOrEmpty(pText)
+                && pText.IndexOf(pTerm, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        internal static Clan FindLiveClan(long pClanId)
+        {
+            if (pClanId < 0L || World.world == null || World.world.clans == null) return null;
+            Clan clan = World.world.clans.get(pClanId);
+            return clan != null && clan.data != null ? clan : null;
         }
 
         private static bool PassFilter(Row pRow, ClanIndexFilter pFilter)
@@ -222,18 +335,23 @@ namespace Chinese_Name.ui
         }
 
         /// <summary>
-        /// 历史族人总计：与世系图同源——始祖闭包人数（ClanChiefTable.Summary 的 count）。
-        /// 始祖 id 没进账本就没有可证的闭包，返回 -1 由调用方写「未载」，不拿现役人数冒充。
-        /// 蓝图随 KinGraph.Revision 失效：开多个档案窗不重复囤图。
+        /// 本族人口与官职统一读实际族籍事实；旧档缺全员族籍时显式标已录下限。
         /// </summary>
-        internal static int TotalMembers(ClanRecord pRecord)
+        internal static string TotalMembersText(ClanStatistics pStats)
         {
-            ClanLineageGraph graph = Closure(pRecord);
-            return graph == null ? -1 : graph.nodes.Count;
+            return string.Format(pStats.membershipComplete
+                ? L("cn_clan_index_people", "{0} 人")
+                : L("cn_clan_stat_recorded_people", "已录 {0} 人"), pStats.memberIds.Count);
+        }
+
+        internal static string OfficePeopleText(int pHistorical, int pCurrent)
+        {
+            return string.Format(L("cn_clan_stat_office_people", "{0} 人（在任 {1}）"),
+                pHistorical, pCurrent);
         }
 
         /// <summary>
-        /// 始祖闭包图（档案侧共享缓存）：历史族人总计 / 传世 / 历代国君 / 历代太守吃同一棵闭包。
+        /// 始祖闭包图只供法理世次证明，不作为实际族人或官职人数。
         /// 键 = 账本图实例 + Revision + 始祖 id，任一变化即重建；单条目就够——
         /// 档案窗一次渲染只开一族，换族多付一次 DFS，不在内存里囤多份图。
         /// </summary>
@@ -262,7 +380,7 @@ namespace Chinese_Name.ui
         /// TryResolveDescent 第一分支同源）；解不出族法或闭包为空返回 -1 由调用方写「未载」——
         /// 不猜族法，也不拿血缘深度冒充法理世次（外嫁/入赘后代不另立世次）。
         /// </summary>
-        internal static int DeepestGeneration(ClanRecord pRecord)
+        internal static int DeepestGeneration(ClanRecord pRecord, ClanStatistics pStats)
         {
             ClanLineageGraph graph = Closure(pRecord);
             if (graph == null || graph.nodes.Count == 0) return -1;
@@ -270,27 +388,9 @@ namespace Chinese_Name.ui
             if (!GenealogyArchive.TryGetContext(pRecord.founderId, out context) || !context.Valid) return -1;
             Dictionary<long, int> ranks = graph.BuildGenerationRanks(context.Descent);
             int deepest = 0;
-            foreach (int rank in ranks.Values) if (rank > deepest) deepest = rank;
+            foreach (long id in pStats.memberIds)
+                if (ranks.TryGetValue(id, out int rank) && rank > deepest) deepest = rank;
             return deepest > 0 ? deepest : -1;
-        }
-
-        /// <summary>
-        /// 历代国君（任数）与历代太守（人数）：与现存族 RenderTree 同一口径——
-        /// 闭包内成员逐个查账本事实层（ReignCount / HasLordship），不随正文裁剪变小。
-        /// 闭包缺失返回 false（调用方写「未载」）。
-        /// </summary>
-        internal static bool OfficeCounts(ClanRecord pRecord, out int pKings, out int pLords)
-        {
-            ClanLineageGraph graph = Closure(pRecord);
-            if (graph == null) { pKings = 0; pLords = 0; return false; }
-            pKings = 0;
-            pLords = 0;
-            foreach (long id in graph.nodes.Keys)
-            {
-                pKings += LineageLedger.ReignCount(id);
-                if (LineageLedger.HasLordship(id)) pLords++;
-            }
-            return true;
         }
 
         /// <summary>
@@ -442,7 +542,7 @@ namespace Chinese_Name.ui
             return Compare(pLeft, pRight);
         }
 
-        // 始祖闭包共享缓存（历史族人总计/传世/国君/太守同一棵图）；键含图实例，换图换代即作废。
+        // 法理世次证明的闭包缓存；键含图实例，换图换代即作废。
         private static ClanLineageGraph _closure_graph;
         private static KinGraph _closure_source;
         private static int _closure_revision = -1;

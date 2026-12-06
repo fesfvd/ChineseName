@@ -14,6 +14,8 @@ internal sealed class ImperialKingdomStatus
     internal int warriors = 0;
     internal int cityCount = 0;
     internal int imperialSinceYear = -1, imperialLostYear = -1;
+    internal int dynastyPhase = DynastyPhaseCore.Unknown;
+    internal bool dynastyPhaseObserving = true;
     internal ImperialProgressEval eval = null;
 }
 
@@ -84,6 +86,12 @@ internal static class WorldBriefingReport
             country != null ? country.imperialCooldownUntil : -1,
             result.alive && country != null && country.regime == ImperialClaimCore.RegimeEmpire,
             country != null && country.lostMandate, country != null && country.imperialWarId >= 0L, pKingdomId);
+        if (result.alive && country?.Current()?.phaseState is DynastyPhaseRecord phase &&
+            phase.evidenceVersion >= DynastyPhaseCore.EvidenceVersion)
+        {
+            result.dynastyPhase = phase.phase;
+            result.dynastyPhaseObserving = phase.IsObserving();
+        }
         return result;
     }
 
@@ -192,7 +200,9 @@ internal static class WorldBriefingReport
                     primaryTraitId = trait, age = actor.getAge(), kingdomId = actor.kingdom != null ? actor.kingdom.getID() : -1L,
                     kingdomName = actor.kingdom != null ? actor.kingdom.name : string.Empty,
                     clanId = actor.clan != null ? actor.clan.getID() : -1L, clanName = actor.clan != null ? actor.clan.name : string.Empty,
-                    roleKind = actor.isKing() ? "king" : actor.isCityLeader() ? "governor" : "person" };
+                    roleKind = actor.isKing() ? "king"
+                        : actor.isCityLeader() ? "governor"
+                        : MilitaryOfficerService.IsCurrent(actor) ? "officer" : "person" };
                 item.traitIds.Add(trait);
             }
             if (item != null) pResult.prodigies.Add(item);

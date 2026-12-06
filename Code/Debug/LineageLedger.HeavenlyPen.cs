@@ -38,10 +38,10 @@ internal static partial class LineageLedger
             error = "heavenly_pen_no_posthumous";
             return false;
         }
-        IEnumerable<string> used = ReservedReignNames(ledger, target, era);
+        IEnumerable<string> used = era ? ReservedEraNames(ledger, target) : ReignTitling.CountryPosthumousNames(ledger, target);
         string clean;
         bool valid = era ? HeavenlyPenCore.ValidateEraDecree(mode, value, used, out clean, out error)
-                         : HeavenlyPenCore.ValidatePosthumousDecree(mode, value, used, out clean, out error);
+                         : HeavenlyPenCore.ValidatePosthumousDecree(mode, value, null, out clean, out error);
         if (!valid) return false;
         string before = era ? target.EffectiveEra : target.EffectivePosthumous;
         if (era)
@@ -53,6 +53,9 @@ internal static partial class LineageLedger
         else
         {
             if (target.posthumousDecreeMode == mode && target.decreedPosthumous == clean) return true;
+            if (mode == HeavenlyPenCore.Decreed)
+                foreach (string other in used)
+                    if (other == clean) { error = "cn_pen_duplicate_posthumous"; return false; }
             target.posthumousDecreeMode = mode;
             target.decreedPosthumous = clean;
         }
@@ -65,15 +68,15 @@ internal static partial class LineageLedger
         return true;
     }
 
-    private static IEnumerable<string> ReservedReignNames(KingdomLedger ledger, ReignRecord target, bool era)
+    private static IEnumerable<string> ReservedEraNames(KingdomLedger ledger, ReignRecord target)
     {
         foreach (PolityView stage in RestorationContinuity.RelatedStages(ledger.kingdomId, target.dynastyIndex))
         foreach (ReignRecord record in RestorationContinuity.Slice(stage).records)
         {
             if (record == null || record == target) continue;
-            yield return era ? record.EffectiveEra : record.EffectivePosthumous;
+            yield return record.EffectiveEra;
             // 保留史官原号，其他任期不得占用一键恢复所需的名号。
-            yield return era ? record.era : record.posthumous;
+            yield return record.era;
         }
     }
 
@@ -99,6 +102,7 @@ internal static partial class LineageLedger
             if (oldDisplay != display)
             {
                 kingdom.setName(display, true);
+                RealmNamer.SyncKingdomArmies(kingdom);
                 RecordCountryRenamed(kingdom.getID(), oldDisplay, display, year, "天赐国号", dynastyIndex);
             }
         }

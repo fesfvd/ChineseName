@@ -39,7 +39,7 @@ public class OldAgeDeathPatch : IPatch
         if (!WorldLawLibrary.world_law_old_age.isEnabled()) return false;
         if (__instance.hasTrait("immortal")) return false;
         float lifespan = __instance.stats["lifespan"];
-        if (lifespan <= 0f) return false;
+        if (!LifespanRuleCore.IsValidLifespan(lifespan)) return false;
 
         float age = __instance.getAge();
         if (age <= lifespan) return false;

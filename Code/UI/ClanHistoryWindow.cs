@@ -120,7 +120,7 @@ namespace Chinese_Name.ui
             UiKit.Clear(_column);
             ClanChiefTable.TableData table = ClanChiefTable.Build(_clan, _scroll.ListWidth);
             ClanChiefTable.Writer writer = new ClanChiefTable.Writer(_column, _scroll.ListWidth,
-                ClanHistoryTab.OpenActor, Locate, true);
+                Locate, true);
 
             if (HeavenlyPenModal.CanEditClan(_clan))
                 writer.Footer(HeavenlyPenModal.ClanLabel, ClanName(), UiPalette.SlabGold,
@@ -254,7 +254,8 @@ namespace Chinese_Name.ui
 
         private void Locate(long pActorId)
         {
-            ClanHistoryTab.LocateMember(pActorId);
+            if (_window == null || _clan == null) return;
+            ClanLineageWindow.Open(_clan, _window.Content, ClanHistoryTab.OpenActor, pActorId);
         }
     }
 }

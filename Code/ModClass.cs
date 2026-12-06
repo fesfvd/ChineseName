@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using NeoModLoader.api;
+using NeoModLoader.constants;
 using NeoModLoader.General;
 using System.IO;
 
@@ -50,7 +51,10 @@ namespace Chinese_Name
 
         protected override void OnModLoad()
         {
-            NameModeSettings.Initialize(GetConfig());
+            ChineseNameLoadGuard.Install();
+            ModConfig config = GetConfig();
+            NameModeSettings.MigrateLegacyConfig(config, Paths.ModsConfigPath, GetDeclaration().UID);
+            NameModeSettings.Initialize(config);
             WordLibraryManager.Instance.init();
             CN_NameGeneratorLibrary.Instance.init();
             NameStyleRuntime.Initialize();

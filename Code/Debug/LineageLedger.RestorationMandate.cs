@@ -46,6 +46,15 @@ internal sealed class RestorationMandate
         provenance == "LegacyFallPlus50" || provenance == "LegacyRoundFallPlus50";
 }
 
+internal sealed class RestorationMandateView
+{
+    internal bool restorable;
+    internal bool active;
+    internal bool blockedBySurvivor;
+    internal int deadlineYear = -1;
+    internal int remainingYears = -1;
+}
+
 internal static partial class LineageLedger
 {
     private static Dictionary<string, RestorationMandateStage> _mandateStages = new Dictionary<string, RestorationMandateStage>();
@@ -92,7 +101,7 @@ internal static partial class LineageLedger
             if (claim.warId < 0 || claim.confirmedYear < claim.year || claim.sourceKingdomId == id) return false;
             if (!_countries.TryGetValue(claim.sourceKingdomId, out CountryRecord former)) return false;
             DynastyRecord old = RestorationDynasty(former, claim.sourceDynastyIndex);
-            if (old == null || old.endKind != CountryEndKind.Removed || old.founderId <= 0 || old.founderId != dynasty.founderId) return false;
+            if (!IsRestorableDynasty(former, old) || old.founderId != dynasty.founderId) return false;
             id = claim.sourceKingdomId;
             index = claim.sourceDynastyIndex;
         }
@@ -110,16 +119,55 @@ internal static partial class LineageLedger
         if (dynasty.endedYear >= 0)
         {
             value.migrationFallYear = dynasty.endedYear;
-            bool complete = !stage.legacy && stage.startYear >= 0;
-            value.deadlineYear = complete ? RestorationMandateCore.Deadline(dynasty.endedYear, -1,
-                stage.Stable(), dynasty.endedYear - stage.startYear, stage.emperor, false)
-                : dynasty.endedYear + LineageRules.RESTORATION_BASE_TERM;
+            value.deadlineYear = InitialMandateDeadline(dynasty, stage, out bool complete);
             value.provenance = complete ? "ObservedInitial" : "LegacyFallPlus50";
         }
         else value.provenance = "UnknownFallYear";
         _mandates.Add(key, value);
         RequestChronicleFlush();
         return value;
+    }
+
+    private static int InitialMandateDeadline(DynastyRecord dynasty, RestorationMandateStage stage, out bool complete)
+    {
+        complete = stage != null && !stage.legacy && stage.startYear >= 0;
+        return complete ? RestorationMandateCore.Deadline(dynasty.endedYear, -1,
+            stage.Stable(), dynasty.endedYear - stage.startYear, stage.emperor, false)
+            : dynasty.endedYear + LineageRules.RESTORATION_BASE_TERM;
+    }
+
+    internal static RestorationMandateView ReadRestorationMandateStatus(
+        long sourceKingdomId, int sourceDynastyIndex, int currentYear)
+    {
+        var view = new RestorationMandateView();
+        if (!_countries.TryGetValue(sourceKingdomId, out CountryRecord source)) return view;
+        DynastyRecord dynasty = RestorationDynasty(source, sourceDynastyIndex);
+        view.restorable = IsRestorableDynasty(source, dynasty);
+        if (!view.restorable || !MandateRoot(sourceKingdomId, sourceDynastyIndex, out CountryRecord root, out DynastyRecord rootDynasty))
+            return view;
+
+        string key = root.kingdomId + "|" + rootDynasty.index;
+        if (_mandates.TryGetValue(key, out RestorationMandate mandate))
+        {
+            foreach (RestorationMandateRound round in mandate.rounds)
+                if (round.endedYear < 0 && round.members.Exists(member =>
+                    _mandateStages.TryGetValue(member, out RestorationMandateStage stage) && StageSurvives(stage)))
+                {
+                    view.blockedBySurvivor = true;
+                    break;
+                }
+            if (!mandate.HasDeadline()) return view;
+            view.deadlineYear = mandate.deadlineYear;
+        }
+        else
+        {
+            if (rootDynasty.endedYear < 0) return view;
+            _mandateStages.TryGetValue(key, out RestorationMandateStage stage);
+            view.deadlineYear = InitialMandateDeadline(rootDynasty, stage, out _);
+        }
+        view.active = !view.blockedBySurvivor && currentYear >= dynasty.endedYear && currentYear < view.deadlineYear;
+        if (view.active) view.remainingYears = view.deadlineYear - currentYear;
+        return view;
     }
 
     /// <summary>9.5.16：所有新旗共用此门；不撤已有宣称，不增加叛乱机会。</summary>
@@ -129,8 +177,8 @@ internal static partial class LineageLedger
         if (ReadOnly || !_world_ready || year < 0) return false;
         if (!_countries.TryGetValue(sourceId, out CountryRecord source)) { reason = "MissingSource"; return false; }
         DynastyRecord dynasty = RestorationDynasty(source, sourceIndex);
-        if (dynasty == null || source.Current()?.index != sourceIndex || dynasty.endKind != CountryEndKind.Removed)
-        { reason = "SourceNotRemoved"; return false; }
+        if (!HasRestorationTerminalKind(dynasty))
+        { reason = "SourceNotRestorable"; return false; }
         RestorationMandate mandate = MandateOf(sourceId, sourceIndex);
         if (mandate == null) { reason = "BrokenContinuity"; return false; }
         if (dynasty.endedYear < 0) { reason = "UnknownFallYear"; return false; }
@@ -245,8 +293,7 @@ internal static partial class LineageLedger
             }
             return;
         }
-        // 改朝只封观察阶段；不扩大现有“国除才可举旗”的入口。
-        if (dynasty.endKind == CountryEndKind.Removed) MandateOf(country.kingdomId, dynasty.index);
+        if (HasRestorationTerminalKind(dynasty)) MandateOf(country.kingdomId, dynasty.index);
     }
 
     internal static bool RecordRestorationScale(long id, int index, RestorationScaleSample sample)
@@ -315,8 +362,8 @@ internal static partial class LineageLedger
         }
         foreach (CountryRecord country in _countries.Values)
         {
-            if (country.HasEnded() && country.Current()?.endKind == CountryEndKind.Removed)
-                MandateOf(country.kingdomId, country.Current().index);
+            foreach (DynastyRecord dynasty in country.dynasties)
+                if (HasRestorationTerminalKind(dynasty)) MandateOf(country.kingdomId, dynasty.index);
             RestorationClaim claim = country.restoration;
             DynastyRecord ended = claim?.status == RestorationStatus.Confirmed
                 ? RestorationDynasty(country, claim.claimedDynastyIndex) : null;

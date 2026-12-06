@@ -17,8 +17,7 @@ namespace Chinese_Name.ui;
 /// <summary>
 /// 氏族面板的「世系」页。
 ///
-/// 默认显示历代表：历任宗子、代际、在位年份，一行一人，行样式直接复用原版
-/// <c>ui/KeyValueFieldStats</c>，与统计页完全一致。
+/// 默认显示历代表：历任宗子、代际、在位年份，一行一人，窄页与宽窗共用 ClanChiefTable。
 ///
 /// 第二个视图由 ClanLineageCanvas 显示始祖的完整后代图，拥有独立平移、缩放与定位。
 /// 历任宗子表只记录任职历史，不参与血缘构图。
@@ -33,35 +32,18 @@ internal static class ClanHistoryTab
     // 宗谱卡片：3.4 L+1 凸起石木卡 + 古铜金线 + 一行引子，整块可点（D153 起数据挪到卡片下统计行）。
     private const float CardHeight = 50f;
     // 卡片下按原版统计页的行式排基础统计：包进 L-1 凹槽框，一行一项，标签左、值右。
-    // 明细口径只读账本谱系（始祖闭包），与世系图同源，不新增持久字段。
+    // 人口与官职只读实际族籍事实，不把始祖血缘闭包当本族人数。
     private const float StatTop = 54f;
     private const float StatRowHeight = 18f;
-    // 第 10 行是「家风」（F5 / T8），第 11 行是「字辈」（D209）：值放本族字辈诗，整行可点开字辈表。
-    private const int StatCount = 11;
-    private const int EthosStatIndex = 9;
-    private const int GenerationStatIndex = 10;
-    private const float StatNoteHeight = 24f;
+    private const int StatCount = 14;
+    private const int FoundingStatIndex = 2;
+    private const int EthosStatIndex = 12;
+    private const int GenerationStatIndex = 13;
+    private const float StatNoteHeight = 42f;
     private const float TreeHostHeight = StatTop + (StatRowHeight * StatCount + 4f) + StatNoteHeight + 10f;
 
     // 列表区之外的固定高度：概况 18 + 切换行 18 + 三处 4px 间距 + 上下内边距 4
     private const float ListReserved = 30f;
-
-    // 行高与页签尺寸统一从 UiPalette 取：谱牒类页面共用一套尺度，不在这里另立一套。
-    private const float ChiefRowHeight = UiPalette.ListRowHeight;
-
-    // 宗子行左侧图标槽：图标 14 + 间距，姓名从槽后起排。
-    private const float ChiefIconSlot = 18f;
-    private const float ChiefIconSize = 14f;
-    private const float ChiefNameX = ChiefIconSlot;
-
-    private const float GenColumnWidth = 56f;
-    // 「与前任关系」列：关系词最长四个字（叔伯父、侄女），8pt 下 32px 就够；
-    // 留到 56 是为了不跟代际列一起缩成「…」，窄窗里它固定不缩。
-    private const float RelationColumnWidth = 56f;
-    // 定位钮：22px 的空钮里放 24px 的画布。钮自己**不画底色**，只留图钉融进面板，
-    // 所以这里没有底色常量；图钉 sprite 自带留白，多出的 1px 溢出看不见。
-    private const float LocateSize = 22f;
-    private const float LocateIconSize = 24f;
 
     private static WindowMetaTab _tab;
     private static ClanWindow _window;
@@ -69,29 +51,15 @@ internal static class ClanHistoryTab
 
     private static Transform _list_column;
     private static ClanScrollList _list_scroll;
+    private static ClanScrollList _tree_scroll;
     private static Transform _tree_column;
+    private static float _tree_width = PanelWidth;
     private static readonly Text[] _stat_values = new Text[StatCount];
     private static GameObject _ethos_stat_row;
     private static Button _list_button;
     private static Button _tree_button;
     private static Button _clan_tree_button;
     private static Button _relation_button;
-
-    // 宗谱卡「已记录 N 人 · 传 M 世」的口径：按账本谱系算，不读 clan.units 脏缓存
-    // （setClan 只置脏标记，刚建族/刚收族时名单是旧的，Q1）。构图与世系图同源，
-    // 按 KinGraph.Revision 缓存，切页签不重复扫全账本。
-    private static ClanLineageGraph _graph_cache;
-    private static long _graph_cache_founder = -1L;
-    private static int _graph_cache_revision = -1;
-
-    // 「出过国王 / 领主」聚合缓存：键 = 始祖闭包图实例 + 始祖 id（图随 Revision 失效，
-    // 实例变了必重算）。领主索引一次扫全城，比计数贵，缓存避免每次刷新重扫。
-    private static ClanLineageGraph _stat_graph;
-    private static long _stat_graph_founder = -1L;
-    // 事实层版本：图不变时新君即位、新城主就任仍会让计数变化，靠它失效重算。
-    private static int _stat_revision = -1;
-    private static int _stat_kings;
-    private static int _stat_lords;
 
     private static bool _show_tree;
     // 「姻亲」视图：与历代宗子共用同一块滚动列表，只是把行换成族际关系。
@@ -118,6 +86,7 @@ internal static class ClanHistoryTab
             _tab = existing;
             BindExisting(existing);
             if (_list_scroll != null) _list_scroll.SetSource(scroll.transform_viewport, ListReserved);
+            if (_tree_scroll != null) _tree_scroll.SetSource(scroll.transform_viewport, ListReserved);
             return;
         }
 
@@ -242,10 +211,15 @@ internal static class ClanHistoryTab
             : null;
         if (_content == null) return;
 
-        _list_scroll = _content.GetComponentInChildren<ClanScrollList>(true);
+        Transform list_host = _content.transform.Find("cn_scroll_list");
+        _list_scroll = list_host == null ? null : list_host.GetComponent<ClanScrollList>();
         ApplyScrollWell(_list_scroll);
         _list_column = _list_scroll != null ? _list_scroll.content : _content.transform.Find("cn_history_list");
-        _tree_column = _content.transform.Find("cn_tree_host");
+        Transform tree_host = _content.transform.Find("cn_tree_scroll");
+        _tree_scroll = tree_host == null ? null : tree_host.GetComponent<ClanScrollList>();
+        _tree_column = _tree_scroll == null ? _content.transform.Find("cn_tree_host")
+            : _tree_scroll.content.Find("cn_tree_host");
+        _tree_width = _tree_scroll == null ? _panel_width : Mathf.Max(60f, _tree_scroll.ListWidth - 4f);
         // 值文本建在行节点（cn_chronicle_stat_row_i）之下，只找直接子级会全部落空 —— 必须递归。
         Transform stats = _tree_column == null ? null : _tree_column.Find("cn_chronicle_stats");
         Text[] stat_texts = stats == null ? null : stats.GetComponentsInChildren<Text>(true);
@@ -342,11 +316,14 @@ internal static class ClanHistoryTab
 
         // 这一栏只留一个入口：真正的世系图是占满屏幕的独立窗口（ClanLineageWindow）。
         // 以前把画布塞进这 300px 的栏里，光工具栏就吃掉一半，图还是一条色带。
+        _tree_scroll = ClanScrollList.Create(root.transform, pWindowViewport, _panel_width,
+            ListReserved, 0f, "cn_tree_scroll");
+        _tree_width = Mathf.Max(60f, _tree_scroll.ListWidth - 4f);
         GameObject tree_host = new GameObject("cn_tree_host", typeof(RectTransform));
-        tree_host.transform.SetParent(root.transform, false);
+        tree_host.transform.SetParent(_tree_scroll.content, false);
         RectTransform tree_rect = tree_host.GetComponent<RectTransform>();
         UiKit.AnchorTopLeft(tree_rect);
-        tree_rect.sizeDelta = new Vector2(_panel_width, TreeHostHeight);
+        tree_rect.sizeDelta = new Vector2(_tree_width, TreeHostHeight);
         LayoutElement tree_layout = tree_host.AddComponent<LayoutElement>();
         tree_layout.preferredHeight = TreeHostHeight;
         tree_layout.minHeight = TreeHostHeight;
@@ -356,7 +333,7 @@ internal static class ClanHistoryTab
         BuildChronicleCard(tree_host.transform);
         BuildChronicleStats(tree_host.transform);
         _list_scroll.gameObject.SetActive(!_show_tree);
-        tree_host.SetActive(_show_tree);
+        _tree_scroll.gameObject.SetActive(_show_tree);
 
         return root;
     }
@@ -471,7 +448,7 @@ internal static class ClanHistoryTab
 
     /// <summary>
     /// 「宗谱」卡片：3.4 L+1 凸起乌木石牌 + 顶古铜受光棱 + 细金线 + 展卷引子。整块可点。
-    /// 始祖、立族、世数、人数自 D153 起排在卡片下面的 10 项统计表里。
+    /// 始祖、立族、世数、人数自 D153 起排在卡片下面的统计表里。
     /// </summary>
     private static void BuildChronicleCard(Transform pParent)
     {
@@ -497,11 +474,11 @@ internal static class ClanHistoryTab
         rect.offsetMax = new Vector2(0f, -2f);
 
         float cardHeight = CardHeight - 2f;
-        UiKit.Hairline(card.transform, 1f, 1f, Mathf.Max(4f, _panel_width - 2f), UiPalette.BronzeHi);
+        UiKit.Hairline(card.transform, 1f, 1f, Mathf.Max(4f, _tree_width - 2f), UiPalette.BronzeHi);
         UiKit.VLine(card.transform, 0f, 1f, Mathf.Max(4f, cardHeight - 4f), UiPalette.BronzeDim);
-        UiKit.VLine(card.transform, _panel_width - 1f, 1f, Mathf.Max(4f, cardHeight - 4f), UiPalette.BronzeDim);
+        UiKit.VLine(card.transform, _tree_width - 1f, 1f, Mathf.Max(4f, cardHeight - 4f), UiPalette.BronzeDim);
 
-        float inner = _panel_width - 16f;
+        float inner = _tree_width - 16f;
 
         Text title = UiKit.TextAt(card.transform,
             UiKit.Localize("cn_lineage_chronicle", "宗谱"), UiPalette.BodySize, TextAnchor.MiddleCenter,
@@ -519,8 +496,8 @@ internal static class ClanHistoryTab
     }
 
     /// <summary>
-    /// 卡片下的 11 项基础统计：整体入 L-1 内凹石槽，标签宋体、值楷体；第 10 项「家风」带悬停详情，
-    /// 第 11 项「字辈」暖金可点开字辈表。值每次 Refresh 重算；标签只在建页时落一次。
+    /// 卡片下的基础统计：整体入 L-1 内凹石槽，标签宋体、值楷体；立族缘由紧随立族年，
+    /// 「家风」带悬停详情，「字辈」暖金可点开字辈表。卡片与统计共用独立滚动区。
     /// </summary>
     private static void BuildChronicleStats(Transform pParent)
     {
@@ -528,7 +505,7 @@ internal static class ClanHistoryTab
         GameObject block = new GameObject("cn_chronicle_stats", typeof(RectTransform), typeof(Image));
         block.transform.SetParent(pParent, false);
         RectTransform rect = block.transform as RectTransform;
-        UiKit.TopLeft(rect, 0f, StatTop, _panel_width, statsHeight);
+        UiKit.TopLeft(rect, 0f, StatTop, _tree_width, statsHeight);
 
         Image frame = block.GetComponent<Image>();
         frame.sprite = UiChrome.RecessWell(false);
@@ -536,7 +513,7 @@ internal static class ClanHistoryTab
         frame.color = Color.white;
         frame.raycastTarget = false;
 
-        float rowWidth = Mathf.Max(60f, _panel_width - 4f);
+        float rowWidth = Mathf.Max(60f, _tree_width - 4f);
         float label_width = Mathf.Clamp(rowWidth * 0.42f, 52f, 86f);
         for (int i = 0; i < StatCount; i++)
         {
@@ -596,9 +573,9 @@ internal static class ClanHistoryTab
         // 口径小注放在凹槽框下方，留足两行高度避免窄宽裁切。
         Text note = UiKit.TextAt(pParent,
             UiKit.Localize("cn_clan_stat_reign_bound",
-                "图外族人不计；旧档只含存档里尚存的首领与任期"),
+                "历史按任职时族属去重，在任按实职；国君含皇帝。旧档人口标已录，失载不补猜。"),
             UiPalette.NoteSize, TextAnchor.UpperLeft, UiPalette.SlabInkFaint,
-            4f, StatTop + statsHeight + 4f, Mathf.Max(20f, _panel_width - 8f), StatNoteHeight);
+            4f, StatTop + statsHeight + 4f, Mathf.Max(20f, _tree_width - 8f), StatNoteHeight);
         note.name = "cn_clan_stat_note";
         note.horizontalOverflow = HorizontalWrapMode.Wrap;
         note.verticalOverflow = VerticalWrapMode.Truncate;
@@ -612,13 +589,16 @@ internal static class ClanHistoryTab
         {
             case 0: return UiKit.Localize("cn_clan_index_founder", "始祖");
             case 1: return UiKit.Localize("cn_clan_stat_founded", "立族");
-            case 2: return UiKit.Localize("cn_clan_stat_generations", "传世");
-            case 3: return UiKit.Localize("cn_clan_stat_total", "历史族人总计");
-            case 4: return UiKit.Localize("cn_clan_stat_living", "现存族人");
-            case 5: return UiKit.Localize("cn_clan_stat_kings", "历代国君");
-            case 6: return UiKit.Localize("cn_clan_stat_lords", "历代太守");
-            case 7: return UiKit.Localize("cn_clan_stat_duration", "存续时间");
-            case 8: return UiKit.Localize("cn_clan_stat_pedigree", "门第最高");
+            case FoundingStatIndex: return UiKit.Localize("cn_clan_stat_founding_cause", "立族缘由");
+            case 3: return UiKit.Localize("cn_clan_stat_generations", "传世");
+            case 4: return UiKit.Localize("cn_clan_stat_total", "历史族人总计");
+            case 5: return UiKit.Localize("cn_clan_stat_living", "现存族人");
+            case 6: return UiKit.Localize("cn_clan_stat_kings", "历任国君");
+            case 7: return UiKit.Localize("cn_clan_stat_emperors", "历任皇帝");
+            case 8: return UiKit.Localize("cn_clan_stat_lords", "历任太守");
+            case 9: return UiKit.Localize("cn_clan_stat_generals", "历任都尉");
+            case 10: return UiKit.Localize("cn_clan_stat_duration", "存续时间");
+            case 11: return UiKit.Localize("cn_clan_stat_pedigree", "门第最高");
             case EthosStatIndex: return ClanEthosUi.LabelText();
             default: return UiKit.Localize("cn_clan_stat_generation", "字辈");
         }
@@ -638,6 +618,12 @@ internal static class ClanHistoryTab
         // 「历代宗子」同样不另开窗：宗谱卡 + 页签 + 列表就在这一栏里排（D60）。
     }
 
+    private static void SetTreeVisible(bool pVisible)
+    {
+        if (_tree_scroll != null) _tree_scroll.gameObject.SetActive(pVisible);
+        else if (_tree_column != null) _tree_column.gameObject.SetActive(pVisible);
+    }
+
     // ------------------------------------------------------------ 数据
 
     public static void Refresh()
@@ -654,7 +640,7 @@ internal static class ClanHistoryTab
         ApplyTabFontSize(_relation_button);
 
         if (_list_scroll != null) _list_scroll.gameObject.SetActive(!_show_tree);
-        if (_tree_column != null) _tree_column.gameObject.SetActive(_show_tree);
+        SetTreeVisible(_show_tree);
 
         if (_show_tree) RenderTree(clan);
         else if (_show_relations) RenderRelations(clan);
@@ -678,8 +664,7 @@ internal static class ClanHistoryTab
         ClanPanelUi.Clear(_list_column);
 
         ClanChiefTable.TableData table = ClanChiefTable.Build(pClan, width);
-        ClanChiefTable.Writer writer = new ClanChiefTable.Writer(_list_column, width, OpenActor,
-            delegate(long pId) { LocateMember(pId); });
+        ClanChiefTable.Writer writer = new ClanChiefTable.Writer(_list_column, width, OpenTreeWindow);
 
         if (table.has_chiefs)
         {
@@ -917,7 +902,8 @@ internal static class ClanHistoryTab
 
         int count;
         int deepest;
-        ClanChiefTable.Summary(pClan, out count, out deepest);
+        ClanStatistics stats = LineageLedger.ReadClanStatistics(pClan.id);
+        ClanChiefTable.Summary(pClan, out count, out deepest, stats);
         ClanRecord record = LineageLedger.FindClan(pClan.id);
         string founder = pClan.data == null ? null : pClan.data.founder_actor_name;
         if (string.IsNullOrEmpty(founder) && record != null) founder = record.founderName;
@@ -927,52 +913,32 @@ internal static class ClanHistoryTab
         SetStat(1, record != null && record.foundedKnown
             ? string.Format(UiKit.Localize("cn_clan_index_years", "{0} 年"), record.foundedYear)
             : unrecorded);
-        SetStat(2, string.Format(UiKit.Localize("cn_clan_stat_generations_value", "传 {0} 世"),
+        SetStat(FoundingStatIndex, ClanFoundingUi.Text(record));
+        SetStat(3, string.Format(UiKit.Localize("cn_clan_stat_generations_value", "传 {0} 世"),
             Mathf.Max(1, deepest)));
-        SetStat(3, string.Format(UiKit.Localize("cn_clan_index_people", "{0} 人"), count));
-        SetStat(4, string.Format(UiKit.Localize("cn_clan_index_people", "{0} 人"),
-            ClanIndexData.LivingMembers(pClan.id)));
+        SetStat(4, ClanIndexData.TotalMembersText(stats));
+        SetStat(5, string.Format(UiKit.Localize("cn_clan_index_people", "{0} 人"),
+            stats.living));
         // 存续时间与门第历史最高（用户 2026-11-20）：与档案窗同一份数据层（ClanIndexData），口径一致。
-        SetStat(7, ClanIndexData.Duration(record));
-        SetStat(8, ClanIndexData.PedigreePeakText(pClan.id));
+        SetStat(10, ClanIndexData.Duration(record));
+        SetStat(11, ClanIndexData.PedigreePeakText(pClan.id));
         // 家风（F5 / T8）：仅在刷新本族世系页时单次只读查询，悬停/触控查看定风年、更易沿革与四轨现分。
         RenderEthosStat(pClan, record);
         // 字辈诗（D209）：整首十六字（前八后八）在字号 8 下放得进值列；旧档的半首由
         // GenerationName.GetPoem 读时补成整首。没有诗仍写「—」，补抽时机归起名路径。
         string poem = GenerationName.GetPoem(pClan);
         SetStat(GenerationStatIndex, poem.Length > 0 ? poem : "—");
-
-        // 出过国王 / 领主：聚合范围 = 本族始祖闭包（与世系图同一份节点集）。
-        // 国王任数与领主事实都读账本事实层（v16 / D177），不随正文与城市列表裁剪而变小；
-        // 聚合缓存键并入事实层版本，图没变但有人即位时也会重算。
-        ClanLineageGraph graph = ClanChiefTable.CachedClanGraph(pClan);
-        if (graph == null)
+        if (_tree_scroll != null)
         {
-            SetStat(5, unrecorded);
-            SetStat(6, unrecorded);
-            return;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_tree_scroll.content);
+            Canvas.ForceUpdateCanvases();
+            _tree_scroll.ResetToTop();
         }
 
-        long founder_id = pClan.data.founder_actor_id;
-        int revision = LineageLedger.HistoryRevision;
-        if (!ReferenceEquals(_stat_graph, graph) || _stat_graph_founder != founder_id ||
-            _stat_revision != revision)
-        {
-            _stat_graph = graph;
-            _stat_graph_founder = founder_id;
-            _stat_revision = revision;
-            _stat_kings = 0;
-            _stat_lords = 0;
-            LineageIdentityIndex identities = new LineageIdentityIndex(pClan);
-            foreach (long member_id in graph.nodes.Keys)
-            {
-                _stat_kings += LineageLedger.ReignCount(member_id);
-                if (identities.HasLordship(member_id)) _stat_lords++;
-            }
-        }
-
-        SetStat(5, string.Format(UiKit.Localize("cn_clan_stat_kings_value", "{0} 任"), _stat_kings));
-        SetStat(6, string.Format(UiKit.Localize("cn_clan_stat_lords_value", "{0} 位"), _stat_lords));
+        SetStat(6, ClanIndexData.OfficePeopleText(stats.historicalKings, stats.currentKings));
+        SetStat(7, ClanIndexData.OfficePeopleText(stats.historicalEmperors, stats.currentEmperors));
+        SetStat(8, ClanIndexData.OfficePeopleText(stats.historicalLords, stats.currentLords));
+        SetStat(9, ClanIndexData.OfficePeopleText(stats.historicalGenerals, stats.currentGenerals));
     }
 
     private static void RenderEthosStat(Clan pClan, ClanRecord pRecord)
@@ -1070,7 +1036,7 @@ internal static class ClanHistoryTab
         _show_relations = false;
         ApplyTabs();
         if (_list_scroll != null) _list_scroll.gameObject.SetActive(false);
-        if (_tree_column != null) _tree_column.gameObject.SetActive(true);
+        SetTreeVisible(true);
         RenderTree(clan);
 
         // 定位不再落在窗口里那一栏，而是打开整屏世系图并把人放到中心。

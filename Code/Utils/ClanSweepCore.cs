@@ -87,6 +87,14 @@ namespace Chinese_Name.utils
         }
 
         /// <summary>
+        /// 立族年龄门（宪法 8.3.3）：在位国王优先于年龄，其余人须成年。
+        /// </summary>
+        public static bool MeetsFoundingAge(bool pAdult, bool pIsKing)
+        {
+            return pAdult || pIsKing;
+        }
+
+        /// <summary>
         /// 建族分流（宪法 8.3.1 顺序 + 8.3.7 单入口）。
         /// 太祖/补立资格或实际在任太守可立根族；有本宗而本宗已满的人只能立小宗。
         /// </summary>

@@ -30,7 +30,8 @@ public class KingdomEndPatch : IPatch
         }
 
         harmony.Patch(target,
-            prefix: new HarmonyMethod(typeof(KingdomEndPatch), nameof(before_remove_object)));
+            prefix: new HarmonyMethod(typeof(KingdomEndPatch), nameof(before_remove_object)),
+            postfix: new HarmonyMethod(typeof(KingdomEndPatch), nameof(after_remove_object)));
         Debug.Log("[CN_Lineage] 国家终结钩子已挂接：KingdomManager.removeObject");
     }
 
@@ -65,9 +66,22 @@ public class KingdomEndPatch : IPatch
                 // 终局读不到就标失载，不拿 0 冒充事实（与 D100 死亡冻结同立场）。
             }
 
-            LineageLedger.RecordCountryEnded(pKingdom.getID(), pKingdom.name,
+            long kingdomId = pKingdom.getID();
+            long winnerId = -1L;
+            string winnerName = string.Empty;
+            if (stats_known && cities == 0 && RestorationUnionSystem.TryReadPendingUnionEnd(
+                kingdomId, out long unionWinnerId, out long lastKingId, out string lastKingName))
+            {
+                winnerId = unionWinnerId;
+                winnerName = World.world.kingdoms.get(winnerId)?.name ?? string.Empty;
+                king_id = lastKingId;
+                king_name = lastKingName;
+                try { RestorationUnionSystem.BeforeKingdomRemoved(pKingdom); }
+                catch (Exception e) { Debug.LogWarning("[CN_Restoration] 并统末君去位异常：" + e.Message); }
+            }
+            LineageLedger.RecordCountryEnded(kingdomId, pKingdom.name,
                 Date.getCurrentYear(), king_id, king_name, cities, population, stats_known,
-                "国祚告终");
+                winnerId >= 0L ? "同旗归并" : "国祚告终", winnerId, winnerName);
             ImperialSystem.RecordEmpireEnded(pKingdom);
             RestorationSystem.CaptureBanner(pKingdom);
             PatriarchalSystem.ForgetHeirPreview(pKingdom.getID());
@@ -76,5 +90,12 @@ public class KingdomEndPatch : IPatch
         {
             Debug.LogWarning("[CN_Lineage] 国家终结入账失败：" + e.Message);
         }
+    }
+
+    private static void after_remove_object(Kingdom pKingdom, bool __runOriginal)
+    {
+        if (!__runOriginal) return;
+        try { RestorationUnionSystem.AfterKingdomRemoved(pKingdom); }
+        catch (Exception e) { Debug.LogWarning("[CN_Restoration] 并统终局确认异常：" + e.Message); }
     }
 }

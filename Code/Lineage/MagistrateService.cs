@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Chinese_Name.debug;
 using Chinese_Name.utils;
+using HarmonyLib;
 
 namespace Chinese_Name.lineage
 {
@@ -20,6 +23,8 @@ namespace Chinese_Name.lineage
         // 每城每年最多算一次：没有合格人选的城会被 AI 每个 tick 问一遍，
         // 不节流就要每 tick 扫全国单位（城数 × 人口）。年度清表见 ResetYear。
         private static readonly HashSet<long> AttemptedThisYear = new HashSet<long>();
+        private static readonly MethodInfo SetProfession = AccessTools.Method(typeof(Actor),
+            "setProfession", new[] { typeof(UnitProfession), typeof(bool) });
 
         internal static void ResetYear()
         {
@@ -44,7 +49,8 @@ namespace Chinese_Name.lineage
             long king_id = king != null ? king.data.id : -1L;
 
             Actor leader = pCity.hasLeader() ? pCity.leader : null;
-            bool leader_in_kingdom = leader != null && leader.city == pCity && leader.kingdom == kingdom;
+            bool leader_in_kingdom = leader != null && leader.city == pCity && leader.kingdom == kingdom &&
+                PoliticalEligibility.CanHoldOffice(leader);
             if (leader_in_kingdom && leader.data != null && !leader.isRekt() && leader.isAdult() &&
                 leader.data.id != king_id && leader.data.sex != ActorSex.Female)
             {
@@ -84,14 +90,9 @@ namespace Chinese_Name.lineage
             }
 
             Actor chosen = World.world.units.get(pick);
-            if (chosen == null || chosen.data == null || chosen.isRekt()) return false;
+            if (chosen == null || chosen.data == null || chosen.isRekt() || !PoliticalEligibility.CanHoldOffice(chosen)) return false;
 
-            if (chosen.city != pCity)
-            {
-                // 与 tryGetClanLeader 同一套调任手续：先卸武士，再落城，避免两地挂籍。
-                chosen.stopBeingWarrior();
-                chosen.joinCity(pCity);
-            }
+            TransferToCity(chosen, pCity);
 
             string previous_name = leader != null && leader.data != null ? leader.getName() : string.Empty;
             pCity.setLeader(chosen, true);
@@ -102,6 +103,70 @@ namespace Chinese_Name.lineage
             }
 
             return false;
+        }
+
+        internal static void ReviewRetirements()
+        {
+            if (!PatriarchalSystem.MagistrateTakeover || !LineageLedger.WorldReady ||
+                LineageLedger.ReadOnly || World.world?.cities == null) return;
+            List<City> cities = World.world.cities.list;
+            for (int i = 0; i < cities.Count; i++)
+            {
+                try { TryRetire(cities[i]); }
+                catch (Exception e) { ModClass.LogWarning("太守致仕巡检失败：" + e); }
+            }
+        }
+
+        private static void TryRetire(City city)
+        {
+            if (city == null || city.data == null || city.isRekt() || city.isGettingCaptured()) return;
+            Kingdom kingdom = city.kingdom;
+            if (kingdom == null || kingdom.data == null || kingdom.isRekt()) return;
+            Actor incumbent = city.leader;
+            if (!IsResident(incumbent, city, kingdom) || incumbent.isKing() ||
+                !incumbent.isAdult() || !OfficeRetirement.IsWilling(incumbent)) return;
+            Actor king = kingdom.king;
+            bool equalLaw = PatriarchalSystem.ResolveKingdomGender(kingdom, king) == GenderLaw.Equal;
+            if (!MagistrateCore.KeepsSeat(true, incumbent.data.sex == ActorSex.Female, equalLaw,
+                incumbent == king)) return;
+
+            long kingId = king?.data?.id ?? -1L;
+            long incumbentId = incumbent.data.id;
+            long pick = MagistrateCore.Pick(CollectCandidates(kingdom, city, king, incumbentId),
+                equalLaw, kingId, incumbentId);
+            if (pick == MagistrateCore.None) return;
+            Actor next = World.world.units.get(pick);
+            if (next == null || next.data == null || next.isRekt() || !next.isAlive() ||
+                next.isKing() || next.isCityLeader() || next.kingdom != kingdom ||
+                LineageLedger.HasOfficeRetirement(pick, false)) return;
+            if (SetProfession == null) throw new MissingMethodException("Actor.setProfession");
+
+            TransferToCity(next, city);
+            if (!IsResident(next, city, kingdom) || city.leader != incumbent ||
+                !IsResident(incumbent, city, kingdom) || city.isGettingCaptured() ||
+                next.isKing() || next.isCityLeader() || !LineageLedger.WorldReady ||
+                LineageLedger.ReadOnly) return;
+            city.setLeader(next, true);
+            if (city.leader != next || !IsResident(next, city, kingdom)) return;
+
+            LineageLedger.RecordOfficeRetirement(incumbentId, false, kingdom.data.id,
+                city.data.id, pick, Date.getCurrentYear());
+            SetProfession.Invoke(incumbent, new object[] { UnitProfession.Unit, true });
+        }
+
+        private static bool IsResident(Actor actor, City city, Kingdom kingdom)
+        {
+            return actor != null && actor.data != null && !actor.isRekt() && actor.isAlive() &&
+                actor.city == city && actor.kingdom == kingdom && city.kingdom == kingdom &&
+                PoliticalEligibility.CanHoldOffice(actor);
+        }
+
+        private static void TransferToCity(Actor actor, City city)
+        {
+            if (actor.city == city) return;
+            // 与 tryGetClanLeader 同一套调任手续：先卸武士，再落城。
+            actor.stopBeingWarrior();
+            actor.joinCity(city);
         }
 
         /// <summary>从本国收集王族、直接姻亲及本城居民；分档与排序只在纯规则里做。</summary>
@@ -117,13 +182,13 @@ namespace Chinese_Name.lineage
                 if (city == null || city.data == null || city.isRekt()) continue;
                 foreach (Actor actor in city.units)
                 {
-                    if (actor == null || actor.data == null || actor.isRekt()) continue;
-                    if (actor.kingdom != pKingdom) continue;
+                    if (actor == null || actor.data == null || actor.isRekt() || !actor.isAlive()) continue;
+                    if (actor.kingdom != pKingdom || !PoliticalEligibility.CanHoldOffice(actor)) continue;
                     if (actor == pKing || actor.isKing()) continue;
                     // 别城的太守不能调任：原版同样排除，否则一座城会把另一座城的城主挖空。
                     if (actor.isCityLeader()) continue;
                     long actor_id = actor.data.id;
-                    if (actor_id == pLeaderId) continue;
+                    if (actor_id == pLeaderId || LineageLedger.HasOfficeRetirement(actor_id, false)) continue;
 
                     long clan_id = actor.hasClan() && !actor.clan.isRekt() ? actor.clan.getID() : -1L;
                     bool royal_member = royal_id > 0L && clan_id == royal_id;

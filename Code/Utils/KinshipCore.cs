@@ -148,10 +148,22 @@ public interface IKinGraphObserver
 public sealed class KinGraph
 {
     private readonly Dictionary<long, KinNode> _nodes = new Dictionary<long, KinNode>();
+    private readonly List<long> _personIds = new List<long>();
     private int _revision;
     private IKinGraphObserver _observer;
+    private readonly Action<long, bool> _onChanged;
+    private readonly Action _onCleared;
+
+    public KinGraph() { }
+
+    internal KinGraph(Action<long, bool> pOnChanged, Action pOnCleared)
+    {
+        _onChanged = pOnChanged;
+        _onCleared = pOnCleared;
+    }
 
     public int Count { get { return _nodes.Count; } }
+    internal long PersonIdAt(int pIndex) => _personIds[pIndex];
 
     /// <summary>
     /// 图内容版本号。任何真正改变内容的 Set / Clear 都会 +1。重复写入同一份节点不会推高版本。
@@ -186,8 +198,10 @@ public sealed class KinGraph
         if (existed && SameNode(existing, pNode)) return;
 
         _nodes[pNode.id] = pNode;
+        if (!existed) _personIds.Add(pNode.id);
         _revision++;
 
+        _onChanged?.Invoke(pNode.id, !existed);
         if (_observer != null) _observer.OnNodeChanged(existing, pNode, !existed);
     }
 
@@ -221,8 +235,10 @@ public sealed class KinGraph
     {
         if (_nodes.Count == 0) return;
         _nodes.Clear();
+        _personIds.Clear();
         _revision++;
 
+        _onCleared?.Invoke();
         if (_observer != null) _observer.OnCleared();
     }
 
@@ -246,28 +262,37 @@ public sealed class KinGraph
     }
 
     /// <summary>
-    /// 从 pId 出发向上收集祖先，最多 pMaxDepth 代。返回 id → 步数/路径。
+    /// 从 pId 出发向上收集祖先，最多 pMaxDepth 代。pMaxDepth < 0 表示遍历图中全部可达祖先。
+    /// 返回 id → 步数/路径；BFS 的已访问表同时保证循环/重复父槽不会导致无限遍历。
     /// 同一祖先有多条路径时保留最短的（BFS 首次发现即最短）。
     /// </summary>
     public Dictionary<long, AncestorStep> Ancestors(long pId, int pMaxDepth)
     {
-        Dictionary<long, AncestorStep> result = new Dictionary<long, AncestorStep>();
-        if (pMaxDepth < 0) return result;
-        if (!_nodes.ContainsKey(pId)) return result;
+        var result = new Dictionary<long, AncestorStep>();
+        foreach (long id in WalkAncestors(pId, pMaxDepth, Read, result)) { }
+        return result;
+    }
 
+    private KinNode? Read(long pId) => TryGet(pId, out KinNode node) ? node : (KinNode?)null;
+
+    internal static IEnumerable<long> WalkAncestors(long pId, int pMaxDepth, Func<long, KinNode?> pRead,
+        Dictionary<long, AncestorStep> pResult)
+    {
+        if (!pRead(pId).HasValue) yield break;
         Queue<long> queue = new Queue<long>();
         long[] parents = new long[KinEdges.SlotCount];
-        result[pId] = new AncestorStep { distance = 0, via = pId, viaFather = false, allFather = false };
+        pResult[pId] = new AncestorStep { distance = 0, via = pId, viaFather = false, allFather = false };
         queue.Enqueue(pId);
 
         while (queue.Count > 0)
         {
             long current = queue.Dequeue();
-            AncestorStep step = result[current];
-            if (step.distance >= pMaxDepth) continue;
-
-            KinNode node;
-            if (!_nodes.TryGetValue(current, out node)) continue;
+            AncestorStep step = pResult[current];
+            yield return current;
+            if (pMaxDepth >= 0 && step.distance >= pMaxDepth) continue;
+            KinNode? snapshot = pRead(current);
+            if (!snapshot.HasValue) continue;
+            KinNode node = snapshot.Value;
 
             // 四个父母槽（父、母、parent1、parent2）一律算血亲边：
             // parent1/parent2 是「性别未知的父母槽」，原版只为未知性别的一方写这里；
@@ -277,11 +302,10 @@ public sealed class KinGraph
             for (int i = 0; i < parentCount; i++)
             {
                 bool viaFather = node.father >= 0L && parents[i] == node.father;
-                TryEnqueue(result, queue, parents[i], current, step, viaFather);
+                TryEnqueue(pResult, queue, parents[i], current, step, viaFather);
             }
         }
 
-        return result;
     }
 
     private static void TryEnqueue(Dictionary<long, AncestorStep> pResult, Queue<long> pQueue,
@@ -318,14 +342,24 @@ public sealed class KinGraph
 /// </summary>
 public static class KinshipRules
 {
+    // 继位关系必须完整查证双方在当前谱图中的可达祖先；-1 由 Ancestors 解释为不限深度。
+    // 其他需要固定窗口的调用继续使用 DEFAULT_DEPTH，不改变其展示口径。
+    public const int FULL_DEPTH = -1;
     public const int DEFAULT_DEPTH = 5;
 
     public static KinshipResult Describe(KinGraph pGraph, long pFromId, long pToId)
     {
-        return Describe(pGraph, pFromId, pToId, DEFAULT_DEPTH);
+        return Describe(pGraph, pFromId, pToId, FULL_DEPTH);
     }
 
     public static KinshipResult Describe(KinGraph pGraph, long pFromId, long pToId, int pDepth)
+    {
+        return Describe(pGraph, pFromId, pToId, null, null, pDepth);
+    }
+
+    internal static KinshipResult Describe(KinGraph pGraph, long pFromId, long pToId,
+        Dictionary<long, AncestorStep> pFromSteps, Dictionary<long, AncestorStep> pToSteps,
+        int pDepth = FULL_DEPTH)
     {
         KinshipResult result = new KinshipResult();
         result.term = "未知";
@@ -369,8 +403,8 @@ public static class KinshipRules
             return result;
         }
 
-        Dictionary<long, AncestorStep> from_steps = pGraph.Ancestors(pFromId, pDepth);
-        Dictionary<long, AncestorStep> to_steps = pGraph.Ancestors(pToId, pDepth);
+        Dictionary<long, AncestorStep> from_steps = pFromSteps ?? pGraph.Ancestors(pFromId, pDepth);
+        Dictionary<long, AncestorStep> to_steps = pToSteps ?? pGraph.Ancestors(pToId, pDepth);
 
         long lca = -1L;
         int from_distance = 0;
@@ -475,8 +509,8 @@ public static class KinshipRules
         long current = pTargetId;
         chain.Add(current);
 
-        int guard = 0;
-        while (current != pSelfId && guard++ < 32)
+        HashSet<long> visited = new HashSet<long>();
+        while (current != pSelfId && visited.Add(current))
         {
             AncestorStep step;
             if (!pSteps.TryGetValue(current, out step)) break;

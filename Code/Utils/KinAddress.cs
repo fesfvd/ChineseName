@@ -23,7 +23,7 @@ namespace Chinese_Name.utils;
 ///
 /// 纯逻辑：只吃 KinGraph 与两个 ID，不引用游戏类型，Tools/sim 直链。
 /// </summary>
-public static class KinAddress
+public static partial class KinAddress
 {
     /// <summary>上溯/下探上限：与世系图原先写死的 32 代一致。</summary>
     public const int MaxDepth = 32;

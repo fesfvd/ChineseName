@@ -10,7 +10,7 @@ namespace Chinese_Name;
 ///
 /// 接管范围只有「谁当太守」：checkLeaderClan 里的建族交给 ClanFoundingPatch 的成年单入口，
 /// setLeader 的 profession / addRuler / 忠诚变化仍由原版方法完成，不在这里复制一份。
-/// 关闭开关即整段放行，回到原版任选（2.7.7）。
+/// 关闭接管时按原版挑人，新任仍依 2.1.6 审查。
 /// </summary>
 public class CityLeaderPatch : IPatch
 {
@@ -20,7 +20,12 @@ public class CityLeaderPatch : IPatch
         harmony.Patch(
             AccessTools.Method(typeof(CityBehCheckLeader), nameof(CityBehCheckLeader.execute)),
             prefix: new HarmonyMethod(GetType(), nameof(before_check_leader)));
+        harmony.Patch(AccessTools.Method(typeof(City), nameof(City.setLeader)),
+            prefix: new HarmonyMethod(GetType(), nameof(before_set_leader)));
     }
+
+    private static bool before_set_leader(Actor __0, bool __1) =>
+        !__1 || __0 == null || PoliticalEligibility.CanHoldOffice(__0);
 
     private static bool before_check_leader(City pCity)
     {
@@ -35,9 +40,9 @@ public class CityLeaderPatch : IPatch
         }
         catch (Exception pException)
         {
-            // 失败要放行原版：宁可这一帧回到原版任选，也不要把城守永久卡空。
+            // 有现任时仍可让原版检查氏族；空缺不能绕过宗法候选与同职致仕禁任。
             UnityEngine.Debug.LogWarning("[CN_Lineage] 太守任命异常（" + pCity.name + "）：" + pException);
-            return true;
+            return pCity.hasLeader();
         }
     }
 }

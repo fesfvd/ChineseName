@@ -34,20 +34,21 @@ internal static class TraitLifecycle
         if (!pActor.isSapient()) return;
         if (!TraitCatalog.IsReady) return;
 
-        // 稀有在前：霸王 0.25‰ → 天子气 0.5‰ → 天日之表 0.5‰ → 天纵之才 1.5‰ →
-        // 龙凤之姿 2‰ → 圣质 8‰ → 刚戾 40‰ → 沉猜 40‰。
-        // 这样圣质先于刚戾与沉猜落袋，互斥对天然按稀有度决胜。
-        // 2026-11-22 补接：TRAIT_CHANCE_MANDATE/HEGEMON 常量早已备好，
-        // 但此前从未进掷骰序列——天子气/霸王实际永不出世（D204 批次漏项）。
-        // 2026-11-24：四维上调后全体减半，霸王改用 TRAIT_CHANCE_HEGEMON 直读（不再乘 0.5）。
-        TryRoll(pActor, TraitIds.HEGEMON, LineageRules.TRAIT_CHANCE_HEGEMON);   // 0.25‰ = 1/4000
-        TryRoll(pActor, TraitIds.MANDATE, LineageRules.TRAIT_CHANCE_MANDATE);   // 0.5‰
-        TryRoll(pActor, TraitIds.SUN_FACE, LineageRules.TRAIT_CHANCE_SUN_FACE); // 0.5‰
-        TryRoll(pActor, TraitIds.PRODIGY, LineageRules.TRAIT_CHANCE_PRODIGY);   // 1.5‰
-        TryRoll(pActor, TraitIds.PHOENIX, LineageRules.TRAIT_CHANCE_PHOENIX);   // 2‰
-        TryRoll(pActor, TraitIds.SAINT, LineageRules.TRAIT_CHANCE_SAINT);       // 8‰
-        TryRoll(pActor, TraitIds.FIERCE, LineageRules.TRAIT_CHANCE_FIERCE);     // 40‰
-        TryRoll(pActor, TraitIds.SUSPICIOUS, LineageRules.TRAIT_CHANCE_SUSPICIOUS); // 40‰
+        // 稀有在前，互斥时先得者优先。
+        TryRoll(pActor, TraitIds.HEGEMON, LineageRules.TRAIT_CHANCE_HEGEMON);
+        TryRoll(pActor, TraitIds.MANDATE, LineageRules.TRAIT_CHANCE_MANDATE);
+        TryRoll(pActor, TraitIds.SUN_FACE, LineageRules.TRAIT_CHANCE_SUN_FACE);
+        TryRoll(pActor, TraitIds.PRODIGY, LineageRules.TRAIT_CHANCE_PRODIGY);
+        TryRoll(pActor, TraitIds.PHOENIX, LineageRules.TRAIT_CHANCE_PHOENIX);
+        TryRoll(pActor, TraitIds.SAINT, LineageRules.TRAIT_CHANCE_SAINT);
+        TryRoll(pActor, TraitIds.FIERCE, LineageRules.TRAIT_CHANCE_FIERCE);
+        TryRoll(pActor, TraitIds.SUSPICIOUS, LineageRules.TRAIT_CHANCE_SUSPICIOUS);
+    }
+
+    internal static bool ShouldSkipGrowUpStrategist(Actor pActor)
+    {
+        return !pActor.hasTrait(TraitIds.STRATEGIST) &&
+            !Randy.randomChance(LineageRules.TRAIT_STRATEGIST_GROWUP_ACCEPTANCE);
     }
 
     private static void TryRoll(Actor pActor, string pId, float pPerMille)

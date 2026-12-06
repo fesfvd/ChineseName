@@ -1431,7 +1431,13 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
         int kingLines = CountLines(kingWrapped);
         float kingH = kingLines * pMetrics.cardBodyLineH;
 
-        float nextY = kingY + kingH + pMetrics.cardLineGap;
+        float phaseY = kingY + kingH + pMetrics.cardLineGap;
+        float phaseW = phaseY < locateBottom ? topTextW : fullTextW;
+        string phaseLine = FormatDynastyPhase(pEmpire);
+        string phaseWrapped = UiTextFit.Wrap(phaseLine, Mathf.Max(24f, phaseW - 2f), pMetrics.cardBodyFont, 2);
+        int phaseLines = CountLines(phaseWrapped);
+
+        float nextY = phaseY + phaseLines * pMetrics.cardBodyLineH + pMetrics.cardLineGap;
         string warWrapped = string.Empty;
         int warLines = 0;
         float warY = nextY;
@@ -1477,6 +1483,8 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
             UiPalette.SlabGold, textLeft, pMetrics.cardPadY, topTextW, UiFontRole.Title);
         AddWrappedCardText(card, kingWrapped, pMetrics.cardBodyFont, pMetrics.cardBodyLineH, kingLines,
             UiPalette.SlabInk, textLeft, kingY, kingW, UiFontRole.Body);
+        AddWrappedCardText(card, phaseWrapped, pMetrics.cardBodyFont, pMetrics.cardBodyLineH, phaseLines,
+            UiPalette.SlabGold, textLeft, phaseY, phaseW, UiFontRole.Body);
         if (hasWar)
         {
             AddWrappedCardText(card, warWrapped, pMetrics.cardBodyFont, pMetrics.cardBodyLineH, warLines,
@@ -1493,7 +1501,7 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
         KingdomLineageWindow.DrawMandateScaleBar(card, textLeft, barY, Mathf.Max(30f, fullTextW), pMetrics.mandateBarHeight,
             eval.landRatio, eval.lostLandRatio, eval.restoreLandRatio, fillColor);
 
-        UiRowTip.Attach(card.gameObject, titleLine, statsLine + "\n" + pctLine);
+        UiRowTip.Attach(card.gameObject, titleLine, phaseLine + "\n" + statsLine + "\n" + pctLine);
 
         AddLocateButton(card, pWidth - pMetrics.locateBtnSize - pMetrics.locateBtnRightPad, pMetrics.cardPadY, pMetrics,
             delegate
@@ -1579,8 +1587,8 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
             statsY = landBarY + pMetrics.contenderBarHeight + barBlockGap;
         }
 
-        string statsLine = FormatRealStats(pStatus);
-        string statsWrapped = UiTextFit.Wrap(statsLine, Mathf.Max(24f, fullW - 2f), pMetrics.cardBodyFont, 2);
+        string statsLine = FormatRealStats(pStatus) + "\n" + FormatDynastyPhase(pStatus);
+        string statsWrapped = UiTextFit.Wrap(statsLine, Mathf.Max(24f, fullW - 2f), pMetrics.cardBodyFont, 3);
         int statsLines = CountLines(statsWrapped);
         float statsH = statsLines * pMetrics.cardBodyLineH;
 
@@ -1840,9 +1848,19 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
                 return string.Format(L("cn_briefing_alert_land_near", "帝土逼近失鼎线 · 陆地 {0:0.0}%"), landPct);
 
             case BriefingAlertKind.SuccessionPeril:
+            {
+                bool isEmpire = _snapshot != null && _snapshot.currentEmpire != null
+                    && _snapshot.currentEmpire.kingdomId == pAlert.kingdomId;
+                if (isEmpire)
+                {
+                    return pAlert.flagCode == "no_heir"
+                        ? L("cn_briefing_alert_no_heir", "皇嗣绝悬 · 合法直系 0 人")
+                        : L("cn_briefing_alert_sole_heir", "皇嗣独苗 · 合法直系 1 人");
+                }
                 return pAlert.flagCode == "no_heir"
-                    ? L("cn_briefing_alert_no_heir", "皇嗣绝悬 · 合法直系 0 人")
-                    : L("cn_briefing_alert_sole_heir", "皇嗣独苗 · 合法直系 1 人");
+                    ? L("cn_briefing_alert_king_no_heir", "王嗣绝悬 · 合法直系 0 人")
+                    : L("cn_briefing_alert_king_sole_heir", "王嗣独苗 · 合法直系 1 人");
+            }
 
             case BriefingAlertKind.DisloyalVassals:
                 return string.Format(L("cn_briefing_alert_disloyal", "强藩离心 · {0} 城离心（{1} 城达线 · 最低忠诚 {2}）"),
@@ -2042,6 +2060,7 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
     {
         if (pRoleKind == "king") return L("cn_briefing_role_king", "君主");
         if (pRoleKind == "governor") return L("cn_briefing_role_governor", "太守");
+        if (pRoleKind == "officer") return L("cn_city_military_officer", "都尉");
         return L("cn_briefing_role_person", "庶人");
     }
 
@@ -2346,6 +2365,25 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
 
         return rect;
     }
+
+    private static string FormatDynastyPhase(ImperialKingdomStatus status) =>
+        string.Format(L("cn_briefing_dynasty_phase", "王朝阶段：{0}"), status.dynastyPhaseObserving
+            ? L("cn_briefing_phase_unknown", "观察中") : DynastyPhaseLabel(status.dynastyPhase));
+
+    private static string DynastyPhaseLabel(int phase) => phase switch
+    {
+        DynastyPhaseCore.Pacification => L("cn_briefing_phase_pacification", "平定天下"),
+        DynastyPhaseCore.Prosperity => L("cn_briefing_phase_prosperity", "鼎盛"),
+        DynastyPhaseCore.Flourishing => L("cn_briefing_phase_flourishing", "兴盛"),
+        DynastyPhaseCore.Peace => L("cn_briefing_phase_peace", "承平"),
+        DynastyPhaseCore.Reduced => L("cn_briefing_phase_reduced", "偏安"),
+        DynastyPhaseCore.Consolidation => L("cn_briefing_phase_consolidation", "守成"),
+        DynastyPhaseCore.Decline => L("cn_briefing_phase_decline", "衰落"),
+        DynastyPhaseCore.Revival => L("cn_briefing_phase_revival", "中兴"),
+        DynastyPhaseCore.Crisis => L("cn_briefing_phase_crisis", "危亡"),
+        DynastyPhaseCore.Inherited => L("cn_briefing_phase_inherited", "承袭"),
+        _ => L("cn_briefing_phase_unknown", "观察中")
+    };
 
     private static string FormatRealStats(ImperialKingdomStatus pStatus)
     {

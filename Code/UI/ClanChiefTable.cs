@@ -16,8 +16,8 @@ namespace Chinese_Name.ui;
 /// <see cref="ClanHistoryWindow"/> 宽窗共用这一份取值、格式化与行渲染：
 /// 页签不是「另一张表」，只是同一张表放在 268px 的栏里。
 ///
-/// 关系词、代际、摄理标记、空态与定位键都按原页签口径保留；
-/// 列宽随可用宽度伸缩，窄栏仍保 56/56，宽窗把代际与关系列放大、姓名列吃掉余量。
+/// 关系词、代际、摄理标记与空态按原页签口径保留；双击姓名进入该人物的世系图。
+/// 列宽随可用宽度伸缩，移除图钉槽后把余量留给姓名与完整任期。
 /// </summary>
 internal static class ClanChiefTable
 {
@@ -28,8 +28,6 @@ internal static class ClanChiefTable
     private const float NameX = IconSlot;
     private const float GenColumnWidth = 56f;
     private const float RelationColumnWidth = 56f;
-    private const float LocateSize = 22f;
-    private const float LocateIconSize = 24f;
     private const float FooterHeight = 26f;
 
     private static ClanLineageGraph _graph_cache;
@@ -280,40 +278,23 @@ internal static class ClanChiefTable
         return source;
     }
 
-    /// <summary>宗谱统计：与「世系图」页同源（始祖闭包），不读 clan.units 脏缓存。</summary>
-    internal static void Summary(Clan pClan, out int pCount, out int pDeepest)
+    /// <summary>族人只认实际族籍证据；世次只在这些族人中取最大值，血缘图仍保留跨族后代。</summary>
+    internal static void Summary(Clan pClan, out int pCount, out int pDeepest, ClanStatistics pStats = null)
     {
         pCount = 0;
         pDeepest = 0;
+        if (pClan == null || pClan.data == null) return;
+        ClanStatistics stats = pStats ?? LineageLedger.ReadClanStatistics(pClan.id);
+        pCount = stats.memberIds.Count;
         Dictionary<long, int> ranks = CachedGenerationRanks(pClan);
-        ClanLineageGraph graph = CachedClanGraph(pClan);
-        if (graph != null && graph.nodes.Count > 0)
-        {
-            pCount = graph.nodes.Count;
-            // 「传 N 世」说法理世次（始祖 = 1）：图里挂着的外嫁/入赘后代不算另立世次。
-            if (ranks != null) foreach (int rank in ranks.Values) if (rank > pDeepest) pDeepest = rank;
-            return;
-        }
-
-        // 旧档没记始祖节点，取不到闭包：退回现役族人（与 PatriarchalSystem.CountMembers
-        // 同口径），既不用脏缓存，也不把一支有人的族写成「已记录 0 人」。
-        // 没有谱系证据时世数显式留 0（调用方显示「传 1 世」下限），不拿原版 generation 猜。
-        if (World.world == null || World.world.units == null) return;
-
-        List<Actor> alive = World.world.units.units_only_alive;
-        for (int i = 0; i < alive.Count; i++)
-        {
-            Actor unit = alive[i];
-            if (unit == null || unit.data == null || unit.isRekt()) continue;
-            if (unit.clan != pClan) continue;
-
-            pCount++;
-        }
+        if (ranks != null)
+            foreach (long id in stats.memberIds)
+                if (ranks.TryGetValue(id, out int rank) && rank > pDeepest) pDeepest = rank;
     }
 
     /// <summary>
     /// 本族始祖闭包的谱系图（按族缓存，随账本版本失效）。世系图画布、宗子表与
-    /// 氏族统计「出过领主」共用同一份节点集，不各自重建。
+    /// 血缘展示共用同一份节点集；实际族籍统计不使用这个闭包计数。
     /// </summary>
     internal static ClanLineageGraph CachedClanGraph(Clan pClan)
     {
@@ -481,8 +462,7 @@ internal static class ClanChiefTable
     {
         private readonly Transform _column;
         private readonly float _width;
-        private readonly Action<long> _open_actor;
-        private readonly Action<long> _locate;
+        private readonly Action<long> _open_lineage;
         private readonly bool _wide;
         private readonly int _fontSize;
         private readonly int _headerFontSize;
@@ -491,8 +471,6 @@ internal static class ClanChiefTable
         private readonly float _headerHeight;
         private readonly float _footerHeight;
         private readonly float _iconSize;
-        private readonly float _locateSize;
-        private readonly float _locateIconSize;
         private readonly float _nameHeight;
         private readonly float _nameY;
         private readonly float _periodY;
@@ -502,23 +480,20 @@ internal static class ClanChiefTable
         /// 页签与宽窗共用行画法，但字号与行高按宿主给：页签是 8 号紧凑表，
         /// 宽窗对齐阅读窗语义（正文 16、次要 14），否则大窗里会出现「窗大、字小」。
         /// </summary>
-        internal Writer(Transform pColumn, float pWidth, Action<long> pOpenActor, Action<long> pLocate,
+        internal Writer(Transform pColumn, float pWidth, Action<long> pOpenLineage,
             bool pWide = false)
         {
             _column = pColumn;
             _width = Mathf.Max(80f, pWidth);
-            _open_actor = pOpenActor;
-            _locate = pLocate;
+            _open_lineage = pOpenLineage;
             _wide = pWide;
             _fontSize = pWide ? UiPalette.ReaderDetailSize : UiPalette.DetailSize;
-            _headerFontSize = pWide ? UiPalette.ReaderNoteSize : 8;
-            _subFontSize = pWide ? UiPalette.ReaderNoteSize : 8;
+            _headerFontSize = pWide ? UiPalette.ReaderNoteSize : UiPalette.DetailSize;
+            _subFontSize = pWide ? UiPalette.ReaderNoteSize : UiPalette.DetailSize;
             _rowHeight = pWide ? 56f : RowHeight;
             _headerHeight = pWide ? 32f : HeaderHeight;
             _footerHeight = pWide ? 40f : FooterHeight;
             _iconSize = pWide ? 20f : IconSize;
-            _locateSize = pWide ? 30f : LocateSize;
-            _locateIconSize = pWide ? 32f : LocateIconSize;
             _nameHeight = pWide ? 24f : 14f;
             _nameY = pWide ? -4f : -1f;
             _periodY = pWide ? -30f : -15f;
@@ -617,6 +592,7 @@ internal static class ClanChiefTable
                 TextAnchor.MiddleLeft, pRow.acting ? UiPalette.IdentityActing : primaryColor,
                 NameX, _nameY, name_width, _nameHeight);
             name_text.supportRichText = false;
+            name_text.raycastTarget = false;
             Text rel_text = ClanPanelUi.AnchoredText(rect, pRow.relation, _fontSize, TextAnchor.MiddleCenter, mutedColor,
                 relation_x, _nameY, relation_width, _nameHeight);
             rel_text.supportRichText = false;
@@ -630,24 +606,19 @@ internal static class ClanChiefTable
             period_text.supportRichText = false;
             period_text.raycastTarget = false;
 
-            if (_open_actor != null)
+            if (_open_lineage != null)
             {
-                Button button = name_text.gameObject.AddComponent<Button>();
-                button.targetGraphic = name_text;
-                button.transition = Selectable.Transition.None;
-                name_text.raycastTarget = true;
                 long actor_id = pRow.actor_id;
-                button.onClick.AddListener(new UnityAction(delegate { _open_actor(actor_id); }));
+                name_text.raycastTarget = true;
+                UiDoubleClick.Attach(name_text.gameObject, null, delegate { _open_lineage(actor_id); });
             }
 
-            if (!string.IsNullOrEmpty(pRow.law))
-            {
-                // 姓名可点开人物面板，指针会先落在它上面；两处都挂同一份法统事实，悬停哪一段都能读到。
-                UiRowTip.Attach(background.gameObject, pRow.left, pRow.law);
-                UiRowTip.Attach(name_text.gameObject, pRow.left, pRow.law);
-            }
-
-            if (_locate != null) MakeLocate(rect, pRow.actor_id);
+            string tip = pRow.period;
+            if (!string.IsNullOrEmpty(pRow.law)) tip += "\n" + pRow.law;
+            if (_open_lineage != null)
+                tip += "\n" + UiKit.Localize("cn_clan_history_double_click", "双击姓名进入世系图");
+            UiRowTip.Attach(background.gameObject, pRow.left, tip);
+            UiRowTip.Attach(name_text.gameObject, pRow.left, tip);
         }
 
         /// <summary>表体与页脚之间的分隔：9px 空白带，中间一根金色发丝线。</summary>
@@ -695,13 +666,13 @@ internal static class ClanChiefTable
         }
 
         /// <summary>
-        /// 历代表的列边界。表头与每一行共用这一套算法，右缘才永远停在定位键左边。
+        /// 历代表的列边界。表头与每一行共用这一套算法，右缘留出滚动槽后的内边距。
         /// 窄栏里代际/关系各 56 固定不缩；宽窗按比例放大到 110/100，姓名列吃掉余量。
         /// </summary>
         private void Columns(out float pTextRight, out float pNameWidth, out float pRelationX,
                              out float pRelationWidth, out float pGenerationX, out float pGenerationWidth)
         {
-            pTextRight = Mathf.Max(40f, _width - _locateSize - 4f);
+            pTextRight = Mathf.Max(40f, _width - 6f);
             pGenerationWidth = Mathf.Clamp(pTextRight * 0.16f, GenColumnWidth, 110f);
             pRelationWidth = Mathf.Clamp(pTextRight * 0.14f, RelationColumnWidth, 100f);
             pGenerationX = pTextRight - pGenerationWidth;
@@ -757,50 +728,5 @@ internal static class ClanChiefTable
             image.raycastTarget = false;
         }
 
-        /// <summary>
-        /// 定位键：原版城市窗口左下角那枚「红色图钉」（ui/Icons/iconGPS）。
-        /// 钮底全透明，只留图钉；反馈染在图钉自己身上。
-        /// </summary>
-        private void MakeLocate(Transform pParent, long pActorId)
-        {
-            GameObject button_object = new GameObject("cn_chief_locate",
-                typeof(RectTransform), typeof(Image), typeof(Button));
-            button_object.transform.SetParent(pParent, false);
-
-            RectTransform rect = button_object.GetComponent<RectTransform>();
-            rect.anchorMin = new Vector2(1f, 1f);
-            rect.anchorMax = new Vector2(1f, 1f);
-            rect.pivot = new Vector2(1f, 1f);
-            rect.anchoredPosition = new Vector2(-1f, -(_rowHeight - _locateSize) * 0.5f);
-            rect.sizeDelta = new Vector2(_locateSize, _locateSize);
-
-            Image background = button_object.GetComponent<Image>();
-            background.color = Color.clear;
-            background.raycastTarget = true;
-
-            Button button = button_object.GetComponent<Button>();
-            button.transition = Selectable.Transition.ColorTint;
-            button.colors = UiPalette.IconTint();
-            button.onClick.AddListener(new UnityAction(delegate { _locate(pActorId); }));
-
-            GameObject icon_object = new GameObject("cn_locate_icon", typeof(RectTransform), typeof(Image));
-            icon_object.transform.SetParent(button_object.transform, false);
-
-            RectTransform icon_rect = icon_object.GetComponent<RectTransform>();
-            icon_rect.anchorMin = Vector2.zero;
-            icon_rect.anchorMax = Vector2.one;
-            float bleed = (_locateIconSize - _locateSize) * 0.5f;
-            icon_rect.offsetMin = new Vector2(-bleed, -bleed);
-            icon_rect.offsetMax = new Vector2(bleed, bleed);
-
-            Image icon = icon_object.GetComponent<Image>();
-            icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconGPS");
-            if (icon.sprite == null) icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconCitySelect");
-            if (icon.sprite == null) icon.sprite = SpriteTextureLoader.getSprite("ui/Icons/iconArrowDestination");
-            icon.raycastTarget = false;
-            icon.preserveAspect = true;
-
-            button.targetGraphic = icon;
-        }
     }
 }

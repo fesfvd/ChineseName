@@ -2,6 +2,16 @@ namespace Chinese_Name.constants;
 
 public static class DataS
 {
+    public const string normal_ai_war_policy = "chinese_normal_ai_war_policy";
+    public const string normal_ai_war_peace_plot = "chinese_normal_ai_war_peace_plot";
+    public const string normal_ai_war_alliance_plot = "chinese_normal_ai_war_alliance_plot";
+    public const string normal_ai_war_first_defender = "chinese_normal_ai_war_first_defender";
+    public const string normal_ai_war_target_conquered = "chinese_normal_ai_war_target_conquered";
+    public const string normal_ai_war_last_capture_year = "chinese_normal_ai_war_last_capture_year";
+    // 5.12.5：随原版盟约保存，缺续约年按 -1，缺待议标记按 false。
+    public const string alliance_last_renewal_year = "chinese_alliance_last_renewal_year";
+    public const string alliance_review_pending = "chinese_alliance_review_pending";
+    public const string military_revolt_case = "chinese_military_revolt_case";
     // 宪法5.8.7：随原版 WarData 保存，定鼎与终战分开；旧账本 DTO 不变。
     public const string orthodox_war = "chinese_orthodox_war";
     public const string orthodox_war_settled = "chinese_orthodox_war_settled";
@@ -11,6 +21,7 @@ public static class DataS
     // 都尉考课排期落在 ArmyData，独立于史料拆任；旧档缺键为 -1。
     public const string military_review_actor = "chinese_military_review_actor";
     public const string military_review_year = "chinese_military_review_year";
+    public const string army_designation = "chinese_army_designation";
 
     public const string family_name = "chinese_family_name";
     internal const string family_name_in_template = "family_name";
@@ -26,10 +37,15 @@ public static class DataS
     public const string name_legacy_assimilation = "name_mode.other_species_assimilation";
     public const string name_legacy_realistic = "name_mode.word_style_realistic";
     public const string chronicle_takeover_config = "chronicle.takeover";
+    public const string genealogy_save_compression_config = "genealogy.save_compression";
     public const string realistic_lifespan_config = "realistic.lifespan";
     public const string generation_char_config = "naming.generation_char";
     public const string heavenly_pen_config = "heavenly_pen.enabled";
     public const string imperial_visuals_config = "imperial.visuals";
+    public const string smooth_kingdom_borders_config = "map.smooth_kingdom_borders";
+    public const string normal_war_policy_config = "military.normal_war_policy";
+    public const string war_loyalty_config = "military.war_loyalty";
+    public const string veteran_config = "military.veteran";
 
     // 宗法：父系亲属谱，用于继承与收族
     public const string father_id = "chinese_father_id";
@@ -167,4 +183,8 @@ public static class DataS
     // 无地之国（宪法 5.6，v1.27）：记「首次发现本国已无城的那一游戏年」。
     // 下一游戏年仍无城才按原版 removeObject 注销；城市回来即写 -1。
     public const string kingdom_landless_since = "chinese_kingdom_landless_since";
+
+    // 城市建城时的所属王国 id：供统计页「始建于」反查建城当年的在位年号与君主；
+    // 旧档缺此键按 -1 读，若未易主则退读当前 kingdomID，易主旧城不猜史实。
+    public const string city_founder_kingdom_id = "chinese_city_founder_kingdom_id";
 }

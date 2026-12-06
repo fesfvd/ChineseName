@@ -7,8 +7,6 @@ namespace Chinese_Name.utils;
 /// 供 UI 提示"另有几位祖先/后代未显示"。不含任何游戏类型，可直接跑推演。</summary>
 public sealed class ClanLineageScope
 {
-    public const int MaxDepth = 6;
-
     public long focusId = -1L;
     public int up;
     public int down;
@@ -23,9 +21,7 @@ public sealed class ClanLineageScope
     {
         ClanLineageScope result = new ClanLineageScope
         {
-            focusId = pFocusId,
-            up = Clamp(pUp),
-            down = Clamp(pDown)
+            focusId = pFocusId
         };
         if (pGraph == null || !pGraph.nodes.ContainsKey(pFocusId)) return result;
 
@@ -38,8 +34,8 @@ public sealed class ClanLineageScope
         }
 
         result.nodes.Add(pFocusId);
-        Walk(result, parents, pFocusId, result.up, true);
-        Walk(result, children, pFocusId, result.down, false);
+        result.up = Walk(result, parents, pFocusId, pUp, true);
+        result.down = Walk(result, children, pFocusId, pDown, false);
 
         foreach (ClanLineageEdge edge in pGraph.edges)
             if (result.nodes.Contains(edge.parentId) && result.nodes.Contains(edge.childId))
@@ -73,19 +69,15 @@ public sealed class ClanLineageScope
         return hiddenChildren.TryGetValue(pId, out count) ? count : 0;
     }
 
-    public static int Clamp(int pDepth)
-    {
-        if (pDepth < 0) return 0;
-        return pDepth > MaxDepth ? MaxDepth : pDepth;
-    }
-
-    /// <summary>按层推进，最多 pDepth 层；每层只沿一个方向（父或子）扩展。</summary>
-    private static void Walk(ClanLineageScope pScope, Dictionary<long, List<ClanLineageEdge>> pLinks,
+    /// <summary>按层推进，返回实际展开的代数。每层只沿一个方向（父或子）扩展。</summary>
+    private static int Walk(ClanLineageScope pScope, Dictionary<long, List<ClanLineageEdge>> pLinks,
                              long pStart, int pDepth, bool pUp)
     {
-        if (pDepth <= 0) return;
+        if (pDepth <= 0) return 0;
+        var seen = new HashSet<long> { pStart };
         List<long> frontier = new List<long> { pStart };
-        for (int level = 0; level < pDepth; level++)
+        int level = 0;
+        for (; level < pDepth; level++)
         {
             List<long> next = new List<long>();
             foreach (long id in frontier)
@@ -95,13 +87,16 @@ public sealed class ClanLineageScope
                 foreach (ClanLineageEdge edge in links)
                 {
                     long other = pUp ? edge.parentId : edge.childId;
-                    if (pScope.nodes.Add(other)) next.Add(other);
+                    if (!seen.Add(other)) continue;
+                    pScope.nodes.Add(other);
+                    next.Add(other);
                 }
             }
 
             if (next.Count == 0) break;
             frontier = next;
         }
+        return level;
     }
 
     private static int CountOutside(Dictionary<long, List<ClanLineageEdge>> pLinks, long pId,

@@ -26,6 +26,10 @@ internal static class UiPalette
 
     /// <summary>名号、选中标签、重点。只做文字色，不做底色。</summary>
     internal static readonly Color Gold = new Color(1f, 0.79f, 0.36f, 1f);
+    internal static readonly Color32 ImperialBorderGold = new Color32(246, 202, 74, 255);
+    internal static readonly Color32 ImperialBorderBronze = new Color32(166, 120, 68, 255);
+    internal static readonly Color32 MapInkDark = new Color32(16, 23, 29, 255);
+    internal static readonly Color32 MapInkLight = new Color32(235, 233, 214, 255);
 
     /// <summary>
     /// 金色十六进制：原版 KeyValueField 的 value_color 只吃字符串（反射调用），

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Chinese_Name.constants;
+using Chinese_Name.debug;
 using Chinese_Name.utils;
 using HarmonyLib;
 
@@ -22,21 +23,34 @@ internal static class MilitaryOfficerService
         for (int i = 0; i < units.Count; i++)
         {
             Actor actor = units[i];
-            if (!Eligible(actor, city.kingdom) || actor.city != city) continue;
+            if (!Eligible(actor, city.kingdom) || actor.city != city || IsRetired(actor)) continue;
             if (actor.army != null && actor.army != city.army) continue;
             Consider(actor, ref best, ref bestScore, MilitaryOfficerCore.None);
         }
         return best;
     }
 
-    internal static Actor ChooseForArmy(Army army)
+    // ArmyManager needs a first soldier even when the new army has no eligible captain.
+    internal static Actor FindFirstSoldier(City city)
+    {
+        if (!ValidCity(city)) return null;
+        foreach (Actor actor in city.units)
+            if (IsServingWarrior(actor, city.kingdom) && actor.city == city && actor.army == null &&
+                !PoliticalEligibility.CanHoldOffice(actor)) return actor;
+        return null;
+    }
+
+    internal static Actor ChooseForArmy(Army army) => PickArmyCandidate(army, false);
+
+    private static Actor PickArmyCandidate(Army army, bool excludeIncumbent)
     {
         if (army == null || army.data == null || army.isRekt() || army.isLocked()) return null;
         City city = army.getCity();
         if (!ValidCity(city) || city.army != army) return null;
 
         Actor incumbent = army.getCaptain();
-        long incumbentId = Eligible(incumbent, city.kingdom) && incumbent.army == army
+        long incumbentId = !excludeIncumbent && Eligible(incumbent, city.kingdom) &&
+            incumbent.army == army && !IsRetired(incumbent)
             ? incumbent.data.id : MilitaryOfficerCore.None;
         Actor best = null;
         MilitaryOfficerCandidate bestScore = default;
@@ -46,13 +60,19 @@ internal static class MilitaryOfficerService
         for (int i = 0; i < units.Count; i++)
         {
             Actor actor = units[i];
-            if (actor == incumbent || !Eligible(actor, city.kingdom) || actor.army != army) continue;
+            if (actor == incumbent || !Eligible(actor, city.kingdom) || actor.army != army ||
+                IsRetired(actor)) continue;
             Consider(actor, ref best, ref bestScore, incumbentId);
         }
         return best;
     }
 
-    private static bool Eligible(Actor actor, Kingdom kingdom)
+    private static bool IsRetired(Actor actor) => LineageLedger.HasOfficeRetirement(actor.data.id, true);
+
+    private static bool Eligible(Actor actor, Kingdom kingdom) =>
+        IsServingWarrior(actor, kingdom) && PoliticalEligibility.CanHoldOffice(actor);
+
+    private static bool IsServingWarrior(Actor actor, Kingdom kingdom)
     {
         return actor != null && actor.data != null && actor.data.id > 0 &&
                !actor.isRekt() && actor.isAlive() && actor.isWarrior() && actor.kingdom == kingdom;
@@ -75,7 +95,7 @@ internal static class MilitaryOfficerService
                 damage, actor.stats["attack_speed"], actor.stats["armor"],
                 actor.stats["critical_chance"], actor.stats["critical_damage_multiplier"],
                 actor.stats["damage_range"]));
-        if (MilitaryOfficerCore.Compare(score, bestScore, incumbentId) >= 0) return;
+        if (best != null && MilitaryOfficerCore.Compare(score, bestScore, incumbentId) >= 0) return;
         best = actor;
         bestScore = score;
     }
@@ -100,7 +120,9 @@ internal static class MilitaryOfficerService
         if (ValidCity(city) && city.army == army && Current(city) == null) Review(army);
     }
 
-    internal static void Review(Army army)
+    internal static void Review(Army army) => ReviewCore(army, false);
+
+    private static void ReviewCore(Army army, bool annual)
     {
         if (army == null || army.data == null || army.isRekt() || army.isLocked()) return;
         City city = army.getCity();
@@ -109,8 +131,15 @@ internal static class MilitaryOfficerService
         if (incumbent != null)
         {
             EnsureSchedule(army);
+            if (city.kingdom.hasEnemies()) return;
+            if (annual && LineageLedger.WorldReady && !LineageLedger.ReadOnly &&
+                OfficeRetirement.IsWilling(incumbent))
+            {
+                TryRetire(army, city, incumbent);
+                return;
+            }
             army.data.get(DataS.military_review_year, out int due, -1);
-            if (Date.getCurrentYear() < due || city.kingdom.hasEnemies()) return;
+            if (Date.getCurrentYear() < due) return;
         }
         Actor next = ChooseForArmy(army);
         if (next != army.getCaptain())
@@ -120,6 +149,21 @@ internal static class MilitaryOfficerService
         }
         else if (incumbent != null)
             SetSchedule(army, incumbent.data.id, Date.getCurrentYear());
+    }
+
+    private static void TryRetire(Army army, City city, Actor incumbent)
+    {
+        Kingdom kingdom = city.kingdom;
+        if (World.world.armies.isUnitsDirty()) return;
+        Actor next = PickArmyCandidate(army, excludeIncumbent: true);
+        if (city.kingdom != kingdom || kingdom.hasEnemies() || Current(city) != incumbent ||
+            army.isLocked() || World.world.armies.isUnitsDirty() ||
+            !Eligible(next, kingdom) ||
+            next.army != army || IsRetired(next)) return;
+        army.setCaptain(next, false);
+        if (Current(city) == next)
+            LineageLedger.RecordOfficeRetirement(incumbent.data.id, true, kingdom.data.id,
+                army.data.id, next.data.id, Date.getCurrentYear());
     }
 
     /// <summary>真实任命重启十年；读档绑定只补缺，不制造新任期。</summary>
@@ -175,7 +219,7 @@ internal static class MilitaryOfficerService
         List<Army> armies = World.world.armies.list;
         for (int i = 0; i < armies.Count; i++)
         {
-            try { Review(armies[i]); }
+            try { ReviewCore(armies[i], annual: true); }
             catch (Exception e) { ModClass.LogWarning("都尉考课巡检失败：" + e.Message); }
         }
     }

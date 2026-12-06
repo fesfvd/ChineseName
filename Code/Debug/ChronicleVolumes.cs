@@ -16,6 +16,8 @@ internal sealed class ChronicleVolumeSource
     internal List<ReignFact> reignFacts = new List<ReignFact>();
     internal List<ReignFact> imperialReigns = new List<ReignFact>();
     internal List<LordshipRecord> lordships = new List<LordshipRecord>();
+    internal List<GeneralshipRecord> generalships = new List<GeneralshipRecord>();
+    internal HashSet<long> activeGeneralshipIds = new HashSet<long>();
     internal List<ClanRecord> clans = new List<ClanRecord>();
     internal List<ClanChiefTerm> chiefs = new List<ClanChiefTerm>();
     // 仅包含适配入口已核对活人、城主对象与城市归国的现任证据。
@@ -39,6 +41,8 @@ internal sealed class ChronicleBiography
     internal List<ChronicleVolumes.YearSpan> governorSpans = new List<ChronicleVolumes.YearSpan>();
     internal List<ReignRecord> reigns = new List<ReignRecord>();
     internal List<LordshipRecord> lordships = new List<LordshipRecord>();
+    internal List<GeneralshipRecord> generalships = new List<GeneralshipRecord>();
+    internal HashSet<long> activeGeneralshipIds = new HashSet<long>();
     internal List<ClanChiefTerm> chiefs = new List<ClanChiefTerm>();
     internal Dictionary<ReignRecord, ChronicleVolumeSource> reignSources = new Dictionary<ReignRecord, ChronicleVolumeSource>();
 }
@@ -46,9 +50,9 @@ internal sealed class ChronicleBiography
 /// <summary>实录与列传的只读消费层。只认冻结身份与原文，不调用游戏对象、采集或账本写入口。</summary>
 internal static class ChronicleVolumes
 {
-    internal static string BuildAnnals(long pKingdomId, DynastyScope pScope)
+    internal static string BuildAnnals(long pKingdomId, DynastyScope pScope, int pOnlyDynasty = 0)
     {
-        return BuildAnnals(ReadSource(pKingdomId, false), pScope, Date.getCurrentYear());
+        return BuildAnnals(ReadSource(pKingdomId, false), pScope, Date.getCurrentYear(), pOnlyDynasty);
     }
 
     internal static string BuildBiographies(long pKingdomId, int pCasualtyFactor = 1)
@@ -80,6 +84,15 @@ internal static class ChronicleVolumes
         source.reignFacts = LineageLedger.CopyReignFacts();
         source.imperialReigns = LineageLedger.CopyImperialReigns();
         source.lordships = LineageLedger.CopyLordships();
+        source.generalships = LineageLedger.CopyGeneralships();
+        if (World.world != null && World.world.armies != null)
+            foreach (Army army in World.world.armies)
+            {
+                Actor captain = army == null ? null : army.getCaptain();
+                if (captain == null || captain.data == null || !captain.isAlive()) continue;
+                long activeId = LineageLedger.ActiveGeneralshipId(captain.data.id);
+                if (activeId >= 0) source.activeGeneralshipIds.Add(activeId);
+            }
         source.currentLords = LineageLedger.CurrentLordsOf(pKingdomId);
         source.clans = new List<ClanRecord>(LineageLedger.Clans());
         source.chiefs = new List<ClanChiefTerm>(ClanChiefArchive.All());
@@ -93,19 +106,22 @@ internal static class ChronicleVolumes
         previous.reignFacts = source.reignFacts;
         previous.imperialReigns = source.imperialReigns;
         previous.lordships = source.lordships;
+        previous.generalships = source.generalships;
+        previous.activeGeneralshipIds = source.activeGeneralshipIds;
         previous.clans = source.clans;
         previous.chiefs = source.chiefs;
         previous.graph = source.graph;
         previous.currentLords = new Dictionary<long, long>();
     }
 
-    internal static string BuildAnnals(ChronicleVolumeSource pSource, DynastyScope pScope, int pCurrentYear)
+    internal static string BuildAnnals(ChronicleVolumeSource pSource, DynastyScope pScope, int pCurrentYear,
+                                       int pOnlyDynasty = 0)
     {
         StringBuilder text = new StringBuilder();
         text.Append('《').Append(CountryName(pSource)).Append("》实录\n\n");
-        List<PolityView> eligible = pSource != null && pScope == DynastyScope.Current
+        List<PolityView> eligible = pSource != null && pScope == DynastyScope.Current && pOnlyDynasty <= 0
             ? RestorationContinuity.Predecessors(pSource.kingdomId, pScope) : null;
-        if (pSource != null)
+        if (pSource != null && pOnlyDynasty <= 0)
             foreach (ChronicleVolumeSource previous in pSource.predecessors)
             {
                 PolityView stage = previous.polities[0];
@@ -122,9 +138,11 @@ internal static class ChronicleVolumes
         HashSet<ReignRecord> selectedSet = new HashSet<ReignRecord>();
         List<PolityView> polities = pSource.polities;
         List<DynastyEpoch> epochs = DynastyEpochs.Build(pSource.ledger, polities);
-        DynastyEpoch current = epochs.Find(epoch => epoch.current);
+        DynastyEpoch current = pOnlyDynasty > 0
+            ? epochs.Find(epoch => epoch.index == pOnlyDynasty)
+            : epochs.Find(epoch => epoch.current);
         foreach (PolityView polity in polities)
-            if (polity.restoration != null && (pScope == DynastyScope.All || polity.current))
+            if (polity.restoration != null && (pScope == DynastyScope.All || (pOnlyDynasty > 0 ? polity.index == pOnlyDynasty : polity.current)))
                 text.Append("　　").Append(polity.restoration.DatedText()).Append("\n\n");
         for (int i = 0; i < all.Count; i++)
         {
@@ -225,6 +243,16 @@ internal static class ChronicleVolumes
                 if (!spans.TryGetValue(fact.actorId, out actorSpans)) spans[fact.actorId] = actorSpans = new List<YearSpan>();
                 actorSpans.Add(new YearSpan { start = start, end = end });
             }
+        foreach (GeneralshipRecord fact in pSource.generalships)
+        {
+            if (fact == null || fact.actorId < 0 || fact.kingdomId != pSource.kingdomId ||
+                !WithinStage(pSource, fact.startYear)) continue;
+            ChronicleBiography officer = Person(people, fact.actorId, fact.actorName);
+            if (!officer.generalships.Exists(item => item != null && item.id == fact.id))
+                officer.generalships.Add(fact);
+            if (pSource.activeGeneralshipIds.Contains(fact.id)) officer.activeGeneralshipIds.Add(fact.id);
+            AddLocalYear(localYears, fact.actorId, fact.startYear);
+        }
         Dictionary<long, int> kingTerms = new Dictionary<long, int>();
         HashSet<string> factKeys = new HashSet<string>();
         foreach (ReignFact fact in pSource.reignFacts)
@@ -290,6 +318,10 @@ internal static class ChronicleVolumes
                 person.governorSpans.AddRange(earlier.governorSpans);
                 person.reigns.AddRange(earlier.reigns);
                 person.lordships.AddRange(earlier.lordships);
+                foreach (GeneralshipRecord generalship in earlier.generalships)
+                    if (!person.generalships.Exists(item => item != null && item.id == generalship.id))
+                        person.generalships.Add(generalship);
+                foreach (long activeId in earlier.activeGeneralshipIds) person.activeGeneralshipIds.Add(activeId);
                 foreach (ClanChiefTerm chief in earlier.chiefs)
                     if (!person.chiefs.Contains(chief)) person.chiefs.Add(chief);
                 foreach (var pair in earlier.reignSources) person.reignSources[pair.Key] = pair.Value;
@@ -297,7 +329,8 @@ internal static class ChronicleVolumes
         }
         foreach (ChronicleBiography person in result)
             person.governorYears = person.governorSpans.Count > 0 ? UnionYears(person.governorSpans) : 0;
-        if (pQualifyingOnly) result.RemoveAll(person => !person.imperial && person.kingTerms < 2 && person.governorYears < 20);
+        if (pQualifyingOnly) result.RemoveAll(person => !person.imperial && person.kingTerms < 2 &&
+            person.governorYears < 20 && (person.generalships == null || person.generalships.Count == 0));
         result.Sort(delegate(ChronicleBiography a, ChronicleBiography b)
         {
             int cmp = b.imperial.CompareTo(a.imperial);
@@ -343,6 +376,8 @@ internal static class ChronicleVolumes
         if (pPerson.imperial) parts.Add("曾称帝");
         if (pPerson.kingTerms >= 2) parts.Add("历" + ChronicleEvents.CountText(pPerson.kingTerms) + "任国王");
         if (pPerson.governorYears > 0) parts.Add("太守实职" + ChronicleEvents.CountText(pPerson.governorYears) + "年");
+        if (pPerson.generalships != null && pPerson.generalships.Count > 0)
+            parts.Add("都尉任职" + ChronicleEvents.CountText(pPerson.generalships.Count) + "任");
         if (pPerson.lordships != null && pPerson.lordships.Count > 0 && !string.IsNullOrEmpty(pPerson.lordships[0].cityName))
             parts.Add(pPerson.lordships[0].cityName + "太守");
         return string.Join("·", parts.ToArray());
@@ -440,7 +475,7 @@ internal static class ChronicleVolumes
         return name == null ? string.Empty : name.Trim();
     }
 
-    /// <summary>治绩：太守任职、合法宗子任期、累计实职年数，一件一句，段内按年升序。</summary>
+    /// <summary>治绩：太守、都尉任职与合法宗子任期，一件一句，段内按年升序。</summary>
     private static string RuleLines(ChronicleBiography pPerson, string pName)
     {
         List<DatedLine> items = new List<DatedLine>();
@@ -466,6 +501,25 @@ internal static class ChronicleVolumes
                 items.Add(new DatedLine { year = chiefs[i].startYear, order = items.Count, text = pName + "为" + clan + "大宗子" });
             }
         }
+        if (pPerson.generalships != null)
+        {
+            List<GeneralshipRecord> generalships = new List<GeneralshipRecord>(pPerson.generalships);
+            generalships.RemoveAll(term => term == null);
+            generalships.Sort((a, b) => a.startYear.CompareTo(b.startYear));
+            for (int i = 0; i < generalships.Count; i++)
+            {
+                GeneralshipRecord term = generalships[i];
+                string army = string.IsNullOrEmpty(term.armyName) ? "军名失载之" : term.armyName;
+                string line = pName + "为" + army + "都尉";
+                if (term.endYear > 0 && (term.startYear <= 0 || term.endYear >= term.startYear))
+                    line += "，至" + ChronicleEvents.YearText(term.endYear) + GeneralshipEndText(term.endKind);
+                else if (term.endYear < 0 && pPerson.activeGeneralshipIds.Contains(term.id))
+                    line += "，仍在任";
+                else if (term.endYear < 0) line += "，任期终年失载";
+                line += "，" + GeneralshipMeritText(term);
+                items.Add(new DatedLine { year = term.startYear, order = items.Count, text = line });
+            }
+        }
         items.Sort((a, b) => a.year != b.year ? a.year.CompareTo(b.year) : a.order.CompareTo(b.order));
 
         StringBuilder text = new StringBuilder();
@@ -473,6 +527,34 @@ internal static class ChronicleVolumes
         if (pPerson.governorYears > 0)
             AppendSentence(text, "本国太守实职可考凡" + ChronicleEvents.CountText(pPerson.governorYears) + "年。");
         return text.ToString();
+    }
+
+    private static string GeneralshipEndText(string pEndKind)
+    {
+        switch (pEndKind)
+        {
+            case GeneralshipEndKind.DiedInBattle: return "，战殁";
+            case GeneralshipEndKind.DiedOther: return "，卒";
+            case GeneralshipEndKind.Disbanded: return "，军团裁撤";
+            case GeneralshipEndKind.Left: return "，离任";
+            default: return "，任终";
+        }
+    }
+
+    private static string GeneralshipMeritText(GeneralshipRecord pTerm)
+    {
+        bool known = pTerm != null && pTerm.statsKnown;
+        if (!known) return "本人战绩失载";
+        bool strict = pTerm.meritRuleVersion >= MeritHallRules.RuleVersion
+            && pTerm.meritCollectionVersion >= MeritCoverageCore.CollectionVersion;
+        int kills = strict ? pTerm.strictWarriorKills : pTerm.kills;
+        int captains = strict ? pTerm.strictCaptainsSlain : pTerm.captainsSlain;
+        List<string> parts = new List<string>();
+        if (kills > 0) parts.Add("斩敌" + ChronicleEvents.CountText(kills));
+        if (captains > 0) parts.Add("斩将" + ChronicleEvents.CountText(captains));
+        if (pTerm.kingsSlain > 0) parts.Add("斩王" + ChronicleEvents.CountText(pTerm.kingsSlain));
+        if (pTerm.leadersSlain > 0) parts.Add("斩城主" + ChronicleEvents.CountText(pTerm.leadersSlain));
+        return parts.Count > 0 ? string.Join("，", parts.ToArray()) : "本任未录斩获";
     }
 
     /// <summary>君纪：每任即位来路、在位年数，及任内城疆民兵与战损；数据行句式与本纪「疆域」行相异。</summary>

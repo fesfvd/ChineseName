@@ -35,12 +35,13 @@ namespace Chinese_Name.ui
         private static ChronicleWindow _instance;
 
         private enum ReaderMode { Chronicle, Annals, Biographies }
-        private enum BioFilter { All, Imperial, Governor, Chief }
+        private enum BioFilter { All, Imperial, Governor, Chief, Generalship }
 
         private ReaderMode _mode;
         private BioFilter _bioFilter;
         private Kingdom _kingdom;
         private long _kingdomId = -1L;
+        private int _polityIndex;
         // 列传按人成篇（宪法 10.11.7）：-1 表示正在看名录，>=0 表示只看这一人。
         private long _biographyActor = -1L;
         private string _titleName = string.Empty;
@@ -121,10 +122,10 @@ namespace Chinese_Name.ui
         /// <summary>亡国/旧档本纪：只认 kingdomId，不要求 Kingdom 存活或被选中（D103/E）。</summary>
         internal static void OpenHistory(long pKingdomId, Transform pAnchor)
         {
-            OpenHistory(pKingdomId, pAnchor, DynastyScope.Current);
+            OpenHistory(pKingdomId, pAnchor, DynastyScope.Current, 0);
         }
 
-        internal static void OpenHistory(long pKingdomId, Transform pAnchor, DynastyScope pScope)
+        internal static void OpenHistory(long pKingdomId, Transform pAnchor, DynastyScope pScope, int pPolityIndex = 0)
         {
             if (pKingdomId < 0L || pAnchor == null) return;
 
@@ -133,6 +134,7 @@ namespace Chinese_Name.ui
                 if (_instance._history && _instance._kingdomId == pKingdomId)
                 {
                     _instance._scope = pScope;
+                    _instance._polityIndex = pPolityIndex > 0 ? pPolityIndex : 0;
                     _instance._mode = ReaderMode.Chronicle;
                     _instance._bioFilter = BioFilter.All;
                     _instance._biographyActor = -1L;
@@ -159,6 +161,7 @@ namespace Chinese_Name.ui
             shell._window = window;
             shell._kingdom = null;
             shell._kingdomId = pKingdomId;
+            shell._polityIndex = pPolityIndex > 0 ? pPolityIndex : 0;
             shell._titleName = name;
             shell._history = true;
             shell._ended = country != null && country.HasEnded();
@@ -451,9 +454,11 @@ namespace Chinese_Name.ui
 
         private string ScopeLabel()
         {
-            return _scope == DynastyScope.All
-                ? L("cn_chronicle_scope_all", "全史")
-                : L("cn_chronicle_scope_current", "本朝");
+            if (_scope == DynastyScope.All)
+                return L("cn_chronicle_scope_all", "全史");
+            if (_polityIndex > 0)
+                return string.Format(L("cn_chronicle_scope_polity", "第{0}朝"), ChronicleText.Count(_polityIndex));
+            return L("cn_chronicle_scope_current", "本朝");
         }
 
         private void ToggleScope()
@@ -498,7 +503,7 @@ namespace Chinese_Name.ui
 
             LedgerSummary summary;
             List<LedgerRow> rows = _history
-                ? LineageReport.BuildHistory(_kingdomId, out summary, _scope)
+                ? LineageReport.BuildHistory(_kingdomId, out summary, _scope, _scope == DynastyScope.Current ? _polityIndex : 0)
                 : LineageReport.Build(_kingdom, out summary, _scope);
 
             bool all = _scope == DynastyScope.All;
@@ -614,7 +619,7 @@ namespace Chinese_Name.ui
                 AddBackRow();
                 AddBook(ChronicleVolumes.BuildBiography(_kingdomId, _biographyActor), true);
             }
-            else AddBook(ChronicleVolumes.BuildAnnals(_kingdomId, _scope), false);
+            else AddBook(ChronicleVolumes.BuildAnnals(_kingdomId, _scope, _scope == DynastyScope.Current ? _polityIndex : 0), false);
 
             UiKit.ApplyFont(_window.Frame);
             RectTransform content = _column as RectTransform;
@@ -667,7 +672,7 @@ namespace Chinese_Name.ui
 
         /// <summary>
         /// 名录（宪法 10.11.7）：只出姓名与身份摘要，点谁才成谁的传，余人不解析。
-        /// 顶部提供只读筛选分段条（全部/帝王/太守/大宗子），完全消费 ChronicleBiography 既有字段，不改 10.11.5 排位。
+        /// 顶部提供只读筛选分段条（全部/帝王/太守/大宗子/都尉），完全消费 ChronicleBiography 既有字段，不改 10.11.5 排位。
         /// </summary>
         private void AddRoster()
         {
@@ -686,7 +691,8 @@ namespace Chinese_Name.ui
                     L("cn_chronicle_bio_filter_all", "全部"),
                     L("cn_chronicle_bio_filter_imperial", "帝王"),
                     L("cn_chronicle_bio_filter_governor", "太守"),
-                    L("cn_chronicle_bio_filter_chief", "大宗子")
+                    L("cn_chronicle_bio_filter_chief", "大宗子"),
+                    L("cn_chronicle_bio_filter_generalship", "都尉")
                 }, (int)_bioFilter, delegate(int idx)
                 {
                     _bioFilter = (BioFilter)idx;
@@ -734,6 +740,8 @@ namespace Chinese_Name.ui
                     return pPerson.governorYears >= 20;
                 case BioFilter.Chief:
                     return pPerson.chiefs != null && pPerson.chiefs.Count > 0;
+                case BioFilter.Generalship:
+                    return pPerson.generalships != null && pPerson.generalships.Count > 0;
                 default:
                     return true;
             }
@@ -791,9 +799,27 @@ namespace Chinese_Name.ui
             string label = state + " · " + pRow.DynastyLabel;
             if (pRow.dynastyStartYear > 0) label += "（第 " + pRow.dynastyStartYear + " 年起）";
 
+            UiToolbar.StoneButton historyBtn = null;
+            float rightReserve = 22f;
+            if (pRow.dynastyIndex > 0)
+            {
+                int targetPolity = pRow.dynastyIndex;
+                historyBtn = UiToolbar.CompactButton(row, "cn_chronicle_dynasty_history",
+                    L("cn_chronicle_open_country_history", "该朝国史"), 0f, 0f,
+                    delegate { CountryHistoryWindow.OpenPolity(_kingdomId, targetPolity, _window.Content); },
+                    UiToolbar.ButtonTone.Gold, 0f, 24f, 12);
+                rightReserve = historyBtn.width + 20f;
+            }
+
             float height = Paragraph(row, "cn_chronicle_dynasty", label, UiPalette.ReaderDetailSize,
-                UiPalette.SlabGold, 14f, 7f, pWidth - 22f, false, UiFontRole.Title) + 14f;
-            SetRowHeight(row, Mathf.Max(SectionHeight, height));
+                UiPalette.SlabGold, 14f, 7f, Mathf.Max(80f, pWidth - rightReserve), false, UiFontRole.Title) + 14f;
+            float finalH = Mathf.Max(SectionHeight, height);
+            if (historyBtn != null)
+            {
+                finalH = Mathf.Max(finalH, historyBtn.height + 8f);
+                historyBtn.SetPosition(Mathf.Max(14f, pWidth - historyBtn.width - 8f), (finalH - historyBtn.height) * 0.5f);
+            }
+            SetRowHeight(row, finalH);
 
             // 左侧 3px 古铜竖标
             GameObject stripe = new GameObject("cn_dynasty_stripe", typeof(RectTransform), typeof(Image));

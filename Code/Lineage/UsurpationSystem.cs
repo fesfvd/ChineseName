@@ -82,42 +82,14 @@ internal static class UsurpationSystem
     {
         var result = new CountryCache { reignId = reign.reignId, dynastyIndex = dynasty.index };
         if (!Protection(kingdom, reign, dynasty, out bool protectedRuler) || protectedRuler) return result;
-        var ids = new HashSet<long>();
-        KinGraph graph = LineageLedger.Graph;
-        KinIndex index = KinIndex.For(graph);
-        if (graph.TryGet(kingdom.king.getID(), out KinNode ruler))
+        if (!TrySuccessionFacts(kingdom, reign, out KingdomSuccessionRequest request)) return result;
+        bool hasLawfulChild = HasLawfulChild(kingdom, request, ReignYears(reign));
+        foreach (Actor actor in kingdom.getUnits())
         {
-            foreach (long parent in new[] { ruler.father, ruler.mother })
-            {
-                AddChildren(index, parent, ids); // 兄弟姐妹
-                if (graph.TryGet(parent, out KinNode p))
-                {
-                    if (parent == ruler.father)
-                    { AddChildren(index, p.father, ids); AddChildren(index, p.mother, ids); } // 叔伯姑
-                }
-            }
-            // 仅兄弟姐妹的子女，不扩展成全世界/全闭包扫描。
-            var siblings = new HashSet<long>();
-            AddChildren(index, ruler.father, siblings); AddChildren(index, ruler.mother, siblings);
-            siblings.Remove(ruler.id);
-            foreach (long sibling in siblings) AddChildren(index, sibling, ids);
-        }
-        foreach (City city in kingdom.cities)
-            if (city?.leader?.data != null) ids.Add(city.leader.getID());
-        if (reign.regentId >= 0) ids.Add(reign.regentId);
-        foreach (long candidateId in ids)
-        {
-            Actor actor = World.world.units.get(candidateId);
-            if (CurrentEligible(actor, kingdom, reign, dynasty, true)) result.candidates.Add(candidateId);
+            if (CurrentEligible(actor, kingdom, reign, dynasty, request, hasLawfulChild, out _))
+                result.candidates.Add(actor.getID());
         }
         return result;
-    }
-
-    private static void AddChildren(KinIndex index, long parent, HashSet<long> ids)
-    {
-        if (parent < 0) return;
-        if (index.TryGetChildren(parent, DescentLaw.Bilateral, out IReadOnlyList<long> children))
-            foreach (long id in children) ids.Add(id);
     }
 
     internal static bool CanAttempt(Actor actor)
@@ -130,7 +102,7 @@ internal static class UsurpationSystem
             state.activeAttemptId >= 0 || Date.getCurrentYear() < state.cooldownUntilYear) return false;
         if (!TryTarget(kingdom, out ReignRecord reign, out DynastyRecord dynasty) ||
             cache.reignId != reign.reignId || cache.dynastyIndex != dynasty.index) return false;
-        return CurrentEligible(actor, kingdom, reign, dynasty, true);
+        return CurrentEligible(actor, kingdom, reign, dynasty, out _);
     }
 
     private static bool TryTarget(Kingdom kingdom, out ReignRecord reign, out DynastyRecord dynasty)
@@ -193,27 +165,107 @@ internal static class UsurpationSystem
         return !ambiguous && (hasClaim || (country.imperialSinceYear < 0 && country.regime != ImperialClaimCore.RegimeEmpire));
     }
 
-    private static bool CurrentEligible(Actor actor, Kingdom kingdom, ReignRecord reign, DynastyRecord dynasty, bool checkMotive)
+    private static bool TrySuccessionFacts(Kingdom kingdom, ReignRecord reign, out KingdomSuccessionRequest request)
     {
-        if (actor?.data == null) return false;
-        bool known = Protection(kingdom, reign, dynasty, out bool immune);
-        bool near = NearKin(kingdom.king.getID(), actor.getID());
-        return UsurpationCore.Eligible(actor.isAlive(), actor.isAdult(), actor.kingdom == kingdom,
-            actor.hasClan(), actor == kingdom.king, near, IsLord(actor, kingdom) || ActualRegent(actor, kingdom, reign),
-            known, !checkMotive || Motive(actor, kingdom.king), immune);
+        request = null;
+        Actor ruler = kingdom.king;
+        if (string.IsNullOrEmpty(kingdom.getSpecies()) ||
+            !LineageLedger.Graph.TryGet(reign.toId, out _) ||
+            PatriarchalSystem.IsProvisional(kingdom)) return false;
+        GenderLaw gender = PatriarchalSystem.ResolveKingdomGender(kingdom, ruler);
+        PatriarchalSystem.ResolveLineLaws(ruler, out GenderLaw personalGender, out DescentLaw descent);
+        if (personalGender != gender)
+            descent = gender == GenderLaw.Equal ? DescentLaw.Bilateral :
+                gender == GenderLaw.FemaleOnly ? DescentLaw.Matrilineal : DescentLaw.Patrilineal;
+        request = new KingdomSuccessionRequest { PreviousId = reign.toId, Gender = gender, Descent = descent };
+        return true;
     }
 
-    private static bool NearKin(long rulerId, long candidateId)
+    private static KingdomCandidate ReadHeir(Actor actor, Kingdom kingdom, KingdomSuccessionRequest request)
     {
-        // 深谱系不进阴谋热路径：这里只读最多两层父母槽，断点不推断。
-        KinGraph graph = LineageLedger.Graph;
-        if (!graph.TryGet(rulerId, out KinNode ruler) || !graph.TryGet(candidateId, out KinNode candidate)) return false;
-        return Siblings(ruler, candidate) || ParentSibling(graph, ruler, candidate) || ParentSibling(graph, candidate, ruler);
+        if (actor?.data == null || actor.kingdom != kingdom || actor.isRekt() || actor.isKing() ||
+            !PoliticalEligibility.CanHoldOffice(actor) || !actor.isUnitFitToRule()) return null;
+        return new KingdomCandidate
+        {
+            Id = actor.getID(), Alive = actor.isAlive(), InKingdom = true, Eligible = true,
+            Female = actor.data.sex == ActorSex.Female,
+            Proof = GenealogyArchive.Prove(request.PreviousId, actor.getID(), request.Descent)
+        };
     }
-    private static bool Siblings(KinNode a, KinNode b) => a.id != b.id &&
-        ((a.father >= 0 && a.father == b.father) || (a.mother >= 0 && a.mother == b.mother));
-    private static bool ParentSibling(KinGraph graph, KinNode child, KinNode other) =>
-        graph.TryGet(child.father, out KinNode father) && Siblings(father, other);
+
+    private static bool HasLawfulChild(Kingdom kingdom, KingdomSuccessionRequest request, int reignYears)
+    {
+        if (!RulerPrestigeCore.IsLongReign(reignYears) ||
+            !KinIndex.For(LineageLedger.Graph).TryGetChildren(request.PreviousId, request.Descent, out var children))
+            return false;
+        foreach (long id in children)
+        {
+            KingdomCandidate child = ReadHeir(World.world.units.get(id), kingdom, request);
+            if (SuccessionKernel.EligibleKingTier(child, request) > 0) return true;
+        }
+        return false;
+    }
+
+    private static bool CurrentEligible(Actor actor, Kingdom kingdom, ReignRecord reign, DynastyRecord dynasty,
+        out string evidence)
+    {
+        evidence = string.Empty;
+        return TrySuccessionFacts(kingdom, reign, out KingdomSuccessionRequest request) &&
+            CurrentEligible(actor, kingdom, reign, dynasty, request,
+                HasLawfulChild(kingdom, request, ReignYears(reign)), out evidence);
+    }
+
+    private static bool CurrentEligible(Actor actor, Kingdom kingdom, ReignRecord reign, DynastyRecord dynasty,
+        KingdomSuccessionRequest request, bool hasLawfulChild, out string evidence)
+    {
+        evidence = string.Empty;
+        if (actor?.data == null || actor == kingdom.king || !actor.isAlive() || !actor.isAdult() ||
+            actor.kingdom != kingdom || !actor.hasClan() || IsLord(actor, kingdom) ||
+            !Motive(actor, kingdom.king)) return false;
+
+        bool known = Protection(kingdom, reign, dynasty, out bool immune);
+        bool female = actor.data.sex == ActorSex.Female;
+        bool elf = actor.asset?.id == "elf";
+        if (!known || immune || (female && !elf)) return false;
+
+        KingdomCandidate heir = ReadHeir(actor, kingdom, request);
+        int tier = SuccessionKernel.EligibleKingTier(heir, request);
+        if (tier <= 0) return false;
+        GenealogyProof royalProof = GenealogyArchive.Prove(dynasty.founderId, heir.Id, request.Descent);
+        bool royal = heir.Id == dynasty.founderId ||
+            (royalProof.Kind == RelationKind.Direct && royalProof.DownDepth >= 1);
+        int years = ReignYears(reign);
+        bool ownChild = heir.Proof.Kind == RelationKind.Direct && heir.Proof.DownDepth == 1;
+        if (!UsurpationCore.Eligible(actor.isAlive(), actor.isAdult(), actor.kingdom == kingdom,
+            actor.hasClan(), actor == kingdom.king, female, elf, IsLord(actor, kingdom), royal, tier > 0, years,
+            ownChild, hasLawfulChild, known, Motive(actor, kingdom.king), immune)) return false;
+
+        evidence = "founder=" + dynasty.founderId + ";kind=" + royalProof.Kind +
+            ";law=" + request.Gender + "/" + request.Descent +
+            ";tier=" + tier + ";reignYears=" + years + ";ownChild=" + ownChild;
+        return true;
+    }
+
+    private static int ReignYears(ReignRecord reign) =>
+        RulerPrestigeCore.ReignYears(reign.year, Date.getCurrentYear());
+
+    internal static int ReadRulerPrestige(Actor ruler, ReignRecord reign, int observedYear)
+    {
+        int years = reign == null ? -1 : RulerPrestigeCore.ReignYears(reign.year, observedYear);
+        return !MatchesActor(ruler, reign) ? RulerPrestigeCore.Score(years, null, 0, 0, false) :
+            ReadRulerPrestige(ruler, years);
+    }
+
+    internal static int ReadRulerPrestige(Actor actor, int reignYears) =>
+        RulerPrestigeService.Read(actor, reignYears);
+
+    private static bool MatchesActor(Actor actor, ReignRecord reign) =>
+        actor?.data != null && (reign == null || actor.getID() == reign.toId);
+
+    internal static double SuccessPercent(Actor actor, Kingdom kingdom, ReignRecord reign) =>
+        UsurpationCore.SuccessPercent(actor.warfare, kingdom.king.warfare,
+            ActualRegent(actor, kingdom, reign), ReadRulerPrestige(kingdom.king, reign, Date.getCurrentYear()),
+            UsurpationCore.TraitBonuses(actor.hasTrait).CoupBonus);
 
     internal static bool ActualRegent(Actor actor, Kingdom kingdom, ReignRecord reign)
     {
@@ -245,37 +297,51 @@ internal static class UsurpationSystem
         double successPercent = LineageRules.USURPATION_UNFAVORABLE_BELOW;
         if (deliberate || riskTaking)
         {
-            ReadMilitaryContext(actor, kingdom, out bool hasTerritory, out int cityTroops, out int capitalTroops);
-            successPercent = UsurpationCore.SuccessPercent(actor.warfare, ruler.warfare,
-                regent, hasTerritory, cityTroops, capitalTroops);
+            successPercent = SuccessPercent(actor, kingdom, reign);
         }
         return UsurpationCore.IntentMultiplier(actor.hasTrait(TraitIds.COVETOUS),
             regent && actor.hasTrait(TraitIds.DOMINEERING), actor.hasTrait(TraitIds.LOYAL), filialToRoyalKin,
             orderly, deliberate, riskTaking, actor.hasTrait(TraitIds.STRENGTH_ADMIRING), successPercent, Total(ruler));
     }
 
-    internal static void ReadMilitaryContext(Actor actor, Kingdom kingdom,
-        out bool hasTerritory, out int cityTroops, out int capitalTroops)
-    {
-        hasTerritory = IsLord(actor, kingdom);
-        capitalTroops = hasTerritory && kingdom.capital != null ? kingdom.capital.countWarriors() : 0;
-        cityTroops = !hasTerritory ? 0 : actor.city == kingdom.capital ? capitalTroops : actor.city.countWarriors();
-    }
     private static bool Motive(Actor actor, Actor ruler) =>
         UsurpationCore.HasMotive(Total(ruler), Total(actor), ruler.warfare, actor.warfare);
 
-    internal static bool ValidatePreparing(CoupAttempt attempt, out Kingdom kingdom, out Actor actor)
+    internal static bool ValidatePreparing(CoupAttempt attempt, out Kingdom kingdom, out Actor actor) =>
+        ValidatePreparing(attempt, out kingdom, out actor, out _);
+
+    internal static bool ValidatePreparing(CoupAttempt attempt, out Kingdom kingdom, out Actor actor,
+        out string evidence)
     {
-        kingdom = null; actor = null;
+        kingdom = null;
+        actor = null;
+        evidence = string.Empty;
         if (!Ready() || attempt == null) return false;
         kingdom = World.world.kingdoms.get(attempt.kingdomId);
         actor = World.world.units.get(attempt.instigatorId);
-        if (!TryTarget(kingdom, out ReignRecord reign, out DynastyRecord dynasty) ||
-            reign.reignId != attempt.targetReignId || reign.toId != attempt.targetActorId ||
-            dynasty.index != attempt.dynastyIndex ||
-            !LineageLedger.TryGetCoupCountryState(attempt.kingdomId, out CoupCountryState state) ||
-            state.activeAttemptId != attempt.attemptId || Date.getCurrentYear() < state.cooldownUntilYear) return false;
-        return CurrentEligible(actor, kingdom, reign, dynasty, true);
+        return ValidateCase(kingdom, attempt, actor, true, out evidence);
+    }
+
+    // 仅供事务首次不可逆操作前调用。已发生副作用时由事务按冻结结果恢复。
+    internal static bool ValidateBeforeEffects(Kingdom kingdom, CoupAttempt attempt)
+    {
+        if (!Ready() || attempt?.state != CoupStates.ResolutionDecided ||
+            (attempt.won && !attempt.royalKinProven)) return false;
+        Actor actor = World.world.units.get(attempt.instigatorId);
+        return ValidateCase(kingdom, attempt, actor, false, out _);
+    }
+
+    private static bool ValidateCase(Kingdom kingdom, CoupAttempt attempt, Actor actor,
+        bool requireCooldown, out string evidence)
+    {
+        evidence = string.Empty;
+        return TryTarget(kingdom, out ReignRecord reign, out DynastyRecord dynasty) &&
+            kingdom.getID() == attempt.kingdomId && reign.reignId == attempt.targetReignId &&
+            reign.toId == attempt.targetActorId && dynasty.index == attempt.dynastyIndex &&
+            LineageLedger.TryGetCoupCountryState(attempt.kingdomId, out CoupCountryState state) &&
+            state.activeAttemptId == attempt.attemptId &&
+            (!requireCooldown || Date.getCurrentYear() >= state.cooldownUntilYear) &&
+            CurrentEligible(actor, kingdom, reign, dynasty, out evidence);
     }
 
     internal static void CancelPreparing(CoupAttempt attempt, string reason)

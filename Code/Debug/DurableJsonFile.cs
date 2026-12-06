@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
+using Chinese_Name.diagnostics;
 using Newtonsoft.Json;
 
 namespace Chinese_Name.debug;
@@ -37,11 +39,14 @@ internal static class DurableJsonFile
     /// 正文由调用方自己写（JsonTextWriter 回调），其余全走同一套 .tmp → .bak → 换档。
     /// 大账本用它：既不必先造一份 15 MB 的 string，也能逐条写、不给 33k 个 DTO 分配内存。
     /// </summary>
-    internal static void WriteJson(string pPath, Action<JsonTextWriter> pBody, bool pDurableBackup,
+    internal static PerfProbe.SaveTiming WriteJson(string pPath, Action<JsonTextWriter> pBody, bool pDurableBackup,
         bool pKeepBackup, string pBackupSuffix)
     {
-        WriteBodyDurable(pPath + TemporarySuffix, pBody);
+        PerfProbe.SaveTiming timing = WriteBodyDurable(pPath + TemporarySuffix, pBody);
+        long start = Stopwatch.GetTimestamp();
         Commit(pPath, pDurableBackup, pKeepBackup, pBackupSuffix);
+        timing.CommitTicks = Stopwatch.GetTimestamp() - start;
+        return timing;
     }
 
     /// <summary>已经是 JSON 文本时直接落盘，省一次序列化。</summary>
@@ -95,8 +100,10 @@ internal static class DurableJsonFile
         WriteBodyDurable(pPath, pWriter => JsonSerializer.CreateDefault().Serialize(pWriter, pData));
     }
 
-    private static void WriteBodyDurable(string pPath, Action<JsonTextWriter> pBody)
+    private static PerfProbe.SaveTiming WriteBodyDurable(string pPath, Action<JsonTextWriter> pBody)
     {
+        long start = Stopwatch.GetTimestamp();
+        PerfProbe.SaveTiming timing = default;
         using (FileStream stream = new FileStream(pPath, FileMode.Create, FileAccess.Write, FileShare.None,
                    BufferBytes))
         {
@@ -106,8 +113,12 @@ internal static class DurableJsonFile
                 pBody(writer);
                 writer.Flush();
             }
+            long flushStart = Stopwatch.GetTimestamp();
+            timing.BodyTicks = flushStart - start;
             stream.Flush(true);
+            timing.FlushTicks = Stopwatch.GetTimestamp() - flushStart;
         }
+        return timing;
     }
 
     /// <summary>写文本并等它真正落盘（诊断快照与本体测试用）。</summary>

@@ -1,9 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.lineage;
+using Chinese_Name.map;
 using Chinese_Name.ui;
 using Chinese_Name.ui.kit;
 using HarmonyLib;
@@ -32,12 +33,9 @@ public sealed class ImperialMapVisualPatch : IPatch
     private static bool _eventsSubscribed;
 
     // 绘制上下文（单线程主渲染循环，Finalizer 兜底清零）
-    private static bool _drawEmpireBorder;
-    private static bool _drawEmpireLostMandate;
+    private static ImperialMapStyle _borderStyle;
 
     // 帝王暖金与失鼎暗铜（边框与御匾色均与 UiPalette 同源）
-    private static readonly Color32 EmpireBorderGold = new Color32(246, 202, 74, 255);
-    private static readonly Color32 EmpireBorderBronze = new Color32(166, 120, 68, 255);
     private static readonly Color EmpirePlateBgGold = new Color(0.86f, 0.72f, 0.44f, 1f);
     private static readonly Color EmpirePlateBgBronze = new Color(0.70f, 0.56f, 0.42f, 1f);
     private static readonly Color EmpirePlateTextGold = UiPalette.Gold;
@@ -54,7 +52,9 @@ public sealed class ImperialMapVisualPatch : IPatch
     private static FieldInfo _fPriorityPopulation;
 
     // 记录曾套用过帝制御匾样式的对象池实例 ID，复用前无条件复位防串味
-    private static readonly HashSet<int> _styledPlateIds = new HashSet<int>();
+    private static readonly object Styled = new object();
+    private static readonly ConditionalWeakTable<NameplateText, object> StyledPlates =
+        new ConditionalWeakTable<NameplateText, object>();
 
     private static Sprite _emperorSprite;
     private static Sprite _lostMandateSprite;
@@ -71,7 +71,6 @@ public sealed class ImperialMapVisualPatch : IPatch
         if (_eventsSubscribed) return;
         _eventsSubscribed = true;
         ImperialCeremonyEvents.OnMapVisualDirty += RequestZoneRedraw;
-        ImperialCeremonyEvents.OnVisualsEnabledChanged += OnVisualsEnabledChanged;
         ImperialCeremonyEvents.OnWorldReset += OnWorldReset;
     }
 
@@ -140,24 +139,19 @@ public sealed class ImperialMapVisualPatch : IPatch
         }
     }
 
-    private static void OnVisualsEnabledChanged(bool pEnabled)
-    {
-        RequestZoneRedraw();
-    }
-
     private static void OnWorldReset()
     {
-        _drawEmpireBorder = false;
-        _drawEmpireLostMandate = false;
-        _styledPlateIds.Clear();
+        _borderStyle = ImperialMapStyle.Ordinary;
     }
 
     private static void RequestZoneRedraw()
     {
         try
         {
-            if (World.world == null || World.world.zone_calculator == null) return;
-            World.world.zone_calculator.dirtyAndClear();
+            ZoneCalculator calculator = SmoothKingdomBordersPatch.CurrentCalculator;
+            if (calculator == null) return;
+            if (SmoothKingdomBordersPatch.InvalidatePalette()) return;
+            calculator.dirtyAndClear();
         }
         catch (Exception e)
         {
@@ -169,37 +163,19 @@ public sealed class ImperialMapVisualPatch : IPatch
 
     private static void DrawZoneMeta_Prefix(IMetaObject pMeta, MetaTypeAsset pMetaTypeAsset)
     {
-        _drawEmpireBorder = false;
-        _drawEmpireLostMandate = false;
-
-        if (!ImperialEdictBanner.VisualsEnabled) return;
-        if (pMetaTypeAsset != MetaTypeLibrary.kingdom) return;
-        Kingdom kingdom = pMeta as Kingdom;
-        if (kingdom == null || kingdom.data == null) return;
-
-        bool isEmpire;
-        bool lostMandate;
-        bool inWar;
-        if (!WorldBriefingReport.TryGetEmpireVisualState(kingdom.getID(), out isEmpire, out lostMandate, out inWar))
-            return;
-        if (!isEmpire) return;
-
-        _drawEmpireBorder = true;
-        _drawEmpireLostMandate = lostMandate;
+        _borderStyle = pMetaTypeAsset == MetaTypeLibrary.kingdom
+            ? ImperialMapStyles.Read(pMeta as Kingdom)
+            : ImperialMapStyle.Ordinary;
     }
 
     private static void DrawZoneMeta_Finalizer()
     {
-        _drawEmpireBorder = false;
-        _drawEmpireLostMandate = false;
+        _borderStyle = ImperialMapStyle.Ordinary;
     }
 
     private static void ApplyMetaColors_Prefix(ref Color32 pColorOutside)
     {
-        if (!_drawEmpireBorder) return;
-        // 仅改外框色，完全保留原版内部国色填充，并沿用原版选中/收藏淡化后的 alpha。
-        Color32 baseColor = _drawEmpireLostMandate ? EmpireBorderBronze : EmpireBorderGold;
-        pColorOutside = new Color32(baseColor.r, baseColor.g, baseColor.b, pColorOutside.a);
+        pColorOutside = ImperialMapStyles.Outline(_borderStyle, pColorOutside);
     }
 
     // ---------------------------------------------------------------- 地图御匾名牌
@@ -207,8 +183,7 @@ public sealed class ImperialMapVisualPatch : IPatch
     private static void NameplatePrepare_Prefix(NameplateText __instance)
     {
         if (__instance == null) return;
-        int id = __instance.GetInstanceID();
-        if (!_styledPlateIds.Remove(id)) return;
+        if (!StyledPlates.Remove(__instance)) return;
 
         // 彻底复位对象池实例，防止非帝国或其他图层名牌残留背景色、缩放或玉玺图标。
         if (_fBackgroundImage != null)
@@ -232,17 +207,11 @@ public sealed class ImperialMapVisualPatch : IPatch
 
     private static void ShowTextKingdom_Postfix(NameplateText __instance, Kingdom pMetaObject)
     {
-        if (__instance == null || pMetaObject == null || pMetaObject.data == null) return;
-        if (!ImperialEdictBanner.VisualsEnabled) return;
-
-        bool isEmpire;
-        bool lostMandate;
-        bool inWar;
-        if (!WorldBriefingReport.TryGetEmpireVisualState(pMetaObject.getID(), out isEmpire, out lostMandate, out inWar))
-            return;
-        if (!isEmpire) return;
-
-        _styledPlateIds.Add(__instance.GetInstanceID());
+        if (__instance == null) return;
+        ImperialMapStyle style = ImperialMapStyles.Read(pMetaObject);
+        if (style == ImperialMapStyle.Ordinary) return;
+        bool lostMandate = style == ImperialMapStyle.LostMandate;
+        StyledPlates.GetValue(__instance, _ => Styled);
 
         // 1. 特殊图标：玉玺 / 倾覆之鼎
         if (_fIconSpecial != null && _fShowIconSpecial != null)

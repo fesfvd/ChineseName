@@ -60,6 +60,17 @@ internal static class DeathFacts
                 fact.foe = DeathClassification.FoeOf(fact.foeId);
             }
             fact.war = war == null || war.data == null ? string.Empty : (war.data.name ?? string.Empty);
+            // 仅采有明确致死攻击、敌国与在役外战的现场；后补的 Unknown 和内乱不作外战证据。
+            if (fact.cause == ChronicleText.DeathCauseBattle && !pVictim.hasHealth()
+                && (pAttackType == "Weapon" || pAttackType == "Other"))
+            {
+                War foreignWar = FindWar(pKingdom, enemy, foreignOnly: true);
+                if (foreignWar != null)
+                {
+                    fact.foreignWarId = foreignWar.getID();
+                    fact.foreignWarVictimKingdomId = pKingdom.getID();
+                }
+            }
         }
         catch (Exception e)
         {
@@ -103,13 +114,16 @@ internal static class DeathFacts
         return pKingdom != null && pKingdom.data != null && !pKingdom.wild;
     }
 
-    private static War FindWar(Kingdom pKingdom, Kingdom pEnemy)
+    private static War FindWar(Kingdom pKingdom, Kingdom pEnemy, bool foreignOnly = false)
     {
         IEnumerable<War> wars = pKingdom.getWars();
         if (wars == null) return null;
         foreach (War war in wars)
             if (war != null && war.data != null && war.isAlive() && !war.hasEnded()
-                && war.isInWarWith(pKingdom, pEnemy)) return war;
+                && war.isInWarWith(pKingdom, pEnemy)
+                && (!foreignOnly || war.getAsset()?.rebellion == false
+                    && ((war.isAttacker(pKingdom) && war.isDefender(pEnemy))
+                        || (war.isDefender(pKingdom) && war.isAttacker(pEnemy))))) return war;
         return null;
     }
 

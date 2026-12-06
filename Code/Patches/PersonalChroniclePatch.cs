@@ -47,6 +47,8 @@ public class PersonalChroniclePatch : IPatch
             // 标签与成文句同表（PlotCatalog）：不会出现「有标签、无文本」被静默丢弃。
             PlotEntry entry = PlotCatalog.Find(id);
             if (entry == null) return;
+            if (entry.Tag == ReignTag.AllianceDestroy
+                && ChronicleSourcePatch.HasAllianceBreakForActor(author, Date.getCurrentYear())) return;
             string text = entry.Build(TargetName(__instance));
             if (text.Length == 0) return;
             Record(author, ReignEvent.PLOT, text, entry.Tag);

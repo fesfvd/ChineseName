@@ -67,6 +67,12 @@ namespace Chinese_Name.ui
             OpenInternal(pKingdomId, pPolityIndex, pAnchor);
         }
 
+        /// <summary>跨窗口按稳定朝次打开；仅在此转换为国史/导出沿用的一基展示位置。</summary>
+        internal static void OpenPolity(long pKingdomId, int pPolityIndex, Transform pAnchor)
+        {
+            Open(pKingdomId, CountryReadModel.ReportPosition(LineageLedger.PolitiesOf(pKingdomId), pPolityIndex), pAnchor);
+        }
+
         private static void OpenInternal(long pKingdomId, int pPolityIndex, Transform pAnchor)
         {
             if (_instance != null) Close();
@@ -155,19 +161,38 @@ namespace Chinese_Name.ui
             UiKit.ApplyFont(_window.Frame);
 
             int[] details;
-            string sourceText = ChronicleExport.BuildCountryHistory(_kingdomId, false, _polityIndex, out details);
+            Dictionary<int, int> polityJumps;
+            string sourceText = ChronicleExport.BuildCountryHistory(_kingdomId, false, _polityIndex,
+                out details, out polityJumps);
             string[] lines = sourceText.Split('\n');
+            CountryHistoryReport report = CountryHistoryReport.Build(_kingdomId, Date.getCurrentYear(), _polityIndex);
+            bool hasMergedEvolution = report != null && report.polities.Count > 0;
+            string evolutionTitle = UiKit.Localize("cn_country_sec_evolution", "历朝沿革");
+
             _sections.Clear();
+            bool addedEvolution = false;
             foreach (string raw in lines)
             {
                 string line = raw.Trim();
-                if (ChronicleSections.IsSection(line)) _sections.Add(line);
+                if (!ChronicleSections.IsSection(line)) continue;
+                if (hasMergedEvolution && (line == ChronicleSections.CountryNames || line == ChronicleSections.Dynasties))
+                {
+                    if (!addedEvolution)
+                    {
+                        _sections.Add(evolutionTitle);
+                        addedEvolution = true;
+                    }
+                    continue;
+                }
+                _sections.Add(line);
             }
 
             bool hasTitle = lines.Length > 0 && lines[0].TrimEnd().EndsWith(ChronicleSections.TitleSuffix,
                 StringComparison.Ordinal);
             List<PolityView> polities = LineageLedger.PolitiesOf(_kingdomId);
             int index = SelectedPolity(polities.Count);
+            PolityView selectedPolity = index > 0 ? polities[index - 1] : null;
+            int stableIndex = selectedPolity == null ? 0 : selectedPolity.index;
             string polityName = PolityName(_kingdomId, _polityIndex);
 
             string title = polities.Count > 0
@@ -192,20 +217,49 @@ namespace Chinese_Name.ui
             float width = _scroll.ListWidth - 4f;
 
             // 卷首 5 格朝代沿革概览凹槽卡（100% 消费 CountryHistoryReport 只读字段，缺载如实写失载）
-            CountryHistoryReport report = CountryHistoryReport.Build(_kingdomId, Date.getCurrentYear(), _polityIndex);
             if (HasCountryData(report))
             {
                 AddOverviewCard(report, width);
             }
 
+            bool skipMergedProse = false;
+            bool renderedEvolution = false;
             for (int i = hasTitle ? 1 : 0; i < lines.Length; i++)
             {
                 string line = lines[i].TrimEnd('\r');
                 if (string.IsNullOrWhiteSpace(line)) continue;
-                bool section = ChronicleSections.IsSection(line.Trim());
+                string trimmed = line.Trim();
+                bool section = ChronicleSections.IsSection(trimmed);
+                if (section)
+                {
+                    if (hasMergedEvolution && (trimmed == ChronicleSections.CountryNames || trimmed == ChronicleSections.Dynasties))
+                    {
+                        if (!renderedEvolution)
+                        {
+                            RectTransform header = UiSectionHeader.Centered(_column, width, evolutionTitle);
+                            _sectionRows.Add(header);
+                            AddDynastyEvolutionCards(report, width, stableIndex);
+                            renderedEvolution = true;
+                        }
+                        skipMergedProse = true;
+                        continue;
+                    }
+                    skipMergedProse = false;
+                }
+                if (skipMergedProse) continue;
+
                 int detail = details != null && i < details.Length ? details[i] : 0;
                 if (detail > 0 && !section && !_showData) continue;
-                AddParagraph(line, width, section, detail);
+                int jumpPolity;
+                if (!section && detail == 0 && polityJumps != null && polityJumps.TryGetValue(i, out jumpPolity)
+                    && jumpPolity > 0 && jumpPolity != stableIndex)
+                {
+                    AddClickablePolityRow(line, width, jumpPolity);
+                }
+                else
+                {
+                    AddParagraph(line, width, section, detail);
+                }
             }
 
             if (_sections.Count > 0)
@@ -361,9 +415,9 @@ namespace Chinese_Name.ui
         private static string ResolveRealm(CountryHistoryReport pReport)
         {
             if (pReport == null) return string.Empty;
-            if (pReport.polities != null && pReport.polityIndex > 0 && pReport.polityIndex <= pReport.polities.Count)
+            if (pReport.polities != null)
             {
-                PolityView view = pReport.polities[pReport.polityIndex - 1];
+                PolityView view = pReport.polities.Find(p => p.index == pReport.polityIndex);
                 if (view != null && !string.IsNullOrEmpty(view.realm)) return view.realm.Trim();
             }
             string raw = !string.IsNullOrEmpty(pReport.firstName) ? pReport.firstName : pReport.lastName;
@@ -614,6 +668,273 @@ namespace Chinese_Name.ui
             SetRowHeight(row, height + 10f);
         }
 
+        /// <summary>
+        /// 合并「国号沿革」与「朝代」为紧凑结构化历朝卡片，消除冗余两节与长句尾字孤行折行。
+        /// 仅影响 UI 阅读排布，纯文本/Markdown 导出保持原有标准体例。
+        /// </summary>
+        private void AddDynastyEvolutionCards(CountryHistoryReport pReport, float pWidth, int pSelectedIndex)
+        {
+            if (pReport == null || pReport.polities == null || pReport.polities.Count == 0) return;
+
+            Dictionary<int, DynastyEpoch> epochByIndex = new Dictionary<int, DynastyEpoch>();
+            if (pReport.epochs != null)
+            {
+                for (int i = 0; i < pReport.epochs.Count; i++)
+                {
+                    DynastyEpoch ep = pReport.epochs[i];
+                    if (ep != null && ep.index > 0) epochByIndex[ep.index] = ep;
+                }
+            }
+
+            const float inset = 14f;
+            float boxW = Mathf.Max(120f, pWidth - inset * 2f);
+            const float cardH = 60f;
+            const float pillW = 54f;
+            const float pillH = 24f;
+
+            for (int i = 0; i < pReport.polities.Count; i++)
+            {
+                PolityView polity = pReport.polities[i];
+                if (polity == null) continue;
+
+                bool selected = polity.index == pSelectedIndex;
+                DynastyEpoch epoch;
+                epochByIndex.TryGetValue(polity.index, out epoch);
+
+                RectTransform row = NewRow(pWidth);
+                GameObject cardGo = selected
+                    ? new GameObject("cn_country_dynasty_current", typeof(RectTransform), typeof(Image))
+                    : new GameObject("cn_country_polity_jump", typeof(RectTransform), typeof(Image), typeof(Button));
+                cardGo.transform.SetParent(row, false);
+                RectTransform cardRect = cardGo.transform as RectTransform;
+                UiKit.TopLeft(cardRect, inset, 2f, boxW, cardH);
+
+                Image cardBg = cardGo.GetComponent<Image>();
+                cardBg.sprite = selected ? UiChrome.RecessWell(true) : UiChrome.RaisedPlinth();
+                cardBg.type = Image.Type.Sliced;
+                cardBg.color = selected ? Color.white : UiPalette.SlabRowOdd;
+                cardBg.raycastTarget = !selected;
+
+                if (!selected)
+                {
+                    Button btn = cardGo.GetComponent<Button>();
+                    btn.targetGraphic = cardBg;
+                    btn.transition = Selectable.Transition.ColorTint;
+                    btn.colors = UiPalette.StoneTint();
+                    int target = polity.index;
+                    btn.onClick.AddListener(delegate
+                    {
+                        _polityIndex = CountryReadModel.ReportPosition(pReport.polities, target);
+                        Render(true);
+                    });
+                    UiKit.Hairline(cardRect, 1f, 1f, Mathf.Max(0f, boxW - 2f), UiPalette.LipTop);
+                }
+
+                // 左侧状态竖标
+                GameObject bar = new GameObject("cn_country_jump_accent", typeof(RectTransform), typeof(Image));
+                bar.transform.SetParent(cardRect, false);
+                UiKit.TopLeft(bar.transform as RectTransform, 1f, 3f, 3f, cardH - 6f);
+                Image barImg = bar.GetComponent<Image>();
+                barImg.color = EvolutionAccentColor(polity, selected);
+                barImg.raycastTarget = false;
+
+                // 朝次徽牌（第X朝）
+                GameObject pillGo = new GameObject("cn_country_dynasty_pill", typeof(RectTransform), typeof(Image));
+                pillGo.transform.SetParent(cardRect, false);
+                RectTransform pillRect = pillGo.transform as RectTransform;
+                UiKit.TopLeft(pillRect, 12f, (cardH - pillH) * 0.5f, pillW, pillH);
+                Image pillImg = pillGo.GetComponent<Image>();
+                pillImg.sprite = UiChrome.RecessWell(true);
+                pillImg.type = Image.Type.Sliced;
+                pillImg.color = Color.white;
+                pillImg.raycastTarget = false;
+
+                string ordLabel = string.Format(UiKit.Localize("cn_country_dynasty_ord", "第{0}朝"), polity.index);
+                Text ordTxt = UiKit.TextAt(pillRect, ordLabel, 12, TextAnchor.MiddleCenter,
+                    selected ? UiPalette.SlabGold : UiPalette.BronzeHi, 2f, 2f, pillW - 4f, pillH - 4f, UiFontRole.Title);
+                ordTxt.supportRichText = false;
+                ordTxt.raycastTarget = false;
+
+                // 右侧动作/状态标签
+                string cue = selected
+                    ? UiKit.Localize("cn_country_viewing", "当前所览")
+                    : UiKit.Localize("cn_country_jump_view", "查看 ›");
+                const int cueFont = 12;
+                float cueW = Mathf.Ceil(UiTextFit.Estimate(cue, cueFont)) + 10f;
+                float cueH = Mathf.Ceil(cueFont * 1.45f);
+                Text cueText = UiKit.TextAt(cardRect, cue, cueFont, TextAnchor.MiddleRight,
+                    selected ? UiPalette.SlabGold : UiPalette.BronzeHi,
+                    boxW - cueW - 10f, (cardH - cueH) * 0.5f, cueW, cueH, UiFontRole.Body);
+                cueText.supportRichText = false;
+                cueText.raycastTarget = false;
+
+                // 主信息区（两行干净分列，绝不出现尾字孤行）
+                float infoX = 12f + pillW + 12f;
+                float infoW = Mathf.Max(80f, boxW - infoX - cueW - 18f);
+
+                string mainName = !string.IsNullOrEmpty(polity.dynastyName)
+                    ? polity.dynastyName
+                    : (!string.IsNullOrEmpty(polity.name) ? polity.name : UiKit.Localize("cn_country_unnamed", "无名之国"));
+                string realmPart = !string.IsNullOrEmpty(polity.realm)
+                    ? " · " + UiKit.Localize("cn_country_kpi_realm", "国号") + ChronicleText.Quoted(polity.realm)
+                    : string.Empty;
+                string rawName = BuildDistinctCountryNameNote(polity);
+                string topLine = mainName + realmPart + (string.IsNullOrEmpty(rawName) ? string.Empty : " · " + rawName);
+
+                Text titleTxt = UiKit.TextAt(cardRect, UiTextFit.Truncate(topLine, infoW, 15), 15,
+                    TextAnchor.MiddleLeft, selected ? UiPalette.SlabGold : UiPalette.SlabInk,
+                    infoX, 7f, infoW, 23f, UiFontRole.Title);
+                titleTxt.supportRichText = false;
+                titleTxt.raycastTarget = false;
+
+                string metaLine = BuildEvolutionMetaLine(polity, epoch, pReport.currentYear);
+                Text metaTxt = UiKit.TextAt(cardRect, UiTextFit.Truncate(metaLine, infoW, 12), 12,
+                    TextAnchor.MiddleLeft, UiPalette.SlabInkMuted,
+                    infoX, 33f, infoW, 20f, UiFontRole.Body);
+                metaTxt.supportRichText = false;
+                metaTxt.raycastTarget = false;
+
+                SetRowHeight(row, cardH + 6f);
+
+                // 天赐国号附注紧随所属朝代卡下
+                if (pReport.events != null)
+                {
+                    for (int e = 0; e < pReport.events.Count; e++)
+                    {
+                        CountryEvent item = pReport.events[e];
+                        if (item == null || item.kind != CountryEventKind.HeavenlyRealm || item.dynastyIndex != polity.index) continue;
+                        AddParagraph(ChronicleEvents.YearText(item.year) + "，天赐国号" + ChronicleText.Quoted(item.newName) + "。",
+                            pWidth, false, 3);
+                    }
+                }
+            }
+        }
+
+        private static Color EvolutionAccentColor(PolityView pPolity, bool pSelected)
+        {
+            if (pSelected) return UiPalette.SlabGold;
+            if (pPolity == null) return UiPalette.Bronze;
+            if (!pPolity.endedKnown && pPolity.current) return UiPalette.SlabAlive;
+            if (pPolity.endKind == CountryEndKind.Removed) return UiPalette.MartialInk;
+            if (pPolity.endKind == CountryEndKind.Usurped) return UiPalette.SealInk;
+            return UiPalette.BronzeHi;
+        }
+
+        private static string BuildDistinctCountryNameNote(PolityView pPolity)
+        {
+            if (pPolity == null) return string.Empty;
+            string first = pPolity.firstName ?? string.Empty;
+            string last = pPolity.name ?? string.Empty;
+            string realm = pPolity.realm ?? string.Empty;
+            if (!string.IsNullOrEmpty(first) && !string.IsNullOrEmpty(last) && first != last)
+                return first + " → " + last;
+            string single = !string.IsNullOrEmpty(first) ? first : last;
+            if (string.IsNullOrEmpty(single)) return string.Empty;
+            // 若国名只是国号本身或国号+国/朝，则不重复啰嗦
+            if (single == realm || single == realm + "国" || single == realm + "朝")
+                return string.Empty;
+            return UiKit.Localize("cn_country_raw_name_prefix", "国名") + " " + single;
+        }
+
+        private static string BuildEvolutionMetaLine(PolityView pPolity, DynastyEpoch pEpoch, int pCurrentYear)
+        {
+            List<string> parts = new List<string>(4);
+            bool exact = pPolity.foundedYear > 0;
+            int start = exact ? pPolity.foundedYear : (pPolity.index == 1 ? pPolity.firstSeenYear : -1);
+            int end = pPolity.endedKnown && pPolity.endedYear > 0 ? pPolity.endedYear : pCurrentYear;
+            if (start > 0)
+            {
+                string span = pPolity.endedKnown && pPolity.endedYear > 0
+                    ? start + "年 — " + pPolity.endedYear + "年"
+                    : start + "年 — 今";
+                if (end >= start)
+                {
+                    int years = CountryHistoryReport.InclusiveYears(start, end);
+                    span += "（" + (exact ? string.Empty : "至少 ") + years + " 年）";
+                }
+                parts.Add(span);
+            }
+            else
+            {
+                parts.Add(UiKit.Localize("cn_country_span_unknown", "起讫失载"));
+            }
+
+            if (pEpoch != null && pEpoch.Rulers > 0)
+                parts.Add(string.Format(UiKit.Localize("cn_country_rulers_count", "存录 {0} 主"), pEpoch.Rulers));
+
+            if (!pPolity.endedKnown)
+                parts.Add(UiKit.Localize("cn_country_kpi_alive", "今存"));
+            else if (pPolity.endKind == CountryEndKind.Removed)
+                parts.Add(UiKit.Localize("cn_country_end_removed", "国除"));
+            else if (pPolity.endKind == CountryEndKind.DynastyFall)
+                parts.Add(UiKit.Localize("cn_country_end_dynastyfall", "改朝"));
+            else if (pPolity.endKind == CountryEndKind.Usurped)
+                parts.Add(UiKit.Localize("cn_country_end_usurped", "被篡"));
+
+            if (!string.IsNullOrEmpty(pPolity.founderName))
+                parts.Add(string.Format(UiKit.Localize("cn_country_founder_brief", "太祖 {0}"), pPolity.founderName));
+
+            return string.Join("  ·  ", parts.ToArray());
+        }
+
+        /// <summary>「国号沿革」与「朝代」节中非当前朝代渲染为可点击石条，点击瞬切至目标朝次。</summary>
+        private void AddClickablePolityRow(string pText, float pWidth, int pTargetPolity)
+        {
+            const float inset = 14f;
+            float boxW = Mathf.Max(80f, pWidth - inset * 2f);
+            RectTransform row = NewRow(pWidth);
+
+            GameObject cardGo = new GameObject("cn_country_polity_jump", typeof(RectTransform), typeof(Image), typeof(Button));
+            cardGo.transform.SetParent(row, false);
+            RectTransform cardRect = cardGo.transform as RectTransform;
+            Image cardBg = cardGo.GetComponent<Image>();
+            cardBg.sprite = UiChrome.RaisedPlinth();
+            cardBg.type = Image.Type.Sliced;
+            cardBg.color = UiPalette.SlabRowOdd;
+
+            Button btn = cardGo.GetComponent<Button>();
+            btn.targetGraphic = cardBg;
+            btn.transition = Selectable.Transition.ColorTint;
+            btn.colors = UiPalette.StoneTint();
+            int target = pTargetPolity;
+            btn.onClick.AddListener(delegate
+            {
+                _polityIndex = CountryReadModel.ReportPosition(LineageLedger.PolitiesOf(_kingdomId), target);
+                Render(true);
+            });
+
+            string cue = UiKit.Localize("cn_country_jump_view", "查看 ›");
+            const int cueFont = 13;
+            float cueW = Mathf.Ceil(UiTextFit.Estimate(cue, cueFont)) + 8f;
+            float cueH = Mathf.Ceil(cueFont * 1.45f);
+            float textW = Mathf.Max(60f, boxW - 14f - cueW - 14f);
+
+            Text text = UiKit.TextAt(cardRect, pText, UiPalette.ReaderBodySize, TextAnchor.UpperLeft,
+                UiPalette.SlabInk, 12f, 6f, textW, Mathf.Ceil(UiPalette.ReaderBodySize * 1.45f), UiFontRole.Body);
+            text.name = "cn_country_jump_text";
+            text.supportRichText = false;
+            text.raycastTarget = false;
+            float textH = PlaceParagraph(text, 12f, 6f, textW);
+            float boxH = Mathf.Max(textH + 14f, cueH + 14f);
+            UiKit.TopLeft(cardRect, inset, 2f, boxW, boxH);
+
+            UiKit.Hairline(cardRect, 1f, 1f, Mathf.Max(0f, boxW - 2f), UiPalette.LipTop);
+
+            GameObject bar = new GameObject("cn_country_jump_accent", typeof(RectTransform), typeof(Image));
+            bar.transform.SetParent(cardRect, false);
+            UiKit.TopLeft(bar.transform as RectTransform, 1f, 2f, 3f, Mathf.Max(4f, boxH - 6f));
+            Image barImg = bar.GetComponent<Image>();
+            barImg.color = UiPalette.Bronze;
+            barImg.raycastTarget = false;
+
+            Text cueText = UiKit.TextAt(cardRect, cue, cueFont, TextAnchor.MiddleRight,
+                UiPalette.SlabGold, boxW - cueW - 10f, (boxH - cueH) * 0.5f - 1f, cueW, cueH, UiFontRole.Body);
+            cueText.supportRichText = false;
+            cueText.raycastTarget = false;
+
+            SetRowHeight(row, boxH + 6f);
+        }
+
         private void ToggleData()
         {
             _showData = !_showData;
@@ -643,20 +964,27 @@ namespace Chinese_Name.ui
             Close();
         }
 
+        private int SelectedPolityId()
+        {
+            List<PolityView> polities = LineageLedger.PolitiesOf(_kingdomId);
+            int position = SelectedPolity(polities.Count);
+            return position > 0 ? polities[position - 1].index : 0;
+        }
+
         private void OpenChronicle()
         {
             if (_kingdomId < 0L || _window == null) return;
-            ChronicleWindow.OpenHistory(_kingdomId, _window.Content);
+            ChronicleWindow.OpenHistory(_kingdomId, _window.Content, DynastyScope.Current, SelectedPolityId());
         }
 
         private void OpenTemple()
         {
-            if (_window != null) TempleHallWindow.Open(_kingdomId, _window.Content, _polityIndex);
+            if (_window != null) TempleHallWindow.Open(_kingdomId, _window.Content, SelectedPolityId());
         }
 
         private void OpenLingyan()
         {
-            if (_window != null) LingyanGalleryWindow.Open(_kingdomId, _window.Content, _polityIndex);
+            if (_window != null) LingyanGalleryWindow.Open(_kingdomId, _window.Content, SelectedPolityId());
         }
 
         internal static void RefreshForKingdom(long pKingdomId)

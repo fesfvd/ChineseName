@@ -30,12 +30,19 @@ internal static class UiPalette
     internal static readonly Color32 ImperialBorderBronze = new Color32(166, 120, 68, 255);
     internal static readonly Color32 MapInkDark = new Color32(16, 23, 29, 255);
     internal static readonly Color32 MapInkLight = new Color32(235, 233, 214, 255);
+    internal static readonly Color32 MapFrontRed = new Color32(226, 64, 52, 255);
 
     /// <summary>
     /// 金色十六进制：原版 KeyValueField 的 value_color 只吃字符串（反射调用），
     /// 补丁加统计行时从这里取，别再在调用处写裸字面量。
     /// </summary>
     internal const string GoldHex = "#E8C87A";
+
+    /// <summary>原版忠诚与意见分项的增减色。</summary>
+    internal const string PositiveHex = Toolbox.color_positive;
+    internal const string NegativeHex = Toolbox.color_negative;
+    internal static readonly Color Positive = Toolbox.color_positive_RGBA;
+    internal static readonly Color Negative = Toolbox.color_negative_RGBA;
 
     /// <summary>身份描边：曾任宗子（紫）。只用于谱面身份，不拿它当普通强调色。</summary>
     internal static readonly Color IdentityChief = new Color(0.72f, 0.55f, 0.95f, 1f);

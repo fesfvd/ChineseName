@@ -40,6 +40,30 @@ namespace Chinese_Name.diagnostics
         internal static void ReportSave(long pTotal, long pCapture, long pMap, in SaveTiming pLedger)
         {
             double total = Milliseconds(pTotal);
+            if (RuntimePerformance.Enabled)
+            {
+                try
+                {
+                    RuntimePerformance.Save(new {
+                        completedUnixMs = System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                        totalMs = total, captureMs = Milliseconds(pCapture), mapMs = Milliseconds(pMap),
+                        bodyMs = Milliseconds(pLedger.BodyTicks), fsyncMs = Milliseconds(pLedger.FlushTicks),
+                        commitMs = Milliseconds(pLedger.CommitTicks), chiefMs = Milliseconds(pLedger.ChiefTicks),
+                        genealogyPrepareMaxMs = Milliseconds(pLedger.GenealogyPrepareTicks),
+                        genealogyEncodeMs = Milliseconds(pLedger.GenealogyEncodeTicks),
+                        genealogyEncodedNodes = pLedger.GenealogyEncodedNodes, genealogyFormat = pLedger.GenealogyFormat
+                    });
+                    RuntimePerformance.Scope("Save.Total", total);
+                    RuntimePerformance.Scope("Save.Capture", Milliseconds(pCapture));
+                    RuntimePerformance.Scope("Save.Map", Milliseconds(pMap));
+                    RuntimePerformance.Scope("Save.LedgerBody", Milliseconds(pLedger.BodyTicks));
+                    RuntimePerformance.Scope("Save.Fsync", Milliseconds(pLedger.FlushTicks));
+                    RuntimePerformance.Scope("Save.Commit", Milliseconds(pLedger.CommitTicks));
+                    RuntimePerformance.Scope("Save.Chief", Milliseconds(pLedger.ChiefTicks));
+                    RuntimePerformance.Scope("Save.GenealogyEncode", Milliseconds(pLedger.GenealogyEncodeTicks));
+                }
+                catch (System.Exception e) { RuntimePerformance.Fault(e); }
+            }
             if (total < SlowWatch.ReportMs && !LineageRules.PERF_LOG) return;
 
             UnityEngine.Debug.Log(System.FormattableString.Invariant(
@@ -52,12 +76,14 @@ namespace Chinese_Name.diagnostics
             private readonly string _name;
             private readonly long _start;
             private readonly int _level;
+            private readonly long _captureEpoch;
 
             public Scope(string pName)
             {
                 _name = pName;
                 _start = Stopwatch.GetTimestamp();
                 _level = Nest;
+                _captureEpoch = RuntimePerformance.CaptureEpoch;
                 Nest++;
                 SlowWatch.Enter(pName);
             }
@@ -68,6 +94,8 @@ namespace Chinese_Name.diagnostics
                 double ms = (Stopwatch.GetTimestamp() - _start) * 1000.0 / Stopwatch.Frequency;
                 SlowWatch.Report(_name, ms);
                 SlowWatch.Exit();
+                try { if (_captureEpoch >= 0) RuntimePerformance.Scope(_name, ms, _captureEpoch); }
+                catch (System.Exception e) { RuntimePerformance.Fault(e); }
 
                 if (!LineageRules.PERF_LOG) return;
                 if (_level != 0) return;

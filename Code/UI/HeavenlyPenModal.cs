@@ -452,6 +452,7 @@ internal sealed class HeavenlyPenModal : MonoBehaviour
         if (!applied) { Error(error); return; }
         _window.Close();
         RefreshAllViews();
+        if (_kind == Kind.Surname) WorldTimelineWindow.RefreshPen();
     }
 
     private void Error(string key) => _error.text = UiKit.Localize(key, UiKit.Localize("cn_pen_error", "无法应用敕定"));

@@ -29,6 +29,8 @@ public sealed class ArmyHistoryPatch : IPatch
             postfix: nameof(after_army_city_cleared));
         Patch(harmony, typeof(ArmyWindow), "showStatsRows", null,
             postfix: nameof(after_army_stats));
+        Patch(harmony, typeof(ArmyListElement), "show", new[] { typeof(Army) },
+            postfix: nameof(after_army_list));
         Patch(harmony, typeof(CityWindow), "showStatsRows", null,
             postfix: nameof(after_city_stats));
         Patch(harmony, typeof(StatsWindow), "OnEnable", null, postfix: nameof(after_stats_enable));
@@ -99,6 +101,12 @@ public sealed class ArmyHistoryPatch : IPatch
     {
         try { ArmyHistoryWindowView.AddArmyStats(__instance); }
         catch (Exception e) { ModClass.LogWarning("军窗统计填充失败：" + e); }
+    }
+
+    private static void after_army_list(ArmyListElement __instance, CountUpOnClick ____renown)
+    {
+        try { ArmyListOfficerLoyalty.Bind(__instance, ____renown); }
+        catch (Exception e) { ModClass.LogWarning("军队列表忠心填充失败：" + e); }
     }
 
     private static void after_city_stats(CityWindow __instance)

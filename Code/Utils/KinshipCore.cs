@@ -593,7 +593,7 @@ public static class KinshipRules
         return pFemale ? "侄女" : "侄";
     }
 
-    private static string CousinTerm(int pDistance, bool pPaternal, bool pFemale, bool? pElder)
+    internal static string CousinTerm(int pDistance, bool pPaternal, bool pFemale, bool? pElder)
     {
         // 五服之外不再排长幼，只说「族亲」
         if (pDistance >= 5) return "五服外族亲";

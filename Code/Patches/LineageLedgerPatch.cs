@@ -190,6 +190,7 @@ public class LineageLedgerPatch : IPatch
     private static void before_save_world(string pFolder, bool pCompress, out SaveState __state)
     {
         __state = new SaveState { Start = Stopwatch.GetTimestamp() };
+        RuntimePerformance.MarkSave();
         try { GenealogyArchive.CaptureLivingActors(); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 存档前补录失败：" + e); }
         __state.CaptureTicks = Stopwatch.GetTimestamp() - __state.Start;

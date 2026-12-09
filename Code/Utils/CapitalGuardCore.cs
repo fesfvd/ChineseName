@@ -1,6 +1,4 @@
 using System;
-using Chinese_Name.constants;
-
 namespace Chinese_Name.utils;
 
 internal enum CapitalGuardStatus { Unknown, Ineligible, NoArmy, NoOfficer, Neutral, Court, Opposition }
@@ -65,11 +63,12 @@ internal static class CapitalGuardCore
             : new CapitalGuardModifier(CapitalGuardStatus.Unknown, input.OfficerId);
     }
 
-    /// <summary>5.10.7。调用方传入尚未限幅的基础、武力、摄政与特质合计。</summary>
-    internal static double ApplySuccessPercent(double raw, int rulerResistance, CapitalGuardModifier guard)
+    internal static double? ScaleBonus(int armyTroops, int nationalTroops, double? veteranStrength)
     {
-        double unopposed = Math.Max(LineageRules.USURPATION_SUCCESS_MIN,
-            Math.Min(LineageRules.USURPATION_SUCCESS_MAX, raw + guard.Points));
-        return Math.Max(0, unopposed - rulerResistance);
+        if (armyTroops <= 0 || armyTroops > nationalTroops) return null;
+        double troopShare = armyTroops / (double)nationalTroops;
+        const double pointsPerFactor = 5;
+        return troopShare * pointsPerFactor +
+            (veteranStrength is >= 0 and <= 1 ? veteranStrength.Value * pointsPerFactor : 0);
     }
 }

@@ -27,6 +27,9 @@ internal sealed class CoupAttempt
     public string royalKinEvidence = string.Empty, oldName = string.Empty, newName = string.Empty;
     public string oldRealm = string.Empty, newRealm = string.Empty, houseSurname = string.Empty;
     public double successPercent = -1, successRoll = -1, killPercent = -1, killRoll = -1;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public CapitalGuardStatus? capitalGuardStatus;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public long? capitalGuardOfficerId;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public double? capitalGuardPoints;
     public int candidateTotal = -1, rulerTotal = -1, candidateWar = -1, rulerWar = -1;
     public int cityTroops = -1, capitalTroops = -1;
     public bool actualRegent, hasTerritory;

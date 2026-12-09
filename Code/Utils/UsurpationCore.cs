@@ -50,13 +50,13 @@ internal static class UsurpationCore
     }
 
     internal static double SuccessPercent(int candidateWar, int rulerWar, bool actualRegent,
-        int rulerPrestige, double coupBonus = 0)
+        int rulerPrestige, double coupBonus = 0, double guardPoints = 0)
     {
         double war = Math.Max(-LineageRules.USURPATION_WAR_LIMIT,
             Math.Min(LineageRules.USURPATION_WAR_LIMIT, (double)candidateWar - rulerWar));
         double unopposed = Math.Max(LineageRules.USURPATION_SUCCESS_MIN,
             Math.Min(LineageRules.USURPATION_SUCCESS_MAX, LineageRules.USURPATION_SUCCESS_BASE + war +
-                coupBonus + (actualRegent ? LineageRules.USURPATION_REGENT_BONUS : 0)));
+                coupBonus + guardPoints + (actualRegent ? LineageRules.USURPATION_REGENT_BONUS : 0)));
         return Math.Max(0, unopposed - rulerPrestige);
     }
 

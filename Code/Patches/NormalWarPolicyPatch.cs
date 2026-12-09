@@ -63,13 +63,13 @@ public sealed class NormalWarPolicyPatch : IPatch
     private static void FilterVanillaPeaceWars(Kingdom __instance, ref IEnumerable<War> __result)
     {
         if (NormalWarPolicyService.VanillaPeaceKingdom == __instance)
-            __result = WithoutPolicyWars(__result);
+            __result = WithoutModelPeaceWars(__instance, __result);
     }
 
-    private static IEnumerable<War> WithoutPolicyWars(IEnumerable<War> wars)
+    private static IEnumerable<War> WithoutModelPeaceWars(Kingdom kingdom, IEnumerable<War> wars)
     {
         foreach (War war in wars)
-            if (!NormalWarPolicyService.IsPolicyWar(war)) yield return war;
+            if (!NormalWarPolicyService.IsModelPeaceWar(kingdom, war)) yield return war;
     }
 
     private static bool DuringDefensiveAllianceCheck(Kingdom __instance, ref bool __result)

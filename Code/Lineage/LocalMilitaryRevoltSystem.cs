@@ -20,7 +20,7 @@ internal static class LocalMilitaryRevoltSystem
         Actor heir = Preview(kingdom);
         Actor claimant = attempt.killPredecessor ? heir == newKing ? null : heir : kingdom.king;
         Plot plot = World.world.plots.get(attempt.plotId);
-        MilitarySuccessionCase item = Freeze(kingdom, term, newKing, claimant, plot, true, heir);
+        MilitarySuccessionCase item = Freeze(kingdom, term, newKing, claimant, plot, true, heir, true);
         item.coupId = attempt.attemptId;
         item.withinDynasty = true;
         LineageLedger.AddMilitarySuccession(item);
@@ -33,11 +33,9 @@ internal static class LocalMilitaryRevoltSystem
             leader?.city?.data == null || leader.kingdom == null) return false;
         Kingdom kingdom = leader.kingdom;
         City city = leader.city;
-        if (!UsurpationSystem.IsLord(leader, kingdom) || city == kingdom.capital ||
+        LocalOfficeSnapshot office = LocalOfficeCandidateService.Capture(city);
+        if (!IsLocalOfficeholder(office, leader) || city == kingdom.capital ||
             !PatriarchalSystem.CanFoundKingdom(leader)) return false;
-        if (kingdom.king?.isAlive() != true ||
-            !UsurpationCore.HasMotive(UsurpationSystem.Total(kingdom.king), UsurpationSystem.Total(leader),
-                kingdom.king.warfare, leader.warfare)) return false;
         if (city.countWarriors() <= 0) return true;
         if (!LineageLedger.TryGetReigningRecord(kingdom, out ReignRecord term) ||
             !LineageLedger.TryGetCountry(kingdom.getID(), out CountryRecord country) ||
@@ -47,17 +45,32 @@ internal static class LocalMilitaryRevoltSystem
         {
             if (previous.plotId == plot.getID() || (previous.targetReignId == term.reignId &&
                 previous.leaderId == leader.getID())) return true;
-            if (previous.result.Length == 0 && previous.targetReignId == term.reignId) return false;
+            if (previous.result.Length == 0 && previous.targetReignId == term.reignId) return true;
         }
-        MilitarySuccessionCase item = Freeze(kingdom, term, kingdom.king, leader, plot, false, Preview(kingdom));
+        bool withinDynasty = LineageLedger.IsRestorationRoyal(country.Current().founderId, leader.getID());
+        MilitarySuccessionCase item = Freeze(kingdom, term, kingdom.king, leader, plot, false, Preview(kingdom), withinDynasty);
         item.seedCityId = city.getID();
         item.leaderId = leader.getID();
-        item.withinDynasty = LineageLedger.IsRestorationRoyal(country.Current().founderId, leader.getID());
         item.houseSurname = KinUtils.GetSurname(leader);
         if (!item.withinDynasty)
             item.newName = LineageLedger.FreezeMilitaryDynastyName(kingdom);
         LineageLedger.AddMilitarySuccession(item);
         return true;
+    }
+
+    private static bool IsLocalOfficeholder(LocalOfficeSnapshot office, Actor actor) =>
+        actor != null && (office.Governor == actor || office.MilitaryOfficer == actor);
+
+    internal static bool IsRebellionOfficeholder(Actor actor) => TryGetRebellionCity(actor, out _);
+
+    internal static bool CanOpenLocalRebellion(Actor actor) =>
+        Ready && TryGetRebellionCity(actor, out City city) && city.getLoyalty(true) < 0;
+
+    private static bool TryGetRebellionCity(Actor actor, out City city)
+    {
+        city = actor?.city;
+        LocalOfficeSnapshot offices = LocalOfficeCandidateService.Capture(city);
+        return IsLocalOfficeholder(offices, actor) && !actor.isKing() && !offices.IsCapital;
     }
 
     private static Actor Preview(Kingdom kingdom) =>
@@ -66,7 +79,7 @@ internal static class LocalMilitaryRevoltSystem
     private static long ActorId(Actor actor) => actor?.data?.id ?? -1;
 
     private static MilitarySuccessionCase Freeze(Kingdom kingdom, ReignRecord term, Actor court,
-        Actor opposition, Plot plot, bool coup, Actor heir)
+        Actor opposition, Plot plot, bool coup, Actor heir, bool withinDynasty)
     {
         int year = Date.getCurrentYear();
         var item = new MilitarySuccessionCase
@@ -78,46 +91,145 @@ internal static class LocalMilitaryRevoltSystem
             oppositionPrestige = opposition == null ? null :
                 UsurpationSystem.ReadRulerPrestige(opposition, coup && ActorId(opposition) == term.toId ? term : null, year),
             courtTitle = !coup || court == heir,
-            oppositionTitle = opposition != null && (opposition == heir || coup && ActorId(opposition) == term.toId)
+            oppositionTitle = opposition != null && (opposition == heir || coup && ActorId(opposition) == term.toId),
+            withinDynasty = withinDynasty
         };
         bool alreadyContesting = false;
         foreach (War war in kingdom.getWars(false))
             if (war != null && !war.hasEnded() && war.getAsset() == WarTypeLibrary.rebellion)
             { alreadyContesting = true; break; }
+        int nationalTroops = LocalOfficeLoyaltyService.NationalTroops(kingdom);
         foreach (City city in kingdom.getCities())
         {
             if (city?.data == null || city.kingdom != kingdom) continue;
-            long cityId = city.getID();
-            item.originalCities.Add(cityId);
-            Actor leader = city.leader;
-            long leaderId = ActorId(leader);
-            bool committed = leader != null && (leader == (coup ? court : opposition) ||
-                plot?.units?.Contains(leader) == true);
-            item.cities.Add(new LoyalistCityFact
-            {
-                cityId = cityId, leaderId = leaderId,
-                alive = leader?.isAlive() == true && leader.kingdom == kingdom && PoliticalEligibility.CanHoldOffice(leader),
-                troops = city.countWarriors(),
-                canFound = city != kingdom.capital && leader != court &&
-                    PatriarchalSystem.CanFoundKingdom(leader),
-                commitment = (int)(!committed ? Planner.Side.None : coup ? Planner.Side.Court : Planner.Side.Opposition),
-                participation = (int)(alreadyContesting ? Planner.Participation.Other : Planner.Participation.None),
-                courtKin = CloseKin(item.courtActorId, leaderId),
-                oppositionKin = CloseKin(item.supportedActorId, leaderId),
-                courtAppointment = !coup && LineageLedger.FirstAppointmentUnder(item.kingdomId, cityId, leaderId, term, year),
-                oppositionAppointment = coup && item.supportedActorId == term.toId &&
-                    LineageLedger.FirstAppointmentUnder(item.kingdomId, cityId, leaderId, term, year)
-            });
+            item.originalCities.Add(city.getID());
+            LocalOfficeSnapshot offices = LocalOfficeCandidateService.Capture(city);
+            if (offices.Valid)
+                item.cities.Add(FreezeCity(item, offices, court, opposition, plot, coup, nationalTroops,
+                    alreadyContesting ? Planner.Participation.Other : Planner.Participation.None));
         }
         return item;
     }
 
-    private static bool CloseKin(long ruler, long leader)
+    private static LoyalistCityFact FreezeCity(MilitarySuccessionCase item, LocalOfficeSnapshot offices,
+        Actor courtActor, Actor oppositionActor, Plot plot, bool coup, int nationalTroops, Planner.Participation participation)
     {
-        if (ruler < 0 || leader < 0 || ruler == leader) return false;
-        KinshipResult relation = KinshipRules.Describe(LineageLedger.Graph, ruler, leader);
-        return relation.known && relation.related && relation.fromDistance + relation.toDistance <= 3;
+        Actor governor = offices.Governor;
+        Actor officer = offices.DistinctMilitaryOfficer;
+        long cityId = offices.City.getID();
+        int officerTroops = officer == null ? 0 : LocalOfficeLoyaltyService.ActiveTroops(offices.Army);
+        int? governorTroops = offices.CityWarriors >= officerTroops ? offices.CityWarriors - officerTroops : null;
+        LocalOfficeLoyaltyBreakdown? governorLoyalty = LocalOfficeLoyaltyService.Read(offices, military: false, nationalTroops);
+        LocalOfficeLoyaltyBreakdown? officerLoyalty = officer == null ? null :
+            LocalOfficeLoyaltyService.Read(offices, military: true, nationalTroops);
+        var court = new Planner.Candidate(item.courtActorId, item.courtPrestige, item.courtTitle);
+        var opposition = new Planner.Candidate(item.supportedActorId, item.oppositionPrestige, item.oppositionTitle);
+        var governorResponse = Response(governor, false, governorTroops, governorLoyalty);
+        var officerResponse = Response(officer, true, officerTroops, officerLoyalty);
+        LocalOfficeStance governorStance = Stance(governorResponse.SupportedSide);
+        LocalOfficeStance officerStance = Stance(officerResponse.SupportedSide);
+        int? totalTroops = governorTroops + officerTroops;
+        double? governorWarfare = Warfare(governor);
+        double? officerWarfare = Warfare(officer);
+        double? maxWarfare = Math.Max(governorWarfare ?? 0, officerWarfare ?? 0);
+        var governorInput = Input(governor, governorStance, governorTroops, governorWarfare);
+        var officerInput = Input(officer, officerStance, officerTroops, officerWarfare);
+        LocalOfficeKind initiator = LocalOfficeKind.Unknown;
+        if (!offices.IsCapital && participation == Planner.Participation.None)
+        {
+            if (!coup && item.supportedActorId == ActorId(governor))
+                initiator = LocalOfficeKind.Governor;
+            else if (!coup && item.supportedActorId == ActorId(officer))
+                initiator = LocalOfficeKind.Officer;
+            else if (governorResponse.Action == Planner.ResponseAction.TakeArms && governorStance == LocalOfficeStance.Opposition)
+                initiator = LocalOfficeKind.Governor;
+            else if (officerResponse.Action == Planner.ResponseAction.TakeArms && officerStance == LocalOfficeStance.Opposition)
+                initiator = LocalOfficeKind.Officer;
+        }
+        DualOfficerResolution decision = DualOfficerCoupCore.Resolve(new DualOfficerCaseInput(governorInput, officerInput,
+            initiator));
+        long representative = decision.RepresentativeId ?? -1;
+        bool officerRepresents = representative > 0 && representative == ActorId(officer);
+        Planner.CityResponse response = officerRepresents ? officerResponse : governorResponse;
+        Actor actor = officerRepresents ? officer : governor;
+        return new LoyalistCityFact
+        {
+            cityId = cityId, leaderId = representative, governorId = ActorId(governor),
+            militaryOfficerId = ActorId(offices.MilitaryOfficer), governorStance = (int)governorStance,
+            officerStance = (int)officerStance, officerLoyalty = officerLoyalty?.Total,
+            officeDisposition = (int)decision.Disposition, initiatorOffice = (int)initiator,
+            governorStrength = decision.GovernorScore, officerStrength = decision.OfficerScore,
+            clashWinnerId = decision.WinnerId ?? -1, clashLoserId = decision.LoserId ?? -1,
+            troops = representative < 0 ? null :
+                decision.Disposition == DualOfficerDisposition.Joint || officer == null ? offices.CityWarriors :
+                officerRepresents ? officerTroops : governorTroops,
+            alive = representative > 0, canFound = representative > 0 && !offices.IsCapital &&
+                representative != item.courtActorId && PatriarchalSystem.CanFoundKingdom(actor),
+            supportedActorId = representative < 0 ? -1 : response.SupportedActorId ?? -1,
+            side = (int)(representative < 0 ? Planner.Side.None : response.SupportedSide),
+            action = (int)(representative < 0 ? Planner.ResponseAction.Watch : response.Action),
+            supportReason = representative < 0 ? decision.Disposition.ToString() : response.SupportReason.ToString(),
+            actionReason = representative < 0 ? Planner.ActionReason.NoSupport.ToString() : response.ActionReason.ToString(),
+            participation = (int)participation,
+            courtScore = representative < 0 ? null : response.CourtScore,
+            oppositionScore = representative < 0 ? null : response.OppositionScore
+        };
+
+        OfficerSideInput? Input(Actor holder, LocalOfficeStance stance, int? troops, double? warfare)
+        {
+            if (holder == null) return null;
+            VeteranProgress progress = VeteranService.Read(holder);
+            double? veterans = !LineageRules.VETERAN_ENABLED ? 0 : progress.FirstObservedYear < 0 ? null : progress.Tier / 3.0;
+            double? prestige = holder.stats == null ? null : RulerPrestigeService.Read(holder, -1) / 40.0;
+            return new OfficerSideInput(ActorId(holder), stance, true, new LocalOfficeStrength(
+                Ratio(troops, totalTroops), Ratio(warfare, maxWarfare), veterans, prestige));
+        }
+
+        Planner.CityResponse Response(Actor holder, bool military, int? troops, LocalOfficeLoyaltyBreakdown? loyalty)
+        {
+            long id = ActorId(holder);
+            if (holder == null)
+                return new Planner.CityResponse(cityId, null, Planner.SupportReason.NoLivingLeader);
+            bool committed = holder != null && (id == (coup ? item.courtActorId : item.supportedActorId) ||
+                plot?.units?.Contains(holder) == true);
+            Planner.Side commitment = committed ? coup ? Planner.Side.Court : Planner.Side.Opposition : Planner.Side.None;
+            Planner.Side preference = Planner.Side.None;
+            if (!item.withinDynasty)
+            {
+                switch (loyalty?.Stance)
+                {
+                    case LocalOfficeStance.Court:
+                        preference = Planner.Side.Court;
+                        break;
+                    case LocalOfficeStance.Opposition:
+                        preference = Planner.Side.Opposition;
+                        break;
+                }
+            }
+            long? appointer = LocalOfficeLoyaltyService.ReadAppointmentRuler(offices, holder, military);
+            return Planner.PlanCity(court, opposition, new Planner.City(cityId, id,
+                officer == null ? offices.CityWarriors : troops, commitment, participation,
+                LocalOfficeLoyaltyService.ReadSupportEvidence(offices, holder, courtActor, appointer),
+                LocalOfficeLoyaltyService.ReadSupportEvidence(offices, holder, oppositionActor, appointer),
+                true, !offices.IsCapital, preference));
+        }
     }
+
+    private static LocalOfficeStance Stance(Planner.Side side) => side switch
+    {
+        Planner.Side.Court => LocalOfficeStance.Court,
+        Planner.Side.Opposition => LocalOfficeStance.Opposition,
+        _ => LocalOfficeStance.Unknown
+    };
+
+    private static double? Warfare(Actor actor)
+    {
+        if (actor?.stats == null || float.IsNaN(actor.warfare) || float.IsInfinity(actor.warfare)) return null;
+        return Math.Max(0, actor.warfare);
+    }
+
+    private static double? Ratio(double? amount, double? maximum) =>
+        !amount.HasValue || !maximum.HasValue ? null : maximum == 0 ? 0 : amount / maximum;
 
     internal static void Pump()
     {
@@ -141,7 +253,8 @@ internal static class LocalMilitaryRevoltSystem
         {
             if (!LineageLedger.TryGetCoupAttempt(item.coupId, out CoupAttempt attempt) ||
                 attempt.state == CoupStates.Cancelled) { Finish(item, "Cancelled"); return; }
-            if (attempt.state != CoupStates.Recorded || !attempt.won) return;
+            if (attempt.state != CoupStates.Recorded) return;
+            if (!attempt.won) { Finish(item, "CoupFailed"); return; }
             item.targetReignId = attempt.resultingReignId;
             Actor claimant = World.world.units.get(item.supportedActorId);
             if (claimant?.isAlive() != true || claimant.kingdom != court) item.supportedActorId = -1;
@@ -152,12 +265,21 @@ internal static class LocalMilitaryRevoltSystem
             return;
         }
         if (!item.planned) Plan(item, coup);
-        if (item.seedCityId < 0) { Finish(item, "NoArmedResponse"); return; }
         if (!LineageLedger.TryGetReigningRecord(court, out ReignRecord reigning) ||
             reigning.reignId != item.targetReignId)
         {
             if (item.warId < 0) Finish(item, "CourtChanged");
             // An active war may still end, but it cannot displace a different reign.
+            return;
+        }
+        SettleClashes(item, court);
+        if (item.seedCityId < 0) { Finish(item, "NoArmedResponse"); return; }
+        LoyalistCityFact seed = item.cities.Find(fact => fact.cityId == item.seedCityId);
+        if (item.rebelKingdomId < 0 && seed?.officeDisposition != null &&
+            (seed.side != (int)Planner.Side.Opposition || seed.action != (int)Planner.ResponseAction.TakeArms))
+        {
+            Finish(item, seed.suppressedRevolt ? "SuppressedLocally" :
+                seed.officeDisposition == (int)DualOfficerDisposition.Pending ? "LocalAlignmentPending" : "NoMobilization");
             return;
         }
         Kingdom side = GetOrFoundSide(item, court);
@@ -184,14 +306,14 @@ internal static class LocalMilitaryRevoltSystem
         var court = new Planner.Candidate(item.courtActorId, item.courtPrestige, item.courtTitle);
         var opposition = new Planner.Candidate(item.supportedActorId, item.oppositionPrestige, item.oppositionTitle);
         foreach (LoyalistCityFact city in item.cities)
-            cities.Add(new Planner.City(city.cityId, city.leaderId, city.troops, (Planner.Side)city.commitment,
+            if (city.officeDisposition == null)
+                cities.Add(new Planner.City(city.cityId, city.leaderId, city.troops, (Planner.Side)city.commitment,
                 (Planner.Participation)city.participation,
                 new Planner.SupportEvidence(city.courtKin, city.courtAppointment),
                 new Planner.SupportEvidence(city.oppositionKin, city.oppositionAppointment),
                 city.alive, city.cityId != item.capitalId));
         var byCity = new Dictionary<long, LoyalistCityFact>();
         foreach (LoyalistCityFact city in item.cities) byCity[city.cityId] = city;
-        LoyalistCityFact seed = null;
         foreach (Planner.CityResponse answer in Planner.Plan(court, opposition, cities))
         {
             LoyalistCityFact city = byCity[answer.CityId];
@@ -202,12 +324,58 @@ internal static class LocalMilitaryRevoltSystem
             city.actionReason = answer.ActionReason.ToString();
             city.courtScore = answer.CourtScore;
             city.oppositionScore = answer.OppositionScore;
-            if (coup && answer.SupportedSide == Planner.Side.Opposition && answer.Action == Planner.ResponseAction.TakeArms &&
-                city.canFound && (seed == null || city.troops > seed.troops ||
-                city.troops == seed.troops && city.cityId < seed.cityId)) seed = city;
         }
-        if (seed != null) { item.seedCityId = seed.cityId; item.leaderId = seed.leaderId; }
+        foreach (LoyalistCityFact city in item.cities)
+            if (city.officeDisposition.HasValue && city.side == (int)Planner.Side.Opposition &&
+                city.supportedActorId != item.supportedActorId)
+            {
+                city.action = (int)Planner.ResponseAction.Watch;
+                city.side = (int)Planner.Side.None;
+            }
+        if (!coup)
+        {
+            LoyalistCityFact seed = item.cities.Find(city => city.cityId == item.seedCityId);
+            if (seed?.officeDisposition != null && seed.leaderId > 0) item.leaderId = seed.leaderId;
+        }
         item.planned = true;
+        LineageLedger.MarkMilitarySuccessionDirty();
+    }
+
+    private static void SettleClashes(MilitarySuccessionCase item, Kingdom court)
+    {
+        LoyalistCityFact seed = null;
+        foreach (LoyalistCityFact fact in item.cities)
+        {
+            if (fact.officeDisposition == (int)DualOfficerDisposition.Clash && !fact.clashSettled &&
+                (item.coupId >= 0 || item.seedCityId == fact.cityId || item.warId >= 0))
+            {
+                fact.clashSettled = true;
+                LineageLedger.MarkMilitarySuccessionDirty();
+                City city = World.world.cities.get(fact.cityId);
+                LocalOfficeSnapshot offices = LocalOfficeCandidateService.Capture(city);
+                Actor winner = World.world.units.get(fact.clashWinnerId);
+                Actor loser = World.world.units.get(fact.clashLoserId);
+                if (item.supportedActorId >= 0 && offices.Kingdom == court && !offices.IsCapital &&
+                    fact.governorId == ActorId(offices.Governor) &&
+                    fact.militaryOfficerId == ActorId(offices.MilitaryOfficer) &&
+                    winner != loser && IsLocalOfficeholder(offices, winner) && IsLocalOfficeholder(offices, loser))
+                {
+                    fact.clashExecuted = SuccessionEffects.ExecuteLocalClashLoser(loser);
+                    fact.suppressedRevolt = fact.clashExecuted && fact.side == (int)Planner.Side.Court;
+                }
+                if (!fact.clashExecuted)
+                    fact.action = (int)Planner.ResponseAction.Watch;
+                LineageLedger.MarkMilitarySuccessionDirty();
+            }
+            if (item.coupId >= 0 && item.seedCityId < 0 &&
+                fact.side == (int)Planner.Side.Opposition && fact.action == (int)Planner.ResponseAction.TakeArms &&
+                fact.canFound && (seed == null || fact.troops > seed.troops ||
+                    fact.troops == seed.troops && fact.cityId < seed.cityId))
+                seed = fact;
+        }
+        if (seed == null) return;
+        item.seedCityId = seed.cityId;
+        item.leaderId = seed.leaderId;
         LineageLedger.MarkMilitarySuccessionDirty();
     }
 
@@ -225,7 +393,8 @@ internal static class LocalMilitaryRevoltSystem
         }
         else
         {
-            if (city.leader != leader || !leader.isAlive() || !PatriarchalSystem.CanFoundKingdom(leader) ||
+            if (!IsLocalOfficeholder(LocalOfficeCandidateService.Capture(city), leader) ||
+                !PatriarchalSystem.CanFoundKingdom(leader) ||
                 city.countWarriors() <= 0 || (foundingCase >= 0 && foundingCase != item.id)) return null;
             city.data.set(DataS.military_revolt_case, item.id);
             current = SuccessionEffects.FoundMilitarySide(city, leader, item.kingdomId);
@@ -256,9 +425,9 @@ internal static class LocalMilitaryRevoltSystem
             City city = World.world.cities.get(fact.cityId);
             if (city == null || city.isRekt()) continue;
             Planner.Side alignment = (Planner.Side)fact.side;
-            if (coup && alignment == Planner.Side.Opposition &&
-                city.kingdom == court && city.leader?.data?.id == fact.leaderId &&
-                city.leader.isAlive() && city != court.capital && city.countWarriors() > 0)
+            if ((coup || fact.officeDisposition != null) && alignment == Planner.Side.Opposition &&
+                city.kingdom == court && IsLocalOfficeholder(LocalOfficeCandidateService.Capture(city),
+                    World.world.units.get(fact.leaderId)) && city != court.capital && city.countWarriors() > 0)
                 city.joinAnotherKingdom(side, false, true);
             // Court cities are already real participants through the original kingdom.
             bool mobilized = alignment == Planner.Side.Opposition ? city.kingdom == side : city.kingdom == court;

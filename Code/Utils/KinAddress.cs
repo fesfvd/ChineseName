@@ -25,9 +25,6 @@ namespace Chinese_Name.utils;
 /// </summary>
 public static partial class KinAddress
 {
-    /// <summary>上溯/下探上限：与世系图原先写死的 32 代一致。</summary>
-    public const int MaxDepth = 32;
-
     /// <summary>同代序次只排到这一代：再往下人太多，称谓也太长。</summary>
     public const int RankDepth = 5;
 
@@ -112,7 +109,7 @@ public sealed class KinAddressIndex
         if (!pGraph.TryGet(pFocusId, out focus)) return;
 
         BuildChildIndex();
-        _ancestors = pGraph.Ancestors(pFocusId, KinAddress.MaxDepth);
+        _ancestors = pGraph.Ancestors(pFocusId, KinshipRules.FULL_DEPTH);
         CollectDescendants();
         CollectSiblings(focus);
     }
@@ -199,9 +196,10 @@ public sealed class KinAddressIndex
     {
         HashSet<long> seen = new HashSet<long> { _focusId };
         List<long> row = new List<long> { _focusId };
-        for (int distance = 1; distance <= KinAddress.MaxDepth && row.Count > 0; distance++)
+        for (int distance = 1; row.Count > 0; distance++)
         {
             List<long> next = new List<long>();
+            bool ranked = distance <= KinAddress.RankDepth;
             foreach (long parentId in row)
             {
                 List<long> children;
@@ -213,9 +211,9 @@ public sealed class KinAddressIndex
                     {
                         distance = distance,
                         parentId = parentId,
-                        consort = ChainConsort(childId, parentId),
+                        consort = ranked ? ChainConsort(childId, parentId) : KinshipRules.ConsortUnknown,
                         maternal = IsMaternal(distance, parentId),
-                        roomKey = BuildRoomKey(parentId)
+                        roomKey = ranked ? BuildRoomKey(parentId) : string.Empty
                     };
                     next.Add(childId);
                 }

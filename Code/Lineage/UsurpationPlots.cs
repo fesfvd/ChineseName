@@ -159,7 +159,11 @@ internal static class UsurpationPlots
             attempt.actualRegent = UsurpationSystem.ActualRegent(actor, kingdom, reign);
             attempt.candidateTotal = UsurpationSystem.Total(actor); attempt.rulerTotal = UsurpationSystem.Total(ruler);
             attempt.candidateWar = actor.warfare; attempt.rulerWar = ruler.warfare;
-            attempt.successPercent = UsurpationSystem.SuccessPercent(actor, kingdom, reign);
+            (double successPercent, CapitalGuardModifier guard) = UsurpationSystem.ReadSuccess(actor, kingdom, reign);
+            attempt.successPercent = successPercent;
+            attempt.capitalGuardStatus = guard.Status;
+            attempt.capitalGuardOfficerId = guard.OfficerId;
+            attempt.capitalGuardPoints = guard.Points;
             attempt.successRoll = UnityEngine.Random.value * 100d;
             attempt.won = attempt.successRoll < attempt.successPercent;
             attempt.killPercent = killPercent;

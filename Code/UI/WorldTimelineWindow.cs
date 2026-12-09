@@ -181,20 +181,34 @@ namespace Chinese_Name.ui
             window.SetSubtitle(L("subtitle", "诸国并世兴衰 · 历朝更迭一览"));
             var shell = window.gameObject.AddComponent<WorldTimelineWindow>();
             shell._window = window;
-            shell._report = WorldTimelineReport.Build(CountryReadAdapter.Capture(),
-                UiKit.Localize("cn_country_unnamed", "无名之国"));
-            foreach (TimelineCountryInput country in shell._report.countries)
-            {
-                Kingdom visual = CountryIndexData.ResolveKingdomVisual(country.kingdomId);
-                shell._kingdoms[country.kingdomId] = visual;
-                shell._colors[country.kingdomId] = CountryIndexData.ResolveCountryColor(country.kingdomId, visual);
-            }
+            shell.CaptureReport();
             shell._canvas = window.GetComponentInParent<Canvas>();
             shell._language = LocalizedTextManager.current_language;
             _instance = shell;
 
             shell.Build();
             shell.Rebuild(true);
+        }
+
+        internal static void RefreshPen()
+        {
+            if (_instance == null) return;
+            _instance.CaptureReport();
+            _instance.Rebuild(false);
+        }
+
+        private void CaptureReport()
+        {
+            _report = WorldTimelineReport.Build(CountryReadAdapter.Capture(),
+                UiKit.Localize("cn_country_unnamed", "无名之国"));
+            _kingdoms.Clear();
+            _colors.Clear();
+            foreach (TimelineCountryInput country in _report.countries)
+            {
+                Kingdom visual = CountryIndexData.ResolveKingdomVisual(country.kingdomId);
+                _kingdoms[country.kingdomId] = visual;
+                _colors[country.kingdomId] = CountryIndexData.ResolveCountryColor(country.kingdomId, visual);
+            }
         }
 
         private void Build()

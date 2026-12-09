@@ -6,7 +6,7 @@ using HarmonyLib;
 
 namespace Chinese_Name;
 
-/// <summary>城市都尉查询：只占城市详情统计行，不往原版城市列表行塞第二个头像与文字。</summary>
+/// <summary>城市守尉查询与忠心统计，复用原版城市详情行。</summary>
 public sealed class CityMilitaryOfficerPatch : IPatch
 {
     private static bool _initialized;
@@ -27,6 +27,7 @@ public sealed class CityMilitaryOfficerPatch : IPatch
         {
             City city = __instance.getMetaObject();
             if (city == null) return;
+            ArmyHistoryWindowView.AddGovernorLoyaltyStat(__instance, city);
             Actor actor = MilitaryOfficerService.Current(city);
             string value = actor != null ? actor.getName() : LocalizedTextManager.getText(
                 city.army == null ? "cn_military_officer_no_army" : "cn_military_officer_vacant", null, false);
@@ -44,6 +45,7 @@ public sealed class CityMilitaryOfficerPatch : IPatch
                 actor != null ? actor.data.id : -1L, false, "actor_traits/iconStrategist", null, null, true
             });
             CityMilitaryOfficerStat.Bind(row, city);
+            ArmyHistoryWindowView.AddOfficerLoyaltyStat(__instance, city.army, city);
         }
         catch (Exception e) { ModClass.LogWarning("城市都尉统计行失败：" + e.Message); }
     }

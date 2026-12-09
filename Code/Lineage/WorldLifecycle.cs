@@ -23,6 +23,7 @@ internal static class WorldLifecycle
     private static void Begin()
     {
         GenealogyArchive.BeginWorldChange();
+        ArmyOrderService.ResetWorld();
         MilitaryCommandService.ResetWorld();
         ImperialSystem.ResetWorldState();
         UsurpationSystem.ResetWorldState();
@@ -46,6 +47,9 @@ internal static class WorldLifecycle
 
         try { ArmyHistoryService.RefreshAfterLoad(); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 军志读档刷新失败：" + e); }
+
+        try { ArmyOrderService.Ready(); }
+        catch (Exception e) { Debug.LogWarning("[CN_ArmyOrders] 世界就绪失败：" + e); }
 
         if (LineageLedger.WorldReady)
         {

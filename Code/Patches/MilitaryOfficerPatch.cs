@@ -33,11 +33,13 @@ public sealed class MilitaryOfficerPatch : IPatch
         harmony.Patch(AccessTools.Method(typeof(City), nameof(City.setArmy)),
             prefix: new HarmonyMethod(GetType(), nameof(before_city_army)),
             postfix: new HarmonyMethod(GetType(), nameof(after_city_army)));
+        MilitaryAiCompat.Refresh(true);
         _initialized = true;
     }
 
     private static bool before_check_army(City __0, ref BehResult __result)
     {
+        if (!MilitaryAiCompat.CanChooseOfficers) return true;
         __result = BehResult.Continue;
         try
         {
@@ -52,6 +54,7 @@ public sealed class MilitaryOfficerPatch : IPatch
 
     private static bool before_choose_captain(Army __instance, ref Actor __result)
     {
+        if (!MilitaryAiCompat.CanChooseOfficers) return true;
         __result = null;
         try { __result = MilitaryOfficerService.ChooseForArmy(__instance); }
         catch (Exception e) { ModClass.LogWarning("都尉补缺选任失败：" + e.Message); }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.utils;
+using Planner = Chinese_Name.lineage.LoyalistResponsePlanner;
 
 namespace Chinese_Name.lineage;
 
@@ -262,10 +263,68 @@ internal static class UsurpationSystem
     private static bool MatchesActor(Actor actor, ReignRecord reign) =>
         actor?.data != null && (reign == null || actor.getID() == reign.toId);
 
-    internal static double SuccessPercent(Actor actor, Kingdom kingdom, ReignRecord reign) =>
-        UsurpationCore.SuccessPercent(actor.warfare, kingdom.king.warfare,
+    internal static (double Percent, CapitalGuardModifier Guard) ReadSuccess(
+        Actor actor, Kingdom kingdom, ReignRecord reign)
+    {
+        CapitalGuardModifier guard = ReadCapitalGuard(actor, kingdom, reign);
+        double percent = UsurpationCore.SuccessPercent(actor.warfare, kingdom.king.warfare,
             ActualRegent(actor, kingdom, reign), ReadRulerPrestige(kingdom.king, reign, Date.getCurrentYear()),
-            UsurpationCore.TraitBonuses(actor.hasTrait).CoupBonus);
+            UsurpationCore.TraitBonuses(actor.hasTrait).CoupBonus, guard.Points);
+        return (percent, guard);
+    }
+
+    private static CapitalGuardModifier ReadCapitalGuard(Actor instigator, Kingdom kingdom, ReignRecord reign)
+    {
+        City capital = kingdom.capital;
+        LocalOfficeSnapshot offices = LocalOfficeCandidateService.Capture(capital);
+        if (!offices.IsCapital || offices.Kingdom != kingdom)
+            return new CapitalGuardModifier(CapitalGuardStatus.Unknown);
+        if (capital.army == null)
+            return new CapitalGuardModifier(CapitalGuardStatus.NoArmy);
+        if (offices.Army == null || World.world.armies.isUnitsDirty())
+            return new CapitalGuardModifier(CapitalGuardStatus.Unknown, offices.MilitaryOfficer?.getID());
+
+        int troops = LocalOfficeLoyaltyService.ActiveTroops(offices.Army);
+        long? officerId = offices.MilitaryOfficer?.getID();
+        LocalOfficeStance stance = troops > 0 && officerId.HasValue
+            ? CapitalOfficerStance(offices, instigator, reign, troops) : LocalOfficeStance.Unknown;
+        double? bonus = stance is LocalOfficeStance.Court or LocalOfficeStance.Opposition
+            ? CapitalGuardCore.ScaleBonus(troops, LocalOfficeLoyaltyService.NationalTroops(kingdom),
+                LocalOfficeLoyaltyService.ArmyVeterans(offices.Army))
+            : null;
+        return CapitalGuardCore.Evaluate(new CapitalGuardInput(true, troops > 0, officerId, stance, bonus));
+    }
+
+    private static LocalOfficeStance CapitalOfficerStance(LocalOfficeSnapshot offices, Actor instigator,
+        ReignRecord reign, int troops)
+    {
+        Actor officer = offices.MilitaryOfficer;
+        Actor ruler = offices.Kingdom.king;
+        Plot plot = instigator.plot;
+        bool committed = UsurpationPlots.IsOurs(plot) &&
+            (officer == instigator || plot.units?.Contains(officer) == true);
+        if (!PatriarchalSystem.TryPreviewKing(offices.Kingdom, ruler, out Actor heir) && !committed)
+            return LocalOfficeStance.Unknown;
+        int year = Date.getCurrentYear();
+        var court = new Planner.Candidate(ruler.getID(), ReadRulerPrestige(ruler, reign, year), true);
+        var opposition = new Planner.Candidate(instigator.getID(), ReadRulerPrestige(instigator, null, year),
+            instigator == heir);
+        long? appointer = LocalOfficeLoyaltyService.ReadAppointmentRuler(offices, officer, military: true);
+        var courtSupport = LocalOfficeLoyaltyService.ReadSupportEvidence(offices, officer, ruler, appointer);
+        var oppositionSupport = LocalOfficeLoyaltyService.ReadSupportEvidence(offices, officer, instigator, appointer);
+        if (!committed && (!courtSupport.PersonalFactors.HasValue || !oppositionSupport.PersonalFactors.HasValue))
+            return LocalOfficeStance.Unknown;
+        var response = Planner.PlanCity(court, opposition, new Planner.City(offices.City.getID(), officer.getID(),
+            troops, committed ? Planner.Side.Opposition : Planner.Side.None, courtSupport: courtSupport,
+            oppositionSupport: oppositionSupport, canMobilize: false));
+        return response.SupportedSide switch
+        {
+            Planner.Side.Court => LocalOfficeStance.Court,
+            Planner.Side.Opposition => LocalOfficeStance.Opposition,
+            _ when response.SupportReason == Planner.SupportReason.NarrowMargin => LocalOfficeStance.Compare,
+            _ => LocalOfficeStance.Unknown
+        };
+    }
 
     internal static bool ActualRegent(Actor actor, Kingdom kingdom, ReignRecord reign)
     {
@@ -276,8 +335,12 @@ internal static class UsurpationSystem
         kingdom.data.get(DataS.regent_kind, out string kind, string.Empty);
         return id == actor.getID() && kind == reign.regentKind;
     }
-    internal static bool IsLord(Actor actor, Kingdom kingdom) => actor?.city?.data != null &&
-        actor.city.kingdom == kingdom && actor.city.leader == actor && !actor.city.isRekt();
+    internal static bool IsLord(Actor actor, Kingdom kingdom)
+    {
+        if (actor?.kingdom == kingdom && MilitaryOfficerService.IsCurrent(actor)) return true;
+        City city = actor?.city;
+        return city?.data != null && city.kingdom == kingdom && !city.isRekt() && city.leader == actor;
+    }
     internal static int Total(Actor actor) => actor.diplomacy + actor.warfare + actor.stewardship + actor.intelligence;
 
     internal static double IntentMultiplier(Actor actor)
@@ -297,7 +360,7 @@ internal static class UsurpationSystem
         double successPercent = LineageRules.USURPATION_UNFAVORABLE_BELOW;
         if (deliberate || riskTaking)
         {
-            successPercent = SuccessPercent(actor, kingdom, reign);
+            successPercent = ReadSuccess(actor, kingdom, reign).Percent;
         }
         return UsurpationCore.IntentMultiplier(actor.hasTrait(TraitIds.COVETOUS),
             regent && actor.hasTrait(TraitIds.DOMINEERING), actor.hasTrait(TraitIds.LOYAL), filialToRoyalKin,

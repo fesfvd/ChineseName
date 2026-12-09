@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using Chinese_Name.lineage;
+using Chinese_Name.diagnostics;
 using Chinese_Name.map;
 using HarmonyLib;
 using UnityEngine;
@@ -42,9 +43,11 @@ public sealed class SmoothKingdomBordersPatch : IPatch
             before = new[] { DiplomacyOverhaulBorderCompat.Owner }
         });
         Patch(harmony, AccessTools.Method(typeof(MetaTypeLibrary), "checkCursorTooltipDefault"), nameof(BeforeTooltip));
-        Patch(harmony, AccessTools.Method(typeof(ActionLibrary), nameof(ActionLibrary.inspectKingdom)), nameof(BeforeInspect));
+        Patch(harmony, AccessTools.Method(typeof(ActionLibrary), nameof(ActionLibrary.inspectKingdom)), nameof(BeforeInspectKingdom));
+        Patch(harmony, AccessTools.Method(typeof(ActionLibrary), nameof(ActionLibrary.inspectCity)), nameof(BeforeInspectCity));
         Patch(harmony, AccessTools.Method(typeof(QuantumSpriteLibrary), "drawCursorZones"), nameof(BeforeHover));
         Patch(harmony, AccessTools.Method(typeof(QuantumSpriteLibrary), "drawSelectedKingdomZones"), nameof(BeforeSelected));
+        Patch(harmony, AccessTools.Method(typeof(QuantumSpriteLibrary), "drawCapturingZones"), nameof(BeforeCapturing));
         harmony.Patch(AccessTools.Method(typeof(ZoneCalculator), "checkCursorNanoObject"),
             postfix: new HarmonyMethod(typeof(SmoothKingdomBordersPatch), nameof(AfterCursor)));
         ImperialCeremonyEvents.OnWorldReset += DropRenderer;
@@ -54,7 +57,11 @@ public sealed class SmoothKingdomBordersPatch : IPatch
     private static void Patch(Harmony harmony, MethodInfo target, string prefix) =>
         harmony.Patch(target, prefix: new HarmonyMethod(typeof(SmoothKingdomBordersPatch), prefix));
 
-    private static void DropRenderer() => _renderer = null;
+    private static void DropRenderer()
+    {
+        _renderer?.Dispose();
+        _renderer = null;
+    }
 
     internal static bool InvalidatePalette()
     {
@@ -64,13 +71,14 @@ public sealed class SmoothKingdomBordersPatch : IPatch
     }
 
     private static bool Handles(MetaTypeAsset asset) =>
-        asset != null && asset == MetaTypeLibrary.kingdom && asset.getZoneOptionState() == 0;
+        asset != null && (asset == MetaTypeLibrary.kingdom || asset == MetaTypeLibrary.city) &&
+        asset.getZoneOptionState() == 0;
 
     private static bool HasFrame(MetaTypeAsset asset)
     {
         ZoneCalculator calculator = CurrentCalculator;
         return _renderer != null && calculator != null && !SmoothLoader.isLoading() &&
-            Handles(asset) && asset == _mode(calculator) &&
+            Handles(asset) && asset == _mode(calculator) && _renderer.HasFrame(asset) &&
             _renderer.Matches(calculator, _map(calculator), _pixels(calculator));
     }
 
@@ -100,7 +108,8 @@ public sealed class SmoothKingdomBordersPatch : IPatch
                 _cleanup(__instance).Clear();
                 Array.Clear(pixels, 0, pixels.Length);
             }
-            if (_renderer.Draw(Time.unscaledTime, MapBox.isRenderGameplay(), _fade)) _upload(__instance);
+            using (PerfProbe.Measure("Borders.DrawAndUpload"))
+                if (_renderer.Draw(Time.unscaledTime, MapBox.isRenderGameplay(), _fade, _mode(__instance))) _upload(__instance);
             return false;
         }
         catch (Exception error)
@@ -138,11 +147,17 @@ public sealed class SmoothKingdomBordersPatch : IPatch
         return true;
     }
 
-    private static void BeforeInspect(ref WorldTile pTile)
+    private static void BeforeInspectKingdom(ref WorldTile pTile) => RemapInspection(ref pTile, MetaTypeLibrary.kingdom);
+
+    private static void BeforeInspectCity(ref WorldTile pTile) => RemapInspection(ref pTile, MetaTypeLibrary.city);
+
+    private static void RemapInspection(ref WorldTile tile, MetaTypeAsset target)
     {
-        if (HasFrame(World.world?.getCachedMapMetaAsset()) && _renderer.TryDisplayedZone(pTile, out TileZone zone))
-            pTile = zone?.centerTile;
+        if (HasFrame(World.world?.getCachedMapMetaAsset()) && _renderer.TryDisplayedZone(tile, out TileZone zone, target))
+            tile = zone?.centerTile;
     }
+
+    private static bool BeforeCapturing() => !HasFrame(World.world?.getCachedMapMetaAsset());
 
     private static bool BeforeHover(QuantumSpriteAsset pAsset)
     {
@@ -166,7 +181,8 @@ public sealed class SmoothKingdomBordersPatch : IPatch
         if (!MapBox.isRenderMiniMap() || World.world == null || World.world.isOverUI() ||
             !HasFrame(World.world.getCachedMapMetaAsset()) ||
             !_renderer.TryDisplayedZone(World.world.getMouseTilePosCachedFrame(), out TileZone zone)) return;
-        NanoObject next = zone?.getKingdomOnZone(0) as NanoObject;
+        MetaTypeAsset layer = World.world.getCachedMapMetaAsset();
+        NanoObject next = zone == null ? null : layer.tile_get_metaobject(zone, 0) as NanoObject;
         if (next == ____cursor_nano_object) return;
         ____cursor_nano_object = next;
         ____selection_changed_dirty = true;

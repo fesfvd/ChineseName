@@ -18,6 +18,9 @@ internal static class ArmyHistoryWindowView
 {
     private const string HistoryTab = "cn_army_history_tab";
     private const string RosterTab = "cn_army_roster_tab";
+    internal const string OfficerLoyaltyLabel = "cn_army_history_officer_loyalty";
+    private const string GovernorLoyaltyLabel = "cn_city_governor_loyalty";
+    internal const float OfficerLoyaltyRefreshSeconds = 1f;
 
     private const float HeaderTopGap = 4f;
     private const float HeaderBottomGap = 4f;
@@ -420,6 +423,8 @@ internal static class ArmyHistoryWindowView
             });
         }
 
+        AddOfficerLoyaltyStat(window, army);
+
         ArmyHistoryView history = ArmyHistoryService.Read(army, includeSieges: false);
         string historyVal = history.wars.Count > 0
             ? Format("cn_army_stats_history_summary", history.wars.Count)
@@ -436,7 +441,7 @@ internal static class ArmyHistoryWindowView
         }
     }
 
-    /// <summary>原版 TooltipLibrary.showArmy 后置：追加军令档位、军功总数与从征战绩摘要。</summary>
+    /// <summary>原版军团悬停提示中追加军令、都尉忠心及军功摘要。</summary>
     internal static void AppendArmyTooltip(Tooltip tooltip, Army army)
     {
         if (tooltip == null || army?.data == null || !army.isAlive()) return;
@@ -449,6 +454,9 @@ internal static class ArmyHistoryWindowView
         if (sovereignTier > 0)
             tooltip.addLineText("cn_sovereign_command", Format("cn_army_command_tier", sovereignTier),
                 UiPalette.GoldHex, false, true, 21);
+        LocalOfficeLoyaltyBreakdown? loyalty = LocalOfficeLoyaltyService.Read(army);
+        if (loyalty.HasValue)
+            tooltip.addLineText(OfficerLoyaltyLabel, FormatOfficerLoyalty(loyalty), null, false, true, 21);
 
         ArmyHistoryView view = ArmyHistoryService.Read(army, includeSieges: true);
         string meritLabel = FormatArmyMerit(view);
@@ -462,6 +470,52 @@ internal static class ArmyHistoryWindowView
                 : Format("cn_army_tip_wars_fmt", view.wars.Count, view.warWins, view.warLosses);
             tooltip.addLineText("cn_army_tip_wars", warSummary, null, false, true, 21);
         }
+    }
+
+    internal static string FormatOfficerLoyalty(LocalOfficeLoyaltyBreakdown? loyalty)
+    {
+        if (!loyalty.HasValue) return L("cn_military_officer_vacant");
+        LocalOfficeLoyaltyBreakdown score = loyalty.Value;
+        if (!score.Total.HasValue) return Format("cn_army_loyalty_partial", score.KnownSubtotal);
+        string stance = score.Stance switch
+        {
+            LocalOfficeStance.Court => L("cn_army_loyalty_court"),
+            LocalOfficeStance.Opposition => L("cn_army_loyalty_opposition"),
+            LocalOfficeStance.Compare => L("cn_army_loyalty_compare"),
+            _ => L("cn_army_loyalty_unknown")
+        };
+        return Format("cn_army_loyalty_summary", score.Total.Value, stance);
+    }
+
+    internal static string FormatOfficerLoyaltyDetails(LocalOfficeLoyaltyBreakdown? loyalty)
+    {
+        if (!loyalty.HasValue) return L("cn_military_officer_vacant");
+        LocalOfficeLoyaltyBreakdown score = loyalty.Value;
+        string details = string.Join("\n",
+            Format("cn_army_loyalty_base", LocalOfficeLoyaltyBreakdown.Baseline),
+            FormatLoyaltyPart("cn_army_loyalty_kinship", score.Kinship),
+            FormatLoyaltyPart("cn_army_loyalty_appointment", score.Appointment),
+            FormatLoyaltyPart("cn_army_loyalty_prestige", score.RulerPrestige),
+            FormatLoyaltyPart("cn_office_loyalty_governance", score.Governance),
+            FormatLoyaltyPart("cn_office_loyalty_mood", score.Mood),
+            FormatLoyaltyPart("cn_office_loyalty_relations", score.PersonalRelations),
+            FormatLoyaltyPart("cn_office_loyalty_minor_ruler", score.MinorRuler),
+            FormatLoyaltyPart("cn_office_loyalty_capacity", score.RealmCapacity),
+            FormatLoyaltyPart("cn_army_loyalty_dynasty", score.Dynasty),
+            FormatLoyaltyPart("cn_army_loyalty_ethos", score.TraitsAndEthos),
+            FormatLoyaltyPart("cn_army_loyalty_victory", score.Victory),
+            FormatLoyaltyPart("cn_army_loyalty_pressure", score.WarPressure),
+            FormatLoyaltyPart("cn_army_loyalty_command", score.ConcentratedCommand));
+        return score.Known ? details :
+            Format("cn_army_loyalty_partial_desc", score.KnownSubtotal) + "\n\n" + details;
+    }
+
+    private static string FormatLoyaltyPart(string key, int? points)
+    {
+        string line = Format(key, points.HasValue ?
+            points.Value.ToString("+0;-0;0", CultureInfo.InvariantCulture) : L("cn_army_loyalty_unknown"));
+        string color = points > 0 ? UiPalette.PositiveHex : points < 0 ? UiPalette.NegativeHex : null;
+        return Toolbox.coloredString(line, color);
     }
 
     internal static string FormatArmyMerit(ArmyHistoryView view)
@@ -556,6 +610,27 @@ internal static class ArmyHistoryWindowView
         AddStat(window, "army", army.data.name, "iconArmy", MetaType.Army, army.getID());
     }
 
+    internal static void AddOfficerLoyaltyStat(StatsWindow window, Army army, City city = null)
+    {
+        AddOfficeLoyaltyStat(window, army, city, false);
+    }
+
+    internal static void AddGovernorLoyaltyStat(StatsWindow window, City city)
+    {
+        AddOfficeLoyaltyStat(window, null, city, true);
+    }
+
+    private static void AddOfficeLoyaltyStat(StatsWindow window, Army army, City city, bool isGovernor)
+    {
+        string label = isGovernor ? GovernorLoyaltyLabel : OfficerLoyaltyLabel;
+        KeyValueField row = AddStat(window, label, L("cn_army_loyalty_unknown"),
+            isGovernor ? "iconLeaders" : "iconCaptain");
+        if (row == null) return;
+        OfficerLoyaltyStat loyalty = row.GetComponent<OfficerLoyaltyStat>();
+        if (loyalty == null) loyalty = row.gameObject.AddComponent<OfficerLoyaltyStat>();
+        loyalty.Bind(row, army, city, isGovernor);
+    }
+
     private static KeyValueField AddStat(StatsWindow window, string key, object value, string icon,
         MetaType type = MetaType.None, long id = -1L)
     {
@@ -567,6 +642,60 @@ internal static class ArmyHistoryWindowView
 
     private static string L(string key) => UiKit.Localize(key, key);
     private static string Format(string key, params object[] values) => string.Format(L(key), values);
+
+    private sealed class OfficerLoyaltyStat : MonoBehaviour
+    {
+        private KeyValueField _row;
+        private Army _army;
+        private City _city;
+        private LocalOfficeLoyaltyBreakdown? _loyalty;
+        private bool _isGovernor;
+        private float _nextRefresh;
+
+        internal void Bind(KeyValueField row, Army army, City city, bool isGovernor)
+        {
+            _row = row;
+            _army = army;
+            _city = city;
+            _isGovernor = isGovernor;
+            Refresh();
+            _row.setMetaForTooltip(MetaType.None, -1L, "tip", ReadTip);
+            _row.on_click_value = _row.on_hover_value;
+        }
+
+        private void LateUpdate()
+        {
+            if ((_army != null || _city != null) && Time.unscaledTime >= _nextRefresh) Refresh();
+        }
+
+        private void Refresh()
+        {
+            _nextRefresh = Time.unscaledTime + OfficerLoyaltyRefreshSeconds;
+            if (!_isGovernor && _city != null) _army = _city.army;
+            _loyalty = _isGovernor ? LocalOfficeLoyaltyService.Read(_city) : LocalOfficeLoyaltyService.Read(_army);
+            string summary = !_isGovernor && _city != null && _army == null
+                ? L("cn_military_officer_no_army") : FormatOfficerLoyalty(_loyalty);
+            if (_row.value.text != summary) _row.value.text = summary;
+        }
+
+        private TooltipData ReadTip()
+        {
+            Refresh();
+            return new TooltipData
+            {
+                tip_name = L(_isGovernor ? GovernorLoyaltyLabel : OfficerLoyaltyLabel) + " · " + _row.value.text,
+                tip_description = !_isGovernor && _city != null && _army == null
+                    ? L("cn_military_officer_no_army") : FormatOfficerLoyaltyDetails(_loyalty)
+            };
+        }
+
+        private void OnDisable()
+        {
+            _army = null;
+            _city = null;
+            _loyalty = null;
+        }
+    }
 
     /// <summary>保持兵员名册在首帧布局完成或同窗切换军团时即时刷新。</summary>
     private sealed class ArmyRosterPageHook : MonoBehaviour

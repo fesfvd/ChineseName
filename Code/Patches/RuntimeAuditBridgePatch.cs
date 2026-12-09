@@ -18,7 +18,16 @@ namespace Chinese_Name
             try
             {
                 harmony.Patch(AccessTools.Method(typeof(MapBox), "Update"),
-                    postfix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(Pump)));
+                    prefix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(BeforeFrame)) {
+                        priority = Priority.First
+                    },
+                    postfix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(Pump)) {
+                        priority = Priority.Last
+                    });
+                harmony.Patch(AccessTools.Method(typeof(MapBox), "OnApplicationFocus"),
+                    postfix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(ContextChanged)));
+                harmony.Patch(AccessTools.Method(typeof(MapBox), "OnApplicationPause"),
+                    postfix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(ContextChanged)));
                 harmony.Patch(AccessTools.Method(typeof(MapBox), "generateNewMap"),
                     prefix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(Invalidate)) { priority = Priority.First });
                 harmony.Patch(AccessTools.Method(typeof(SaveManager), "loadData"),
@@ -36,8 +45,30 @@ namespace Chinese_Name
             }
             catch { harmony.UnpatchSelf(); throw; }
         }
-        private static void Pump() { RuntimeAuditBridge.Pump(); }
+        private static void BeforeFrame(out long __state)
+        {
+            if (!RuntimePerformance.Enabled)
+            {
+                __state = 0;
+                return;
+            }
+            __state = System.Diagnostics.Stopwatch.GetTimestamp();
+            RuntimePerformance.BeginFrame(
+                __state * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        }
+        private static void Pump(long __state)
+        {
+            try
+            {
+                if (__state != 0)
+                    RuntimePerformance.Scope("Game.MapBoxUpdate",
+                        PerfProbe.Milliseconds(System.Diagnostics.Stopwatch.GetTimestamp() - __state));
+            }
+            catch (Exception e) { RuntimePerformance.Fault(e); }
+            using (PerfProbe.Measure("Diagnostics.RuntimeAuditPump")) RuntimeAuditBridge.Pump();
+        }
         private static void Invalidate() { RuntimeAuditBridge.Invalidate(); }
+        private static void ContextChanged() { RuntimePerformance.ContextChanged(); }
         private static void BeforeKing(KingdomSuccessionRequest pRequest, out RuntimeAuditBridge.Evaluation __state)
         { __state = RuntimeAuditBridge.Begin("kingship", pRequest); }
         private static void AfterKing(KingdomDecision __result, RuntimeAuditBridge.Evaluation __state)

@@ -69,6 +69,11 @@ internal sealed class WarLoyaltyRound
     public bool complete;
     public bool citiesUnknown;
     public bool lossesUnknown;
+    // 普通外战议和成本：首次连续外战入轮人口基准。旧档缺失时由一次观测段补齐。
+    public int? peacePopulation;
+    public int peaceBasisYear = -1;
+    public int peaceLossOffset;
+    public bool peaceObservedSegment;
 }
 
 internal static partial class LineageLedger
@@ -107,6 +112,22 @@ internal static partial class LineageLedger
         WarLoyaltyWars.TryGetValue(warId, out WarLoyaltyWar war) ? war : null;
     internal static WarLoyaltyRound ReadWarLoyaltyRound(long id) =>
         WarLoyaltyRounds.TryGetValue(id, out WarLoyaltyRound round) ? round : null;
+
+    internal static bool TryReadPeaceCost(long id, out long losses, out int population,
+        out bool burdenUnknown, out int basisYear)
+    {
+        losses = 0;
+        population = 0;
+        burdenUnknown = true;
+        basisYear = -1;
+        if (!WarLoyaltyRounds.TryGetValue(id, out WarLoyaltyRound round) ||
+            !round.peacePopulation.HasValue || round.peacePopulation.Value <= 0) return false;
+        losses = Math.Max(0, round.losses.Count - round.peaceLossOffset);
+        population = round.peacePopulation.Value;
+        burdenUnknown = round.lossesUnknown || round.peaceObservedSegment;
+        basisYear = round.peaceBasisYear;
+        return true;
+    }
 
     internal static WarLoyaltyWar RememberWarLoyaltyFacts(WarLoyaltyWar war)
     {

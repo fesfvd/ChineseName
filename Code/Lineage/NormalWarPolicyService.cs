@@ -92,6 +92,9 @@ internal static class NormalWarPolicyService
     }
 
     internal static bool IsPolicyWar(War war) => OriginalTarget(war) >= 0;
+    internal static bool IsModelPeaceWar(Kingdom kingdom, War war) =>
+        IsNormalWar(war) && kingdom != null && war.isMainAttacker(kingdom) &&
+        !ImperialSystem.IsOrthodoxWar(war) && !RestorationUnionSystem.IsFullPurpose(war);
 
     private static void BindAlliance()
     {
@@ -154,7 +157,7 @@ internal static class NormalWarPolicyService
             Kingdom kingdom = actor.kingdom;
             foreach (War war in kingdom.getWars(false))
             {
-                if (!CanSeekPeace(kingdom, war)) continue;
+                if (!CanSeekPeace(kingdom, war, "eval")) continue;
                 foreach (Plot plot in World.world.plots)
                 {
                     if (!plot.isActive() || !plot.isSameType(plotAsset) || plot.target_war != war ||
@@ -174,38 +177,129 @@ internal static class NormalWarPolicyService
             try { return start(actor, plotAsset, forced); }
             finally { VanillaPeaceKingdom = previous; }
         };
-        asset.check_should_continue = actor => AllowsPeacePlot(actor) && continued(actor);
-        asset.action = actor => AllowsPeacePlot(actor) && action(actor);
+        asset.check_should_continue = actor => AllowsPeacePlot(actor, "continue") && continued(actor);
+        asset.action = actor =>
+        {
+            if (!AllowsPeacePlot(actor, "action")) return false;
+            War targetWar = actor?.plot?.target_war;
+            bool result = action(actor);
+            RecordPeaceActionOutcome(actor, targetWar, result);
+            return result;
+        };
         _boundPeaceAsset = asset;
     }
 
-    private static bool AllowsPeacePlot(Actor actor)
+    private static bool AllowsPeacePlot(Actor actor, string phase)
     {
+        if (!LineageRules.NORMAL_WAR_POLICY_ENABLED) return true;
         Plot plot = actor?.plot;
-        return !IsMarkedPlot(plot, DataS.normal_ai_war_peace_plot) || CanSeekPeace(actor.kingdom, plot.target_war);
+        if (plot?.target_war == null) return true;
+        bool marked = IsMarkedPlot(plot, DataS.normal_ai_war_peace_plot);
+        if (IsModelPeaceWar(actor?.kingdom, plot.target_war))
+            return CanSeekPeace(actor.kingdom, plot.target_war, phase);
+        return !marked || CanSeekPeace(actor.kingdom, plot.target_war, phase);
     }
 
-    private static bool CanSeekPeace(Kingdom kingdom, War war)
+    private static bool CanSeekPeace(Kingdom kingdom, War war, string phase)
     {
         long targetId = OriginalTarget(war);
-        if (targetId < 0 || kingdom == null || war.hasEnded() || !war.isMainAttacker(kingdom) ||
-            war.data.started_by_kingdom_id != kingdom.getID() || !war.getAsset().can_end_with_plot ||
+        if (!IsNormalWar(war) || war.getAsset()?.can_end_with_plot != true || kingdom == null ||
+            war.hasEnded() || !war.isMainAttacker(kingdom) ||
             ImperialSystem.IsOrthodoxWar(war) || RestorationUnionSystem.IsFullPurpose(war)) return false;
 
         war.data.get(DataS.normal_ai_war_target_conquered, out bool lastCityTaken, false);
-        bool conquered = lastCityTaken && war.data.died_defenders.Contains(targetId);
-        bool newFront = false;
-        foreach (War other in kingdom.getWars(false))
+        bool conquered = targetId >= 0 && lastCityTaken && war.data.died_defenders.Contains(targetId);
+        int attackers = war.countAttackersWarriors(), defenders = war.countDefendersWarriors();
+        WarLoyaltySystem.EnsurePeaceObservation(kingdom);
+        WarLoyaltyWar facts = LineageLedger.ReadWarLoyaltyFacts(war.data.id);
+        WarLoyaltySide own = facts?.sides.Find(side => side.kingdomId == kingdom.getID());
+        long enemyLosses = 0;
+        bool enemyUnknown = false;
+        int attackerSides = 0;
+        int defenderSides = 0;
+        bool ownAttacker = own?.attacker ?? true;
+        foreach (WarLoyaltySide side in facts?.sides ?? new List<WarLoyaltySide>())
         {
-            if (other == war || other.data.created_time <= war.data.created_time ||
-                other.getAsset()?.rebellion != false) continue;
-            newFront = true;
-            break;
+            if (side.attacker) attackerSides++;
+            else defenderSides++;
+            if (side.attacker != ownAttacker && side.kingdomId != kingdom.getID())
+            {
+                enemyLosses += side.losses.Count;
+                enemyUnknown |= side.year < 0 || side.casualtyAttributionUnknown;
+            }
         }
-        war.data.get(DataS.normal_ai_war_last_capture_year, out int lastCapture, Date.getYear(war.data.created_time));
-        return NormalWarPolicyCore.CanSeekPeace(conquered, newFront, war.countAttackersWarriors(),
-            war.countDefendersWarriors(), Date.getCurrentYear() - lastCapture);
+        bool hasCost = LineageLedger.TryReadPeaceCost(kingdom.getID(), out long roundLosses,
+            out int peacePopulation, out bool burdenUnknown, out _);
+        bool ownUnknown = own == null || own.year < 0 || own.casualtyAttributionUnknown;
+        bool exchangeUnknown = ownUnknown || enemyUnknown || attackerSides != 1 || defenderSides == 0 ||
+            war.data.list_attackers.Count != 1 || war.data.list_defenders.Exists(id =>
+                facts?.sides.Exists(side => side.kingdomId == id && !side.attacker) != true);
+        long? ownLosses = ownUnknown ? (long?)null : own.losses.Count;
+        long? enemyExchangeLosses = exchangeUnknown ? (long?)null : enemyLosses;
+        NormalWarPeaceReading reading = NormalWarPolicyCore.EvaluatePeace(conquered,
+            attackers, defenders,
+            ownLosses, enemyExchangeLosses,
+            hasCost ? roundLosses : (long?)null, hasCost ? peacePopulation : (long?)null,
+            exchangeUnknown,
+            burdenUnknown);
+        RecordPeaceEvaluation(phase, war, kingdom, attackers, defenders, ownLosses, enemyExchangeLosses,
+            hasCost ? roundLosses : (long?)null, hasCost ? peacePopulation : (int?)null,
+            burdenUnknown, reading);
+        return reading.Decision == NormalWarPeaceDecision.SeekPeace;
     }
+
+    private static void RecordPeaceEvaluation(string phase, War war, Kingdom kingdom,
+        int attackers, int defenders, long? ownLosses, long? enemyLosses, long? roundLosses,
+        int? population, bool burdenUnknown, NormalWarPeaceReading reading)
+    {
+        if (!RuntimeAuditBridge.CanObserve) return;
+        var sample = RuntimeAuditBridge.Begin("normal_war_peace", new Dictionary<string, object>
+        {
+            ["kingdomId"] = kingdom?.getID(),
+            ["warId"] = war?.data?.id,
+            ["phase"] = phase,
+            ["F"] = attackers,
+            ["E"] = defenders,
+            ["D"] = ownLosses,
+            ["K"] = enemyLosses,
+            ["roundLosses"] = roundLosses,
+            ["population"] = population,
+            ["exchangeKnown"] = ownLosses.HasValue && enemyLosses.HasValue,
+            ["burdenKnown"] = roundLosses.HasValue && population.HasValue && !burdenUnknown
+        }, "normal_ai_war_peace_evaluation");
+        RuntimeAuditBridge.End(sample, new Dictionary<string, object>
+        {
+            ["decision"] = reading.Decision.ToString(),
+            ["reason"] = reading.Reason,
+            ["known"] = reading.Decision != NormalWarPeaceDecision.Unknown,
+            ["R"] = reading.ForceRatio,
+            ["T0"] = reading.BaseBudget,
+            ["M"] = reading.ExchangeRatio.HasValue ? Math.Clamp(reading.ExchangeRatio.Value, 1m, 2m) : (decimal?)null,
+            ["T"] = reading.MinBudget,
+            ["TMax"] = reading.MaxBudget,
+            ["B"] = reading.BurdenLower,
+            ["BMax"] = reading.BurdenUpper,
+            ["actionEnded"] = false
+        });
+    }
+
+    private static void RecordPeaceActionOutcome(Actor actor, War war, bool result)
+    {
+        if (!RuntimeAuditBridge.CanObserve) return;
+        var sample = RuntimeAuditBridge.Begin("normal_war_peace_action", new Dictionary<string, object>
+        {
+            ["kingdomId"] = actor?.kingdom?.getID(),
+            ["warId"] = war?.data?.id,
+            ["phase"] = "action_result"
+        }, "normal_ai_war_peace_action");
+        RuntimeAuditBridge.End(sample, new Dictionary<string, object>
+        {
+            ["actionResult"] = result,
+            ["warEnded"] = war?.hasEnded() == true
+        });
+    }
+
+    private static bool IsNormalWar(War war) => war?.data != null && war.getAsset() == WarTypeLibrary.normal;
 
     internal static void RecordCapture(Kingdom oldOwner, Kingdom newOwner)
     {

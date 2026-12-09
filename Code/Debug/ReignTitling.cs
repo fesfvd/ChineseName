@@ -54,9 +54,11 @@ internal static class ReignTitling
         "顺宗", "恭宗", "简宗", "康宗", "惠宗", "敬宗"
     };
 
+    private const string Taizong = "太宗";
+
     private static readonly string[] ZongKeeping =
     {
-        "太宗", "高宗", "世宗", "睿宗", "玄宗", "代宗", "明宗", "定宗", "裕宗",
+        Taizong, "高宗", "世宗", "睿宗", "玄宗", "代宗", "明宗", "定宗", "裕宗",
         "景宗", "真宗", "道宗", "圣宗"
     };
 
@@ -484,6 +486,7 @@ internal static class ReignTitling
         public bool isFounder;       // 本朝首任且确为立朝者：国之初代、改朝开国、篡立开朝（v1.36）
         public bool isUsurper;       // 以臣夺君开的朝：创业池里跳过太祖，自高祖起取（v1.36）
         public bool isRestored;      // 复辟（同一人二次在位）：只进中兴宗池，不发祖号
+        public bool prefersTaizong;
         public int dynastyYears;
         public bool hasSuccessor;
         public bool landKnown;
@@ -513,6 +516,7 @@ internal static class ReignTitling
     private const int MinVirtueYears = 5;
     private const int AdultAge = 20;
     private const int TempleFoundingKind = 0;   // AncestorPools 下标：创业
+    private const int TaizongDrawLimit = int.MaxValue / 4 + 1; // StableSeed 的四分之一取值范围
 
     /// <summary>
     /// 庙号纯判定：祖按三事（创业、开拓、定乱），宗按五门加德分与德据。
@@ -526,6 +530,8 @@ internal static class ReignTitling
         if (ancestor >= 0) return PickAncestor(ancestor, pUsed, pFacts.isUsurper);
 
         if (!PassesVirtue(pFacts)) return string.Empty;
+        if (!pFacts.isRestored && pFacts.prefersTaizong && (pUsed == null || !pUsed.Contains(Taizong)))
+            return Taizong;
         return PickZong(ZongKind(pFacts), pUsed);
     }
 
@@ -721,6 +727,15 @@ internal static class ReignTitling
             && (countryFirst || AccessionKinds.StartsDynasty(pRecord.accessionKind));
         pFacts.isUsurper = AccessionKinds.IsUsurpation(pRecord.accessionKind);
         pFacts.isRestored = pRecord.restored;
+        if (index == 1 && epoch.foundedYear > 0 && pLedger.kingdomId > 0 && pRecord.reignId >= 0)
+        {
+            ReignRecord founder = pLedger.records[epoch.start];
+            // 裁剪过的朝段或旧档推定朝段，须有实际开朝任期才能确认第二任。
+            pFacts.prefersTaizong = founder != null && founder.year == epoch.foundedYear
+                && ((hasDynasties && !epoch.inferred) || AccessionKinds.StartsDynasty(founder.accessionKind))
+                && founder.toId > 0 && founder.toId == pRecord.fromId && founder.toId != pRecord.toId
+                && ChronicleText.StableSeed(pLedger.kingdomId, pRecord.reignId, 0, "temple:taizong:v1") < TaizongDrawLimit;
+        }
         pFacts.dynastyYears = dynastyYears;
         pFacts.hasSuccessor = index + 1 < count;
         pFacts.landKnown = landKnown;

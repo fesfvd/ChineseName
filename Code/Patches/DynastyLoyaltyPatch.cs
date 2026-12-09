@@ -25,17 +25,31 @@ public class DynastyLoyaltyPatch : IPatch
         if (library == null) return;
         foreach (LoyaltyAsset item in library.list)
         {
-            if (item.id == "king_diplomacy")
-                item.calc = city => RulerPrestigeService.Governance(city?.kingdom?.king);
-            else if (item.id == "leader_diplomacy")
-                item.calc = city => -RulerPrestigeService.Governance(city?.leader);
-            else if (item.id == "king_rule")
+            switch (item.id)
             {
-                item.translation_key = "loyalty_ruler_prestige";
-                item.calc = city => RulerPrestigeService.Read(city?.kingdom) / 2;
+                case "king_diplomacy":
+                case "leader_diplomacy":
+                case "leader_loyalty":
+                case "mood":
+                case "clan":
+                case "king_rule":
+                case "loyalty_baby_king":
+                case "opinion_patriarchy":
+                case "opinion_matriarchy":
+                case "cities":
+                    item.calc = _ => 0;
+                    break;
+                // 原版经 getSpecies/getMainSubspecies 读取太守，改读城市登记。
+                case "species":
+                    item.calc = SpeciesLoyalty;
+                    break;
+                case "subspecies":
+                    item.calc = SubspeciesLoyalty;
+                    break;
+                case "connected_to_capital":
+                    item.calc = CapitalConnectionLoyalty;
+                    break;
             }
-            else if (item.id == "cities")
-                item.calc = city => RealmCapacityService.OverCapacityLoyalty(city);
         }
         AddIfMissing(library, new LoyaltyAsset { id = AssetId, translation_key = LocaleKey,
             calc = city => DynastyPhaseSystem.LoyaltyFor(city?.kingdom) });
@@ -47,6 +61,39 @@ public class DynastyLoyaltyPatch : IPatch
             calc = city => LineageRules.WAR_LOYALTY_ENABLED ? WarLoyaltySystem.ReadVictory(city?.kingdom).Points : 0 });
         AddIfMissing(library, new LoyaltyAsset { id = "chinese_war_pressure", translation_key = "loyalty_war_pressure",
             calc = city => LineageRules.WAR_LOYALTY_ENABLED ? WarLoyaltySystem.ReadPressure(city?.kingdom) ?? 0 : 0 });
+    }
+
+    private static int SpeciesLoyalty(City city)
+    {
+        City capital = city?.kingdom?.capital;
+        if (capital == null || capital == city) return 0;
+        ActorAsset species = city.getFounderSpecies();
+        ActorAsset capitalSpecies = capital.getFounderSpecies();
+        if (species == null || capitalSpecies == null) return 0;
+        return species.id == capitalSpecies.id ? 0 : -25;
+    }
+
+    private static int SubspeciesLoyalty(City city)
+    {
+        City capital = city?.kingdom?.capital;
+        if (capital == null || capital == city) return 0;
+        ActorAsset species = city.getFounderSpecies();
+        ActorAsset capitalSpecies = capital.getFounderSpecies();
+        if (species == null || capitalSpecies == null || species.id != capitalSpecies.id) return 0;
+        long subspecies = city.getSubspeciesId(species.id);
+        long capitalSubspecies = capital.getSubspeciesId(species.id);
+        if (subspecies <= 0 || capitalSubspecies <= 0) return 0;
+        return subspecies == capitalSubspecies ? 15 : -15;
+    }
+
+    private static int CapitalConnectionLoyalty(City city)
+    {
+        City capital = city?.kingdom?.capital;
+        if (capital == null || capital == city) return 0;
+        ActorAsset species = city.getFounderSpecies();
+        ActorAsset capitalSpecies = capital.getFounderSpecies();
+        if (species == null || capitalSpecies == null || species.id != capitalSpecies.id) return 0;
+        return city.isConnectedToCapital() ? 20 : -35;
     }
 
     private static void AddIfMissing(LoyaltyLibrary library, LoyaltyAsset asset)

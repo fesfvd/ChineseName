@@ -63,9 +63,20 @@ internal sealed class TempleHallReport
 
     internal static TempleHallSource ReadRuntimeSource(long pKingdomId)
     {
-        TempleHallSource source = ReadRuntimeSourceLocal(pKingdomId);
+        return ReadRuntimeSource(pKingdomId, 0, true);
+    }
+
+    internal static TempleHallSource ReadAnnualLingyanSource(long kingdomId, int dynastyIndex)
+    {
+        return ReadRuntimeSource(kingdomId, dynastyIndex, false);
+    }
+
+    private static TempleHallSource ReadRuntimeSource(long pKingdomId, int selectedIndex, bool includePresentation)
+    {
+        TempleHallSource source = ReadRuntimeSourceLocal(pKingdomId, includePresentation);
         foreach (PolityView polity in source.polities)
         {
+            if (selectedIndex > 0 && polity.index != selectedIndex) continue;
             List<PolityView> stages = RestorationContinuity.Stages(pKingdomId, polity.index);
             if (stages.Count <= 1) continue;
             var predecessors = new List<TempleHallSource>();
@@ -91,12 +102,12 @@ internal sealed class TempleHallReport
         return source;
     }
 
-    private static TempleHallSource ReadRuntimeSourceLocal(long pKingdomId)
+    private static TempleHallSource ReadRuntimeSourceLocal(long pKingdomId, bool includePresentation)
     {
         LineageLedger.TryGet(pKingdomId, out KingdomLedger ledger);
         LineageLedger.TryGetCountry(pKingdomId, out CountryRecord country);
         var roles = new Dictionary<long, string>();
-        if (World.world != null && World.world.cities != null)
+        if (includePresentation && World.world != null && World.world.cities != null)
         {
             foreach (City city in World.world.cities)
             {
@@ -106,7 +117,7 @@ internal sealed class TempleHallReport
                     roles[leader.data.id] = "现任" + (string.IsNullOrEmpty(city.name) ? "城" : city.name) + "太守";
             }
         }
-        if (World.world != null && World.world.armies != null)
+        if (includePresentation && World.world != null && World.world.armies != null)
         {
             foreach (Army army in World.world.armies)
             {
@@ -164,9 +175,9 @@ internal sealed class TempleHallReport
 
     /// <summary>太庙与凌烟阁共享同一份一国一朝事实装配，绝不复制第二套计算口径。</summary>
     internal static bool AssembleShared(TempleHallSource pSource, int pPolityIndex, int pCurrentYear,
-        TempleHallReport report, out DynastyRecord dynasty)
+        TempleHallReport report, out DynastyRecord dynasty, bool includeTemple = true)
     {
-        if (!AssembleLocal(pSource, pPolityIndex, pCurrentYear, report, out dynasty)) return false;
+        if (!AssembleLocal(pSource, pPolityIndex, pCurrentYear, report, out dynasty, includeTemple)) return false;
         List<TempleHallSource> predecessors;
         if (pSource.restorationSources == null ||
             !pSource.restorationSources.TryGetValue(dynasty.index, out predecessors) || predecessors.Count == 0)
@@ -175,7 +186,7 @@ internal sealed class TempleHallReport
         foreach (TempleHallSource prior in predecessors)
         {
             var part = new TempleHallReport { currentYear = pCurrentYear };
-            if (AssembleLocal(prior, prior.currentDynastyIndex, pCurrentYear, part, out _)) parts.Add(part);
+            if (AssembleLocal(prior, prior.currentDynastyIndex, pCurrentYear, part, out _, includeTemple)) parts.Add(part);
         }
         parts.Add(report);
         var reigns = new List<TempleReignFact>();
@@ -198,6 +209,13 @@ internal sealed class TempleHallReport
                 else MergePerson(target, person);
             }
         }
+        report.generalships = generals;
+        report.dynastyStages = stages;
+        report.people = new List<MeritPersonFact>(people.Values);
+        report.people.Sort((a, b) => a.actorId.CompareTo(b.actorId));
+        // 年度凌烟只消费功绩与君主身份；昭穆、牌位和谥议不参与阁榜评定。
+        if (!includeTemple) return true;
+
         // 任序属于原阶段，法统礼序另存；同人后段显式敕令覆盖前段有效号。
         GenealogyRepository genealogy = pSource.graph == null ? null : new GenealogyRepository(pSource.graph);
         var generations = new Dictionary<long, int>();
@@ -232,22 +250,15 @@ internal sealed class TempleHallReport
                 reign.absenceReason = command.mode == TempleDecreeMode.Revoked ? "Revoked" : "NotGranted";
             }
         report.reigns = reigns;
-        report.generalships = generals;
-        report.dynastyStages = stages;
         report._posthumousRows = posthumousRows;
-        var templePeople = new List<TemplePersonFact>();
-        if (pSource.graph != null) foreach (KinNode node in pSource.graph.All())
-            templePeople.Add(new TemplePersonFact { actorId = node.id, actorName = node.name ?? string.Empty,
-                partnerId = node.partner, lastPartnerId = node.lastPartner });
+        var templePeople = TemplePeopleForReigns(pSource.graph, reigns);
         report.hall = TempleHallCore.Build(reigns, templePeople);
         var main = new HashSet<long>();
         if (report.hall.centerFounder != null) main.Add(report.hall.centerFounder.actorId);
         foreach (TempleTablet t in report.hall.ancestors) main.Add(t.actorId);
         foreach (TempleTablet t in report.hall.leftZhao) main.Add(t.actorId);
         foreach (TempleTablet t in report.hall.rightMu) main.Add(t.actorId);
-        report.people = new List<MeritPersonFact>(people.Values);
         foreach (MeritPersonFact person in report.people) person.inMainHall = main.Contains(person.actorId);
-        report.people.Sort((a, b) => a.actorId.CompareTo(b.actorId));
         return true;
     }
 
@@ -283,7 +294,7 @@ internal sealed class TempleHallReport
         : a == MeritCoverage.Complete || b == MeritCoverage.Complete ? MeritCoverage.Complete : MeritCoverage.None;
 
     private static bool AssembleLocal(TempleHallSource pSource, int pPolityIndex, int pCurrentYear,
-        TempleHallReport report, out DynastyRecord dynasty)
+        TempleHallReport report, out DynastyRecord dynasty, bool includeTemple)
     {
         dynasty = null;
         if (pSource == null) return false;
@@ -314,40 +325,38 @@ internal sealed class TempleHallReport
         var localYears = new Dictionary<long, List<int>>();
         var deceased = KnownDeaths(pSource);
         var dynastyMonarchs = new HashSet<long>();
-        var templePeople = new List<TemplePersonFact>();
-        if (pSource.graph != null) foreach (KinNode node in pSource.graph.All())
-            templePeople.Add(new TemplePersonFact { actorId = node.id, actorName = node.name ?? string.Empty,
-                partnerId = node.partner, lastPartnerId = node.lastPartner });
-
         var generations = new Dictionary<long, int>();
-        GenealogyRepository genealogy = pSource.graph == null ? null : new GenealogyRepository(pSource.graph);
+        GenealogyRepository genealogy = !includeTemple || pSource.graph == null ? null : new GenealogyRepository(pSource.graph);
         var regencies = new HashSet<string>();
-        var titleScope = new ReignTitling.TitleScope { ledger = pSource.ledger,
+        var titleScope = !includeTemple ? null : new ReignTitling.TitleScope { ledger = pSource.ledger,
             hasDynasties = report.polities.Count > 0,
             epochs = DynastyEpochs.Build(pSource.ledger, report.polities) };
         if (pSource.ledger != null && pSource.ledger.records != null)
             foreach (ReignRecord r in pSource.ledger.records)
             {
                 if (r == null || r.dynastyIndex != dynasty.index || r.toId < 0) continue;
-                report._posthumousRows.Add(new LedgerRow { kingdomId = pSource.kingdomId,
-                    reignId = r.reignId, toId = r.toId, year = r.year, index = r.seq,
-                    posthumous = r.EffectivePosthumous, posthumousReason = LineageReport.PosthumousReason(r) });
                 dynastyMonarchs.Add(r.toId);
-                int generation;
-                if (!generations.TryGetValue(r.toId, out generation))
+                if (includeTemple)
                 {
-                    generation = PaternalGeneration(genealogy, dynasty.founderId, r.toId);
-                    generations[r.toId] = generation;
+                    report._posthumousRows.Add(new LedgerRow { kingdomId = pSource.kingdomId,
+                        reignId = r.reignId, toId = r.toId, year = r.year, index = r.seq,
+                        posthumous = r.EffectivePosthumous, posthumousReason = LineageReport.PosthumousReason(r) });
+                    int generation;
+                    if (!generations.TryGetValue(r.toId, out generation))
+                    {
+                        generation = PaternalGeneration(genealogy, dynasty.founderId, r.toId);
+                        generations[r.toId] = generation;
+                    }
+                    report.reigns.Add(new TempleReignFact { actorId = r.toId, reignId = r.reignId,
+                        actorName = r.toName ?? string.Empty, autoTemple = r.temple ?? string.Empty,
+                        effectiveTemple = r.EffectiveTemple, templeDecreeMode = r.templeDecreeMode,
+                        absenceReason = r.templeDecreeMode == TempleDecreeMode.Revoked ? "Revoked"
+                            : ReignTitling.TempleAbsenceReason(titleScope, r),
+                        sequence = r.seq, startYear = r.year, endYear = r.reignEndYear,
+                        sourceKingdomId = pSource.kingdomId, sourceDynastyIndex = dynasty.index, sourceStage = stageLabel,
+                        dynastyGeneration = generation, generationKnown = generation > 0,
+                        deceased = IsDeceased(pSource.graph, deceased, r.toId) });
                 }
-                report.reigns.Add(new TempleReignFact { actorId = r.toId, reignId = r.reignId,
-                    actorName = r.toName ?? string.Empty, autoTemple = r.temple ?? string.Empty,
-                    effectiveTemple = r.EffectiveTemple, templeDecreeMode = r.templeDecreeMode,
-                    absenceReason = r.templeDecreeMode == TempleDecreeMode.Revoked ? "Revoked"
-                        : ReignTitling.TempleAbsenceReason(titleScope, r),
-                    sequence = r.seq, startYear = r.year, endYear = r.reignEndYear,
-                    sourceKingdomId = pSource.kingdomId, sourceDynastyIndex = dynasty.index, sourceStage = stageLabel,
-                    dynastyGeneration = generation, generationKnown = generation > 0,
-                    deceased = IsDeceased(pSource.graph, deceased, r.toId) });
                 Person(byActor, pSource.graph, deceased, r.toId, r.toName);
                 if (InWindow(r.year, from, to)) AddYear(localYears, r.toId, r.year);
                 if (r.regentId < 0) continue;
@@ -365,14 +374,15 @@ internal sealed class TempleHallReport
                 }
                 if (InWindow(r.year, from, to)) AddYear(localYears, r.regentId, r.year);
             }
-        AddRestorationSuccess(report, pSource, dynasty, genealogy, deceased, dynastyMonarchs, byActor);
+        AddRestorationSuccess(report, pSource, dynasty, genealogy, deceased, dynastyMonarchs, byActor, includeTemple);
         foreach (TempleReignFact reign in report.reigns)
         {
             reign.sourceKingdomId = pSource.kingdomId;
             reign.sourceDynastyIndex = dynasty.index;
             reign.sourceStage = stageLabel;
         }
-        report.hall = TempleHallCore.Build(report.reigns, templePeople);
+        if (includeTemple)
+            report.hall = TempleHallCore.Build(report.reigns, TemplePeopleForReigns(pSource.graph, report.reigns));
         var mainHall = new HashSet<long>();
         if (report.hall.centerFounder != null) mainHall.Add(report.hall.centerFounder.actorId);
         foreach (TempleTablet t in report.hall.ancestors) mainHall.Add(t.actorId);
@@ -712,13 +722,16 @@ internal sealed class TempleHallReport
     /// <summary>独立接统证据不随任期正文裁剪；只投影本国本朝，不回写任期或补造庙号。</summary>
     private static void AddRestorationSuccess(TempleHallReport report, TempleHallSource source,
         DynastyRecord dynasty, GenealogyRepository genealogy, DeathEvidence deceased,
-        HashSet<long> monarchs, Dictionary<long, MeritPersonFact> people)
+        HashSet<long> monarchs, Dictionary<long, MeritPersonFact> people, bool includeTemple)
     {
         RestorationClaim claim = source.country.restoration;
         RestorationSuccessFact success = claim?.success;
         if (claim == null || claim.status != RestorationStatus.Confirmed ||
             claim.claimedDynastyIndex != dynasty.index || success == null || success.actorId <= 0 ||
             success.reignId < 0 || success.year < 0) return;
+        monarchs.Add(success.actorId);
+        Person(people, source.graph, deceased, success.actorId, success.actorName);
+        if (!includeTemple) return;
         TempleReignFact fact = report.reigns.Find(r => r.actorId == success.actorId && r.reignId == success.reignId);
         if (fact == null)
         {
@@ -734,8 +747,6 @@ internal sealed class TempleHallReport
             report.reigns.Add(fact);
         }
         fact.restorationSuccess = true;
-        monarchs.Add(success.actorId);
-        Person(people, source.graph, deceased, success.actorId, success.actorName);
     }
 
     /// <summary>只读父系共祖辈差；非正数保留为礼制待定，不冒充缺证或擅自压成第一世。</summary>
@@ -805,6 +816,40 @@ internal sealed class TempleHallReport
 
     private static bool InWindow(int year, int from, int to) { return from > 0 && to > from && year >= from && year < to; }
     private static int AfterYear(int year) { return year > 0 && year < int.MaxValue ? year + 1 : -1; }
+
+    /// <summary>
+    /// 太庙只读取任期人物及其正/末位配偶。遍历整张谱系图会把年度凌烟观察的成本
+    /// 绑定到历史节点总数；相关 ID 集合已经足够复现 TempleHallCore 的全部输入。
+    /// </summary>
+    private static List<TemplePersonFact> TemplePeopleForReigns(KinGraph graph,
+        IList<TempleReignFact> reigns)
+    {
+        var ids = new HashSet<long>();
+        if (reigns != null)
+            foreach (TempleReignFact reign in reigns)
+            {
+                if (reign == null || reign.actorId < 0) continue;
+                ids.Add(reign.actorId);
+                KinNode node;
+                if (graph == null || !graph.TryGet(reign.actorId, out node)) continue;
+                if (node.partner >= 0) ids.Add(node.partner);
+                if (node.lastPartner >= 0) ids.Add(node.lastPartner);
+            }
+
+        var result = new List<TemplePersonFact>(ids.Count);
+        if (graph == null) return result;
+        foreach (long id in ids)
+        {
+            KinNode node;
+            if (!graph.TryGet(id, out node)) continue;
+            result.Add(new TemplePersonFact {
+                actorId = node.id, actorName = node.name ?? string.Empty,
+                partnerId = node.partner, lastPartnerId = node.lastPartner
+            });
+        }
+        return result;
+    }
+
     private static void AddYear(Dictionary<long, List<int>> years, long actor, int year)
     {
         List<int> dates;
@@ -830,6 +875,7 @@ internal sealed class TempleHallReport
             id = g.id, armyId = g.armyId, armyName = g.armyName, cityId = g.cityId,
             cityName = g.cityName, kingdomId = g.kingdomId, dynastyIndex = g.dynastyIndex,
             actorId = g.actorId, actorName = g.actorName, clanId = g.clanId, startYear = g.startYear,
+            appointmentReignId = g.appointmentReignId,
             endYear = g.endYear, endKind = g.endKind, statsKnown = g.statsKnown, kills = g.kills,
             totalKills = g.totalKills, kingsSlain = g.kingsSlain, captainsSlain = g.captainsSlain,
             leadersSlain = g.leadersSlain, warIds = g.warIds == null ? new List<long>() : new List<long>(g.warIds),

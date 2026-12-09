@@ -115,6 +115,7 @@ internal static class MilitaryOfficerService
     /// <summary>军团安全调度只补严格失效的现任，不提前考课合格现任。</summary>
     internal static void RepairVacancy(Army army)
     {
+        if (!MilitaryAiCompat.CanChooseOfficers) return;
         if (army == null || army.data == null || army.isRekt() || army.isLocked()) return;
         City city = army.getCity();
         if (ValidCity(city) && city.army == army && Current(city) == null) Review(army);
@@ -124,6 +125,7 @@ internal static class MilitaryOfficerService
 
     private static void ReviewCore(Army army, bool annual)
     {
+        if (!MilitaryAiCompat.CanChooseOfficers) return;
         if (army == null || army.data == null || army.isRekt() || army.isLocked()) return;
         City city = army.getCity();
         if (!ValidCity(city) || city.army != army) return;

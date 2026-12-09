@@ -13,6 +13,25 @@ public static class LineageRules
     public static bool VETERAN_ENABLED = true;
     public static bool NORMAL_WAR_POLICY_ENABLED = true;
     public static bool WAR_LOYALTY_ENABLED = true;
+    // 宪法 2.11.16。首版行军初值，地图表现待实机调校。
+    public static bool ARMY_ORDERS_ENABLED = true;
+    public const float ARMY_ORDER_TICK = .5f;
+    public const int ARMY_ORDER_SEGMENT_LENGTH = 24;
+    public const int ARMY_ORDER_RALLY_RADIUS = 8;
+    public const int ARMY_ORDER_COHESION_RADIUS = 20;
+    public const int ARMY_ORDER_FIELD_RADIUS = 96;
+    public const double ARMY_ORDER_START_RATIO = .8d;
+    public const double ARMY_ORDER_STOP_COHESION = .55d;
+    public const double ARMY_ORDER_RESUME_COHESION = .8d;
+    public const double ARMY_ORDER_END_RATIO = .8d;
+    public const double ARMY_ORDER_START_SPREAD = 40d;
+    public const double ARMY_ORDER_STOP_SPREAD = 64d;
+    public const double ARMY_ORDER_NO_PROGRESS = 45d;
+    public const int ARMY_ORDER_SEARCH_BUDGET = 2048;
+    public const int ARMY_ORDER_SEARCH_LIMIT = 65536;
+    public const int ARMY_ORDER_COMBAT_MIN = 2;
+    public const double ARMY_ORDER_COMBAT_RATIO = .25d;
+    public const int ARMY_ORDER_CONTACT_RADIUS = 4;
 
     // 宪法 2.11、5.10、5.11：最终能力的首版固定门槛。
     public static readonly int[] ABILITY_TIER_THRESHOLDS = { 10, 20, 30, 40, 60 };

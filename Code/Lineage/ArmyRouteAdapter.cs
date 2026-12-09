@@ -1,0 +1,70 @@
+using System;
+using Chinese_Name.utils;
+using HarmonyLib;
+
+namespace Chinese_Name.lineage;
+
+/// <summary>以真实地块四邻构图。仅支持普通陆地，查询不改原版寻路器。</summary>
+internal sealed class ArmyRouteAdapter : IArmyRouteMap
+{
+    private static readonly AccessTools.FieldRef<MapBox, WorldTile[]> Tiles =
+        AccessTools.FieldRefAccess<MapBox, WorldTile[]>("tiles_list");
+    private readonly WorldTile[] _tiles;
+
+    internal ArmyRouteAdapter(MapBox world) { _tiles = Tiles(world); }
+
+    internal WorldTile Tile(int id) => id >= 0 && id < _tiles.Length ? _tiles[id] : null;
+
+    public bool CanWalk(int id)
+    {
+        WorldTile tile = Tile(id);
+        return tile?.Type != null && tile.Type.ground && !tile.Type.block &&
+            !tile.Type.ocean && !tile.Type.lava && !tile.isOnFire() && !tile.hasWallsAround();
+    }
+
+    public int Neighbour(int id, int direction)
+    {
+        WorldTile tile = Tile(id);
+        WorldTile[] adjacent = tile?.neighbours;
+        return adjacent != null && direction < adjacent.Length ? adjacent[direction].tile_id : -1;
+    }
+
+    public int Estimate(int from, int to)
+    {
+        WorldTile first = Tile(from);
+        WorldTile second = Tile(to);
+        return Math.Abs(first.x - second.x) + Math.Abs(first.y - second.y);
+    }
+
+    internal bool Supports(Actor actor) =>
+        actor != null && actor.current_tile != null && !ArmyOrderAccess.IsFlying(actor) &&
+        !actor.isWaterCreature() && !actor.asset.is_boat && !actor.isInsideSomething() &&
+        CanWalk(actor.current_tile.tile_id);
+}
+
+/// <summary>Publicized 只用于编译，运行时通过缓存委托调用真实的 internal 方法。</summary>
+internal static class ArmyOrderAccess
+{
+    private static readonly AccessTools.FieldRef<Actor, ActorData> ActorData =
+        AccessTools.FieldRefAccess<Actor, ActorData>("data");
+    private static readonly AccessTools.FieldRef<Actor, bool> AttackTarget =
+        AccessTools.FieldRefAccess<Actor, bool>("has_attack_target");
+    private static readonly AccessTools.FieldRef<City, Kingdom> Kingdom =
+        AccessTools.FieldRefAccess<City, Kingdom>("kingdom");
+    private static readonly AccessTools.FieldRef<City, City> AttackCity =
+        AccessTools.FieldRefAccess<City, City>("target_attack_city");
+    private static readonly AccessTools.FieldRef<City, TileZone> AttackZone =
+        AccessTools.FieldRefAccess<City, TileZone>("target_attack_zone");
+    internal static ActorData Data(Actor actor) => actor == null ? null : ActorData(actor);
+    internal static bool Fighting(Actor actor) => actor != null && AttackTarget(actor);
+    internal static Kingdom CityKingdom(City city) => city == null ? null : Kingdom(city);
+    internal static City TargetCity(City city) => city == null ? null : AttackCity(city);
+    internal static TileZone TargetZone(City city) => city == null ? null : AttackZone(city);
+    internal static readonly Func<Actor, bool> IsFlying =
+        AccessTools.MethodDelegate<Func<Actor, bool>>(AccessTools.Method(typeof(Actor), "isFlying"));
+    internal static readonly Func<MapBox, bool> IsPaused =
+        AccessTools.MethodDelegate<Func<MapBox, bool>>(AccessTools.Method(typeof(MapBox), "isPaused"));
+    internal static readonly Func<BaseSimObject, string, bool> HasStatus =
+        AccessTools.MethodDelegate<Func<BaseSimObject, string, bool>>(
+            AccessTools.Method(typeof(BaseSimObject), "hasStatus", new[] { typeof(string) }));
+}

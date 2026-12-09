@@ -13,6 +13,11 @@ internal sealed class LoyalistCityFact
     public int commitment, participation, action, side;
     public long? courtScore, oppositionScore;
     public string supportReason, actionReason;
+    public long governorId = -1, militaryOfficerId = -1, clashWinnerId = -1, clashLoserId = -1;
+    public int? governorStance, officerStance, officerLoyalty, officeDisposition;
+    public int initiatorOffice;
+    public decimal? governorStrength, officerStrength;
+    public bool clashSettled, clashExecuted, suppressedRevolt;
 }
 
 internal sealed class MilitarySuccessionCase
@@ -79,19 +84,6 @@ internal static partial class LineageLedger
             _militarySuccessions.Add(item);
             _nextMilitarySuccessionId = Math.Max(_nextMilitarySuccessionId, item.id + 1);
         }
-    }
-
-    internal static bool FirstAppointmentUnder(long kingdomId, long cityId, long actorId, ReignRecord term, int year)
-    {
-        // 同年不能证明在即位之后；档案最早观察的就任不能早于任期。
-        if (term == null || term.year >= year) return false;
-        int first = int.MaxValue;
-        foreach (LordshipRecord fact in _lordships)
-            if (fact != null && fact.kingdomId == kingdomId &&
-                fact.actorId == actorId && fact.year >= 0)
-                first = Math.Min(first, fact.year);
-        return first > term.year && first <= year && _lordships.Exists(fact => fact != null &&
-            fact.kingdomId == kingdomId && fact.cityId == cityId && fact.actorId == actorId && fact.year == first);
     }
 
     internal static string FreezeMilitaryDynastyName(Kingdom kingdom)

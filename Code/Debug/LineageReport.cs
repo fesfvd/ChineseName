@@ -520,7 +520,7 @@ internal static class LineageReport
                     endKind = record.endKind,
                     year = record.year,
                     fromName = record.fromName,
-                    toName = record.toName,
+                    toName = LineageLedger.PersonDisplayName(record.toId, record.toName),
                     // 旧存档里落盘的是「第 2 子」，显示与导出统一翻成「次子」
                     relation = displayRelation,
                     tier = displayTier,

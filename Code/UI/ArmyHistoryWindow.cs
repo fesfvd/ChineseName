@@ -44,6 +44,8 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
     private RectTransform _toolbarBar;
     private RectTransform _well;
     private float _overviewBottomY;
+    private Text _officerLoyaltyText;
+    private float _nextOfficerLoyaltyRefresh;
 
     internal static void Open(Army pArmy, Transform pSource)
     {
@@ -91,8 +93,13 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
         {
             Army current = _ownerWindow.getMetaObject();
             if (current != null && current != _army)
+            {
                 _window.Close();
+                return;
+            }
         }
+        if (_officerLoyaltyText != null && Time.unscaledTime >= _nextOfficerLoyaltyRefresh)
+            RefreshOfficerLoyalty();
     }
 
     private void BuildLayout()
@@ -231,6 +238,12 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
                 MilitaryCommandStatusView.SovereignDescription(sovereignTier));
             y += 21f;
         }
+
+        _officerLoyaltyText = MakeText(box, string.Empty, 13, TextAnchor.MiddleLeft,
+            UiPalette.SlabInk, padX, y, contentW, 20f, UiFontRole.Body);
+        _officerLoyaltyText.raycastTarget = true;
+        RefreshOfficerLoyalty();
+        y += 21f;
 
         // 3. 现役老兵梯队
         string veteranLine = BuildVeteranLine(_personnel);
@@ -892,6 +905,17 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
             pInk, 0f, (pSize - textH) * 0.5f, pSize, textH, UiFontRole.Title);
         text.supportRichText = false;
         text.raycastTarget = false;
+    }
+
+    private void RefreshOfficerLoyalty()
+    {
+        _nextOfficerLoyaltyRefresh = Time.unscaledTime + ArmyHistoryWindowView.OfficerLoyaltyRefreshSeconds;
+        LocalOfficeLoyaltyBreakdown? loyalty = LocalOfficeLoyaltyService.Read(_army);
+        string title = L(ArmyHistoryWindowView.OfficerLoyaltyLabel) + " · " +
+            ArmyHistoryWindowView.FormatOfficerLoyalty(loyalty);
+        if (_officerLoyaltyText.text != title) _officerLoyaltyText.text = title;
+        UiRowTip.Attach(_officerLoyaltyText.gameObject, title,
+            ArmyHistoryWindowView.FormatOfficerLoyaltyDetails(loyalty));
     }
 
     private static Text MakeText(Transform pParent, string pValue, int pSize, TextAnchor pAnchor,

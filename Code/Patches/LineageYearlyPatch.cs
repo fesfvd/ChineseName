@@ -50,25 +50,25 @@ public class LineageYearlyPatch : IPatch
         // 临时性能采样：每游戏年一行，见 Code/Diagnostics/YearlyPerfDump.cs。
         YearlyPerfDump.Begin();
 
-        try { WarLoyaltySystem.ObserveYear(); }
+        try { using (PerfProbe.Measure("Yearly.WarLoyalty")) WarLoyaltySystem.ObserveYear(); }
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Lineage] 外战忠诚年度观察异常：" + e);
         }
 
-        try { RestorationSystem.Annual(); }
+        try { using (PerfProbe.Measure("Yearly.Restoration")) RestorationSystem.Annual(); }
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Restoration] 复国事实年度核对异常：" + e);
         }
 
-        try { RestorationUnionSystem.Annual(); }
+        try { using (PerfProbe.Measure("Yearly.RestorationUnion")) RestorationUnionSystem.Annual(); }
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Restoration] 同旗归并年度核对异常：" + e);
         }
 
-        try { RealmNamer.SyncStaleArmyPrefixes(); }
+        try { using (PerfProbe.Measure("Yearly.ArmyNames")) RealmNamer.SyncStaleArmyPrefixes(); }
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Lineage] 军团国名前缀年度同步异常：" + e);
@@ -159,13 +159,13 @@ public class LineageYearlyPatch : IPatch
             UnityEngine.Debug.LogWarning("[CN_Lineage] 帝朝阶段年度观察异常：" + e);
         }
 
-        try { MagistrateService.ReviewRetirements(); }
+        try { using (PerfProbe.Measure("Yearly.Magistrates")) MagistrateService.ReviewRetirements(); }
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Lineage] 太守致仕巡检异常：" + e);
         }
 
-        try { MilitaryOfficerService.ReviewAll(); }
+        try { using (PerfProbe.Measure("Yearly.Officers")) MilitaryOfficerService.ReviewAll(); }
         catch (System.Exception e)
         {
             UnityEngine.Debug.LogWarning("[CN_Lineage] 都尉考课巡检异常：" + e);
@@ -175,7 +175,7 @@ public class LineageYearlyPatch : IPatch
         {
             // 先采本年治绩再对账家风，避免用上一年的分数锁定百年家风（分则 T8）。
             if (LineageLedger.WorldReady)
-                LineageLedger.ObserveAnnualCityMerits();
+                using (PerfProbe.Measure("Yearly.CityMerits")) LineageLedger.ObserveAnnualCityMerits();
         }
         catch (System.Exception e)
         {
@@ -185,7 +185,7 @@ public class LineageYearlyPatch : IPatch
         try
         {
             if (LineageLedger.WorldReady)
-                LineageLedger.ObserveLingyanHonors();
+                using (PerfProbe.Measure("Yearly.Lingyan")) LineageLedger.ObserveLingyanHonors();
         }
         catch (System.Exception e)
         {
@@ -229,14 +229,14 @@ public class LineageYearlyPatch : IPatch
 
         // D183：编年/账本事件只标脏，整份诊断快照改在帧边界写，避免叠在分宗、即位这些时刻上。
         // 帧内无待写时只是一次布尔判断。
-        try { GenealogyArchive.FlushIfPending(); }
+        try { using (PerfProbe.Measure("Frame.DiagnosticFlush")) GenealogyArchive.FlushIfPending(); }
         catch (System.Exception) { }
 
-        GenealogyArchive.PrepareSaveBlocks();
+        using (PerfProbe.Measure("Frame.PrepareSaveBlocks")) GenealogyArchive.PrepareSaveBlocks();
 
         // 年度脏族巡检的帧泵：每帧至多一族（10–15 ms），把原本一次 0.4 s 的年度批摊开。
         // 队列空时只是一次计数判断；换了地图/读档中途会自行作废。
-        try { PatriarchalSystem.PumpPendingClanSweep(); }
+        try { using (PerfProbe.Measure("Frame.ClanSweep")) PatriarchalSystem.PumpPendingClanSweep(); }
         catch (System.Exception) { }
     }
 

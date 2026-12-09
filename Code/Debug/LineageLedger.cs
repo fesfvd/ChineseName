@@ -537,6 +537,8 @@ internal sealed class LordshipRecord
     public long actorId = -1L;
     public string actorName = string.Empty;
     public int year = -1;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public long? appointmentRulerId;
 
     /// <summary>就任时所在氏族；门第分档按氏族聚合用（分则 T5）。旧档缺此字段为 -1，
     /// 聚合时回落到「此刻仍在册就查活人」的只读兜底，不回写档案。</summary>
@@ -625,6 +627,7 @@ internal sealed class PolityView
     public string realm = string.Empty;         // 国号
     public string houseSurname = string.Empty;  // 王室姓氏
     public string dynastyName = string.Empty;   // 朝代名：刘氏汉国（旧档无姓时等于国号）
+    public long founderId = -1L;
     public string founderName = string.Empty;   // 太祖
     public RestorationAccession restoration;
     public int foundedYear = -1;
@@ -991,9 +994,11 @@ internal static partial class LineageLedger
     ///      两项只决定正文用词与死因短词。旧档读入为空串，旧句不改写；新死亡才有细分。
     /// </summary>
     // v37：主动谋位案件、国家排期与稳定朝次阶段；v36及更早无证不补造。
-    public const int FILE_VERSION = 53; // v53：当期国势窗口与本国和平覆盖；历史阶段证据不覆写。
-    internal const int PACKED_FILE_VERSION = 54;
-    internal static bool IsPackedVersion(int version) => version == 50 || version == 52 || version == PACKED_FILE_VERSION;
+    public const int FILE_VERSION = 61; // v61：连续外战议和成本补入冻结人口基准与观测段哨兵。
+    internal const int PACKED_FILE_VERSION = 62;
+    internal static bool IsPackedVersion(int version) =>
+        version == 50 || version == 52 || version == 54 || version == 56 || version == 58 || version == 60 ||
+        version == PACKED_FILE_VERSION;
 
     /// <summary>
     /// 每个王国最多保留多少条继位记录。2026-11-13 由 400 提到 800（D161）：玩家明确要求
@@ -1053,6 +1058,8 @@ internal static partial class LineageLedger
     // 去重键：reignId 全球唯一；城主按（城, 人, 年）——同一人复任是不同年的事实。
     private static HashSet<string> _reignFactKeys = new HashSet<string>();
     private static HashSet<string> _lordshipKeys = new HashSet<string>();
+    private static readonly Dictionary<(long CityId, long ActorId, long KingdomId), LordshipRecord>
+        LordshipAppointments = new Dictionary<(long, long, long), LordshipRecord>();
     // 城+人：用来挡「同一城同一人的无年份补种」重复。
     private static HashSet<string> _lordshipSites = new HashSet<string>();
     // 谱面统计按人直读，避免每次刷新重扫全表。
@@ -1176,6 +1183,13 @@ internal static partial class LineageLedger
     private static int _lastStatusTick;
 
     public static KinGraph Graph { get { return _graph; } }
+
+    internal static string PersonDisplayName(long pActorId, string pRecordedName)
+    {
+        return _graph.TryGet(pActorId, out KinNode node) && !string.IsNullOrEmpty(node.name)
+            ? node.name : pRecordedName ?? string.Empty;
+    }
+
     internal static KinNode ReadLiveKinNode(Actor pActor) => ToNode(pActor);
     internal static ClanTie ReadRecordedClanTie(int pIndex) => _clanTies[pIndex];
 
@@ -1206,6 +1220,7 @@ internal static partial class LineageLedger
         _lordships = new List<LordshipRecord>();
         _reignFactKeys = new HashSet<string>();
         _lordshipKeys = new HashSet<string>();
+        LordshipAppointments.Clear();
         _lordshipSites = new HashSet<string>();
         _reignsByActor = new Dictionary<long, int>();
         _lordCitiesByActor = new Dictionary<long, List<string>>();
@@ -3596,6 +3611,7 @@ internal static partial class LineageLedger
                 realm = item.realm ?? string.Empty,
                 houseSurname = item.houseSurname ?? string.Empty,
                 dynastyName = DynastyName.Build(item.houseSurname, item.realm),
+                founderId = item.founderId,
                 founderName = item.founderName ?? string.Empty,
                 restoration = ReadRestorationAccession(record, item.index),
                 foundedYear = item.foundedYear,
@@ -3707,7 +3723,7 @@ internal static partial class LineageLedger
         foreach (LordshipRecord fact in _lordships)
             if (fact != null) result.Add(new LordshipRecord { cityId = fact.cityId, cityName = fact.cityName,
                 kingdomId = fact.kingdomId, actorId = fact.actorId, actorName = fact.actorName,
-                year = fact.year, clanId = fact.clanId });
+                year = fact.year, clanId = fact.clanId, appointmentRulerId = fact.appointmentRulerId });
         return result;
     }
 
@@ -4360,9 +4376,10 @@ internal static partial class LineageLedger
     private static void LoadLordship(LordshipRecord pItem)
     {
         if (pItem == null || pItem.cityId < 0L || pItem.actorId < 0L) return;
-        if (!_lordshipKeys.Add(LordshipKey(pItem.cityId, pItem.actorId, pItem.year))) return;
+        if (!_lordshipKeys.Add(LordshipKey(pItem.cityId, pItem.actorId, pItem.kingdomId, pItem.year))) return;
 
         _lordships.Add(pItem);
+        IndexLordshipAppointment(pItem);
         string site = pItem.cityId + "|" + pItem.actorId;
         _lordshipSites.Add(site);
 
@@ -4377,9 +4394,9 @@ internal static partial class LineageLedger
         _historyRevision++;
     }
 
-    private static string LordshipKey(long pCityId, long pActorId, int pYear)
+    private static string LordshipKey(long pCityId, long pActorId, long pKingdomId, int pYear)
     {
-        return pCityId + "|" + pActorId + "|" + pYear;
+        return pCityId + "|" + pActorId + "|" + pKingdomId + "|" + pYear;
     }
 
     /// <summary>
@@ -4400,6 +4417,34 @@ internal static partial class LineageLedger
             pCity.kingdom == null ? -1L : pCity.kingdom.getID(),
             actor_id, SafeActorName(pActor), Date.getCurrentYear());
     }
+
+    internal static void ConfirmLordshipAppointment(City city, Actor actor, Kingdom kingdom, long rulerId)
+    {
+        if (ReadOnly || !WorldReady || city?.data == null || actor?.data == null || kingdom?.data == null ||
+            city.leader != actor || city.data.leaderID != actor.getID() || city.kingdom != kingdom ||
+            actor.city != city || actor.kingdom != kingdom || !actor.isAlive()) return;
+        long cityId = city.getID(), actorId = actor.getID(), kingdomId = kingdom.getID();
+        int year = Date.getCurrentYear();
+        LordshipRecord record = _lordships.FindLast(item => item.cityId == cityId && item.actorId == actorId &&
+            item.kingdomId == kingdomId && item.year == year);
+        if (record == null || record.appointmentRulerId == rulerId) return;
+        record.appointmentRulerId = rulerId;
+        IndexLordshipAppointment(record);
+        _historyRevision++;
+        RequestChronicleFlush();
+    }
+
+    private static void IndexLordshipAppointment(LordshipRecord record)
+    {
+        if (!record.appointmentRulerId.HasValue) return;
+        var key = (record.cityId, record.actorId, record.kingdomId);
+        if (!LordshipAppointments.TryGetValue(key, out LordshipRecord latest) || latest.year <= record.year)
+            LordshipAppointments[key] = record;
+    }
+
+    internal static long? ReadLordshipAppointmentRuler(long cityId, long actorId, long kingdomId) =>
+        LordshipAppointments.TryGetValue((cityId, actorId, kingdomId), out LordshipRecord term) &&
+        term.appointmentRulerId > 0 ? term.appointmentRulerId : null;
 
     private static void AddLordship(long pCityId, string pCityName, long pKingdomId,
         long pActorId, string pActorName, int pYear)

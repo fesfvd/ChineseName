@@ -112,7 +112,7 @@ namespace Chinese_Name.diagnostics
             if (deadline <= now || deadline > now + 120000) throw new InvalidDataException("deadline expired or excessive");
             string command = (string)json["command"];
             if (command != "status" && command != "kingdoms" && command != "clans" &&
-                command != "decisions" && command != "military-stats")
+                command != "decisions" && command != "military-stats" && command != "army-orders" && command != "performance")
                 throw new InvalidDataException("command not in read-only whitelist");
             long offset = Number(json, "offset"), limit = Number(json, "limit"), since = Number(json, "since");
             if (offset < 0 || offset > int.MaxValue || limit < 1 || limit > 100 || since < 0)

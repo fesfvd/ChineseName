@@ -67,7 +67,8 @@ namespace Chinese_Name.debug
                 PolityView polity = polities[i];
                 RestorationAccession restoration = polity.restoration;
                 var dynasty = new TimelineDynastyInput { polityIndex = polity.index, openPosition = i + 1,
-                    label = CountryReadModel.Name(polity, unnamed), founderName = polity.founderName,
+                    label = CountryReadModel.Name(polity, unnamed),
+                    founderName = LineageLedger.PersonDisplayName(polity.founderId, polity.founderName),
                     restored = restoration != null, restorationYear = restoration?.year ?? -1,
                     restorationSource = restoration?.sourceName ?? string.Empty,
                     restorationSuccessor = restoration?.successorName ?? string.Empty,

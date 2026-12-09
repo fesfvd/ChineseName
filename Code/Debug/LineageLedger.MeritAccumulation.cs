@@ -972,7 +972,7 @@ internal static partial class LineageLedger
             if (liveKingdom == null || liveKingdom.data == null || liveKingdom.isRekt() || !liveKingdom.isAlive()) continue;
             DynastyRecord dynasty = country.Current();
             if (dynasty == null || dynasty.index <= 0 || dynasty.endedYear >= 0) continue;
-            LingyanGalleryReport report = LingyanGalleryReport.Build(country.kingdomId, dynasty.index);
+            LingyanGalleryReport report = LingyanGalleryReport.BuildAnnual(country.kingdomId, dynasty.index);
             if (!report.available || report.context != LingyanContext.Current || report.merits == null) continue;
             if (dynasty.lingyanHonors == null) dynasty.lingyanHonors = new List<LingyanHonorRecord>();
             foreach (MeritCandidate candidate in report.merits.ranking)

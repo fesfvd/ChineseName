@@ -51,6 +51,7 @@ internal sealed class GeneralshipRecord
     public string actorName = string.Empty;
     public long clanId = -1L;
     public int startYear = -1;
+    public long? appointmentReignId;
     public int endYear = -1;
     public string endKind = string.Empty;
     public bool statsKnown = true;
@@ -160,6 +161,7 @@ internal static partial class LineageLedger
         return new GeneralshipRecord { id = r.id, armyId = r.armyId, armyName = r.armyName,
             cityId = r.cityId, cityName = r.cityName, kingdomId = r.kingdomId, dynastyIndex = r.dynastyIndex,
             actorId = r.actorId, actorName = r.actorName, clanId = r.clanId, startYear = r.startYear,
+            appointmentReignId = r.appointmentReignId,
             endYear = r.endYear, endKind = r.endKind, statsKnown = r.statsKnown, kills = r.kills,
             totalKills = r.totalKills, kingsSlain = r.kingsSlain, captainsSlain = r.captainsSlain,
             leadersSlain = r.leadersSlain, warIds = new List<long>(r.warIds),
@@ -180,10 +182,13 @@ internal static partial class LineageLedger
         return war == null ? null : JsonConvert.DeserializeObject<WarRecord>(JsonConvert.SerializeObject(war));
     }
 
-    public static GeneralshipRecord RecordGeneralshipStart(Army army, Actor actor)
+    public static GeneralshipRecord RecordGeneralshipStart(Army army, Actor actor) =>
+        OpenGeneralship(army, actor, null);
+
+    private static GeneralshipRecord OpenGeneralship(Army army, Actor actor, GeneralshipRecord previousSegment)
     {
         if (ReadOnly || !WorldReady || army == null || army.data == null || actor == null || actor.data == null) return null;
-        if (army.getCaptain() != actor || !actor.isAlive()) return null;
+        if (army.getCaptain() != actor || actor.isRekt() || !actor.isAlive()) return null;
         GeneralshipRecord active;
         if (_activeGeneralshipByArmy.TryGetValue(army.getID(), out active))
         {
@@ -196,11 +201,16 @@ internal static partial class LineageLedger
         Kingdom kingdom = army.getKingdom();
         CountryRecord country;
         DynastyRecord dynasty = kingdom != null && TryGetCountry(kingdom.getID(), out country) ? country.Current() : null;
+        long? appointmentReignId = previousSegment?.appointmentReignId;
+        if (previousSegment == null && actor.army == army && actor.kingdom == kingdom &&
+            TryGetReigningRecord(kingdom, out ReignRecord ruler) && ruler.reignId > 0)
+            appointmentReignId = ruler.reignId;
         GeneralshipRecord record = new GeneralshipRecord { id = _nextGeneralshipId++, armyId = army.getID(),
             armyName = army.data.name ?? string.Empty, cityId = city == null ? -1 : city.getID(),
             cityName = city == null ? string.Empty : city.name ?? string.Empty,
             kingdomId = kingdom == null ? -1 : kingdom.getID(), dynastyIndex = dynasty == null ? -1 : dynasty.index,
             actorId = actor.data.id, actorName = SafeActorName(actor), clanId = actor.clan == null ? -1 : actor.clan.getID(),
+            appointmentReignId = appointmentReignId,
             startYear = Date.getCurrentYear(), meritRuleVersion = MeritHallRules.RuleVersion,
             meritCollectionVersion = MilitaryMeritCollectorsReady ? MeritCoverageCore.CollectionVersion : 0 };
         AddGeneralship(record);
@@ -276,7 +286,7 @@ internal static partial class LineageLedger
         if (record.kingdomId == kingdomId && record.dynastyIndex == dynastyIndex) return;
         Army army = captain.army;
         CloseGeneralship(record, GeneralshipEndKind.Left, Date.getCurrentYear());
-        if (army != null && army.getCaptain() == captain && captain.isAlive()) RecordGeneralshipStart(army, captain);
+        if (army != null && army.getCaptain() == captain && captain.isAlive()) OpenGeneralship(army, captain, record);
     }
 
     private static void SplitGeneralshipsForDynasty(long kingdomId)
@@ -299,6 +309,23 @@ internal static partial class LineageLedger
     {
         GeneralshipRecord record;
         return _activeGeneralshipByActor.TryGetValue(actorId, out record) ? record.id : -1L;
+    }
+
+    internal static bool? ReadGeneralshipAppointment(long armyId, long actorId, long kingdomId, long reigningId)
+    {
+        if (!WorldReady || ReadOnly || reigningId <= 0 ||
+            !_activeGeneralshipByArmy.TryGetValue(armyId, out GeneralshipRecord term) ||
+            term.actorId != actorId || term.kingdomId != kingdomId || !(term.appointmentReignId > 0)) return null;
+        return term.appointmentReignId == reigningId;
+    }
+
+    internal static long? ReadGeneralshipAppointmentRuler(long armyId, long actorId, long kingdomId)
+    {
+        if (!WorldReady || ReadOnly || !_activeGeneralshipByArmy.TryGetValue(armyId, out GeneralshipRecord term) ||
+            term.actorId != actorId || term.kingdomId != kingdomId)
+            return null;
+        if (!(term.appointmentReignId > 0)) return null;
+        return _reignFacts.Find(fact => fact.reignId == term.appointmentReignId)?.actorId;
     }
 
     public static void RecordGeneralshipDeath(Actor actor, DeathFact fact, long generalshipId = -1L)

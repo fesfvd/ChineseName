@@ -72,8 +72,17 @@ internal static class WarLoyaltySystem
             LineageLedger.RememberWarLoyaltyRound(new WarLoyaltyRound
             {
                 kingdomId = id, year = side.year, initialSoldiers = UnionSoldiers(side.availableByArmy),
-                complete = complete
+                complete = complete,
+                peacePopulation = kingdom.getPopulationPeople(),
+                peaceBasisYear = Date.getCurrentYear(),
+                peaceLossOffset = 0,
+                peaceObservedSegment = !complete
             });
+            LineageLedger.RequestChronicleFlush();
+        }
+        else
+        {
+            EnsurePeaceObservation(kingdom);
         }
         LineageLedger.RequestChronicleFlush();
     }
@@ -83,6 +92,36 @@ internal static class WarLoyaltySystem
         WarLoyaltySide side = LineageLedger.ReadWarLoyaltyFacts(war.data.id)?.sides.Find(item => item.kingdomId == kingdom.getID());
         if (side != null) side.currentFrontYear = -1;
         ObserveBoundary(kingdom);
+    }
+
+    internal static void EnsurePeaceObservation(Kingdom kingdom)
+    {
+        if (!CanObserve || !IsCountry(kingdom)) return;
+        int population = kingdom.getPopulationPeople();
+        if (population <= 0) return;
+        WarLoyaltyRound existing = LineageLedger.ReadWarLoyaltyRound(kingdom.getID());
+        if (existing != null)
+        {
+            if (existing.peacePopulation.HasValue && existing.peacePopulation.Value > 0) return;
+            existing.peacePopulation = population;
+            existing.peaceBasisYear = Date.getCurrentYear();
+            existing.peaceLossOffset = existing.losses?.Count ?? 0;
+            existing.peaceObservedSegment = true;
+            LineageLedger.RequestChronicleFlush();
+            return;
+        }
+        LineageLedger.RememberWarLoyaltyRound(new WarLoyaltyRound
+        {
+            kingdomId = kingdom.getID(),
+            year = Date.getCurrentYear(),
+            complete = false,
+            peacePopulation = population,
+            peaceBasisYear = Date.getCurrentYear(),
+            peaceLossOffset = 0,
+            peaceObservedSegment = true,
+            losses = new HashSet<long>()
+        });
+        LineageLedger.RequestChronicleFlush();
     }
 
     internal static void RecordVictory(Kingdom kingdom, War war)
@@ -264,11 +303,13 @@ internal static class WarLoyaltySystem
         bool soldier = victim.hasArmy() || victim.isWarrior();
         if (soldier)
         {
+            EnsurePeaceObservation(loser);
             WarLoyaltyRound round = LineageLedger.ReadWarLoyaltyRound(loser.getID());
             if (round != null)
             {
                 if (internalWar || victim.getID() < 0) round.lossesUnknown = true;
                 else round.losses.Add(victim.getID());
+                LineageLedger.RequestChronicleFlush();
             }
         }
         // 并发同敌时只认稳定人物的整轮损失，单战归因无法证明。

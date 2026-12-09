@@ -14,12 +14,11 @@ public sealed class GeneralshipPatch : IPatch
     {
         if (_initialized) return;
         Harmony harmony = new Harmony(nameof(GeneralshipPatch));
-        harmony.Patch(AccessTools.Method(typeof(Army), nameof(Army.addCaptain), new[] { typeof(Actor) }),
-            postfix: new HarmonyMethod(GetType(), nameof(after_add_captain)));
+        harmony.Patch(AccessTools.Method(typeof(Army), nameof(Army.setCaptain), new[] { typeof(Actor), typeof(bool) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_set_captain)),
+            postfix: new HarmonyMethod(GetType(), nameof(after_set_captain)));
         harmony.Patch(AccessTools.Method(typeof(ArmyManager), nameof(ArmyManager.newArmy)),
             postfix: new HarmonyMethod(GetType(), nameof(after_new_army)));
-        harmony.Patch(AccessTools.Method(typeof(Army), nameof(Army.captainLeft)),
-            postfix: new HarmonyMethod(GetType(), nameof(after_captain_left)));
         harmony.Patch(AccessTools.Method(typeof(Army), nameof(Army.disband)),
             prefix: new HarmonyMethod(GetType(), nameof(before_disband)));
         harmony.Patch(AccessTools.Method(typeof(Actor), "newKillAction", new[] { typeof(Actor), typeof(Kingdom), typeof(AttackType) }),
@@ -31,27 +30,35 @@ public sealed class GeneralshipPatch : IPatch
         UnityEngine.Debug.Log("[CN_Lineage] 将领事实采集已挂接");
     }
 
-    private static void after_add_captain(Army __instance, Actor __0)
+    private static void before_set_captain(Army __instance, out Actor __state) =>
+        __state = __instance.getCaptain();
+
+    private static void after_set_captain(Army __instance, Actor __0, bool __1, Actor __state)
+    {
+        if (__1 || !LineageLedger.WorldReady || LineageLedger.ReadOnly) return;
+        if (__0 == null || __0.isRekt())
+        {
+            long termId = LineageLedger.GetGeneralshipCollectionId(__instance);
+            try { LineageLedger.RecordGeneralshipEnd(__instance, GeneralshipEndKind.Left); }
+            catch (Exception e) { LineageLedger.RecordGeneralshipCollectionFailure(MeritCollectionPhase.GeneralshipEnd, e, termId, __instance); }
+            return;
+        }
+        if (__state != __0 && __instance.getCaptain() == __0) RecordAppointment(__instance, __0);
+    }
+
+    private static void RecordAppointment(Army army, Actor actor)
     {
         // 新军在 createArmy 内先任命、后生成军名，newArmy 返回时军属才完整。
-        if (__0 == null || __0.army != __instance) return;
         if (!LineageLedger.WorldReady || LineageLedger.ReadOnly) return;
-        long termId = LineageLedger.GetGeneralshipCollectionId(__instance, __0);
-        try { LineageLedger.RecordGeneralshipStart(__instance, __0); }
-        catch (Exception e) { LineageLedger.RecordGeneralshipCollectionFailure(MeritCollectionPhase.GeneralshipStart, e, termId, __instance, __0); }
+        if (actor == null || actor.army != army) return;
+        long termId = LineageLedger.GetGeneralshipCollectionId(army, actor);
+        try { LineageLedger.RecordGeneralshipStart(army, actor); }
+        catch (Exception e) { LineageLedger.RecordGeneralshipCollectionFailure(MeritCollectionPhase.GeneralshipStart, e, termId, army, actor); }
     }
 
     private static void after_new_army(Army __result)
     {
-        if (__result != null) after_add_captain(__result, __result.getCaptain());
-    }
-
-    private static void after_captain_left(Army __instance)
-    {
-        if (!LineageLedger.WorldReady || LineageLedger.ReadOnly) return;
-        long termId = LineageLedger.GetGeneralshipCollectionId(__instance);
-        try { LineageLedger.RecordGeneralshipEnd(__instance, GeneralshipEndKind.Left); }
-        catch (Exception e) { LineageLedger.RecordGeneralshipCollectionFailure(MeritCollectionPhase.GeneralshipEnd, e, termId, __instance); }
+        if (__result != null) RecordAppointment(__result, __result.getCaptain());
     }
 
     private static void before_disband(Army __instance)

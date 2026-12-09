@@ -11,6 +11,8 @@ namespace Chinese_Name.debug;
 /// </summary>
 internal sealed class LingyanGalleryReport
 {
+    // 长局 A/B 前保留编译期回退入口；不改变存档或玩家设置。
+    internal static readonly bool AnnualFactsEnabled = true;
     internal long kingdomId = -1L;
     internal int polityIndex;
     internal int currentYear;
@@ -39,13 +41,27 @@ internal sealed class LingyanGalleryReport
         return Build(pSource, pPolityIndex, pCurrentYear, null);
     }
 
+    /// <summary>年度只读评定：共享功绩事实与资格规则，省去太庙礼制和实时职务文案。</summary>
+    internal static LingyanGalleryReport BuildAnnual(long kingdomId, int dynastyIndex)
+    {
+        if (!AnnualFactsEnabled) return Build(kingdomId, dynastyIndex);
+        return Build(TempleHallReport.ReadAnnualLingyanSource(kingdomId, dynastyIndex), dynastyIndex,
+            Date.getCurrentYear(), actorId => ReadRuntimeAffiliation(actorId, kingdomId), false);
+    }
+
+    internal static LingyanGalleryReport BuildAnnual(TempleHallSource source, int dynastyIndex, int year)
+    {
+        if (!AnnualFactsEnabled) return Build(source, dynastyIndex, year);
+        return Build(source, dynastyIndex, year, null, false);
+    }
+
     private static LingyanGalleryReport Build(TempleHallSource pSource, int pPolityIndex, int pCurrentYear,
-        Func<long, MeritAffiliation> readAffiliation)
+        Func<long, MeritAffiliation> readAffiliation, bool includePresentation = true)
     {
         var report = new LingyanGalleryReport { currentYear = pCurrentYear };
         var shared = new TempleHallReport { currentYear = pCurrentYear };
         DynastyRecord dynasty;
-        if (!TempleHallReport.AssembleShared(pSource, pPolityIndex, pCurrentYear, shared, out dynasty))
+        if (!TempleHallReport.AssembleShared(pSource, pPolityIndex, pCurrentYear, shared, out dynasty, includePresentation))
             return report;
 
         report.kingdomId = shared.kingdomId;

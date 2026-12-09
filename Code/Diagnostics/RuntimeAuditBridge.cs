@@ -65,6 +65,7 @@ namespace Chinese_Name.diagnostics
                 _transition = true;
                 _stable = 0;
                 _reason = "world_transition";
+                RuntimePerformanceSampler.Reset();
                 Decisions.Clear();
                 _sequence = _captured = _throttled = _errors = _evicted = 0;
                 if (_enabled) WriteReady(Now());
@@ -99,6 +100,7 @@ namespace Chinese_Name.diagnostics
                     _ready = true;
                     _reason = "ready";
                 }
+                RuntimePerformanceSampler.Frame(available);
                 if (now < _nextPoll) return;
                 _nextPoll = now + 1000;
                 bool enabled = File.Exists(Path.Combine(_root, "enable"));
@@ -110,9 +112,11 @@ namespace Chinese_Name.diagnostics
                         Decisions.Clear(); Pending.Clear();
                     }
                     _enabled = false;
+                    RuntimePerformanceSampler.SetEnabled(false);
                     return;
                 }
                 _enabled = true;
+                RuntimePerformanceSampler.SetEnabled(true);
                 WriteReady(now);
                 FlushPending();
                 RuntimeAuditProtocol.ProcessNext(_root, Session, _generation, _ready, now, Query);
@@ -127,6 +131,7 @@ namespace Chinese_Name.diagnostics
                 protocol = RuntimeAuditProtocol.Version, session = Session, generation = _generation,
                 pid = Process.GetCurrentProcess().Id, ready = _ready, heartbeatUnixMs = now,
                 reason = _reason, readOnly = true,
+                capabilities = new[] { "performance-v1" },
                 assembly = typeof(RuntimeAuditBridge).Assembly.ManifestModule.ModuleVersionId.ToString("N"),
                 decisionSource = "passive_kernel_evaluation_not_committed_transaction" });
         }
@@ -145,7 +150,10 @@ namespace Chinese_Name.diagnostics
                     decisionSpool = Path.Combine(_root, "decisions"), maxSpoolBytes = SegmentBytes * SegmentCount };
             if (request.Command == "kingdoms") return Kingdoms(request);
             if (request.Command == "clans") return Clans(request);
+            if (request.Command == "performance") return RuntimePerformanceSampler.Read(request);
             if (request.Command == "military-stats") return MilitaryStats(request);
+            if (request.Command == "army-orders")
+                return ArmyOrderService.Read(request.EntityId, request.Offset, request.Limit);
             if (request.Command == "decisions")
             {
                 if (request.EntityId.HasValue)

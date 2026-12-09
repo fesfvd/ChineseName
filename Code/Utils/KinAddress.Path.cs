@@ -22,8 +22,7 @@ public static partial class KinAddress
         if (!pGraph.TryGet(pFrom[1], out KinNode first) || !pGraph.TryGet(pTo[1], out KinNode second))
             return (string.Empty, string.Empty);
         string sibling = second.female ? "姐妹" : "兄弟";
-        string term = SiblingName(first, second);
-        if (up == 1 && down == 1) return (term, sibling);
+        if (up == 1 && down == 1) return (SiblingName(first, second), sibling);
 
         var parts = new List<string>(5);
         if (up > 1) parts.Add(up == 2 ? Parent(pFrom[2], pFrom[1]).Plain : Ancestor(2).Plain);
@@ -36,13 +35,18 @@ public static partial class KinAddress
                 parts.Add(middle.female ? (target.female ? "外孙女" : "外孙") : (target.female ? "孙女" : "孙子"));
         }
 
-        term = (up, down) switch
+        string term = (up, down) switch
         {
             (2, 1) => ParentSibling(first, second, Parent(pFrom[2], pFrom[1]).Term),
             (3, 1) => GrandparentSibling(first, second),
             (1, 2) => second.female ? (target.female ? "外甥女" : "外甥") : (target.female ? "侄女" : "侄子"),
+            (1, 3) when !second.female && FatherLineBelowSplit(pTo) == true => target.female ? "侄孙女" : "侄孙",
             (1, 3) when pGraph.TryGet(pTo[2], out KinNode middle) => NiblingChild(second, middle, target),
-            (2, 2) when pGraph.TryGet(pFrom[2], out KinNode self) => Cousin(self, target),
+            (2, 2) or (3, 3) when pGraph.TryGet(pFrom[up], out KinNode self) => Cousin(self, target),
+            (3, 2) when FatherLineBelowSplit(pFrom) == true && FatherLineBelowSplit(pTo) == true &&
+                        pGraph.TryGet(pFrom[2], out KinNode father) => FathersCousin(father, target),
+            (2, 3) when FatherLineBelowSplit(pFrom) == true && FatherLineBelowSplit(pTo) == true =>
+                target.female ? "堂侄女" : "堂侄",
             _ => string.Empty
         };
         return (term, string.Join("的", parts));
@@ -110,10 +114,25 @@ public static partial class KinAddress
 
         string Cousin(KinNode pSelf, KinNode pOther)
         {
-            string lhs = Parent(pSelf.id, pFrom[1]).Term;
-            string rhs = Parent(pOther.id, pTo[1]).Term;
-            if (lhs.Length == 0 || rhs.Length == 0) return string.Empty;
-            return (lhs == "父亲" && rhs == "父亲" ? "堂" : "表") + SiblingName(pSelf, pOther);
+            bool? left = FatherLineBelowSplit(pFrom);
+            bool? right = FatherLineBelowSplit(pTo);
+            if (!left.HasValue || !right.HasValue) return string.Empty;
+            bool? elder = BirthOrder(pSelf, pOther) switch { -1 => true, 1 => false, _ => null };
+            return KinshipRules.CousinTerm(up, left.Value && right.Value, pOther.female, elder);
+        }
+
+        bool? FatherLineBelowSplit(IReadOnlyList<long> pPath)
+        {
+            // The siblings in the first generation can share either parent.
+            bool paternal = true;
+            for (int i = 2; i < pPath.Count; i++)
+            {
+                if (!pGraph.TryGet(pPath[i], out KinNode child)) return null;
+                if (child.father == pPath[i - 1]) continue;
+                if (child.mother != pPath[i - 1]) return null;
+                paternal = false;
+            }
+            return paternal;
         }
     }
 
@@ -141,6 +160,17 @@ public static partial class KinAddress
         "父亲" => BirthOrder(pParent, pSibling) switch { -1 => "伯父", 1 => "叔父", _ => "父亲的兄弟" },
         _ => string.Empty
     };
+
+    private static string FathersCousin(KinNode pFather, KinNode pCousin)
+    {
+        if (pCousin.female) return "堂姑母";
+        return BirthOrder(pFather, pCousin) switch
+        {
+            -1 => "堂伯父",
+            1 => "堂叔父",
+            _ => "父亲的堂兄弟"
+        };
+    }
 
     private static string NiblingChild(KinNode pSibling, KinNode pNibling, KinNode pTarget)
     {

@@ -27,6 +27,30 @@ internal readonly struct NormalWarPolicyReading
     }
 }
 
+internal enum NormalWarPeaceDecision { Unknown, Continue, SeekPeace }
+
+internal readonly struct NormalWarPeaceReading
+{
+    internal readonly NormalWarPeaceDecision Decision;
+    internal readonly string Reason;
+    internal readonly decimal ForceRatio;
+    internal readonly decimal BaseBudget;
+    internal readonly decimal MinBudget;
+    internal readonly decimal MaxBudget;
+    internal readonly decimal BurdenLower;
+    internal readonly decimal? BurdenUpper;
+    internal readonly decimal? ExchangeRatio;
+
+    internal NormalWarPeaceReading(NormalWarPeaceDecision decision, string reason, decimal forceRatio,
+        decimal baseBudget, decimal minBudget, decimal maxBudget, decimal burdenLower,
+        decimal? burdenUpper, decimal? exchangeRatio)
+    {
+        Decision = decision; Reason = reason; ForceRatio = forceRatio; BaseBudget = baseBudget;
+        MinBudget = minBudget; MaxBudget = maxBudget; BurdenLower = burdenLower;
+        BurdenUpper = burdenUpper; ExchangeRatio = exchangeRatio;
+    }
+}
+
 internal static class NormalWarPolicyCore
 {
     internal const decimal ReserveRatio = 0.15m;
@@ -35,7 +59,55 @@ internal static class NormalWarPolicyCore
     internal const int LongPeaceYears = 30;
     private const int BorderWarWarfare = 20;
     private const decimal DeliberateAdvantage = 1.20m;
-    internal const int StalledYears = 8;
+    internal const decimal PeaceBudgetRatio = 0.04m;
+    internal const decimal PeaceBudgetFloor = 0.02m;
+    internal const decimal PeaceBudgetCeiling = 0.12m;
+
+    internal static NormalWarPeaceReading EvaluatePeace(bool targetConquered, long? attackers,
+        long? defenders, long? ownWarLosses, long? enemyWarLosses, long? roundLosses,
+        long? population, bool exchangeUnknown = false, bool burdenUnknown = false)
+    {
+        if (targetConquered) return new NormalWarPeaceReading(NormalWarPeaceDecision.SeekPeace,
+            "original_target_conquered", 0m, 0m, 0m, 0m, 0m, 0m, null);
+        if (!attackers.HasValue || !defenders.HasValue) return Unknown("missing_force_ratio");
+        long f = Math.Max(0L, attackers.Value), e = Math.Max(0L, defenders.Value);
+        if (f == 0 && e > 0) return Seek("no_force", 0m, 0m, 0m, 0m, 0m, null, null);
+        if (f == 0 && e == 0) return Unknown("zero_force_both");
+        if (!population.HasValue || population <= 0) return Unknown("missing_population");
+        if (!roundLosses.HasValue) return Unknown("missing_round_losses");
+        decimal ratio = e == 0 ? decimal.MaxValue : f / (decimal)e;
+        decimal baseBudget = ratio == decimal.MaxValue
+            ? PeaceBudgetCeiling : Math.Clamp(PeaceBudgetRatio * ratio, PeaceBudgetFloor, PeaceBudgetCeiling);
+        decimal minBudget = baseBudget / 2m;
+        decimal maxBudget = baseBudget;
+        decimal burdenLower = Math.Max(0L, roundLosses.Value) / (decimal)population.Value;
+        decimal? burdenUpper = burdenUnknown ? (decimal?)null : burdenLower;
+        decimal? exchange = null;
+        if (!exchangeUnknown && ownWarLosses.HasValue && enemyWarLosses.HasValue)
+        {
+            long own = Math.Max(0L, ownWarLosses.Value), enemy = Math.Max(0L, enemyWarLosses.Value);
+            exchange = enemy == 0 ? (own == 0 ? 1m : 2m) : own / (decimal)enemy;
+            decimal m = Math.Clamp(exchange.Value, 1m, 2m);
+            minBudget = maxBudget = baseBudget / m;
+        }
+        if (burdenLower >= maxBudget)
+            return Seek("burden_reached", ratio, baseBudget, minBudget, maxBudget, burdenLower, burdenUpper, exchange);
+        if (burdenUpper.HasValue && burdenUpper.Value < minBudget)
+            return Continue("burden_below_budget", ratio, baseBudget, minBudget, maxBudget, burdenLower, burdenUpper, exchange);
+        return new NormalWarPeaceReading(NormalWarPeaceDecision.Unknown, "exchange_or_burden_unknown",
+            ratio, baseBudget, minBudget, maxBudget, burdenLower, burdenUpper, exchange);
+    }
+
+    private static NormalWarPeaceReading Unknown(string reason) =>
+        new NormalWarPeaceReading(NormalWarPeaceDecision.Unknown, reason, 0m, 0m, 0m, 0m, 0m, null, null);
+    private static NormalWarPeaceReading Seek(string reason, decimal ratio, decimal baseBudget, decimal minBudget,
+        decimal maxBudget, decimal burdenLower, decimal? burdenUpper, decimal? exchange) =>
+        new NormalWarPeaceReading(NormalWarPeaceDecision.SeekPeace, reason, ratio, baseBudget, minBudget, maxBudget,
+            burdenLower, burdenUpper, exchange);
+    private static NormalWarPeaceReading Continue(string reason, decimal ratio, decimal baseBudget, decimal minBudget,
+        decimal maxBudget, decimal burdenLower, decimal? burdenUpper, decimal? exchange) =>
+        new NormalWarPeaceReading(NormalWarPeaceDecision.Continue, reason, ratio, baseBudget, minBudget, maxBudget,
+            burdenLower, burdenUpper, exchange);
 
     internal static int Tier(float warfare)
     {
@@ -76,10 +148,6 @@ internal static class NormalWarPolicyCore
         if (enemyStrength != otherEnemyStrength) return enemyStrength < otherEnemyStrength;
         return distance < otherDistance;
     }
-
-    internal static bool CanSeekPeace(bool targetConquered, bool newFront, int attackers, int defenders,
-        int yearsWithoutCapture) =>
-        targetConquered || newFront || attackers < defenders || yearsWithoutCapture >= StalledYears;
 
     internal static NormalWarPolicyReading Evaluate(int totalWarriors, int occupiedWarriors,
         int targetWarriors, int alliedWarriors, float warfare, int ordinaryPeaceYears, bool borders,

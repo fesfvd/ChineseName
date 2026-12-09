@@ -55,7 +55,7 @@ internal static class BorderGeometry
         weights[2] = 0.5f * offset * offset;
     }
 
-    private static float Noise(int x, int y, int seed) =>
+    internal static float Noise(int x, int y, int seed) =>
         0.7f * ValueNoise(x / 14f, y / 14f, seed) + 0.3f * ValueNoise(x / 6f, y / 6f, seed + 0x51);
 
     private static float ValueNoise(float x, float y, int seed)

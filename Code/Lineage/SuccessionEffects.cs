@@ -140,6 +140,8 @@ namespace Chinese_Name.lineage
             finally { LineageLedger.ClearPendingOrigin(); }
         }
 
+        internal static bool ExecuteLocalClashLoser(Actor actor) => new ActiveCoupWorld().Execute(actor);
+
         internal static War StartMilitaryWar(Kingdom court, Kingdom side)
         {
             _startWar ??= AccessTools.Method(typeof(DiplomacyManager), "startWar",

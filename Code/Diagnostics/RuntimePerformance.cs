@@ -1,0 +1,449 @@
+using System;
+using System.Collections.Generic;
+
+namespace Chinese_Name.diagnostics
+{
+    /// <summary>
+    /// Bounded, wall-clock frame statistics. No Unity, game, disk, forced GC or business getters.
+    /// Caller supplies monotonic milliseconds; query snapshots are detached from the live counters.
+    /// </summary>
+    internal static class RuntimePerformance
+    {
+        internal const int WindowSeconds = 60;
+        internal const int RetainedWindows = 20;
+        private const int MaxScopes = 64;
+        private const int MaxFrameScopes = 24;
+        private const int MaxReportedFrameScopes = 8;
+        private const double SlowFrameThresholdMs = 1000.0;
+        private const double FrameScopeThresholdMs = 250.0;
+        internal enum Context { Playing, Paused, Background, Loading, Saving, Transition }
+        private static readonly string[] ContextNames = { "playing", "paused", "background", "loading", "saving", "transition" };
+        private static readonly object Gate = new object();
+        private static readonly Queue<object> History = new Queue<object>();
+        private static readonly Distribution All = new Distribution();
+        private static readonly Distribution[] ByContext = {
+            new Distribution(), new Distribution(), new Distribution(),
+            new Distribution(), new Distribution(), new Distribution()
+        };
+        private static readonly Dictionary<string, Timing> Scopes = new Dictionary<string, Timing>(MaxScopes);
+        private static readonly Dictionary<string, Timing> FrameScopes = new Dictionary<string, Timing>(MaxFrameScopes);
+        private static readonly SlowFrame[] Worst = new SlowFrame[8];
+        private static volatile bool _enabled;
+        private static bool _baseline, _saving, _interrupted;
+        private static double _previousMs, _startMs;
+        private static Context _previousContext;
+        private static long _startUnixMs, _sequence, _scopeOverflow, _saveAttempts, _saveCompleted;
+        private static long _captureEpoch;
+        private static int _startYear, _endYear, _worstCount;
+        private static long _frameSequence;
+        private static double _frameStartMs;
+        private static int _frameScopeOverflow;
+        private static bool _frameOpen;
+        private static MemorySample _memoryStart, _memoryLast;
+        private static long? _heapMin, _heapMax, _privateMax, _workingMax;
+        private static object _lastSave;
+        private static string _fault;
+
+        // Resources unavailable on this runtime remain null, never zero substitutes.
+        internal sealed class MemorySample
+        {
+            public long sampledUnixMs;
+            public long? managedHeapBytes, workingSetBytes, privateBytes;
+            public long? unityAllocatedBytes, unityReservedBytes, unityUnusedReservedBytes;
+            public double? processCpuPercent;
+            public int? gc0, gc1, gc2;
+            public string processMemorySource;
+            public string error;
+        }
+        private struct Timing
+        {
+            internal long Count;
+            internal double Total, Max, Last;
+        }
+        private struct SlowFrame
+        {
+            public double durationMs;
+            public long endedUnixMs;
+            public int year;
+            public string context;
+            public long frameSequence;
+            public double? updateMs;
+            public object[] scopes;
+            public int scopeOverflow;
+        }
+
+        internal static bool Enabled { get { return _enabled; } }
+        internal static long CaptureEpoch { get { lock (Gate) return _enabled ? _captureEpoch : -1; } }
+
+        internal static void SetEnabled(bool enabled)
+        {
+            lock (Gate)
+            {
+                if ((_enabled == enabled && _fault == null) || (enabled && _fault != null)) return;
+                long sequence = _sequence;
+                _enabled = enabled;
+                Reset();
+                // A diagnostics toggle is not a world change. Preserve sequence
+                // progress and expose an epoch change so collectors report the gap.
+                _sequence = sequence;
+            }
+        }
+
+        internal static void Reset()
+        {
+            lock (Gate)
+            {
+                History.Clear();
+                _sequence = 0;
+                _captureEpoch++;
+                _frameSequence = 0;
+                _baseline = _saving = _interrupted = false;
+                _lastSave = null;
+                _fault = null;
+                _memoryStart = _memoryLast = null;
+                _frameOpen = false;
+                FrameScopes.Clear();
+                _frameScopeOverflow = 0;
+                ClearWindow();
+            }
+        }
+
+        internal static void Fault(Exception error)
+        {
+            // Diagnosis must never replace a game exception or turn into repeated hot-path logging.
+            lock (Gate) { _enabled = false; _fault = error.GetType().Name; _baseline = false; }
+        }
+
+        internal static void MarkSave()
+        {
+            if (!_enabled) return;
+            lock (Gate) { _saving = true; _saveAttempts++; }
+        }
+
+        internal static void ContextChanged()
+        {
+            if (!_enabled) return;
+            lock (Gate) { _interrupted = true; }
+        }
+
+        internal static void Save(object details)
+        {
+            if (!_enabled) return;
+            lock (Gate) { _lastSave = details; _saveCompleted++; }
+        }
+
+        /// <summary>MapBox.Update 前缀：为本次更新建立有界同帧上下文。</summary>
+        internal static void BeginFrame(double monotonicMs)
+        {
+            if (!_enabled || double.IsNaN(monotonicMs) || double.IsInfinity(monotonicMs)) return;
+            lock (Gate)
+            {
+                if (!_enabled) return;
+                _frameOpen = true;
+                _frameStartMs = monotonicMs;
+                _frameSequence++;
+                _frameScopeOverflow = 0;
+                FrameScopes.Clear();
+            }
+        }
+
+        internal static void Scope(string name, double milliseconds, long captureEpoch = -1)
+        {
+            if (!_enabled || name == null || name.Length > 96 ||
+                milliseconds < 0 || double.IsNaN(milliseconds) || double.IsInfinity(milliseconds)) return;
+            lock (Gate)
+            {
+                if (captureEpoch >= 0 && captureEpoch != _captureEpoch) return;
+                if (!Scopes.TryGetValue(name, out Timing timing) && Scopes.Count >= MaxScopes)
+                { _scopeOverflow++; return; }
+                timing.Count++;
+                timing.Total += milliseconds;
+                timing.Max = Math.Max(timing.Max, milliseconds);
+                timing.Last = milliseconds;
+                Scopes[name] = timing;
+
+                if (_frameOpen)
+                {
+                    if (!FrameScopes.TryGetValue(name, out Timing frameTiming) &&
+                        FrameScopes.Count >= MaxFrameScopes)
+                    {
+                        _frameScopeOverflow++;
+                    }
+                    else
+                    {
+                        frameTiming.Count++;
+                        frameTiming.Total += milliseconds;
+                        frameTiming.Max = Math.Max(frameTiming.Max, milliseconds);
+                        frameTiming.Last = milliseconds;
+                        FrameScopes[name] = frameTiming;
+                    }
+                }
+            }
+        }
+
+        internal static void Memory(MemorySample sample)
+        {
+            if (!_enabled || sample == null) return;
+            lock (Gate)
+            {
+                if (_memoryStart == null) _memoryStart = sample;
+                _memoryLast = sample;
+                _heapMin = Min(_heapMin, sample.managedHeapBytes);
+                _heapMax = Max(_heapMax, sample.managedHeapBytes);
+                _privateMax = Max(_privateMax, sample.privateBytes);
+                _workingMax = Max(_workingMax, sample.workingSetBytes);
+            }
+        }
+
+        internal static void Frame(double monotonicMs, long unixMs, Context context, int year)
+        {
+            if (!_enabled) return;
+            lock (Gate)
+            {
+                double? updateMs = _frameOpen ? monotonicMs - _frameStartMs : (double?)null;
+                if (updateMs.HasValue &&
+                    (double.IsNaN(updateMs.Value) || double.IsInfinity(updateMs.Value) || updateMs.Value < 0))
+                    updateMs = null;
+                long frameSequence = _frameSequence;
+                int frameScopeOverflow = _frameScopeOverflow;
+                object[] frameScopes = null;
+                if (updateMs.HasValue && updateMs.Value >= FrameScopeThresholdMs)
+                    frameScopes = ReadFrameScopes();
+                _frameOpen = false;
+                FrameScopes.Clear();
+                _frameScopeOverflow = 0;
+                bool slowRecorded = false;
+
+                if (!_baseline)
+                {
+                    _baseline = true;
+                    _startMs = _previousMs = monotonicMs;
+                    _startUnixMs = unixMs;
+                    _startYear = year;
+                }
+                else
+                {
+                    double ms = monotonicMs - _previousMs;
+                    if (ms > 0 && !double.IsInfinity(ms) && !double.IsNaN(ms))
+                    {
+                        Context interval = _interrupted ? Context.Transition : _saving ? Context.Saving :
+                            context == _previousContext ? context : Context.Transition;
+                        All.Add(ms);
+                        ByContext[(int)interval].Add(ms);
+                        if (ms >= 50 || (updateMs.HasValue && updateMs.Value >= SlowFrameThresholdMs))
+                        {
+                            RememberSlow(ms, unixMs, interval, year, frameSequence,
+                                updateMs, frameScopes, frameScopeOverflow);
+                            slowRecorded = true;
+                        }
+                    }
+                    _previousMs = monotonicMs;
+                }
+                if (!slowRecorded && updateMs.HasValue && updateMs.Value >= FrameScopeThresholdMs)
+                {
+                    RememberSlow(updateMs.Value, unixMs, context, year, frameSequence,
+                        updateMs, frameScopes, frameScopeOverflow);
+                }
+                _previousContext = context;
+                _saving = false;
+                _interrupted = false;
+                _endYear = year;
+                if (monotonicMs - _startMs < WindowSeconds * 1000) return;
+                object completed = Snapshot(monotonicMs, unixMs, false);
+                if (History.Count >= RetainedWindows) History.Dequeue();
+                History.Enqueue(completed);
+                _sequence++;
+                ClearWindow();
+                _startMs = monotonicMs;
+                _startUnixMs = unixMs;
+                _startYear = year;
+            }
+        }
+
+        internal static object Read(long since, int offset, int limit, double nowMs, long unixMs, object settings = null)
+        {
+            lock (Gate)
+            {
+                var entries = new List<object>();
+                long oldest = _sequence - History.Count + 1;
+                int matches = 0;
+                long sequence = oldest;
+                foreach (object window in History)
+                {
+                    if (sequence++ <= since) continue;
+                    if (matches++ < offset || entries.Count >= Math.Min(limit, RetainedWindows)) continue;
+                    entries.Add(window);
+                }
+                return new {
+                    schema = 1, captureEpoch = _captureEpoch,
+                    state = _fault != null ? "faulted" : !_enabled ? "disabled" : !_baseline ? "warming_up" : "collecting",
+                    fault = _fault, source = "MapBox.Update_end_to_end_wall_clock_not_presented_GPU_frames",
+                    settings,
+                    windowSeconds = WindowSeconds, retentionWindows = RetainedWindows,
+                    oldestSequence = History.Count == 0 ? 0 : oldest, newestSequence = _sequence,
+                    retentionGap = History.Count > 0 && since < oldest - 1,
+                    entries, matches, offset, hasMore = (long)offset + entries.Count < matches,
+                    current = _baseline ? Snapshot(nowMs, unixMs, true) : null,
+                    lastCompletedSave = _lastSave,
+                    limitations = new {
+                        percentiles = "histogram_upper_bounds_0.5ms_through_512ms_then_powers_of_two",
+                        low1Percent = "estimated_reciprocal_mean_slowest_1_percent_histogram_bin_means",
+                        scopes = "inclusive_elapsed_may_overlap_do_not_sum_as_frame_CPU",
+                        gc = "collection_count_deltas_not_pause_duration_or_allocation_rate",
+                        gpuFrameMs = (double?)null, gpuReason = "no_GPU_timing_provider",
+                        allocationBytesPerSecond = (double?)null, allocationReason = "no_all_thread_allocation_counter",
+                        coverage = "intervals_between_observer_callbacks_only; transitions_separate; observer_overhead_included"
+                    }
+                };
+            }
+        }
+
+        private static object Snapshot(double nowMs, long unixMs, bool partial)
+        {
+            var contexts = new Dictionary<string, object>();
+            for (int i = 0; i < ByContext.Length; i++) contexts[ContextNames[i]] = ByContext[i].Read();
+            var timings = new List<object>();
+            foreach (var pair in Scopes)
+            {
+                Timing t = pair.Value;
+                timings.Add(new { name = pair.Key, count = t.Count, totalMs = t.Total,
+                    averageMs = t.Total / t.Count, maxMs = t.Max, lastMs = t.Last });
+            }
+            var worst = new SlowFrame[_worstCount];
+            Array.Copy(Worst, worst, _worstCount);
+            return new {
+                sequence = _sequence + 1, partial, startedUnixMs = _startUnixMs, endedUnixMs = unixMs,
+                wallMs = Math.Max(0, nowMs - _startMs), startYear = _startYear, endYear = _endYear,
+                all = All.Read(), contexts, worstFrames = worst, scopes = timings, scopeOverflow = _scopeOverflow,
+                saveAttempts = _saveAttempts, completedSaves = _saveCompleted,
+                memory = new { first = _memoryStart, last = _memoryLast,
+                    managedHeapMinBytes = _heapMin, managedHeapMaxBytes = _heapMax,
+                    privateMaxBytes = _privateMax, workingSetMaxBytes = _workingMax,
+                    gc0 = Delta(_memoryStart?.gc0, _memoryLast?.gc0),
+                    gc1 = Delta(_memoryStart?.gc1, _memoryLast?.gc1),
+                    gc2 = Delta(_memoryStart?.gc2, _memoryLast?.gc2) }
+            };
+        }
+
+        private static void ClearWindow()
+        {
+            All.Clear();
+            foreach (var stats in ByContext) stats.Clear();
+            Scopes.Clear();
+            FrameScopes.Clear();
+            _frameOpen = false;
+            _frameScopeOverflow = 0;
+            _scopeOverflow = _saveAttempts = _saveCompleted = 0;
+            _worstCount = 0;
+            _memoryStart = _memoryLast;
+            _heapMin = _heapMax = _memoryLast?.managedHeapBytes;
+            _privateMax = _memoryLast?.privateBytes;
+            _workingMax = _memoryLast?.workingSetBytes;
+        }
+
+        private static void RememberSlow(double ms, long unixMs, Context context, int year,
+            long frameSequence, double? updateMs, object[] frameScopes, int frameScopeOverflow)
+        {
+            int insert = _worstCount;
+            while (insert > 0 && Worst[insert - 1].durationMs < ms) insert--;
+            if (insert >= Worst.Length) return;
+            int last = Math.Min(_worstCount, Worst.Length - 1);
+            for (int i = last; i > insert; i--) Worst[i] = Worst[i - 1];
+            Worst[insert] = new SlowFrame {
+                durationMs = ms, endedUnixMs = unixMs, year = year,
+                context = ContextNames[(int)context], frameSequence = frameSequence,
+                updateMs = updateMs, scopes = frameScopes, scopeOverflow = frameScopeOverflow
+            };
+            if (_worstCount < Worst.Length) _worstCount++;
+        }
+
+        private static object[] ReadFrameScopes()
+        {
+            var items = new List<KeyValuePair<string, Timing>>(FrameScopes.Count);
+            foreach (var pair in FrameScopes) items.Add(pair);
+            items.Sort((a, b) => b.Value.Total.CompareTo(a.Value.Total));
+            int count = Math.Min(MaxReportedFrameScopes, items.Count);
+            var result = new object[count];
+            for (int i = 0; i < count; i++)
+            {
+                Timing timing = items[i].Value;
+                result[i] = new {
+                    name = items[i].Key, count = timing.Count, totalMs = timing.Total,
+                    averageMs = timing.Count > 0 ? timing.Total / timing.Count : 0,
+                    maxMs = timing.Max, lastMs = timing.Last
+                };
+            }
+            return result;
+        }
+
+        private static long? Min(long? a, long? b) => !a.HasValue ? b : !b.HasValue ? a : Math.Min(a.Value, b.Value);
+        private static long? Max(long? a, long? b) => !a.HasValue ? b : !b.HasValue ? a : Math.Max(a.Value, b.Value);
+        private static int? Delta(int? a, int? b) => a.HasValue && b.HasValue && b.Value >= a.Value ? b.Value - a.Value : (int?)null;
+
+        private sealed class Distribution
+        {
+            private const int FineBins = 1024;
+            private readonly long[] _counts = new long[FineBins + 9];
+            private readonly double[] _sums = new double[FineBins + 9];
+            private long _count, _over33, _over50, _over100, _over250, _over1000;
+            private double _sum, _max;
+            internal void Add(double ms)
+            {
+                int bin;
+                if (ms <= 512) bin = Math.Max(0, (int)Math.Ceiling(ms * 2) - 1);
+                else
+                {
+                    bin = FineBins;
+                    double upper = 1024;
+                    while (ms > upper && bin < _counts.Length - 1) { upper *= 2; bin++; }
+                }
+                _counts[bin]++; _sums[bin] += ms;
+                _count++; _sum += ms; _max = Math.Max(_max, ms);
+                if (ms > 1000.0 / 30) _over33++;
+                if (ms > 50) _over50++;
+                if (ms > 100) _over100++;
+                if (ms > 250) _over250++;
+                if (ms > 1000) _over1000++;
+            }
+            internal object Read() => new {
+                frames = _count, observedMs = _sum, averageFps = _sum > 0 ? (double?)(_count * 1000.0 / _sum) : null,
+                averageMs = _count > 0 ? (double?)(_sum / _count) : null,
+                p50MsUpper = Quantile(.5), p95MsUpper = Quantile(.95), p99MsUpper = Quantile(.99),
+                low1PercentFpsEstimate = LowOne(), maxMs = _count > 0 ? (double?)_max : null,
+                over33Ms = _over33, over50Ms = _over50, over100Ms = _over100,
+                over250Ms = _over250, over1000Ms = _over1000
+            };
+            private double? Quantile(double fraction)
+            {
+                if (_count == 0) return null;
+                long target = (long)Math.Ceiling(_count * fraction), n = 0;
+                for (int i = 0; i < _counts.Length; i++)
+                {
+                    n += _counts[i];
+                    if (n >= target) return i < FineBins ? (i + 1) * .5 :
+                        i == _counts.Length - 1 ? _max : Math.Min(_max, 1024.0 * Math.Pow(2, i - FineBins));
+                }
+                return null;
+            }
+            private double? LowOne()
+            {
+                if (_count == 0) return null;
+                double needed = Math.Max(1, Math.Ceiling(_count * .01)), left = needed, sum = 0;
+                for (int i = _counts.Length - 1; i >= 0 && left > 0; i--)
+                {
+                    if (_counts[i] == 0) continue;
+                    double take = Math.Min(left, _counts[i]);
+                    sum += _sums[i] * take / _counts[i]; left -= take;
+                }
+                return sum > 0 ? (double?)(needed * 1000 / sum) : null;
+            }
+            internal void Clear()
+            {
+                Array.Clear(_counts, 0, _counts.Length);
+                Array.Clear(_sums, 0, _sums.Length);
+                _count = _over33 = _over50 = _over100 = _over250 = _over1000 = 0;
+                _sum = _max = 0;
+            }
+        }
+    }
+}

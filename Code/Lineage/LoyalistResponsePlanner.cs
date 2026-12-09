@@ -16,7 +16,7 @@ namespace Chinese_Name.lineage
         public enum SupportReason
         {
             DuplicateCity, NoLivingLeader, NoEligibleTarget, CommitmentTargetUnavailable,
-            InsufficientEvidence, NarrowMargin, Commitment, ScoreLead
+            InsufficientEvidence, NarrowMargin, Commitment, ScoreLead, LoyaltyPreference
         }
         public enum ActionReason
         {
@@ -45,11 +45,14 @@ namespace Chinese_Name.lineage
         {
             public bool CloseKin { get; }
             public bool FirstAppointed { get; }
+            public int? PersonalFactors { get; }
 
-            public SupportEvidence(bool closeKin = false, bool firstAppointed = false)
+            public SupportEvidence(bool closeKin = false, bool firstAppointed = false,
+                int? personalFactors = 0)
             {
                 CloseKin = closeKin;
                 FirstAppointed = firstAppointed;
+                PersonalFactors = personalFactors;
             }
         }
 
@@ -64,11 +67,13 @@ namespace Chinese_Name.lineage
             public SupportEvidence CourtSupport { get; }
             public SupportEvidence OppositionSupport { get; }
             public bool CanMobilize { get; }
+            public Side LoyaltyPreference { get; }
 
             // 主谋同党由采集者冻结为对主谋所在一方的 Commitment。
             public City(long cityId, long leaderId, int? availableTroops, Side commitment = Side.None,
                 Participation participation = Participation.None, SupportEvidence courtSupport = default,
-                SupportEvidence oppositionSupport = default, bool leaderAlive = true, bool canMobilize = true)
+                SupportEvidence oppositionSupport = default, bool leaderAlive = true, bool canMobilize = true,
+                Side loyaltyPreference = Side.None)
             {
                 CityId = cityId;
                 LeaderId = leaderId;
@@ -79,6 +84,7 @@ namespace Chinese_Name.lineage
                 OppositionSupport = oppositionSupport;
                 LeaderAlive = leaderAlive;
                 CanMobilize = canMobilize;
+                LoyaltyPreference = loyaltyPreference;
             }
         }
 
@@ -132,14 +138,21 @@ namespace Chinese_Name.lineage
                 }
 
                 citySlots.Add(city.CityId, plans.Count);
-                plans.Add(PlanCity(court, opposition, city));
+                plans.Add(EvaluateCity(court, opposition, city));
             }
             return plans.AsReadOnly();
         }
 
         private static bool IsEligible(Candidate person) => person != null && person.ActorId >= 0 && person.Eligible;
 
-        private static CityResponse PlanCity(Candidate court, Candidate opposition, City city)
+        internal static CityResponse PlanCity(Candidate court, Candidate opposition, City city)
+        {
+            if (!IsEligible(court)) court = null;
+            if (!IsEligible(opposition) || opposition.ActorId == court?.ActorId) opposition = null;
+            return EvaluateCity(court, opposition, city);
+        }
+
+        private static CityResponse EvaluateCity(Candidate court, Candidate opposition, City city)
         {
             if (city.LeaderId < 0 || !city.LeaderAlive)
                 return new CityResponse(city.CityId, null, SupportReason.NoLivingLeader);
@@ -156,6 +169,12 @@ namespace Chinese_Name.lineage
                     side = Side.None;
                     reason = SupportReason.CommitmentTargetUnavailable;
                 }
+            }
+            else if (city.LoyaltyPreference != Side.None &&
+                (city.LoyaltyPreference == Side.Court ? court : opposition) != null)
+            {
+                side = city.LoyaltyPreference;
+                reason = SupportReason.LoyaltyPreference;
             }
             else if (!courtScore.HasValue && !oppositionScore.HasValue)
             {
@@ -187,7 +206,7 @@ namespace Chinese_Name.lineage
         private static long? Score(Candidate person, SupportEvidence support)
         {
             if (person == null) return null;
-            long score = person.PersonalPrestige ?? 0;
+            long score = (long)(person.PersonalPrestige ?? 0) + (support.PersonalFactors ?? 0);
             if (person.HasLegalTitle) score += LegalTitleBonus;
             if (support.CloseKin) score += CloseKinBonus;
             if (support.FirstAppointed) score += FirstAppointmentBonus;

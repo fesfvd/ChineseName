@@ -24,13 +24,15 @@ internal static class MilitaryOfficerCore
 
     /// <summary>负值表示 a 更优；同才具留现任，空缺同分按稳定 ID。</summary>
     internal static int Compare(MilitaryOfficerCandidate a, MilitaryOfficerCandidate b,
-        long incumbentId = None)
+        long incumbentId = None, long aDistance = 0, long bDistance = 0)
     {
         bool aValid = IsValid(a);
         bool bValid = IsValid(b);
         if (!aValid || !bValid) return aValid ? -1 : bValid ? 1 : 0;
 
         int result = b.Warfare.CompareTo(a.Warfare);
+        if (result != 0) return result;
+        result = aDistance.CompareTo(bDistance);
         if (result != 0) return result;
         result = b.CombatPower.CompareTo(a.CombatPower);
         if (result != 0) return result;

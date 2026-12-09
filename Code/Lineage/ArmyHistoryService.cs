@@ -53,6 +53,7 @@ internal static class ArmyHistoryService
         int year = Date.getCurrentYear();
         // 世界就绪时军团 units 是延后重建的脏缓存；读档只走一次人物→军籍真值。
         var activeByArmy = new Dictionary<long, HashSet<long>>();
+        var residenceByArmy = new Dictionary<long, City>();
         foreach (Actor actor in World.world.units.getSimpleList())
         {
             Army army = actor?.army;
@@ -61,11 +62,19 @@ internal static class ArmyHistoryService
             if (!activeByArmy.TryGetValue(armyId, out HashSet<long> active))
                 activeByArmy.Add(armyId, active = new HashSet<long>());
             active.Add(actor.data.id);
+            City residence = actor.city;
+            if (!actor.isWarrior() || residence?.data == null || residence.isRekt() ||
+                residence.kingdom != actor.kingdom || !ArmyAffiliationService.TryReadDetachedKingdom(army, out Kingdom owner) ||
+                actor.kingdom != owner) continue;
+            if (!residenceByArmy.TryGetValue(armyId, out City prior)) residenceByArmy.Add(armyId, residence);
+            else if (prior != residence) residenceByArmy[armyId] = null;
         }
         var empty = new HashSet<long>();
         foreach (Army army in World.world.armies)
         {
             if (!Writable(army)) continue;
+            residenceByArmy.TryGetValue(army.getID(), out City residence);
+            ArmyAffiliationService.ReconcileAfterLoad(army, residence);
             activeByArmy.TryGetValue(army.getID(), out HashSet<long> active);
             LineageLedger.ObserveArmyBaseline(Identity(army, year, false), active ?? empty);
         }
@@ -165,9 +174,8 @@ internal static class ArmyHistoryService
 
     private static ArmyIdentity Identity(Army army, int year, bool createdNow)
     {
-        City city = army.getCity();
-        // Army.getKingdom 优先读都尉国籍，城市易主时该值要在 setKingdom 返回后才更新。
-        Kingdom kingdom = city != null ? city.kingdom : army.getKingdom();
+        City city = ArmyAffiliationService.ReadRegistryCity(army);
+        Kingdom kingdom = ArmyAffiliationService.ReadKingdom(army);
         string armyName = army.data == null ? string.Empty : army.data.name ?? string.Empty;
         long cityId = city == null || city.data == null ? -1L : city.getID();
         string cityName = city == null || city.data == null ? string.Empty : city.data.name ?? string.Empty;

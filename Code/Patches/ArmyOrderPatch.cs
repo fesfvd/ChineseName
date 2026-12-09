@@ -1,5 +1,6 @@
 using System;
 using ai.behaviours;
+using Chinese_Name.constants;
 using Chinese_Name.lineage;
 using Chinese_Name.diagnostics;
 using HarmonyLib;
@@ -14,6 +15,11 @@ public sealed class ArmyOrderPatch : IPatch
     public void Initialize()
     {
         if (_initialized) return;
+        if (!LineageRules.ARMY_ORDERS_ENABLED)
+        {
+            UnityEngine.Debug.Log("[CN_ArmyOrders] 行军接管已停用");
+            return;
+        }
         var harmony = new Harmony(nameof(ArmyOrderPatch));
         harmony.Patch(AccessTools.Method(typeof(AssetManager), nameof(AssetManager.init)),
             postfix: new HarmonyMethod(GetType(), nameof(Bind)));

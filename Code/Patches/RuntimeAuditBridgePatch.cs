@@ -32,6 +32,9 @@ namespace Chinese_Name
                     prefix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(Invalidate)) { priority = Priority.First });
                 harmony.Patch(AccessTools.Method(typeof(SaveManager), "loadData"),
                     prefix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(Invalidate)) { priority = Priority.First });
+                harmony.Patch(AccessTools.Method(typeof(DiplomacyManager), "startWar",
+                    new[] { typeof(Kingdom), typeof(Kingdom), typeof(WarTypeAsset), typeof(bool) }),
+                    postfix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(AfterWarStarted)));
                 harmony.Patch(typeof(SuccessionKernel).GetMethod(nameof(SuccessionKernel.SelectKing)),
                     prefix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(BeforeKing)),
                     postfix: new HarmonyMethod(typeof(RuntimeAuditBridgePatch), nameof(AfterKing)),
@@ -68,6 +71,7 @@ namespace Chinese_Name
             using (PerfProbe.Measure("Diagnostics.RuntimeAuditPump")) RuntimeAuditBridge.Pump();
         }
         private static void Invalidate() { RuntimeAuditBridge.Invalidate(); }
+        private static void AfterWarStarted(War __result) { RuntimeAuditBridge.WarStarted(__result); }
         private static void ContextChanged() { RuntimePerformance.ContextChanged(); }
         private static void BeforeKing(KingdomSuccessionRequest pRequest, out RuntimeAuditBridge.Evaluation __state)
         { __state = RuntimeAuditBridge.Begin("kingship", pRequest); }

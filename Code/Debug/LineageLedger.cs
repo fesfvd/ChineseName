@@ -5724,6 +5724,33 @@ internal static partial class LineageLedger
         }
     }
 
+    /// <summary>
+    /// 已故人物的有据享年：优先取死亡时冻结的年龄，其次按谱系出生、卒年相减。
+    /// 在世、卒年失载或证据自相矛盾（卒早于生）一律返回 -1，由界面写「享年不详」；
+    /// 不拿当前年减出生年冒充死者年龄，也不用别的任期的死亡记录顶替这一次死亡。
+    /// </summary>
+    internal static int RecordedLifespan(KinNode pNode)
+    {
+        if (pNode.id <= 0L || pNode.alive) return -1;
+
+        // v8 死亡事实：死亡时从 Actor 冻结的年龄，是这一任最直接的证据。
+        // 只有卒年对得上才算这一次死亡；同一个人复辟后又有任期时，旧任期的记录不能拿来充数。
+        if (_actorReigns.TryGetValue(pNode.id, out List<HistoricalReign> reigns) && reigns != null)
+        {
+            for (int i = 0; i < reigns.Count; i++)
+            {
+                ReignRecord record = reigns[i] == null ? null : reigns[i].record;
+                if (record == null || record.deathActorId != pNode.id || record.deathAge <= 0) continue;
+                if (pNode.deathYear != KinNode.UNKNOWN_BIRTH && record.deathYear != pNode.deathYear) continue;
+                return record.deathAge;
+            }
+        }
+
+        if (pNode.deathYear == KinNode.UNKNOWN_BIRTH || pNode.birth == KinNode.UNKNOWN_BIRTH) return -1;
+        int age = pNode.deathYear - pNode.birth;
+        return age < 0 ? -1 : age;
+    }
+
     private static string ReignTitle(HistoricalReign pReign)
     {
         if (pReign == null || pReign.record == null) return string.Empty;

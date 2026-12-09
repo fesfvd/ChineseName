@@ -13,19 +13,24 @@ public static class LineageRules
     public static bool VETERAN_ENABLED = true;
     public static bool NORMAL_WAR_POLICY_ENABLED = true;
     public static bool WAR_LOYALTY_ENABLED = true;
-    // 宪法 2.11.16。首版行军初值，地图表现待实机调校。
-    public static bool ARMY_ORDERS_ENABLED = true;
+    // 宪法 2.11.16。启动时决定是否启用实验行军。
+    public static bool ARMY_ORDERS_ENABLED = false;
+    public static bool ARMY_FORMATION_ENABLED = true;
     public const float ARMY_ORDER_TICK = .5f;
     public const int ARMY_ORDER_SEGMENT_LENGTH = 24;
     public const int ARMY_ORDER_RALLY_RADIUS = 8;
-    public const int ARMY_ORDER_COHESION_RADIUS = 20;
+    public const int ARMY_ORDER_COHESION_RADIUS = 12;
+    public const int FIRELINE_CAPTAIN_RADIUS = 12;
     public const int ARMY_ORDER_FIELD_RADIUS = 96;
-    public const double ARMY_ORDER_START_RATIO = .8d;
-    public const double ARMY_ORDER_STOP_COHESION = .55d;
-    public const double ARMY_ORDER_RESUME_COHESION = .8d;
+    public const double ARMY_ORDER_COHESION_RATIO = .8d;
     public const double ARMY_ORDER_END_RATIO = .8d;
-    public const double ARMY_ORDER_START_SPREAD = 40d;
-    public const double ARMY_ORDER_STOP_SPREAD = 64d;
+    public const double ARMY_ORDER_ASSEMBLY_RATIO = .9d;
+    public const double ARMY_ORDER_ASSEMBLY_SECONDS = 60d;
+    public const double ARMY_ORDER_REGROUP_SECONDS = 10d;
+    public const double ARMY_ORDER_DISPERSAL_SECONDS = 2d;
+    public const float ARMY_ORDER_CAPTAIN_SPEED = 1.03f;
+    public const int ARMY_ORDER_CAPTAIN_LEAD = 4;
+    public const int ARMY_ORDER_NARROW_WAIT_DISTANCE = 6;
     public const double ARMY_ORDER_NO_PROGRESS = 45d;
     public const int ARMY_ORDER_SEARCH_BUDGET = 2048;
     public const int ARMY_ORDER_SEARCH_LIMIT = 65536;

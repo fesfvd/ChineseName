@@ -114,8 +114,15 @@ public sealed class MilitaryCommandPatch : IPatch
 
     private static void before_movement_delta(Actor __instance, ref float __0)
     {
-        if (__instance.army != null &&
-            MilitaryCommandService.TryGetSovereignMovement(__instance, out _, out float factor))
+        if (__instance.army == null) return;
+        float individualSpeed = __instance.stats["speed"];
+        if (individualSpeed > 0f && ArmyOrderService.TryGetMarchSpeed(__instance, out float speed))
+        {
+            // Scale the frame budget before vanilla subtracts the distance already walked.
+            __0 *= speed / individualSpeed;
+            return;
+        }
+        if (MilitaryCommandService.TryGetSovereignMovement(__instance, out _, out float factor))
             __0 *= factor;
     }
 

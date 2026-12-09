@@ -35,6 +35,7 @@ internal enum ArmyOrderReason
     MetricsUnknown,
     Assembling,
     Advancing,
+    AssemblyTimedOut,
     CohesionLost,
     NoProgress,
     SegmentComplete,
@@ -46,6 +47,7 @@ internal struct ArmyOrderInput
 {
     internal bool Eligible;
     internal bool HasCommand;
+    internal bool HasDeparted;
     internal bool SourceChanged;
     internal bool SourceAlreadyHandedOff;
     internal bool BodyInCombat;
@@ -55,20 +57,22 @@ internal struct ArmyOrderInput
     internal int Participants;
     internal int RallyCount;
     internal int CohesiveCount;
+    internal int MarchingParticipants;
     internal int EndCount;
-    internal float Spread;
+    internal double AssemblyTime;
+    internal double DispersedTime;
     internal double NoProgressTime;
 }
 
 /// <summary>由规则层注入初值；空间量均为实际可行走路程。</summary>
 internal struct ArmyOrderSettings
 {
-    internal float StartRatio;
-    internal float StopCohesion;
-    internal float ResumeCohesion;
+    internal float CohesionRatio;
     internal float EndRatio;
-    internal float MaxRallySpread;
-    internal float MaxMarchSpread;
+    internal double AssemblyRatio;
+    internal double AssemblyLimit;
+    internal double RegroupLimit;
+    internal double DispersalLimit;
     internal double NoProgressLimit;
 }
 
@@ -126,41 +130,47 @@ internal static class ArmyOrderCore
             return new ArmyOrderDecision(ArmyOrderPhase.Rally, ArmyOrderReason.NewCommand);
 
         float denominator = input.Participants;
-        float rallyRatio = input.RallyCount / denominator;
-        float cohesiveRatio = input.CohesiveCount / denominator;
-        float endRatio = input.EndCount / denominator;
+        float marching = input.MarchingParticipants > 0 ? input.MarchingParticipants : denominator;
+        float cohesiveRatio = input.CohesiveCount / marching;
+        float endRatio = input.EndCount / (input.IsFinalSegment ? denominator : marching);
 
         if (current == ArmyOrderPhase.March && endRatio >= settings.EndRatio)
         {
             if (input.IsFinalSegment)
                 return new ArmyOrderDecision(ArmyOrderPhase.HandedOff, ArmyOrderReason.ObjectiveReached);
-            return new ArmyOrderDecision(ArmyOrderPhase.Rally, ArmyOrderReason.SegmentComplete,
+            return new ArmyOrderDecision(ArmyOrderPhase.March, ArmyOrderReason.SegmentComplete,
                 advanceSegment: true);
+        }
+        if (current == ArmyOrderPhase.Rally || current == ArmyOrderPhase.Regroup)
+        {
+            bool regrouping = current == ArmyOrderPhase.Regroup;
+            double limit = regrouping ? settings.RegroupLimit : settings.AssemblyLimit;
+            if (input.AssemblyTime >= limit)
+                return new ArmyOrderDecision(ArmyOrderPhase.March, ArmyOrderReason.AssemblyTimedOut);
+            bool ready = regrouping ? input.RallyCount / marching >= settings.CohesionRatio :
+                (double)input.RallyCount / input.Participants >= settings.AssemblyRatio;
+            if (input.AssemblyTime >= 0 && ready)
+                return new ArmyOrderDecision(ArmyOrderPhase.March, ArmyOrderReason.Advancing);
+            return new ArmyOrderDecision(current, ArmyOrderReason.Assembling);
         }
         if (input.NoProgressTime >= settings.NoProgressLimit)
             return new ArmyOrderDecision(ArmyOrderPhase.Blocked, ArmyOrderReason.NoProgress);
         if (current == ArmyOrderPhase.Blocked)
-            return new ArmyOrderDecision(ArmyOrderPhase.Regroup, ArmyOrderReason.Assembling);
+            return new ArmyOrderDecision(input.HasDeparted ? ArmyOrderPhase.Regroup : ArmyOrderPhase.Rally,
+                ArmyOrderReason.Assembling);
         if (current == ArmyOrderPhase.March)
         {
-            if (cohesiveRatio < settings.StopCohesion || input.Spread > settings.MaxMarchSpread)
+            if (cohesiveRatio < settings.CohesionRatio && input.DispersedTime >= settings.DispersalLimit)
                 return new ArmyOrderDecision(ArmyOrderPhase.Regroup, ArmyOrderReason.CohesionLost);
             return new ArmyOrderDecision(ArmyOrderPhase.March, ArmyOrderReason.Advancing);
         }
-
-        bool assembled = rallyRatio >= settings.StartRatio && input.Spread <= settings.MaxRallySpread;
-        bool regrouped = current != ArmyOrderPhase.Regroup || cohesiveRatio >= settings.ResumeCohesion;
-        if (assembled && regrouped)
-            return new ArmyOrderDecision(ArmyOrderPhase.March, ArmyOrderReason.Advancing);
-        return new ArmyOrderDecision(current == ArmyOrderPhase.Regroup
-            ? ArmyOrderPhase.Regroup : ArmyOrderPhase.Rally, ArmyOrderReason.Assembling);
+        return new ArmyOrderDecision(ArmyOrderPhase.Rally, ArmyOrderReason.Assembling);
     }
 
     private static bool ValidMetrics(ArmyOrderInput input)
     {
         return input.RallyCount >= 0 && input.RallyCount <= input.Participants &&
                input.CohesiveCount >= 0 && input.CohesiveCount <= input.Participants &&
-               input.EndCount >= 0 && input.EndCount <= input.Participants &&
-               input.Spread >= 0 && !float.IsNaN(input.Spread) && !float.IsInfinity(input.Spread);
+               input.EndCount >= 0 && input.EndCount <= input.Participants;
     }
 }

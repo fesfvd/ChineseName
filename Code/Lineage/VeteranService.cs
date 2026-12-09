@@ -35,7 +35,7 @@ internal static class VeteranService
 
     private static bool IsEnlisted(Actor actor) =>
         actor.isWarrior() && actor.army != null && !actor.army.isRekt() &&
-        actor.army.getCity()?.kingdom == actor.kingdom;
+        ArmyAffiliationService.ReadKingdom(actor.army) == actor.kingdom;
 
     internal static void RefreshAfterLoad()
     {

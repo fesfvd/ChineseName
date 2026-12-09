@@ -22,6 +22,9 @@ public static class DataS
     public const string military_review_actor = "chinese_military_review_actor";
     public const string military_review_year = "chinese_military_review_year";
     public const string army_designation = "chinese_army_designation";
+    // 军团行政军籍独立于原版 id_city/id_kingdom。旧档缺键时从有效原版关系读取。
+    public const string army_affiliation_city = "chinese_army_affiliation_city";
+    public const string army_affiliation_kingdom = "chinese_army_affiliation_kingdom";
 
     public const string family_name = "chinese_family_name";
     internal const string family_name_in_template = "family_name";

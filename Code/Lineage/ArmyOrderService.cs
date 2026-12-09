@@ -18,6 +18,9 @@ internal static class ArmyOrderService
         internal readonly Actor Actor;
         internal readonly ActorData Data;
         internal readonly long Id;
+        internal int Slot;
+        internal bool JoinedMarch;
+        internal ArmyRouteSearch CatchUp;
         internal Member(Actor actor)
         {
             Actor = actor;
@@ -46,6 +49,14 @@ internal static class ArmyOrderService
         internal int Segment;
         internal ArmyRouteField Rally;
         internal ArmyRouteField End;
+        internal double AssemblyStarted = -1;
+        internal bool AssemblyIsRegroup;
+        internal double DispersedSince = -1;
+        internal bool NarrowWait;
+        internal bool HasDeparted;
+        internal float[] MarchSpeeds;
+        internal float MarchSpeed;
+        internal int MarchSovereignTier;
         internal ArmyOrderPhase Phase = ArmyOrderPhase.Rally;
         internal ArmyOrderReason Reason;
         internal double LastProgress;
@@ -57,8 +68,10 @@ internal static class ArmyOrderService
         internal int RallyCount;
         internal int EndCount;
         internal int CohesiveCount;
+        internal int MarchingCount;
         internal float Spread;
         internal int BodyTile = -1;
+        internal int CaptainLead;
         internal string Detail;
     }
 
@@ -77,6 +90,7 @@ internal static class ArmyOrderService
     private static readonly List<Army> Removed = new List<Army>();
     private static readonly List<Actor> Released = new List<Actor>();
     private static readonly List<int> PathBuffer = new List<int>();
+    private static readonly List<int> PathTail = new List<int>();
     private static readonly List<Member> Located = new List<Member>();
     private static readonly List<Order> Active = new List<Order>();
     private static readonly HashSet<int> DirtyTiles = new HashSet<int>();
@@ -96,12 +110,12 @@ internal static class ArmyOrderService
 
     private static ArmyOrderSettings Settings => new ArmyOrderSettings
     {
-        StartRatio = (float)LineageRules.ARMY_ORDER_START_RATIO,
-        StopCohesion = (float)LineageRules.ARMY_ORDER_STOP_COHESION,
-        ResumeCohesion = (float)LineageRules.ARMY_ORDER_RESUME_COHESION,
+        CohesionRatio = (float)LineageRules.ARMY_ORDER_COHESION_RATIO,
         EndRatio = (float)LineageRules.ARMY_ORDER_END_RATIO,
-        MaxRallySpread = (float)LineageRules.ARMY_ORDER_START_SPREAD,
-        MaxMarchSpread = (float)LineageRules.ARMY_ORDER_STOP_SPREAD,
+        AssemblyRatio = LineageRules.ARMY_ORDER_ASSEMBLY_RATIO,
+        AssemblyLimit = LineageRules.ARMY_ORDER_ASSEMBLY_SECONDS,
+        RegroupLimit = LineageRules.ARMY_ORDER_REGROUP_SECONDS,
+        DispersalLimit = LineageRules.ARMY_ORDER_DISPERSAL_SECONDS,
         NoProgressLimit = LineageRules.ARMY_ORDER_NO_PROGRESS
     };
 
@@ -145,8 +159,11 @@ internal static class ArmyOrderService
     {
         _world = World.world;
         if (_world == null) return;
-        _map = new ArmyRouteAdapter(_world);
-        Bind();
+        if (LineageRules.ARMY_ORDERS_ENABLED)
+        {
+            _map = new ArmyRouteAdapter(_world);
+            Bind();
+        }
         MilitaryAiCompat.Refresh(true);
         _ready = true;
     }
@@ -310,16 +327,20 @@ internal static class ArmyOrderService
         WorldTile start = order.Captain.current_tile;
         foreach (WorldTile tile in order.Zone.tiles)
         {
-            if (!_map.CanWalk(tile.tile_id) || !start.isSameIsland(tile)) continue;
+            if (!_map.CanWalk(tile.tile_id)) continue;
             goals.Add(tile.tile_id);
         }
         order.Route = null;
         order.RouteTiles = null;
         order.Rally = null;
         order.End = null;
+        order.AssemblyStarted = order.DispersedSince = -1;
+        order.MarchSpeeds = null;
+        order.MarchSpeed = 0;
+        foreach (Member member in order.Members) member.CatchUp = null;
         order.Search = goals.Count == 0 ? null : new ArmyRouteSearch(_map, start.tile_id, goals,
             LineageRules.ARMY_ORDER_SEARCH_LIMIT);
-        order.Phase = ArmyOrderPhase.Rally;
+        order.Phase = order.HasDeparted ? ArmyOrderPhase.Regroup : ArmyOrderPhase.Rally;
         order.Detail = goals.Count == 0 ? "目标区域无可用陆地入口" : "陆路查询中";
         order.LastProgress = _time;
         order.BestDistance = long.MaxValue;
@@ -359,7 +380,8 @@ internal static class ArmyOrderService
             StartRoute(order);
         }
         if (order.End?.IsComplete == true &&
-            !order.End.TryDistance(order.Captain.current_tile.tile_id, out _))
+            !order.End.TryDistance(order.Captain.current_tile.tile_id, out _) &&
+            order.Phase != ArmyOrderPhase.Combat)
         {
             // 明确的队长位移证据，使旧段失效；不把场外误报成持续查询。
             Release(order);
@@ -378,7 +400,9 @@ internal static class ArmyOrderService
             order.Route = order.Search.Path;
             order.RouteTiles = new HashSet<int>(order.Route);
             order.Segment = 0;
-            SetSegment(order, order.Captain.current_tile.tile_id);
+            SetSegment(order);
+            order.Phase = order.HasDeparted ? ArmyOrderPhase.Regroup : ArmyOrderPhase.Rally;
+            BeginAssembly(order, order.Route[0]);
             order.Detail = "共同陆路已建立";
         }
         else if (order.Route == null && order.Search != null &&
@@ -390,16 +414,27 @@ internal static class ArmyOrderService
         ArmyOrderRouteState routeState = order.Route != null ? ArmyOrderRouteState.Ready :
             order.Search?.State == ArmyRouteSearchState.Pending ? ArmyOrderRouteState.Pending :
             ArmyOrderRouteState.Blocked;
+        if (order.Phase == ArmyOrderPhase.March && order.End != null && !order.End.IsComplete &&
+            !order.End.TryDistance(order.Captain.current_tile.tile_id, out _)) return;
         bool bodyInCombat = Observe(order);
+        order.NarrowWait = order.Phase == ArmyOrderPhase.March && ShouldWaitAtNarrowPassage(order);
         ArmyOrderPhase previous = order.Phase;
+        int cohort = order.HasDeparted ? Math.Max(1, order.MarchingCount) : order.Members.Count;
+        if (previous != ArmyOrderPhase.March || order.NarrowWait ||
+            order.CohesiveCount >= cohort * LineageRules.ARMY_ORDER_COHESION_RATIO)
+            order.DispersedSince = -1;
+        else if (order.DispersedSince < 0)
+            order.DispersedSince = _time;
         var input = new ArmyOrderInput
         {
-            Eligible = true, HasCommand = true, Participants = order.Members.Count,
+            Eligible = true, HasCommand = true, HasDeparted = order.HasDeparted, Participants = order.Members.Count,
             RouteState = routeState, BodyInCombat = bodyInCombat,
             MetricsKnown = order.Rally != null && order.End != null &&
                 order.End.TryDistance(order.Captain.current_tile.tile_id, out _),
             RallyCount = order.RallyCount, EndCount = order.EndCount,
-            CohesiveCount = order.CohesiveCount, Spread = order.Spread,
+            CohesiveCount = order.CohesiveCount, MarchingParticipants = cohort,
+            AssemblyTime = order.AssemblyStarted < 0 ? -1 : _time - order.AssemblyStarted,
+            DispersedTime = order.DispersedSince < 0 ? 0 : _time - order.DispersedSince,
             IsFinalSegment = order.Route != null && SegmentEnd(order) == order.Route.Count - 1,
             NoProgressTime = _time - order.LastProgress
         };
@@ -424,14 +459,14 @@ internal static class ArmyOrderService
         if (decision.AdvanceSegment)
         {
             order.Segment = SegmentEnd(order);
-            SetSegment(order, order.Route[order.Segment]);
+            SetSegment(order);
+            // Keep the existing paths in flight while the next distance field is building.
+            return;
         }
-        if (order.Phase == ArmyOrderPhase.Regroup && previous == ArmyOrderPhase.March)
+        if (order.Phase == ArmyOrderPhase.Regroup && previous != ArmyOrderPhase.Regroup)
         {
-            int centre = BodyCentre(order);
-            order.Rally = Field(centre);
-            order.LastProgress = _time;
-            order.BestRally = 0;
+            int centre = order.BodyTile >= 0 ? order.BodyTile : order.Captain.current_tile.tile_id;
+            BeginAssembly(order, centre);
         }
         if (order.Phase == ArmyOrderPhase.HandedOff || order.Phase == ArmyOrderPhase.Cancelled)
         {
@@ -440,12 +475,27 @@ internal static class ArmyOrderService
         }
         if (order.Phase == ArmyOrderPhase.Blocked)
         {
-            // 已查实的集合树可以逐步收拢，未知成员保留分母；
-            // 路线尚未可用或长期无进展时只保持本方等待任务。
-            Publish(order, decision.Reason == ArmyOrderReason.MetricsUnknown ? order.Rally : null);
+            if (decision.Reason != ArmyOrderReason.MetricsUnknown || order.MarchSpeeds == null)
+                Publish(order, false, ref budget);
             return;
         }
-        Publish(order, order.Phase == ArmyOrderPhase.March ? order.End : order.Rally);
+        if (order.Phase == ArmyOrderPhase.March)
+        {
+            if (previous != ArmyOrderPhase.March)
+            {
+                FreezeMarchSpeed(order);
+                foreach (Member member in order.Members)
+                    member.JoinedMarch = member.Actor == order.Captain || (order.HasDeparted
+                        ? IsNearRegroupCentre(order, member) : IsAtSlot(member));
+                order.HasDeparted = true;
+            }
+            order.MarchSovereignTier = MilitaryCommandService.GetArmySovereignTier(order.Army);
+            order.MarchSpeed = order.MarchSpeeds[order.MarchSovereignTier];
+        }
+        Publish(order, true, ref budget);
+        if (order.Phase != ArmyOrderPhase.March && order.AssemblyStarted < 0 &&
+            order.Rally != null && (order.HasDeparted || AllSlotsKnown(order)))
+            order.AssemblyStarted = _time;
     }
 
     private static bool AffectedByTerrain(Order order)
@@ -454,16 +504,25 @@ internal static class ArmyOrderService
             if ((order.Route == null ? order.Search?.Touches(tile) == true : order.RouteTiles.Contains(tile)) ||
                 order.Rally?.Touches(tile) == true ||
                 order.End?.Touches(tile) == true) return true;
+        if (DirtyTiles.Count > 0)
+            foreach (Member member in order.Members)
+                foreach (int tile in DirtyTiles)
+                    if (member.CatchUp?.Touches(tile) == true)
+                    {
+                        member.CatchUp = null;
+                        break;
+                    }
         return false;
     }
 
     private static void StepFields(Order order, ref int budget)
     {
         if (order.End == null) return;
-        if (budget > 0 && !CoversMembers(order.Rally, order))
-            budget -= order.Rally.Step(Math.Min(512, budget));
         if (budget > 0 && !CoversMembers(order.End, order))
             budget -= order.End.Step(Math.Min(512, budget));
+        if (budget > 0 && order.Rally != null &&
+            ((!order.HasDeparted && !AllSlotsKnown(order)) || !CoversMembers(order.Rally, order)))
+            budget -= order.Rally.Step(Math.Min(512, budget));
     }
 
     private static bool CoversMembers(ArmyRouteField field, Order order)
@@ -481,71 +540,134 @@ internal static class ArmyOrderService
     private static ArmyRouteField Field(int centre) =>
         new ArmyRouteField(_map, centre, LineageRules.ARMY_ORDER_FIELD_RADIUS, incremental: true);
 
-    private static void SetSegment(Order order, int rally)
+    private static void SetSegment(Order order)
     {
-        order.Rally = Field(rally);
         order.End = Field(order.Route[SegmentEnd(order)]);
         order.LastProgress = _time;
         order.BestDistance = long.MaxValue;
         order.BestEnd = order.BestRally = 0;
     }
 
+    private static void BeginAssembly(Order order, int centre)
+    {
+        order.Rally = Field(centre);
+        order.AssemblyStarted = order.DispersedSince = -1;
+        order.AssemblyIsRegroup = order.HasDeparted;
+        order.NarrowWait = false;
+        order.LastProgress = _time;
+        order.BestRally = 0;
+        order.BestDistance = long.MaxValue;
+        // Use several steps of the outgoing route, so a staircase can face diagonally.
+        int routeIndex = order.Segment;
+        int best = int.MaxValue;
+        for (int i = Math.Max(0, order.Segment - LineageRules.ARMY_ORDER_SEGMENT_LENGTH);
+             i <= SegmentEnd(order); i++)
+        {
+            int distance = _map.Estimate(centre, order.Route[i]);
+            if (distance >= best) continue;
+            best = distance;
+            routeIndex = i;
+        }
+        int facing = order.Route[Math.Min(order.Route.Count - 1, routeIndex + 6)];
+        int soldiers = order.Members.Count - (order.MemberIds.Contains(ArmyOrderAccess.Data(order.Captain).id) ? 1 : 0);
+        var slots = ArmyFormation.Place(_map, centre, facing, soldiers);
+        int slot = 0;
+        foreach (Member member in order.Members)
+        {
+            member.Slot = member.Actor == order.Captain ? centre : slots[slot++];
+            member.CatchUp = null;
+        }
+    }
+
+    private static bool AllSlotsKnown(Order order)
+    {
+        foreach (Member member in order.Members)
+            if (!order.Rally.TryDistance(member.Slot, out _)) return false;
+        return true;
+    }
+
+    private static bool IsAtSlot(Member member) => member.Actor.current_tile?.tile_id == member.Slot &&
+        !member.Actor.is_moving && !member.Actor.isInsideSomething();
+
+    private static bool IsNearRegroupCentre(Order order, Member member) =>
+        member.Actor.current_tile != null && !member.Actor.isInsideSomething() &&
+        order.Rally.TryDistance(member.Actor.current_tile.tile_id, out int distance) &&
+        distance <= LineageRules.ARMY_ORDER_COHESION_RADIUS;
+
     private static bool Observe(Order order)
     {
-        order.RallyCount = order.EndCount = order.CohesiveCount = order.Unknown = 0;
-        int fighting = 0;
+        order.RallyCount = order.EndCount = order.CohesiveCount = order.MarchingCount = order.Unknown = 0;
+        bool marching = order.Phase == ArmyOrderPhase.March;
+        bool assembling = IsAssembling(order);
         long totalDistance = 0;
         Located.Clear();
         foreach (Member member in order.Members)
         {
             Actor actor = member.Actor;
-            if (actor.current_tile == null || actor.isInsideSomething())
+            if (assembling && (!order.HasDeparted || member.JoinedMarch) && IsAtSlot(member))
+                order.RallyCount++;
+            if (order.HasDeparted && member.JoinedMarch) order.MarchingCount++;
+            if (actor.current_tile == null || actor.isInsideSomething() || order.End == null ||
+                !order.End.TryDistance(actor.current_tile.tile_id, out int end))
             {
                 order.Unknown++;
                 continue;
             }
-            Located.Add(member);
-            int tile = actor.current_tile.tile_id;
-            if (order.Rally != null && order.Rally.TryDistance(tile, out int rally) &&
-                rally <= LineageRules.ARMY_ORDER_RALLY_RADIUS && !actor.isInsideSomething())
-                order.RallyCount++;
-            if (order.End != null && order.End.TryDistance(tile, out int end))
-            {
-                totalDistance += end;
-                if (end <= LineageRules.ARMY_ORDER_RALLY_RADIUS &&
-                    (!IsFinal(order) || actor.current_tile.zone?.city == order.Target))
-                    order.EndCount++;
-            }
-            else order.Unknown++;
+            if (!marching || member.JoinedMarch) Located.Add(member);
+            totalDistance += end;
+            if (IsFinal(order) ? end <= LineageRules.ARMY_ORDER_RALLY_RADIUS &&
+                actor.current_tile.zone?.city == order.Target : member.JoinedMarch && end <= 2)
+                order.EndCount++;
         }
-        if (order.End != null && Located.Count > 0)
+
+        order.BodyTile = -1;
+        order.CaptainLead = 0;
+        order.Spread = float.PositiveInfinity;
+        int fighting = 0;
+        if (Located.Count > 0)
         {
-            int centre = BodyCentre(order);
-            order.BodyTile = centre;
-            int maximum = 0;
-            foreach (Member member in Located)
+            ArmyRouteField field = order.End;
+            Located.Sort((a, b) =>
             {
-                int tile = member.Actor.current_tile.tile_id;
-                if (order.End.TryTreeDistance(tile, centre, out int distance))
+                field.TryDistance(a.Actor.current_tile.tile_id, out int left);
+                field.TryDistance(b.Actor.current_tile.tile_id, out int right);
+                int comparison = left.CompareTo(right);
+                return comparison != 0 ? comparison : a.Id.CompareTo(b.Id);
+            });
+            int centre = Located[Located.Count / 2].Actor.current_tile.tile_id;
+            order.BodyTile = centre;
+            field.TryDistance(centre, out int bodyDistance);
+            if (field.TryDistance(order.Captain.current_tile.tile_id, out int captainDistance))
+                order.CaptainLead = bodyDistance - captainDistance;
+            int maximum = 0;
+            foreach (Member member in order.Members)
+            {
+                Actor actor = member.Actor;
+                if (actor.current_tile == null || actor.isInsideSomething() ||
+                    !field.TryTreeDistance(actor.current_tile.tile_id, centre, out int distance)) continue;
+                if (distance <= LineageRules.ARMY_ORDER_COHESION_RADIUS)
                 {
-                    if (distance <= LineageRules.ARMY_ORDER_COHESION_RADIUS) order.CohesiveCount++;
-                    if (distance <= LineageRules.ARMY_ORDER_COHESION_RADIUS && ArmyOrderAccess.Fighting(member.Actor))
-                        fighting++;
-                    maximum = Math.Max(maximum, distance);
+                    if (marching && !member.JoinedMarch &&
+                        distance <= LineageRules.ARMY_ORDER_NARROW_WAIT_DISTANCE)
+                    {
+                        member.JoinedMarch = true;
+                        order.MarchingCount++;
+                    }
+                    if (!marching || member.JoinedMarch) order.CohesiveCount++;
+                    if (ArmyOrderAccess.Fighting(actor)) fighting++;
                 }
+                maximum = Math.Max(maximum, distance);
             }
             order.Spread = maximum * 2;
         }
-        else order.Spread = float.PositiveInfinity;
         if (order.RallyCount > order.BestRally || order.EndCount > order.BestEnd ||
-            order.Unknown == 0 && totalDistance < order.BestDistance)
+            totalDistance < order.BestDistance && (order.Unknown == 0 || marching && order.MarchingCount > 0))
         {
             order.LastProgress = _time;
             order.BestRally = Math.Max(order.BestRally, order.RallyCount);
             order.BestEnd = Math.Max(order.BestEnd, order.EndCount);
-            if (order.Unknown == 0) order.BestDistance = Math.Min(order.BestDistance, totalDistance);
+            order.BestDistance = Math.Min(order.BestDistance, totalDistance);
         }
-        // 主体内达到接战人数门槛才挂起全军，单人军团按一人计算。
         return fighting >= Math.Min(order.Members.Count, Math.Max(LineageRules.ARMY_ORDER_COMBAT_MIN,
             (int)Math.Ceiling(order.Members.Count * LineageRules.ARMY_ORDER_COMBAT_RATIO)));
     }
@@ -553,32 +675,15 @@ internal static class ArmyOrderService
     private static bool IsFinal(Order order) =>
         order.Route != null && SegmentEnd(order) == order.Route.Count - 1;
 
-    private static int BodyCentre(Order order)
-    {
-        Located.Clear();
-        foreach (Member member in order.Members)
-            if (member.Actor.current_tile != null && !member.Actor.isInsideSomething() &&
-                order.End != null && order.End.TryDistance(member.Actor.current_tile.tile_id, out _))
-                Located.Add(member);
-        if (Located.Count == 0) return order.Captain.current_tile.tile_id;
-        Located.Sort((a, b) =>
-        {
-            order.End.TryDistance(a.Actor.current_tile.tile_id, out int first);
-            order.End.TryDistance(b.Actor.current_tile.tile_id, out int second);
-            int result = first.CompareTo(second);
-            return result == 0 ? a.Id.CompareTo(b.Id) : result;
-        });
-        return Located[Located.Count / 2].Actor.current_tile.tile_id;
-    }
-
     private static bool MustYield(Actor actor) =>
         !actor.isAlive() || ArmyOrderAccess.Fighting(actor) || actor.isHungry() || actor.isInsideSomething() ||
         actor.current_tile == null || actor.current_tile.isOnFire() || ArmyOrderAccess.HasStatus(actor, "burning") ||
         ArmyOrderAccess.HasStatus(actor, "possessed") || ArmyOrderAccess.HasStatus(actor, "strange_urge") ||
         ControllableUnit.isControllingUnit(actor);
 
-    private static void Publish(Order order, ArmyRouteField field)
+    private static void Publish(Order order, bool enabled, ref int budget)
     {
+        bool marching = order.Phase == ArmyOrderPhase.March;
         foreach (Member member in order.Members)
         {
             Actor actor = member.Actor;
@@ -587,45 +692,153 @@ internal static class ArmyOrderService
                 ReleaseActor(actor);
                 continue;
             }
-            int scatter = actor == order.Captain ||
-                IsFinal(order) && actor.current_tile.zone?.city != order.Target ? 0 : 2 + (int)(member.Id % 4);
             PathBuffer.Clear();
-            if (field != null && !field.TryPath(actor.current_tile.tile_id, scatter, PathBuffer))
+            if (enabled)
             {
-                // 未探索到的成员只等待，不靠原版随机跟随绕过本轮收队。
-                PathBuffer.Clear();
+                int from = actor.current_tile.tile_id;
+                if (marching)
+                    BuildMarchPath(order, member, from, ref budget);
+                else if (!order.Rally.TryPathTo(from, member.Slot, PathBuffer, PathTail))
+                    PathBuffer.Clear();
             }
-            bool ours = Leases.TryGetValue(actor, out Lease lease) && Owns(actor, lease);
-            bool matching = ours && SamePath(actor, lease);
-            WorldTile destination = PathBuffer.Count == 0 ? actor.current_tile :
-                _map.Tile(PathBuffer[PathBuffer.Count - 1]);
-            if (matching && lease.Path.Count > 0 &&
-                lease.Path[lease.Path.Count - 1] == destination &&
-                (actor.is_moving || actor.current_path_index < actor.current_path.Count)) continue;
-            if (matching && PathBuffer.Count == 0 && !actor.is_moving) continue;
-            if (ours && !matching)
-            {
-                // 仍挂本方任务但路径已由其他写者改动，不清外来路径。
-                Leases.Remove(actor);
-                continue;
-            }
-            _issuing = true;
-            try
-            {
-                actor.setTask(TaskId, true, false, false);
-                actor.stopMovement();
-                lease = new Lease { Order = order, Member = member, Epoch = _epoch, Version = order.Version };
-                foreach (int tile in PathBuffer)
-                {
-                    WorldTile step = _map.Tile(tile);
-                    actor.current_path.Add(step);
-                    lease.Path.Add(step);
-                }
-                actor.current_path_index = 0;
-                Leases[actor] = lease;
-            }
-            finally { _issuing = false; }
+            PublishPath(order, member);
         }
+    }
+
+    private static void BuildMarchPath(Order order, Member member, int from, ref int budget)
+    {
+        ArmyRouteField field = order.End;
+        if (!field.TryDistance(from, out int distance))
+        {
+            if (order.Rally.TryDistance(from, out _) &&
+                !field.TryDistance(order.Rally.Centre, out _))
+            {
+                // Behind the current segment, continue along the original route to its covered portion.
+                if (order.Rally.TryPath(from, 0, PathBuffer))
+                    for (int i = 1; i <= order.Segment && PathBuffer.Count < field.Radius; i++)
+                    {
+                        if (i == 1 && order.Rally.Centre != order.Route[0]) break;
+                        PathBuffer.Add(order.Route[i]);
+                        if (field.TryDistance(order.Route[i], out _)) break;
+                    }
+                if (PathBuffer.Count > 0) return;
+            }
+            if (member.CatchUp == null && budget > 0)
+                member.CatchUp = new ArmyRouteSearch(_map, from, order.Route[order.Segment],
+                    LineageRules.ARMY_ORDER_SEARCH_LIMIT);
+            if (member.CatchUp?.State == ArmyRouteSearchState.Pending && budget > 0)
+                budget -= member.CatchUp.Step(Math.Min(128, budget));
+            if (member.CatchUp?.State != ArmyRouteSearchState.Ready) return;
+            List<int> path = member.CatchUp.Path;
+            int start = path.IndexOf(from);
+            if (start < 0) { member.CatchUp = null; return; }
+            for (int i = start + 1; i < path.Count; i++)
+            {
+                if (!_map.CanWalk(path[i])) { member.CatchUp = null; PathBuffer.Clear(); return; }
+                PathBuffer.Add(path[i]);
+            }
+            return;
+        }
+        member.CatchUp = null;
+        field.TryDistance(order.Captain.current_tile.tile_id, out int captainDistance);
+        int stopDistance = 0;
+        if (member.Actor == order.Captain)
+        {
+            int remainingLead = LineageRules.ARMY_ORDER_CAPTAIN_LEAD - order.CaptainLead;
+            stopDistance = order.NarrowWait ? distance : Math.Max(0, distance - remainingLead);
+        }
+        else if (!IsFinal(order) || captainDistance > 0)
+        {
+            // Leave the front tile to the captain. Stagger the front rank outside the final zone.
+            stopDistance = captainDistance > 0 ? captainDistance + 1 : 0;
+        }
+        field.TryPath(from, stopDistance, PathBuffer);
+    }
+
+    private static void PublishPath(Order order, Member member)
+    {
+        Actor actor = member.Actor;
+        bool ours = Leases.TryGetValue(actor, out Lease lease) && Owns(actor, lease);
+        if (ours && !SamePath(actor, lease))
+        {
+            Leases.Remove(actor);
+            return;
+        }
+        if (ours)
+        {
+            // A finished formation step leaves an exhausted vanilla path. Keep the wait task.
+            if (IsAssembling(order) && IsAtSlot(member))
+            {
+                if (actor.current_path.Count > 0) actor.stopMovement();
+                lease.Path.Clear();
+                return;
+            }
+            int next = actor.current_path.Count == 0 ? 0 : actor.current_path_index;
+            int remaining = actor.current_path.Count - next;
+            bool same = remaining == PathBuffer.Count;
+            for (int i = 0; same && i < remaining; i++)
+                same = actor.current_path[next + i].tile_id == PathBuffer[i];
+            if (same) return;
+            // Keep the step already in progress. The vanilla current tile is set when that step starts.
+            if (remaining > 0) actor.current_path.RemoveRange(next, remaining);
+            lease.Path.Clear();
+            lease.Path.AddRange(actor.current_path);
+        }
+        else
+        {
+            _issuing = true;
+            try { actor.setTask(TaskId, true, false, false); actor.stopMovement(); }
+            finally { _issuing = false; }
+            lease = new Lease { Order = order, Member = member, Epoch = _epoch, Version = order.Version };
+            Leases[actor] = lease;
+        }
+        foreach (int tile in PathBuffer)
+        {
+            WorldTile step = _map.Tile(tile);
+            actor.current_path.Add(step);
+            lease.Path.Add(step);
+        }
+    }
+
+    private static bool ShouldWaitAtNarrowPassage(Order order)
+    {
+        if (order.BodyTile < 0 || order.End == null || order.CaptainLead < 2) return false;
+        int tile = order.Captain.current_tile.tile_id;
+        int exits = 0;
+        for (int direction = 0; direction < 4; direction++)
+        {
+            int next = _map.Neighbour(tile, direction);
+            if (next >= 0 && _map.CanWalk(next)) exits++;
+        }
+        if (exits > 2) return false;
+        foreach (Member member in order.Members)
+            if (member.JoinedMarch && member.Actor.current_tile != null && !MustYield(member.Actor) &&
+                order.End.TryTreeDistance(member.Actor.current_tile.tile_id, order.BodyTile, out int distance) &&
+                distance > LineageRules.ARMY_ORDER_NARROW_WAIT_DISTANCE) return true;
+        return false;
+    }
+
+    private static void FreezeMarchSpeed(Order order)
+    {
+        var totals = new double[LineageRules.SOVEREIGN_MOVEMENT.Length];
+        var sample = new BaseStatsContainer { id = "speed" };
+        foreach (Member member in order.Members)
+            MilitaryCommandService.AddPeaceSpeedSamples(member.Actor, totals, sample);
+        var averages = new float[totals.Length];
+        for (int tier = 0; tier < totals.Length; tier++)
+            averages[tier] = (float)(totals[tier] / order.Members.Count);
+        order.MarchSpeeds = averages;
+    }
+
+    internal static bool TryGetMarchSpeed(Actor actor, out float speed)
+    {
+        speed = 0;
+        if (!LineageRules.ARMY_ORDERS_ENABLED || !_ready || actor?.army == null ||
+            !Leases.TryGetValue(actor, out Lease lease) ||
+            lease.Order.Phase != ArmyOrderPhase.March || !Owns(actor, lease) || MustYield(actor)) return false;
+        speed = lease.Order.MarchSpeed;
+        if (actor == lease.Order.Captain) speed *= LineageRules.ARMY_ORDER_CAPTAIN_SPEED;
+        return speed > 0;
     }
 
     private static bool Owns(Actor actor, Lease lease) =>
@@ -672,8 +885,13 @@ internal static class ArmyOrderService
         return task == "warrior_army_leader_move_to_attack_target" ||
             task == "warrior_army_follow_leader" || task == "warrior_army_leader_move_random" ||
             task == "warrior_random_move" || task == "warrior_army_captain_waiting" ||
-            task == "warrior_army_captain_idle_walking_city";
+            task == "warrior_army_captain_idle_walking_city" ||
+            (IsAssembling(lease.Order) && (task == "random_move" ||
+                task == "random_fun_move" || task == "wait5" || task == "warrior_train_with_dummy"));
     }
+
+    private static bool IsAssembling(Order order) =>
+        order.Phase == ArmyOrderPhase.Rally || order.Phase == ArmyOrderPhase.Regroup;
 
     /// <summary>仅限制主动选取远离主体的目标；原版 getHit 直接设反击目标的入口保持可用。</summary>
     internal static bool AllowProactiveTarget(Actor actor, BaseSimObject target)
@@ -712,9 +930,16 @@ internal static class ArmyOrderService
                 detail = order.Detail, participants = order.Members.Count, pending = order.PendingMembers,
                 unknown = order.Unknown, rally = order.RallyCount, cohesive = order.CohesiveCount,
                 end = order.EndCount, spread = float.IsInfinity(order.Spread) ? (float?)null : order.Spread,
+                assemblySeconds = order.AssemblyStarted < 0 ? (double?)null :
+                    Math.Min(order.AssemblyIsRegroup
+                        ? LineageRules.ARMY_ORDER_REGROUP_SECONDS : LineageRules.ARMY_ORDER_ASSEMBLY_SECONDS,
+                        _time - order.AssemblyStarted),
+                marchSpeed = order.Phase == ArmyOrderPhase.March ? (float?)order.MarchSpeed : null,
+                captainLead = order.CaptainLead, narrowWait = order.NarrowWait, sovereignTier = order.MarchSovereignTier,
                 segment = order.Segment, routeTiles = order.Route?.Count,
                 routeState = order.Search?.State.ToString(), expanded = order.Search?.Expanded,
-                noProgressSeconds = _time - order.LastProgress
+                noProgressSeconds = _time - order.LastProgress,
+                members = armyId.HasValue ? ReadMembers(order.Army, order) : null
             });
         }
         if (_world?.armies != null)
@@ -725,14 +950,116 @@ internal static class ArmyOrderService
                 if (matches++ < offset || entries.Count >= limit) continue;
                 Exclusions.TryGetValue(army, out string excluded);
                 entries.Add(new { armyId = army.data.id, phase = "Unmanaged",
-                    reason = excluded ?? MilitaryAiCompat.Reason });
+                    reason = excluded ?? MilitaryAiCompat.Reason,
+                    formation = ArmyFormationService.Read(army),
+                    members = armyId.HasValue ? ReadMembers(army, null) : null });
             }
         return new
         {
             enabled = LineageRules.ARMY_ORDERS_ENABLED, ready = _ready, epoch = _epoch,
+            year = Date.getCurrentYear(), sampledFrame = UnityEngine.Time.frameCount,
             owner = MilitaryAiCompat.Owner, reason = MilitaryAiCompat.Reason,
             queries = _queries, queryMilliseconds = _queryMilliseconds, lastError = _lastError,
             matches, offset, entries, hasMore = offset + entries.Count < matches
         };
+    }
+
+    private static object ReadMembers(Army army, Order order)
+    {
+        var entries = new List<object>();
+        Actor captain = army.getCaptain();
+        var assigned = new Dictionary<Actor, Member>();
+        if (order != null && IsAssembling(order) && order.Rally != null)
+            foreach (Member member in order.Members) assigned[member.Actor] = member;
+        int count = 0;
+        foreach (Actor actor in army.units)
+        {
+            if (actor == null || !actor.isAlive() || actor.army != army) continue;
+            if (count++ >= 64) continue;
+            assigned.TryGetValue(actor, out Member member);
+            WorldTile slot = member == null ? null : _map.Tile(member.Slot);
+            int nextPathIndex = Math.Max(0, actor.current_path_index);
+            int remainingPath = Math.Max(0, actor.current_path.Count - nextPathIndex);
+            (string taskId, string actionName, int? targetTile) = ArmyOrderAccess.LiveActor.Read(actor);
+            entries.Add(new
+            {
+                actorId = ArmyOrderAccess.Data(actor)?.id,
+                captain = captain == actor,
+                slot = slot?.tile_id,
+                slotX = slot?.x,
+                slotY = slot?.y,
+                atSlot = slot == null ? (bool?)null : IsAtSlot(member),
+                tile = actor.current_tile?.tile_id,
+                x = actor.current_position.x,
+                y = actor.current_position.y,
+                task = taskId,
+                action = actionName,
+                moving = actor.is_moving,
+                hasOrderTask = Leases.TryGetValue(actor, out Lease lease) && Owns(actor, lease),
+                yielding = MustYield(actor),
+                tileTarget = targetTile,
+                remainingPath,
+                nextTile = remainingPath == 0 ? (int?)null : actor.current_path[nextPathIndex]?.tile_id,
+                formation = ArmyFormationService.ReadMember(army, actor)
+            });
+        }
+        return new { entries, count, truncated = count > 64 };
+    }
+
+    internal static object ReadActiveWars()
+    {
+        var entries = new List<object>();
+        foreach (War war in World.world.wars)
+        {
+            if (war == null || war.data == null || war.hasEnded()) continue;
+            var sides = new Dictionary<long, string>();
+            foreach (Kingdom kingdom in war.getAttackers())
+                if (kingdom?.data != null) sides[kingdom.data.id] = "attackers";
+            foreach (Kingdom kingdom in war.getDefenders())
+                if (kingdom?.data != null) sides[kingdom.data.id] = "defenders";
+            var armies = new List<object>();
+            int armyCount = 0;
+            foreach (Army army in World.world.armies)
+            {
+                if (army?.data == null || army.getKingdom()?.data == null ||
+                    !sides.TryGetValue(army.getKingdom().data.id, out string side)) continue;
+                if (armyCount++ == 16) break;
+                City city = army.getCity();
+                Orders.TryGetValue(army, out Order order);
+                string unmanagedReason = null;
+                Exclusions.TryGetValue(army, out unmanagedReason);
+                armies.Add(new
+                {
+                    armyId = army.data.id,
+                    side,
+                    cityId = city?.data?.id,
+                    targetCityId = ArmyOrderAccess.TargetCity(city)?.data?.id,
+                    phase = order?.Phase.ToString() ?? "Unmanaged",
+                    reason = order == null ? unmanagedReason : order.Detail,
+                    participants = order?.Members.Count ?? army.units.Count,
+                    rally = order?.RallyCount,
+                    spread = order == null || float.IsInfinity(order.Spread) ? (float?)null : order.Spread,
+                    assemblySeconds = order == null || order.AssemblyStarted < 0 ? (double?)null :
+                        Math.Min(order.AssemblyIsRegroup
+                            ? LineageRules.ARMY_ORDER_REGROUP_SECONDS : LineageRules.ARMY_ORDER_ASSEMBLY_SECONDS,
+                            _time - order.AssemblyStarted),
+                    formation = ArmyFormationService.Read(army),
+                    members = ReadMembers(army, order)
+                });
+            }
+            entries.Add(new
+            {
+                warId = war.data.id,
+                warType = war.data.war_type,
+                normalWar = war.getAsset() == WarTypeLibrary.normal,
+                mainAttacker = war.data.main_attacker,
+                mainDefender = war.data.main_defender,
+                year = Date.getCurrentYear(),
+                sampledFrame = UnityEngine.Time.frameCount,
+                sides,
+                armies
+            });
+        }
+        return entries.Count == 0 ? null : new { wars = entries };
     }
 }

@@ -9,6 +9,58 @@ internal interface IArmyRouteMap
     bool CanWalk(int tile);
     int Neighbour(int tile, int direction);
     int Estimate(int from, int to);
+    (int X, int Y) Position(int tile);
+    int TileAt(int x, int y);
+}
+
+internal static class ArmyFormation
+{
+    internal static List<int> Place(IArmyRouteMap map, int centre, int facing, int soldiers)
+    {
+        var slots = new List<int>(soldiers);
+        if (soldiers == 0) return slots;
+        var origin = map.Position(centre);
+        var ahead = map.Position(facing);
+        double angle = Math.Atan2(ahead.Y - origin.Y, ahead.X - origin.X);
+        angle = Math.Round(angle / (Math.PI / 4)) * (Math.PI / 4);
+        double forwardX = Math.Cos(angle), forwardY = Math.Sin(angle);
+        int squareWidth = (int)Math.Ceiling(Math.Sqrt(soldiers));
+        // Four-neighbour reachability also verifies diagonal slots beside blocked corners.
+        var nearby = new ArmyRouteField(map, centre, squareWidth * 3 + 2);
+        var occupied = new HashSet<int>();
+        for (int columns = squareWidth; columns >= 1; columns--)
+        {
+            slots.Clear();
+            occupied.Clear();
+            occupied.Add(centre);
+            for (int row = 1; row <= (soldiers + columns - 1) / columns && slots.Count < soldiers; row++)
+            {
+                int width = Math.Min(columns, soldiers - slots.Count);
+                int first = slots.Count;
+                for (int column = 0; column < width; column++)
+                {
+                    double lateral = column - (width - 1) / 2d;
+                    int x = origin.X + (int)Math.Round(-row * forwardX - lateral * forwardY,
+                        MidpointRounding.AwayFromZero);
+                    int y = origin.Y + (int)Math.Round(-row * forwardY + lateral * forwardX,
+                        MidpointRounding.AwayFromZero);
+                    int tile = map.TileAt(x, y);
+                    if (!nearby.TryDistance(tile, out int distance) || distance > row * 2 + width ||
+                        !occupied.Add(tile)) break;
+                    slots.Add(tile);
+                }
+                if (slots.Count - first != width) break;
+            }
+            if (slots.Count == soldiers) return slots;
+        }
+        // At a dead end, use the available connected space behind and beside the captain.
+        // An overcrowded unit holds at the assembly point until the departure signal.
+        slots.Clear();
+        foreach (int tile in nearby.DiscoveredTiles)
+            if (tile != centre && slots.Count < soldiers) slots.Add(tile);
+        for (int i = slots.Count; i < soldiers; i++) slots.Add(centre);
+        return slots;
+    }
 }
 
 internal enum ArmyRouteSearchState { Pending, Ready, Blocked, BudgetExceeded }
@@ -133,6 +185,7 @@ internal sealed class ArmyRouteField
     internal readonly int Centre;
     internal readonly int Radius;
     internal bool IsComplete => _queue.Count == 0;
+    internal IEnumerable<int> DiscoveredTiles => _distance.Keys;
 
     internal ArmyRouteField(IArmyRouteMap map, int centre, int radius, bool incremental = false)
     {
@@ -219,6 +272,31 @@ internal sealed class ArmyRouteField
             result.Add(tile);
             distance--;
         }
+        return true;
+    }
+
+    internal bool TryPathTo(int from, int to, List<int> result, List<int> tail)
+    {
+        result.Clear();
+        tail.Clear();
+        if (!_distance.TryGetValue(from, out int leftDepth) || !_distance.TryGetValue(to, out int rightDepth))
+            return false;
+        while (from != to)
+        {
+            if (leftDepth > rightDepth)
+            {
+                if (!TryStepTowardCentre(from, out from)) return false;
+                result.Add(from);
+                leftDepth--;
+            }
+            else
+            {
+                tail.Add(to);
+                if (!TryStepTowardCentre(to, out to)) return false;
+                rightDepth--;
+            }
+        }
+        for (int i = tail.Count - 1; i >= 0; i--) result.Add(tail[i]);
         return true;
     }
 

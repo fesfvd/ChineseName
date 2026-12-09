@@ -30,6 +30,8 @@ internal static class MilitaryCommandService
         internal SovereignSnapshot Sovereign;
         internal float PeaceSpeed;
         internal bool HasPeaceSpeed;
+        internal float SpeedBase;
+        internal float SpeedMultiplier;
         internal float HealthMultiplier;
         internal float DamageMultiplier;
         internal float Health;
@@ -58,6 +60,8 @@ internal static class MilitaryCommandService
         internal readonly int WorldEpoch;
         internal readonly SovereignSnapshot Sovereign;
         internal readonly float MovementFactor;
+        internal readonly float SpeedBase;
+        internal readonly float SpeedMultiplier;
         internal ActorSnapshot(Actor actor, StatsFrame frame)
         {
             Data = actor.data;
@@ -72,6 +76,8 @@ internal static class MilitaryCommandService
             WorldEpoch = Volatile.Read(ref _worldEpoch);
             Sovereign = frame.Sovereign;
             MovementFactor = frame.PeaceSpeed > 0f ? frame.PeaceSpeed / actor.stats["speed"] : 1f;
+            SpeedBase = frame.SpeedBase;
+            SpeedMultiplier = frame.SpeedMultiplier;
         }
     }
 
@@ -234,6 +240,27 @@ internal static class MilitaryCommandService
         return true;
     }
 
+    // Capture the same finalized speed for every possible sovereign tier. Marching
+    // keeps these inputs even if a member subsequently dies or leaves the army.
+    internal static void AddPeaceSpeedSamples(Actor actor, double[] totals, BaseStatsContainer sample)
+    {
+        ActorSnapshot snapshot = null;
+        if (Actors.TryGetValue(actor, out ActorState state)) snapshot = Volatile.Read(ref state.Published);
+        bool hasInputs = snapshot != null && snapshot.Data == actor.data &&
+            snapshot.WorldEpoch == Volatile.Read(ref _worldEpoch) && snapshot.SpeedBase > 0f;
+        for (int tier = 0; tier < totals.Length; tier++)
+        {
+            sample.value = hasInputs
+                ? PeaceSpeed(snapshot.SpeedBase, snapshot.SpeedMultiplier, tier)
+                : actor.stats["speed"];
+            sample.normalize();
+            totals[tier] += sample.value;
+        }
+    }
+
+    private static float PeaceSpeed(float speed, float multiplier, int tier) =>
+        speed + speed * (multiplier + MilitaryCommandCore.GetSovereignMovement(tier));
+
     private static bool IsSovereignCurrent(Actor actor, ActorSnapshot snapshot)
     {
         SovereignSnapshot current = GetSovereignFor(actor);
@@ -248,12 +275,7 @@ internal static class MilitaryCommandService
             ? ruler : null;
     }
 
-    private static City GetArmyCity(Army army)
-    {
-        if (army?.data == null || army.isRekt()) return null;
-        City city = army.getCity();
-        return city?.data != null && !city.isRekt() && city.army == army ? city : null;
-    }
+    private static City GetArmyCity(Army army) => ArmyAffiliationService.ReadRegistryCity(army);
 
     private static SovereignSnapshot GetSovereignFor(Actor actor)
     {
@@ -330,13 +352,12 @@ internal static class MilitaryCommandService
         int armorBonus = VeteranCore.ArmorBonus(_frame.VeteranTier) + MilitaryCommandCore.GetSovereignArmor(sovereignTier);
         if (armorBonus != 0) stats["armor"] += armorBonus;
 
-        float peaceBonus = MilitaryCommandCore.GetSovereignMovement(sovereignTier);
-        if (peaceBonus != 0f)
+        _frame.SpeedBase = stats["speed"];
+        _frame.SpeedMultiplier = stats["multiplier_speed"];
+        if (MilitaryCommandCore.GetSovereignMovement(sovereignTier) != 0f)
         {
-            float speed = stats["speed"];
             // 原版先归一基值，再加算 multiplier_speed，最后归一成品。
-            float multiplier = stats["multiplier_speed"] + peaceBonus;
-            _frame.PeaceSpeed = speed + speed * multiplier;
+            _frame.PeaceSpeed = PeaceSpeed(_frame.SpeedBase, _frame.SpeedMultiplier, sovereignTier);
             _frame.HasPeaceSpeed = true;
         }
     }
@@ -519,7 +540,7 @@ internal static class MilitaryCommandService
         if (army == null || army.data == null) return false;
         ArmyState state = Armies.GetValue(army, key => new ArmyState());
         City city = GetArmyCity(army);
-        Actor captain = MilitaryOfficerService.Current(city);
+        Actor captain = MilitaryOfficerService.CurrentInArmy(army);
         Kingdom kingdom = city?.kingdom;
         // 只可从 ArmyManager.update 的串行安全点调用；必要时在此补建队长快照。
         int tier = 0;

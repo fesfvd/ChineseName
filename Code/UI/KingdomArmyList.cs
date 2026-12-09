@@ -30,7 +30,7 @@ internal static class KingdomArmyList
         foreach (Army army in World.world.armies)
         {
             if (army?.data != null && army.isAlive() &&
-                (army.getCity()?.kingdom ?? army.getKingdom()) == kingdom)
+                ArmyAffiliationService.ReadKingdom(army) == kingdom)
                 count++;
         }
         return count;
@@ -112,7 +112,7 @@ internal sealed class KingdomArmyListComponent : ArmyListComponent
         Kingdom kingdom = SelectedMetas.selected_kingdom;
         if (kingdom?.data == null || kingdom.isRekt()) return Enumerable.Empty<Army>();
         return base.getObjectsList().Where(army => army?.data != null && army.isAlive() &&
-            (army.getCity()?.kingdom ?? army.getKingdom()) == kingdom);
+            ArmyAffiliationService.ReadKingdom(army) == kingdom);
     }
 
     public override void setupSortingTabs()

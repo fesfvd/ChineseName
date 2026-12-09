@@ -24,6 +24,7 @@ internal static class WorldLifecycle
     {
         GenealogyArchive.BeginWorldChange();
         ArmyOrderService.ResetWorld();
+        ArmyFormationService.ResetWorld();
         MilitaryCommandService.ResetWorld();
         ImperialSystem.ResetWorldState();
         UsurpationSystem.ResetWorldState();

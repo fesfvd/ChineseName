@@ -88,6 +88,8 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
     private long _pendingClickId = -1L;
     private float _pendingClickTime;
     private Clan _clan;
+    // 当前是否人物家谱预设（全血缘、同胞与配偶默认开）。同一族重开时据此决定要不要复位视图。
+    private bool _personalView;
     // 身份描边与悬停提示的数据源：打开/刷新谱面时建一次，不在每帧扫城市与账本。
     private LineageIdentityIndex _identities;
     private KinGraph _archive;
@@ -846,9 +848,16 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
         };
     }
 
-    internal void Show(Clan pClan)
+    /// <summary>
+    /// 开族谱。pPersonal 为真时是人物面板「家谱」的预设视图：本人居焦点，
+    /// 默认并进同胞与配偶；氏族页、历史入口仍传默认值，起手仍是始祖全谱。
+    /// </summary>
+    internal void Show(Clan pClan, long pFocusId = -1L, bool pPersonal = false)
     {
-        bool same = _clan == pClan && _archive == LineageLedger.Graph;
+        // 视图模式相同才算「同一张谱」；从家谱切回氏族谱要复位，不能沿用全血缘与个人焦点。
+        // 家谱换人重开时焦点必须跟着换，不能只挪镜头。
+        bool same = pPersonal == _personalView && _clan == pClan && _archive == LineageLedger.Graph &&
+                    (!pPersonal || pFocusId < 0L || pFocusId == _focusId);
         LineageLedger.CaptureClanKin(pClan);
         long founder = pClan == null || pClan.data == null ? -1L : pClan.data.founder_actor_id;
 
@@ -867,7 +876,7 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
             missing = true;
         }
 
-        ShowGraph(pClan, LineageLedger.Graph, founder, founderOverride, missing, -1L, same);
+        ShowGraph(pClan, LineageLedger.Graph, founder, founderOverride, missing, pFocusId, same, pPersonal);
     }
 
     /// <summary>
@@ -877,16 +886,18 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
     /// 图里若已没有这位始祖，就由 pFounderOverride 提供一个只读占位根，
     /// 或者由调用方传 -1 让界面显示「始祖身份缺失」。
     /// </summary>
-    internal void ShowSnapshot(KinGraph pArchive, long pFounder, KinNode? pFounderOverride, long pFocusId)
+    internal void ShowSnapshot(KinGraph pArchive, long pFounder, KinNode? pFounderOverride, long pFocusId,
+                               bool pPersonal = false)
     {
-        ShowGraph(null, pArchive, pFounder, pFounderOverride, false, pFocusId, false);
+        ShowGraph(null, pArchive, pFounder, pFounderOverride, false, pFocusId, false, pPersonal);
     }
 
     private void ShowGraph(Clan pClan, KinGraph pArchive, long pFounder, KinNode? pFounderOverride,
-                           bool pMissingFounder, long pWantedFocus, bool pSame)
+                           bool pMissingFounder, long pWantedFocus, bool pSame, bool pPersonal)
     {
         ClearClickState();
         _clan = pClan;
+        _personalView = pPersonal;
         _identities = new LineageIdentityIndex(pClan);
         // 已实例化的卡不会因为重开窗口而重新 Bind，这里把身份按新索引刷一遍，免得留着旧描边。
         foreach (KeyValuePair<long, ClanLineageNode> pair in _active)
@@ -923,12 +934,16 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
             // 换族时开关都归位：上一族的「单支」根在新族里根本不存在。
             _branchOnly = false;
             _branchRoot = -1L;
-            _siblingsOn = false;
-            _spousesOn = false;
+            // 家谱预设：本人之外最近的一圈是同胞与配偶，默认一并画出来；
+            // 氏族谱保持原起手态（都关），由玩家按需展开。
+            _siblingsOn = pPersonal;
+            _spousesOn = pPersonal;
             _notablesOn = false;
             // 父系开关归位到本族法度的起手态：单系族开、双系族关，不继承上一族的临时态。
+            // 家谱预设要看本人两侧的血亲与全部子女（女儿的孩子也算），所以固定取全血缘；
+            // 氏族谱仍按族法起手，不因家谱入口改变氏族视图的默认口径。
             _hasClanLaw = ClanChiefTable.TryResolveDescent(pClan, out _clanLaw);
-            _agnaticOnly = LineageRuleCore.DefaultAgnaticView(_hasClanLaw, _clanLaw);
+            _agnaticOnly = pPersonal ? false : LineageRuleCore.DefaultAgnaticView(_hasClanLaw, _clanLaw);
             if (pClan == null && GenealogyArchive.TryGetContext(pFounder, out LineageContext context) && context.Valid)
             {
                 _hasClanLaw = true;
@@ -1062,6 +1077,12 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
 
     /// <summary>当前图里的焦点（快照入口用来确认定位成功）。</summary>
     internal long FocusId { get { return _focusId; } }
+
+    /// <summary>焦点是否真的落在当前视图里。始祖缺失时 _focusId 可能记着人却画不出来。</summary>
+    internal bool HasFocusInGraph
+    {
+        get { return _focusId >= 0L && _graph != null && _graph.nodes.ContainsKey(_focusId); }
+    }
 
     private string Name(long pId)
     {
@@ -1332,6 +1353,20 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
             ? UiKit.Localize("cn_lineage_now", "今")
             : pNode.deathYear == KinNode.UNKNOWN_BIRTH ? "?" : pNode.deathYear.ToString();
         return start + "–" + end;
+    }
+
+    /// <summary>
+    /// 悬停享年：只在已故时给一行，在世返回 null 沿用原提示。
+    /// 有据（冻结死亡年龄或谱系生卒齐全）写「享年 N」，缺证写「享年不详」——
+    /// 不拿当前年减出生年推算，也不把「没记」写成「没过完」。
+    /// </summary>
+    private string Lifespan(long pId, KinNode pNode)
+    {
+        if (Live(pId) != null || pNode.alive) return null;
+        int age = LineageLedger.RecordedLifespan(pNode);
+        return age >= 0
+            ? string.Format(UiKit.Localize("cn_lineage_lifespan", "享年 {0}"), age)
+            : UiKit.Localize("cn_lineage_lifespan_unknown", "享年不详");
     }
 
     private void NodeClick(long pId)
@@ -1869,7 +1904,8 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
         // 族名放在状态行（DescribeSpouse）里看。
         string state = UiKit.Localize("cn_kin_spouse", "配偶");
         string years = known ? Years(pId, snapshot) : YearsOfActor(actor);
-        pNode.Bind(pId, actor, Name(pId), years, state, female, NodeClick, false, true);
+        string lifespan = known ? Lifespan(pId, snapshot) : null;
+        pNode.Bind(pId, actor, Name(pId), years, state, female, NodeClick, false, true, false, lifespan);
         if (_identities != null) pNode.SetIdentity(_identities.Resolve(pId, actor));
     }
 
@@ -2720,7 +2756,7 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
                         string state = NodeState(id, snapshot);
                         node.Bind(id, actor, Name(id), Years(id, snapshot), state,
                             Female(id, snapshot), NodeClick, _siblingIds.Contains(id), false,
-                            _adoptedLayer.ContainsKey(id));
+                            _adoptedLayer.ContainsKey(id), Lifespan(id, snapshot));
                     }
                     else
                         node.Bind(id, actor, Name(id), string.Empty, string.Empty, Female(id, new KinNode()), NodeClick,
@@ -3281,6 +3317,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
     // 曾任身份与提示文案：Bind 时清零、SetIdentity 时写入，Position 只读，不每帧算。
     private LineageIdentity _identity;
     private string _personName = string.Empty;
+    // 悬停享年：null = 在世（沿用原提示），非空 = 已故，内容为「享年 N」或「享年不详」。
+    private string _lifespan;
 
     /// <summary>整张卡片的命中层：外部手势转发（例如家谱的中键平移）挂在这上面。</summary>
     internal GameObject Hit { get { return _hit; } }
@@ -3421,13 +3459,18 @@ internal sealed class ClanLineageNode : MonoBehaviour
         node._tip.hoverAction = delegate
         {
             string ancestry = (pPan as ClanLineageCanvas)?.RelationshipSummary(node._id);
-            if (!string.IsNullOrEmpty(ancestry) || (node._identity != null && node._identity.Has))
+            string offices = node._identity == null ? string.Empty : string.Join("\n", node._identity.lines.ToArray());
+            // 已故者即使没有身份与亲属摘要，也要让玩家看到这一行「享年」；
+            // 在世者保持原样：有身份/关系才用账本提示，否则走原版人物提示。
+            if (node._lifespan != null || !string.IsNullOrEmpty(ancestry) || offices.Length > 0)
             {
+                List<string> parts = new List<string>();
+                if (offices.Length > 0) parts.Add(offices);
+                if (!string.IsNullOrEmpty(ancestry)) parts.Add(ancestry);
+                if (!string.IsNullOrEmpty(node._lifespan)) parts.Add(node._lifespan);
                 TooltipData data = new TooltipData();
                 data.tip_name = string.IsNullOrEmpty(node._personName) ? node._name.text : node._personName;
-                string offices = node._identity == null ? string.Empty : string.Join("\n", node._identity.lines.ToArray());
-                data.tip_description = string.IsNullOrEmpty(offices) ? ancestry
-                    : string.IsNullOrEmpty(ancestry) ? offices : offices + "\n" + ancestry;
+                data.tip_description = string.Join("\n", parts.ToArray());
                 Tooltip.show(hit, "tip", data);
                 return;
             }
@@ -3464,7 +3507,8 @@ internal sealed class ClanLineageNode : MonoBehaviour
     }
 
     internal void Bind(long pId, Actor pActor, string pName, string pYears, string pState, bool pFemale,
-                       Action<long> pClick, bool pSibling = false, bool pSpouse = false, bool pAdopted = false)
+                       Action<long> pClick, bool pSibling = false, bool pSpouse = false, bool pAdopted = false,
+                       string pLifespan = null)
     {
         _id = pId;
         _actor = pActor;
@@ -3474,6 +3518,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _adopted = pAdopted;
         _identity = null;
         _personName = pName ?? string.Empty;
+        _lifespan = pLifespan;
         _sex.gameObject.SetActive(true);
         _sex.text = SexMark(_sex, pFemale);
         _sex.color = pFemale ? UiPalette.Alpha(UiPalette.LineageFemale, 0.95f) : UiPalette.Alpha(UiPalette.LineageMale, 0.95f);
@@ -3510,6 +3555,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _adopted = false;
         _identity = null;
         _personName = string.Empty;
+        _lifespan = null;
         _name.fontSize = 14;
         _name.text = "…";
         _name.color = UiPalette.SlabGold;

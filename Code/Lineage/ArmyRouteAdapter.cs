@@ -1,4 +1,5 @@
 using System;
+using ai.behaviours;
 using Chinese_Name.utils;
 using HarmonyLib;
 
@@ -10,10 +11,15 @@ internal sealed class ArmyRouteAdapter : IArmyRouteMap
     private static readonly AccessTools.FieldRef<MapBox, WorldTile[]> Tiles =
         AccessTools.FieldRefAccess<MapBox, WorldTile[]>("tiles_list");
     private readonly WorldTile[] _tiles;
+    private readonly MapBox _world;
 
-    internal ArmyRouteAdapter(MapBox world) { _tiles = Tiles(world); }
+    internal ArmyRouteAdapter(MapBox world) { _world = world; _tiles = Tiles(world); }
 
     internal WorldTile Tile(int id) => id >= 0 && id < _tiles.Length ? _tiles[id] : null;
+
+    public (int X, int Y) Position(int id) => (_tiles[id].x, _tiles[id].y);
+
+    public int TileAt(int x, int y) => _world.GetTile(x, y)?.tile_id ?? -1;
 
     public bool CanWalk(int id)
     {
@@ -45,6 +51,30 @@ internal sealed class ArmyRouteAdapter : IArmyRouteMap
 /// <summary>Publicized 只用于编译，运行时通过缓存委托调用真实的 internal 方法。</summary>
 internal static class ArmyOrderAccess
 {
+    // Keep optional diagnostic bindings out of the movement controller's initialization.
+    internal static class LiveActor
+    {
+        private static readonly AccessTools.FieldRef<Actor, AiSystemActor> Ai =
+            AccessTools.FieldRefAccess<Actor, AiSystemActor>("ai");
+        private static readonly AccessTools.FieldRef<AiSystem<Actor, ActorJob, BehaviourTaskActor,
+            BehaviourActionActor, BehaviourActorCondition>, BehaviourTaskActor> Task =
+            AccessTools.FieldRefAccess<AiSystem<Actor, ActorJob, BehaviourTaskActor,
+                BehaviourActionActor, BehaviourActorCondition>, BehaviourTaskActor>("task");
+        private static readonly AccessTools.FieldRef<AiSystem<Actor, ActorJob, BehaviourTaskActor,
+            BehaviourActionActor, BehaviourActorCondition>, BehaviourActionActor> Action =
+            AccessTools.FieldRefAccess<AiSystem<Actor, ActorJob, BehaviourTaskActor,
+                BehaviourActionActor, BehaviourActorCondition>, BehaviourActionActor>("action");
+        private static readonly AccessTools.FieldRef<Actor, WorldTile> TileTarget =
+            AccessTools.FieldRefAccess<Actor, WorldTile>("tile_target");
+
+        internal static (string TaskId, string ActionName, int? TargetTile) Read(Actor actor)
+        {
+            AiSystemActor ai = Ai(actor);
+            return (ai == null ? null : Task(ai)?.id,
+                ai == null ? null : Action(ai)?.GetType().Name, TileTarget(actor)?.tile_id);
+        }
+    }
+
     private static readonly AccessTools.FieldRef<Actor, ActorData> ActorData =
         AccessTools.FieldRefAccess<Actor, ActorData>("data");
     private static readonly AccessTools.FieldRef<Actor, bool> AttackTarget =

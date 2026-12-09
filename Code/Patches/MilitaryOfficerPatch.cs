@@ -56,7 +56,7 @@ public sealed class MilitaryOfficerPatch : IPatch
     {
         if (!MilitaryAiCompat.CanChooseOfficers) return true;
         __result = null;
-        try { __result = MilitaryOfficerService.ChooseForArmy(__instance); }
+        try { __result = MilitaryOfficerService.ChooseVacancy(__instance); }
         catch (Exception e) { ModClass.LogWarning("都尉补缺选任失败：" + e.Message); }
         return false;
     }
@@ -64,6 +64,7 @@ public sealed class MilitaryOfficerPatch : IPatch
     private static bool before_set_captain(Army __instance, Actor __0, bool __1, out Actor __state)
     {
         __state = __instance.getCaptain();
+        if (!__1 && __0 == null) MilitaryOfficerService.ObserveCaptainRemoval(__instance, __state);
         // Restore the saved office long enough for the vacancy pass to close its historical term.
         return __1 || __0 == null || PoliticalEligibility.CanHoldOffice(__0);
     }

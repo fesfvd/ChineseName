@@ -38,6 +38,8 @@ namespace Chinese_Name.diagnostics
         private static int _stable;
         private static int _generation;
         private static long _nextPoll;
+        private static long _nextArmySample;
+        private static long _armyTraceUntil;
         private static long _nextCapture;
         private static long _nextPrune;
         private static long _sequence;
@@ -67,10 +69,21 @@ namespace Chinese_Name.diagnostics
                 _reason = "world_transition";
                 RuntimePerformanceSampler.Reset();
                 Decisions.Clear();
+                _nextArmySample = 0;
+                _armyTraceUntil = 0;
                 _sequence = _captured = _throttled = _errors = _evicted = 0;
                 if (_enabled) WriteReady(Now());
             }
             catch (Exception e) { Warn(e); }
+        }
+
+        internal static void WarStarted(War war)
+        {
+            if (_enabled && _ready && war?.data != null)
+            {
+                _armyTraceUntil = Math.Max(_armyTraceUntil, Now() + 120000);
+                _nextArmySample = 0;
+            }
         }
 
         // MapBox.Update executes while paused; no disk checks on ordinary frames.
@@ -101,6 +114,13 @@ namespace Chinese_Name.diagnostics
                     _reason = "ready";
                 }
                 RuntimePerformanceSampler.Frame(available);
+                if (_enabled && _ready && now >= _nextArmySample)
+                {
+                    _nextArmySample = now + 1000;
+                if (_armyTraceUntil != 0 && now >= _armyTraceUntil) return;
+                    try { CaptureArmyOrders(now); }
+                    catch (Exception e) { Warn(e); }
+                }
                 if (now < _nextPoll) return;
                 _nextPoll = now + 1000;
                 bool enabled = File.Exists(Path.Combine(_root, "enable"));
@@ -123,6 +143,37 @@ namespace Chinese_Name.diagnostics
                 if (now >= _nextPrune) { _nextPrune = now + 60000; PruneResponses(); }
             }
             catch (Exception e) { Warn(e); }
+        }
+
+        private static void CaptureArmyOrders(long now)
+        {
+            object sample = ArmyOrderService.ReadActiveWars();
+            if (sample == null) return;
+            if (_armyTraceUntil == 0) _armyTraceUntil = now + 120000;
+            string json = JsonConvert.SerializeObject(new
+            {
+                session = Session, generation = _generation, capturedUnixMs = now, data = sample
+            });
+            long lineBytes = Encoding.UTF8.GetByteCount(json) + 1;
+            if (lineBytes > RuntimeAuditProtocol.MaxResponseBytes)
+            {
+                Warn(new InvalidDataException("army trace sample exceeded 512 KiB"));
+                return;
+            }
+            string folder = Path.Combine(_root, "army-orders");
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, "live.jsonl");
+            if (File.Exists(path) && new FileInfo(path).Length + lineBytes > SegmentBytes)
+            {
+                for (int index = SegmentCount - 1; index >= 1; index--)
+                {
+                    string source = index == 1 ? path : path + "." + (index - 1);
+                    string destination = path + "." + index;
+                    if (File.Exists(destination)) File.Delete(destination);
+                    if (File.Exists(source)) File.Move(source, destination);
+                }
+            }
+            File.AppendAllText(path, json + "\n", new UTF8Encoding(false));
         }
 
         private static void WriteReady(long now)

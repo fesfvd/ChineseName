@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Runtime.CompilerServices;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.utils;
@@ -13,6 +14,14 @@ namespace Chinese_Name.lineage;
 internal static class MilitaryOfficerService
 {
     private static readonly MethodInfo UpdateStats = AccessTools.Method(typeof(Actor), "updateStats");
+    private static readonly ConditionalWeakTable<ArmyData, FallenCaptain> FallenCaptains = new();
+
+    private sealed class FallenCaptain
+    {
+        internal WorldTile Tile;
+        internal Kingdom Kingdom;
+        internal object World;
+    }
 
     internal static Actor ChooseForCity(City city)
     {
@@ -42,27 +51,73 @@ internal static class MilitaryOfficerService
 
     internal static Actor ChooseForArmy(Army army) => PickArmyCandidate(army, false);
 
-    private static Actor PickArmyCandidate(Army army, bool excludeIncumbent)
+    internal static void ObserveCaptainRemoval(Army army, Actor outgoing)
+    {
+        if (army?.data == null || outgoing == null) return;
+        FallenCaptains.Remove(army.data);
+        Kingdom kingdom = ArmyAffiliationService.ReadKingdom(army);
+        if (outgoing.isAlive() || outgoing.current_tile == null || kingdom == null ||
+            outgoing.kingdom != kingdom || !kingdom.hasEnemies()) return;
+        FallenCaptains.Add(army.data, new FallenCaptain
+        {
+            Tile = outgoing.current_tile, Kingdom = kingdom, World = World.world
+        });
+    }
+
+    internal static Actor ChooseVacancy(Army army)
+    {
+        if (army?.data == null || World.world?.armies == null || World.world.armies.isUnitsDirty()) return null;
+        City city = ArmyAffiliationService.ReadRegistryCity(army);
+        if (!ValidArmyCity(army, city) || CurrentInArmy(army) != null) return null;
+        if (army.getCaptain() is Actor outgoing && !outgoing.isAlive()) ObserveCaptainRemoval(army, outgoing);
+        if (FallenCaptains.TryGetValue(army.data, out FallenCaptain fallen))
+        {
+            if (ReferenceEquals(fallen.World, World.world) && fallen.Kingdom == ArmyAffiliationService.ReadKingdom(army) &&
+                fallen.Kingdom.hasEnemies())
+            {
+                Actor nearby = PickArmyCandidate(army, false, fallen.Tile);
+                if (nearby != null) return nearby;
+            }
+            else FallenCaptains.Remove(army.data);
+        }
+        return ChooseForArmy(army);
+    }
+
+    private static Actor PickArmyCandidate(Army army, bool excludeIncumbent, WorldTile near = null)
     {
         if (army == null || army.data == null || army.isRekt() || army.isLocked()) return null;
-        City city = army.getCity();
-        if (!ValidCity(city) || city.army != army) return null;
+        City city = ArmyAffiliationService.ReadRegistryCity(army);
+        Kingdom kingdom = ArmyAffiliationService.ReadKingdom(army);
+        if (!ValidArmyCity(army, city) || kingdom == null) return null;
 
         Actor incumbent = army.getCaptain();
-        long incumbentId = !excludeIncumbent && Eligible(incumbent, city.kingdom) &&
+        long incumbentId = !excludeIncumbent && Eligible(incumbent, kingdom) &&
             incumbent.army == army && !IsRetired(incumbent)
             ? incumbent.data.id : MilitaryOfficerCore.None;
         Actor best = null;
         MilitaryOfficerCandidate bestScore = default;
+        long bestDistance = 0;
         // 现任可能尚未出现在待更新的成员列表；真实归属有效时也参与比较。
         if (incumbentId > 0) Consider(incumbent, ref best, ref bestScore, incumbentId);
         List<Actor> units = army.units;
         for (int i = 0; i < units.Count; i++)
         {
             Actor actor = units[i];
-            if (actor == incumbent || !Eligible(actor, city.kingdom) || actor.army != army ||
+            if (actor == incumbent || !Eligible(actor, kingdom) || actor.army != army ||
                 IsRetired(actor)) continue;
-            Consider(actor, ref best, ref bestScore, incumbentId);
+            long distance = 0;
+            if (near != null)
+            {
+                WorldTile tile = actor.current_tile;
+                if (tile == null) continue;
+                long dx = (long)tile.x - near.x;
+                long dy = (long)tile.y - near.y;
+                int radius = LineageRules.FIRELINE_CAPTAIN_RADIUS;
+                if (Math.Abs(dx) > radius || Math.Abs(dy) > radius) continue;
+                distance = dx * dx + dy * dy;
+                if (distance > (long)radius * radius) continue;
+            }
+            if (Consider(actor, ref best, ref bestScore, incumbentId, distance, bestDistance)) bestDistance = distance;
         }
         return best;
     }
@@ -78,8 +133,8 @@ internal static class MilitaryOfficerService
                !actor.isRekt() && actor.isAlive() && actor.isWarrior() && actor.kingdom == kingdom;
     }
 
-    private static void Consider(Actor actor, ref Actor best, ref MilitaryOfficerCandidate bestScore,
-        long incumbentId)
+    private static bool Consider(Actor actor, ref Actor best, ref MilitaryOfficerCandidate bestScore,
+        long incumbentId, long distance = 0, long bestDistance = 0)
     {
         RefreshStats(actor);
         if (!MilitaryCommandService.TryGetUnmodified(actor, out float health, out float damage))
@@ -95,9 +150,10 @@ internal static class MilitaryOfficerService
                 damage, actor.stats["attack_speed"], actor.stats["armor"],
                 actor.stats["critical_chance"], actor.stats["critical_damage_multiplier"],
                 actor.stats["damage_range"]));
-        if (best != null && MilitaryOfficerCore.Compare(score, bestScore, incumbentId) >= 0) return;
+        if (MilitaryOfficerCore.Compare(score, bestScore, incumbentId, distance, bestDistance) >= 0) return false;
         best = actor;
         bestScore = score;
+        return true;
     }
 
     internal static void RefreshStats(Actor actor)
@@ -117,8 +173,8 @@ internal static class MilitaryOfficerService
     {
         if (!MilitaryAiCompat.CanChooseOfficers) return;
         if (army == null || army.data == null || army.isRekt() || army.isLocked()) return;
-        City city = army.getCity();
-        if (ValidCity(city) && city.army == army && Current(city) == null) Review(army);
+        City city = ArmyAffiliationService.ReadRegistryCity(army);
+        if (ValidArmyCity(army, city) && CurrentInArmy(army) == null) Review(army);
     }
 
     internal static void Review(Army army) => ReviewCore(army, false);
@@ -127,9 +183,10 @@ internal static class MilitaryOfficerService
     {
         if (!MilitaryAiCompat.CanChooseOfficers) return;
         if (army == null || army.data == null || army.isRekt() || army.isLocked()) return;
-        City city = army.getCity();
-        if (!ValidCity(city) || city.army != army) return;
-        Actor incumbent = Current(city);
+        City city = ArmyAffiliationService.ReadRegistryCity(army);
+        Kingdom kingdom = ArmyAffiliationService.ReadKingdom(army);
+        if (!ValidArmyCity(army, city) || kingdom == null) return;
+        Actor incumbent = CurrentInArmy(army);
         if (incumbent != null)
         {
             EnsureSchedule(army);
@@ -137,13 +194,14 @@ internal static class MilitaryOfficerService
             if (annual && LineageLedger.WorldReady && !LineageLedger.ReadOnly &&
                 OfficeRetirement.IsWilling(incumbent))
             {
-                TryRetire(army, city, incumbent);
+                TryRetire(army, incumbent);
                 return;
             }
             army.data.get(DataS.military_review_year, out int due, -1);
             if (Date.getCurrentYear() < due) return;
         }
-        Actor next = ChooseForArmy(army);
+        if (incumbent == null && World.world?.armies?.isUnitsDirty() != false) return;
+        Actor next = incumbent == null ? ChooseVacancy(army) : ChooseForArmy(army);
         if (next != army.getCaptain())
         {
             army.setCaptain(next, false);
@@ -153,17 +211,17 @@ internal static class MilitaryOfficerService
             SetSchedule(army, incumbent.data.id, Date.getCurrentYear());
     }
 
-    private static void TryRetire(Army army, City city, Actor incumbent)
+    private static void TryRetire(Army army, Actor incumbent)
     {
-        Kingdom kingdom = city.kingdom;
+        Kingdom kingdom = ArmyAffiliationService.ReadKingdom(army);
         if (World.world.armies.isUnitsDirty()) return;
         Actor next = PickArmyCandidate(army, excludeIncumbent: true);
-        if (city.kingdom != kingdom || kingdom.hasEnemies() || Current(city) != incumbent ||
+        if (ArmyAffiliationService.ReadKingdom(army) != kingdom || kingdom.hasEnemies() || CurrentInArmy(army) != incumbent ||
             army.isLocked() || World.world.armies.isUnitsDirty() ||
             !Eligible(next, kingdom) ||
             next.army != army || IsRetired(next)) return;
         army.setCaptain(next, false);
-        if (Current(city) == next)
+        if (CurrentInArmy(army) == next)
             LineageLedger.RecordOfficeRetirement(incumbent.data.id, true, kingdom.data.id,
                 army.data.id, next.data.id, Date.getCurrentYear());
     }
@@ -172,7 +230,7 @@ internal static class MilitaryOfficerService
     internal static void OnCaptainSet(Army army, bool fromLoad)
     {
         if (army == null || army.data == null) return;
-        if (fromLoad) { EnsureSchedule(army); return; }
+        if (fromLoad) { FallenCaptains.Remove(army.data); EnsureSchedule(army); return; }
         Actor captain = army.getCaptain();
         if (captain == null || captain.data == null || !captain.isAlive())
         {
@@ -180,6 +238,7 @@ internal static class MilitaryOfficerService
             army.data.set(DataS.military_review_year, -1);
             return;
         }
+        FallenCaptains.Remove(army.data);
         SetSchedule(army, captain.data.id, Date.getCurrentYear());
     }
 
@@ -231,14 +290,21 @@ internal static class MilitaryOfficerService
         if (!ValidCity(city)) return null;
         Army army = city.army;
         if (army == null || army.data == null || army.isRekt() || army.getCity() != city) return null;
+        return CurrentInArmy(army);
+    }
+
+    internal static Actor CurrentInArmy(Army army)
+    {
+        Kingdom kingdom = ArmyAffiliationService.ReadRegistryCity(army)?.kingdom;
+        if (kingdom == null) return null;
         Actor actor = army.getCaptain();
-        return Eligible(actor, city.kingdom) && actor.army == army ? actor : null;
+        return Eligible(actor, kingdom) && actor.army == army ? actor : null;
     }
 
     internal static bool IsCurrent(Actor actor)
     {
         if (actor == null || actor.data == null || actor.army == null) return false;
-        return Current(actor.army.getCity()) == actor;
+        return CurrentInArmy(actor.army) == actor;
     }
 
     private static bool ValidCity(City city)
@@ -246,4 +312,8 @@ internal static class MilitaryOfficerService
         return city != null && city.data != null && !city.isRekt() && city.kingdom != null &&
                city.kingdom.data != null && !city.kingdom.isRekt();
     }
+
+    private static bool ValidArmyCity(Army army, City city) =>
+        army?.data != null && !army.isRekt() && ValidCity(city) &&
+        ArmyAffiliationService.ReadKingdom(army) == city.kingdom;
 }

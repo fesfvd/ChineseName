@@ -301,6 +301,12 @@ internal static class UiPalette
     internal const int ReaderNoteSize = 14;
     internal const float ReaderLineSpacing = 1.5f;
 
+    // 军旗文字用世界坐标，原版两种字体都按 16 像素生成字形。
+    internal const int ArmyMapLabelGlyphOversampling = 2;
+    internal const int ArmyMapLabelGlyphSize = 16 * ArmyMapLabelGlyphOversampling;
+    internal const float ArmyMapLabelScale = 0.6f;
+    internal const float ArmyMapLabelNearZoomRatio = 1.25f;
+
     // 原版阅读窗的暖色档；按页启用，不改变尚未迁移的窗口/表格。
     internal static readonly Color ReaderText = new Color32(233, 225, 203, 255);
     internal static readonly Color ReaderMuted = new Color32(189, 179, 154, 255);

@@ -46,6 +46,7 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
     private float _overviewBottomY;
     private Text _officerLoyaltyText;
     private float _nextOfficerLoyaltyRefresh;
+    private UiToolbar.StoneButton _locateButton;
 
     internal static void Open(Army pArmy, Transform pSource)
     {
@@ -100,6 +101,7 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
         }
         if (_officerLoyaltyText != null && Time.unscaledTime >= _nextOfficerLoyaltyRefresh)
             RefreshOfficerLoyalty();
+        RefreshLocateButton();
     }
 
     private void BuildLayout()
@@ -175,10 +177,7 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
         // 1. 首行：军团名 + 快捷按钮（查看都尉 / 定位军团）
         Actor captain = _army.getCaptain();
         bool captainLive = captain != null && captain.isAlive();
-        Vector2? armyPos = ResolveArmyPosition(_army);
-
         UiToolbar.StoneButton btnCaptain = null;
-        UiToolbar.StoneButton btnLocate = null;
         float rightButtonsW = 0f;
         if (wide)
         {
@@ -188,10 +187,9 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
             float capW = UiToolbar.MeasureButtonWidth(capText, 12);
             rightButtonsW = locateW + capW + 6f;
 
-            btnLocate = UiToolbar.CompactButton(box, "cn_army_btn_locate", locateText,
-                pW - padX - locateW, y, () => LocateArmy(armyPos),
+            _locateButton = UiToolbar.CompactButton(box, "cn_army_btn_locate", locateText,
+                pW - padX - locateW, y, LocateArmy,
                 UiToolbar.ButtonTone.Stone, locateW, 27f, 12);
-            btnLocate.SetInteractable(armyPos.HasValue);
 
             btnCaptain = UiToolbar.CompactButton(box, "cn_army_btn_captain", capText,
                 pW - padX - rightButtonsW, y, () => OpenLivingCaptain(captain),
@@ -258,12 +256,12 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
                 padX, y, () => OpenLivingCaptain(captain),
                 captainLive ? UiToolbar.ButtonTone.Gold : UiToolbar.ButtonTone.Stone, halfW, 27f, 12);
             btnCaptain.SetInteractable(captainLive);
-            btnLocate = UiToolbar.CompactButton(box, "cn_army_btn_locate", L("cn_army_overview_btn_locate"),
-                padX + halfW + 6f, y, () => LocateArmy(armyPos),
+            _locateButton = UiToolbar.CompactButton(box, "cn_army_btn_locate", L("cn_army_overview_btn_locate"),
+                padX + halfW + 6f, y, LocateArmy,
                 UiToolbar.ButtonTone.Stone, halfW, 27f, 12);
-            btnLocate.SetInteractable(armyPos.HasValue);
             y += 33f;
         }
+        RefreshLocateButton();
 
         // 4. 核心四宫格（宽屏 4 列，窄屏 2×2）
         y += 2f;
@@ -692,11 +690,20 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
         ClanHistoryTab.OpenActor(pCaptain.getID());
     }
 
-    private void LocateArmy(Vector2? pPos)
+    private void RefreshLocateButton()
     {
-        if (!pPos.HasValue || World.world == null) return;
+        if (_locateButton?.button == null) return;
+        bool canLocate = ArmyPositionService.Resolve(_army) != null;
+        if (_locateButton.button.interactable != canLocate)
+            _locateButton.SetInteractable(canLocate);
+    }
+
+    private void LocateArmy()
+    {
+        Actor anchor = ArmyPositionService.Resolve(_army);
+        if (anchor == null || World.world == null) return;
         string name = _army?.name ?? string.Empty;
-        World.world.locatePosition(pPos.Value);
+        World.world.locatePosition(anchor.current_position);
         _window?.Close();
         ScrollWindow.hideAllEvent();
         if (!string.IsNullOrEmpty(name))
@@ -717,22 +724,10 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
 
     // ---------------------------------------------------------------- 文案与辅助
 
-    private static Vector2? ResolveArmyPosition(Army pArmy)
-    {
-        if (pArmy == null || pArmy.data == null || !pArmy.isAlive()) return null;
-        Actor captain = pArmy.getCaptain();
-        if (captain != null && captain.isAlive()) return captain.current_position;
-        foreach (Actor member in ArmyHistoryService.ActiveMembers(pArmy))
-            return member.current_position;
-        City city = pArmy.getCity();
-        if (city != null && city.isAlive()) return city.city_center;
-        return null;
-    }
-
     private static string FormatStation(Army pArmy)
     {
-        City city = pArmy.getCity();
-        Kingdom kingdom = city?.kingdom ?? pArmy.getKingdom();
+        City city = ArmyAffiliationService.ReadRegistryCity(pArmy);
+        Kingdom kingdom = ArmyAffiliationService.ReadKingdom(pArmy);
         string kName = kingdom?.data?.name;
         string cName = city?.data?.name;
         string joined = string.Join(" · ", new[] { kName, cName }.Where(v => !string.IsNullOrEmpty(v)));

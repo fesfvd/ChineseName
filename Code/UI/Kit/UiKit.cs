@@ -55,6 +55,7 @@ internal static class UiKit
         button.targetGraphic = plate;
         button.transition = Selectable.Transition.ColorTint;
         button.colors = UiPalette.PlateTint();
+        if (UiMobile.Touch) go.AddComponent<UiTouchTarget>();
         if (pAction != null) button.onClick.AddListener(pAction);
 
         Text label = Label(go.transform, pText, (int)pFontSize, TextAnchor.MiddleCenter, pTextColor,

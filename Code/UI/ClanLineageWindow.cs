@@ -26,13 +26,14 @@ namespace Chinese_Name.ui
         private bool _followClan = true;
         // 人物家谱预设：本人居焦点，默认并进同胞与配偶（见 ClanLineageCanvas.Show）。
         private bool _personal;
-        // 用户自己关窗时回调家谱入口记「此人别再自动弹」；程序内换窗不回调。
+        // 用户自己关窗时回调人物家谱入口，返回属性页；程序内换窗不回调。
         private Action _userClosed;
         private bool _closedFromCode;
         // 快照窗：按账本图展开，没有 live Clan，不能因为 _clan 为空就自我关闭。
         private bool _snapshot;
         private UiToolbar.StoneButton _clanPen;
         private UiToolbar.StoneButton _heirPen;
+        private UiToolbar.StoneButton _more;
         private bool _penAvailable;
         private bool _canClanPen;
         private long _heirKingdomId = -1L;
@@ -100,7 +101,7 @@ namespace Chinese_Name.ui
             }
 
             ClanLineageWindow shell = null;
-            UiWindow window = UiWindow.OpenFullscreen(pAnchor, Title(pClan), delegate { OnWindowClosed(shell); });
+            UiWindow window = UiWindow.OpenFullscreen(pAnchor, PlaqueStyle.Lineage, Title(pClan), delegate { OnWindowClosed(shell); });
             if (window == null) return;
 
             shell = window.gameObject.AddComponent<ClanLineageWindow>();
@@ -115,6 +116,7 @@ namespace Chinese_Name.ui
 
             shell.Build();
             shell.Show(pClan, pFocusId);
+            window.EnableResponsive(shell.Reflow);
         }
 
         private void Show(Clan pClan, long pFocusId)
@@ -144,7 +146,7 @@ namespace Chinese_Name.ui
         /// </summary>
         internal static void OpenSnapshot(KinGraph pGraph, long pFounderId, KinNode? pFounderOverride,
                                           long pFocusId, Transform pAnchor, Action<long> pOpenActor,
-                                          bool pPersonal = false, Action pUserClosed = null)
+                                          bool pPersonal = false, Action pUserClosed = null, long pRoomClanId = -1L)
         {
             if (pGraph == null || pAnchor == null) return;
 
@@ -156,7 +158,7 @@ namespace Chinese_Name.ui
                     _instance._userClosed = pUserClosed;
                     _instance.gameObject.SetActive(true);
                     _instance.transform.SetAsLastSibling();
-                    _instance._canvas.ShowSnapshot(pGraph, pFounderId, pFounderOverride, pFocusId, pPersonal);
+                    _instance._canvas.ShowSnapshot(pGraph, pFounderId, pFounderOverride, pFocusId, pPersonal, pRoomClanId);
                     // 换一位君主重开时焦点要跟着走：ShowSnapshot 只落焦点，镜头还得再对一次。
                     if (pFocusId >= 0L) _instance._canvas.Locate(pFocusId);
                     if (_instance._window != null)
@@ -174,7 +176,7 @@ namespace Chinese_Name.ui
             }
 
             ClanLineageWindow shell = null;
-            UiWindow window = UiWindow.OpenFullscreen(pAnchor, SnapshotTitle(pGraph, pFocusId),
+            UiWindow window = UiWindow.OpenFullscreen(pAnchor, PlaqueStyle.Lineage, SnapshotTitle(pGraph, pFocusId),
                 delegate { OnWindowClosed(shell); });
             if (window == null) return;
 
@@ -194,10 +196,11 @@ namespace Chinese_Name.ui
                 window.SetSubtitle(UiKit.Localize(
                     pPersonal ? "cn_kin_personal_snapshot_sub" : "cn_lineage_snapshot_sub",
                     pPersonal ? "家谱 · 以本人为焦点 · 只读账本快照" : "只读账本快照 · 仅谱内定位"));
-            shell._canvas.ShowSnapshot(pGraph, pFounderId, pFounderOverride, pFocusId, pPersonal);
+            shell._canvas.ShowSnapshot(pGraph, pFounderId, pFounderOverride, pFocusId, pPersonal, pRoomClanId);
             if (pFocusId >= 0L) shell._canvas.Locate(pFocusId);
             shell.SyncPenButtons();
             if (window != null) UiKit.ApplyFont(window.Frame);
+            window.EnableResponsive(shell.Reflow);
         }
 
         private static string SnapshotTitle(KinGraph pGraph, long pFocusId)
@@ -268,7 +271,18 @@ namespace Chinese_Name.ui
                     HeavenlyPenModal.HeirLabel, 0f, btnY, OpenHeir, UiToolbar.ButtonTone.Stone,
                     0f, UiToolbar.ButtonHeight, 12);
                 _heirPen.rect.gameObject.SetActive(false);
+                _more = UiToolbar.CompactButton(_window.HeaderRight, "cn_lineage_more",
+                    UiKit.Localize("cn_mobile_more", "更多"), 0f, btnY, OpenMore);
+                _more.rect.gameObject.SetActive(false);
             }
+            UiKit.ApplyFont(_window.Frame);
+        }
+
+        private void Reflow()
+        {
+            if (_canvas == null || _window == null) return;
+            _canvas.Reflow(_window.ContentWidth, _window.ContentHeight);
+            SyncPenButtons();
             UiKit.ApplyFont(_window.Frame);
         }
 
@@ -289,6 +303,19 @@ namespace Chinese_Name.ui
 
             bool showHeir = false;
             bool showClan = false;
+            bool overflow = (wantHeir ? _heirPen.width : 0f) + (wantClan ? _clanPen.width : 0f)
+                + (wantHeir && wantClan ? btnGap : 0f) > slotW;
+            if (_more != null)
+            {
+                _more.rect.gameObject.SetActive(overflow);
+                _more.SetPosition(Mathf.Max(0f, slotW - _more.width), btnY);
+            }
+            if (overflow)
+            {
+                _clanPen?.rect.gameObject.SetActive(false);
+                _heirPen?.rect.gameObject.SetActive(false);
+                return;
+            }
 
             if (wantHeir && wantClan)
             {
@@ -335,6 +362,22 @@ namespace Chinese_Name.ui
                     _clanPen.SetPosition(Mathf.Max(0f, cursorRight), btnY);
                 }
             }
+        }
+
+        private void OpenMore()
+        {
+            UiWindow menu = UiWindow.OpenModal(_window.Content, UiKit.Localize("cn_mobile_more", "更多"), 340f, 240f, null);
+            if (menu == null) return;
+            float y = 18f;
+            if (_canClanPen)
+            {
+                UiToolbar.CompactButton(menu.Content, "cn_pen_clan", HeavenlyPenModal.ClanLabel, 16f, y,
+                    () => { menu.Close(); OpenClan(); }, UiToolbar.ButtonTone.Stone, menu.ContentWidth - 32f, UiPalette.TouchActionHeight);
+                y += 54f;
+            }
+            if (!_snapshot && HeavenlyPenModal.FindRoyalKingdomForClan(_clan) != null)
+                UiToolbar.CompactButton(menu.Content, "cn_pen_heir", HeavenlyPenModal.HeirLabel, 16f, y,
+                    () => { menu.Close(); OpenHeir(); }, UiToolbar.ButtonTone.Stone, menu.ContentWidth - 32f, UiPalette.TouchActionHeight);
         }
 
         private void OpenClan()

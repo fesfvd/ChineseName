@@ -9,7 +9,7 @@ namespace Chinese_Name;
 /// 页一显示就打开共用的整屏世系图，以本人为焦点，不再另画一套独立家谱。
 ///
 /// 挂 showContent 的后置：它是那一页每次显示的入口，此时 RectTransform 已经就位。
-/// 关掉后同一个人不再自动弹，换人再看才重开（标记在 KinLineageEntry 里）。
+/// 关闭后回到原版默认属性页；原版页签记忆随之更新，换人后仍显示属性。
 /// </summary>
 public class KinWindowPatch : IPatch
 {

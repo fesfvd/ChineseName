@@ -98,22 +98,36 @@ internal static class ArmyFormationService
     private static void Refresh(Army army, Formation formation, double now)
     {
         Actor captain = army.getCaptain();
-        TileZone zone = ArmyOrderAccess.TargetZone(captain?.city);
+        ArmyCampaignService.Order order = null;
+        bool assigned = captain != null && ArmyCampaignService.TryGet(captain, out order);
+        TileZone zone = captain == null ? null : ArmyCampaignService.TargetZone(captain);
+        WorldTile landing = assigned ? order.Landing : zone?.centerTile;
         City target = zone?.city;
         if (!army.isAlive() || army.isRekt() || army.isLocked() || captain?.army != army ||
-            !captain.isAlive() || !_map.Supports(captain) || IsPlayerDirected(captain) ||
-            target == null || !target.isAlive() || zone.centerTile == null ||
-            !captain.current_tile.isSameIsland(zone.centerTile) ||
-            !HasLandWar(captain.kingdom, ArmyOrderAccess.CityKingdom(target)))
+            !captain.isAlive() || !_map.Supports(captain) || ArmyCampaignService.IsPlayerDirected(captain) ||
+            !assigned && (target == null || !target.isAlive()) || landing == null ||
+            !captain.current_tile.isSameIsland(landing) ||
+            !assigned && !HasLandWar(captain.kingdom, ArmyOrderAccess.CityKingdom(target)))
         {
             if (formation != null) Remove(army, formation, now);
             return;
         }
-        if (formation == null || formation.Captain != captain || formation.Target != target)
+        if (formation == null || formation.Captain != captain)
         {
             if (formation != null) Remove(army, formation, now);
             formation = new Formation { Army = army, Captain = captain, Target = target };
+            if (assigned && ArmyCampaignService.IsReviewPending(army))
+            {
+                formation.PendingRegroup = true;
+                formation.LastContact = now;
+            }
             Formations.Add(army, formation);
+        }
+        else if (formation.Target != target || formation.Zone != zone)
+        {
+            // 同一都尉改领新目标时，行军队列重算，接敌记录和就地整队仍属于这支军。
+            ClearMarch(formation);
+            formation.Target = target;
         }
         formation.Zone = zone;
         int nearby = 0, fighting = 0;
@@ -126,12 +140,12 @@ internal static class ArmyFormationService
         foreach (Actor member in army.units)
         {
             if (!IsMember(formation, member) || member == captain) continue;
-            if (IsPlayerDirected(member))
+            if (ArmyCampaignService.IsPlayerDirected(member))
             {
                 Remove(army, formation, now);
                 return;
             }
-            if (!formation.Active && formation.MemberSet.Add(member))
+            if (!formation.Active && (!assigned || order.Participants.ContainsKey(member)) && formation.MemberSet.Add(member))
             {
                 formation.Members.Add(member);
                 rosterChanged = true;
@@ -143,7 +157,7 @@ internal static class ArmyFormationService
         if (rosterChanged || captain.current_path.Count == 0 || !captain.isTask(LeaderTask))
             ClearMarch(formation);
         if (InCombat(captain) || fighting >= Math.Max(2, (nearby + 3) / 4)) Contact(formation, now);
-        if (formation.Active) RefreshStations(formation, now);
+        else AdvanceRegroup(formation, now);
     }
 
     private static bool HasLandWar(Kingdom kingdom, Kingdom target)
@@ -162,10 +176,7 @@ internal static class ArmyFormationService
     }
 
     private static bool IsMember(Formation formation, Actor actor) => actor != null && actor.isAlive() &&
-        actor.army == formation.Army && actor.kingdom == formation.Captain.kingdom;
-
-    private static bool IsPlayerDirected(Actor actor) => ControllableUnit.isControllingUnit(actor) ||
-        ArmyOrderAccess.HasStatus(actor, "possessed") || ArmyOrderAccess.HasStatus(actor, "strange_urge");
+        actor.army == formation.Army && actor.kingdom == formation.Captain.kingdom && actor.isWarrior();
 
     private static bool InCombat(Actor actor) => actor.isFighting() || actor.isTask("fighting");
 
@@ -177,8 +188,14 @@ internal static class ArmyFormationService
 
     private static void Contact(Formation formation, double now)
     {
+        ArmyCampaignService.Contact(formation.Army, now);
         if (formation.Active) Finish(formation, now, "contact");
-        if (!formation.PendingRegroup) ClearMarch(formation);
+        if (!formation.PendingRegroup)
+        {
+            ClearMarch(formation);
+            Actor captain = formation.Captain;
+            if (!InCombat(captain) && captain.isTask(LeaderTask) && captain.is_moving) captain.stopMovement();
+        }
         formation.PendingRegroup = true;
         formation.LastContact = now;
     }
@@ -220,10 +237,11 @@ internal static class ArmyFormationService
             !LineageRules.ARMY_ORDERS_ENABLED &&
             MilitaryAiCompat.CanControlMovement(out _) && Formations.TryGetValue(actor.army, out formation) &&
             actor.army.getCaptain() == formation.Captain &&
-            ArmyOrderAccess.TargetZone(formation.Captain.city)?.city == formation.Target &&
-            ArmyOrderAccess.CityKingdom(formation.Target) is Kingdom target && formation.Captain.kingdom != null &&
-            formation.Captain.kingdom.isEnemy(target) &&
-            IsMember(formation, actor) && !IsPlayerDirected(actor) && !InCombat(actor);
+            ArmyCampaignService.TargetZone(formation.Captain) == formation.Zone &&
+            (ArmyCampaignService.TryGet(formation.Captain, out _) ||
+                formation.Target != null && ArmyOrderAccess.CityKingdom(formation.Target) is Kingdom target && formation.Captain.kingdom != null &&
+                formation.Captain.kingdom.isEnemy(target)) &&
+            IsMember(formation, actor) && !ArmyCampaignService.IsPlayerDirected(actor) && !InCombat(actor);
     }
 
     internal static WorldTile FollowDestination(Actor actor)
@@ -244,15 +262,22 @@ internal static class ArmyFormationService
     internal static bool HoldCaptain(Actor actor)
     {
         if (!Get(actor, out Formation formation) || formation.Captain != actor) return false;
-        double now = _world.getCurWorldTime();
-        if (formation.Active) RefreshStations(formation, now);
-        if (!formation.Active && formation.PendingRegroup && now - formation.LastContact >= QuietAfterCombat)
-        {
-            StartRegroup(formation, now);
-            if (formation.Active) RefreshStations(formation, now);
-        }
+        AdvanceRegroup(formation, _world.getCurWorldTime());
         return formation.Active || formation.PendingRegroup;
     }
+
+    private static void AdvanceRegroup(Formation formation, double now)
+    {
+        if (!formation.Active && formation.PendingRegroup && now - formation.LastContact >= QuietAfterCombat)
+            StartRegroup(formation, now);
+        if (formation.Active) RefreshStations(formation, now);
+    }
+
+    internal static bool Regrouping(Army army) => Formations.TryGetValue(army, out Formation formation) &&
+        (formation.PendingRegroup || formation.Active);
+
+    internal static bool ReviewReady(Army army) => Formations.TryGetValue(army, out Formation formation) &&
+        !formation.PendingRegroup && !formation.Active && formation.Result == "ready";
 
     private static void StartRegroup(Formation formation, double now)
     {
@@ -261,9 +286,15 @@ internal static class ArmyFormationService
         formation.AtTenSeconds = null;
         formation.Arrived = 0;
         formation.Result = "assembling";
-        formation.Members.RemoveAll(member => !CanAssemble(formation, member));
+        bool assigned = ArmyCampaignService.TryGet(formation.Captain, out _);
+        formation.Members.RemoveAll(member => !CanAssemble(formation, member, assigned));
         formation.MemberSet.IntersectWith(formation.Members);
-        if (formation.Members.Count == 0 || !AssignStations(formation))
+        if (formation.Members.Count == 0)
+        {
+            Finish(formation, now, "ready");
+            return;
+        }
+        if (!AssignStations(formation))
         {
             Finish(formation, now, "no-reachable-formation");
             return;
@@ -278,14 +309,15 @@ internal static class ArmyFormationService
         }
     }
 
-    private static bool CanAssemble(Formation formation, Actor member) => IsMember(formation, member) &&
+    private static bool CanAssemble(Formation formation, Actor member, bool assigned) => IsMember(formation, member) &&
         _map.Supports(member) && member.current_tile.isSameIsland(formation.Captain.current_tile) &&
-        member.city != null && member.city.hasAttackZoneOrder();
+        member.city != null && (assigned ? ArmyCampaignService.TryGet(member, out _) : member.city.hasAttackZoneOrder());
 
     private static bool AssignStations(Formation formation)
     {
         int centre = Toolbox.getTileAt(formation.Captain.current_position.x, formation.Captain.current_position.y).tile_id;
-        int facing = formation.Zone.centerTile.tile_id;
+        int facing = ArmyCampaignService.TryGet(formation.Captain, out var order)
+            ? order.Landing.tile_id : formation.Zone.centerTile.tile_id;
         if (!_map.CanWalk(centre)) return false;
         List<int> slots = ArmyFormation.Place(_map, centre, facing, formation.Members.Count);
         if (slots.Contains(centre) || new HashSet<int>(slots).Count != formation.Members.Count) return false;
@@ -402,7 +434,7 @@ internal static class ArmyFormationService
         if (!Formations.TryGetValue(army, out Formation formation)) return null;
         return new
         {
-            captainId = formation.Captain.getID(), targetCityId = formation.Target.getID(),
+            captainId = formation.Captain.getID(), targetCityId = formation.Target?.getID(),
             stage = formation.Active ? "regroup" : formation.PendingRegroup ? "contact" : "march",
             marchEndpointTile = formation.MarchEndpoint?.tile_id, marchColumns = formation.MarchColumns,
             assignedMarchSlots = formation.March.Count,

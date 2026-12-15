@@ -21,41 +21,51 @@ internal static class ClanLineageChain
     internal static HashSet<long> Build(IDictionary<long, long> pParentOf, long pAnchor)
     {
         HashSet<long> chain = new HashSet<long>();
-        if (pAnchor < 0L) return chain;
-        chain.Add(pAnchor);
+        Populate(pParentOf, ChildrenOf(pParentOf), pAnchor, chain);
+        return chain;
+    }
+
+    internal static Dictionary<long, List<long>> ChildrenOf(IDictionary<long, long> pParentOf)
+    {
+        Dictionary<long, List<long>> children = new Dictionary<long, List<long>>();
+        if (pParentOf == null) return children;
+        foreach (KeyValuePair<long, long> pair in pParentOf)
+        {
+            if (!children.TryGetValue(pair.Value, out List<long> list))
+                children.Add(pair.Value, list = new List<long>());
+            list.Add(pair.Key);
+        }
+        return children;
+    }
+
+    internal static void Populate(IDictionary<long, long> pParentOf,
+        IDictionary<long, List<long>> pChildrenOf, long pAnchor, HashSet<long> pChain)
+    {
+        if (pChain == null) return;
+        pChain.Clear();
+        if (pAnchor < 0L) return;
+        pChain.Add(pAnchor);
 
         // 向上：父表是单链，撞回已入链的人（存档里的环）就停，guard 再兜一层死循环。
         long cursor = pAnchor;
-        for (int guard = pParentOf.Count + 1; guard > 0; guard--)
+        for (int guard = (pParentOf == null ? 0 : pParentOf.Count) + 1; guard > 0; guard--)
         {
             long parent;
-            if (!pParentOf.TryGetValue(cursor, out parent)) break;
-            if (!chain.Add(parent)) break;
+            if (pParentOf == null || !pParentOf.TryGetValue(cursor, out parent)) break;
+            if (!pChain.Add(parent)) break;
             cursor = parent;
         }
 
-        // 向下：先倒排一次「父 → 子」，再从锚点广度优先。只从锚点出发，
-        // 所以「祖先的其它后代」（叔伯、堂亲）不会混进链里——那是旁支，不是这个人的血脉。
-        Dictionary<long, List<long>> children = new Dictionary<long, List<long>>();
-        foreach (KeyValuePair<long, long> pair in pParentOf)
-        {
-            List<long> list;
-            if (!children.TryGetValue(pair.Value, out list))
-            {
-                list = new List<long>();
-                children.Add(pair.Value, list);
-            }
-            list.Add(pair.Key);
-        }
+        // 只从锚点向下遍历，所以祖先的其它后代不会混入这条血脉链。
+        if (pChildrenOf == null) return;
         Queue<long> queue = new Queue<long>();
         queue.Enqueue(pAnchor);
         while (queue.Count > 0)
         {
             long id = queue.Dequeue();
             List<long> list;
-            if (!children.TryGetValue(id, out list)) continue;
-            foreach (long child in list) if (chain.Add(child)) queue.Enqueue(child);
+            if (!pChildrenOf.TryGetValue(id, out list)) continue;
+            foreach (long child in list) if (pChain.Add(child)) queue.Enqueue(child);
         }
-        return chain;
     }
 }

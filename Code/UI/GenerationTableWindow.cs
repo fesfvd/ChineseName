@@ -56,7 +56,7 @@ namespace Chinese_Name.ui
 
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenReader(pAnchor, L("cn_generation_table_title", "字辈"),
+            UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.Clan, L("cn_generation_table_title", "字辈"),
                 DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;
 

@@ -94,7 +94,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             Close();
         }
 
-        UiWindow window = UiWindow.OpenFullscreen(pAnchor, Title(pClan), delegate { _instance = null; });
+        UiWindow window = UiWindow.OpenFullscreen(pAnchor, PlaqueStyle.Lineage, Title(pClan), delegate { _instance = null; });
         if (window == null) return;
 
         ClanTreeWindow shell = window.gameObject.AddComponent<ClanTreeWindow>();

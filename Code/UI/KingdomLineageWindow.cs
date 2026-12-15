@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using UnityEngine;
@@ -53,7 +54,7 @@ namespace Chinese_Name.ui
 
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenReader(pAnchor,
+            UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.Clan,
                 UiKit.Localize("cn_kingdom_lineage_window", "传承核查"),
                 DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;
@@ -65,6 +66,7 @@ namespace Chinese_Name.ui
 
             shell.Build();
             shell.Render(true);
+            window.EnableResponsive(shell.Reflow);
         }
 
         internal static void Close()
@@ -142,16 +144,32 @@ namespace Chinese_Name.ui
             _column = _scroll.content;
         }
 
-        private void Render(bool pResetScroll)
+        private List<LedgerRow> _rows;
+        private LedgerSummary _summary;
+
+        private void Reflow()
+        {
+            float position = _scroll.scroll.verticalNormalizedPosition;
+            Render(false, true);
+            Canvas.ForceUpdateCanvases();
+            _scroll.scroll.verticalNormalizedPosition = position;
+        }
+
+        private void Render(bool pResetScroll, bool pReuseReport = false)
         {
             if (_window == null || _column == null) return;
 
             Kingdom live = Live();
             bool canExport = live != null && live.data != null;
-            LedgerSummary summary;
-            List<LedgerRow> rows = live != null
-                ? LineageReport.Build(live, out summary, _scope)
-                : LineageReport.BuildHistory(_kingdomId, out summary, _scope);
+            if (!pReuseReport || _rows == null)
+            {
+                _rows = live != null
+                    ? LineageReport.Build(live, out _summary, _scope)
+                    : LineageReport.BuildHistory(_kingdomId, out _summary, _scope);
+                _imperialStatus = WorldBriefingReport.EvaluateKingdom(_kingdomId);
+            }
+            LedgerSummary summary = _summary;
+            List<LedgerRow> rows = _rows;
 
             string title = Title();
             string scopeText = _scope == DynastyScope.All
@@ -174,7 +192,6 @@ namespace Chinese_Name.ui
                     ? UiKit.Localize("cn_ledger_export_hint", "写入存档目录")
                     : UiKit.Localize("cn_ledger_export_dead", "亡国后只读"));
 
-            _imperialStatus = WorldBriefingReport.EvaluateKingdom(_kingdomId);
             RenderImperialStrip(Mathf.Max(120f, _window.ContentWidth - PageInset * 2f));
 
             Layout();
@@ -386,7 +403,9 @@ namespace Chinese_Name.ui
                 return;
             }
 
-            WorldTip.showNowTop(UiKit.Localize("cn_chronicle_export_done", "已导出：") + path, false);
+            if (UiMobile.Touch)
+                UiExportPreview.ShowFile(path, UiKit.Localize("cn_mobile_open_export", "查看导出文件"));
+            else WorldTip.showNowTop(UiKit.Localize("cn_chronicle_export_done", "已导出：") + path, false);
             Debug.Log("[CN_Lineage] 宽窗传承核查导出：" + path);
         }
 
@@ -444,7 +463,7 @@ namespace Chinese_Name.ui
             }
             else
             {
-                RenderContenderProgressStrip(pWidth, eval, bg);
+                RenderContenderProgressStrip(pWidth, status, bg);
             }
         }
 
@@ -509,16 +528,8 @@ namespace Chinese_Name.ui
             float barY = 34f;
             float labelW = Mathf.Min(280f, Mathf.Max(150f, pWidth * 0.42f));
             float barW = Mathf.Max(80f, pWidth - barX - labelW - 22f);
-            Color fillColor = pEval.lostMandate
-                ? UiPalette.SealInk
-                : (pEval.landRatio < pEval.lostLandRatio + 0.03f ? UiPalette.MartialInk : UiPalette.SlabGold);
-
-            DrawMandateScaleBar(_imperialStrip, barX, barY + 4f, barW, 10f,
-                pEval.landRatio, pEval.lostLandRatio, pEval.restoreLandRatio, fillColor);
-
-            string scaleText = string.Format(
-                UiKit.Localize("cn_imperial_strip_mandate_scale", "全图陆地 {0:0.0}%（失鼎 < {1:0}% · 复鼎 ≥ {2:0}%）"),
-                pEval.landRatio * 100f, pEval.lostLandRatio * 100f, pEval.restoreLandRatio * 100f);
+            DrawMandateBar(_imperialStrip, barX, barY + 4f, barW, 10f, pStatus);
+            string scaleText = FormatMandate(pStatus);
             float scaleH = Mathf.Ceil(11f * 1.45f);
             Text scaleLabel = UiKit.TextAt(_imperialStrip, UiTextFit.Truncate(scaleText, labelW, 11f),
                 11, TextAnchor.MiddleRight, UiPalette.SlabInk,
@@ -527,59 +538,93 @@ namespace Chinese_Name.ui
             scaleLabel.raycastTarget = false;
         }
 
-        private void RenderContenderProgressStrip(float pWidth, ImperialProgressEval pEval, Image pBg)
+        internal static string FormatMandate(ImperialKingdomStatus status) => status.MandateShare is float share
+            ? string.Format(UiKit.Localize("cn_imperial_strip_mandate_scale", "辖地占比 {0:0.0}%（失鼎 < {1:0}% · 复鼎 ≥ {2:0}%）"),
+                share * 100f, status.eval.lostLandRatio * 100f, status.eval.restoreLandRatio * 100f)
+            : UiKit.Localize("cn_contest_waiting", "待年度评议");
+
+        internal static void DrawMandateBar(RectTransform parent, float left, float top, float width, float height,
+            ImperialKingdomStatus status)
         {
-            _imperialStripHeight = 72f;
+            if (!(status.MandateShare is float share)) return;
+            var eval = status.eval;
+            Color fill = eval.lostMandate ? UiPalette.SealInk :
+                share < eval.lostLandRatio + 0.03f ? UiPalette.MartialInk : UiPalette.SlabGold;
+            DrawMandateScaleBar(parent, left, top, width, height, share, eval.lostLandRatio, eval.restoreLandRatio, fill);
+        }
+
+        private void RenderContenderProgressStrip(float pWidth, ImperialKingdomStatus status, Image pBg)
+        {
+            _imperialStripHeight = 66f;
             if (pBg != null) pBg.color = UiPalette.SlabRowOdd;
+            bool candidate = status.standing?.Candidate == true;
             UiKit.Hairline(_imperialStrip, 1f, 1f, Mathf.Max(0f, pWidth - 2f),
-                pEval.qualifies ? UiPalette.SlabAlive : UiPalette.LipTop);
-
-            string title = UiKit.Localize("cn_imperial_strip_claim_title", "称帝进境");
-            string eraText = string.Format(UiKit.Localize("cn_imperial_strip_era_year", "世元 {0}/{1} 年"),
-                pEval.year, pEval.minYear);
-            string statusText = pEval.qualifies
-                ? UiKit.Localize("cn_imperial_strip_qualified", "已具称帝之资")
-                : string.Format(UiKit.Localize("cn_imperial_block_prefix", "未达：{0}"), FormatBlockReasons(pEval));
-
-            float padX = 12f;
-            float leftInfoW = Mathf.Min(210f, pWidth * 0.36f);
-            float topH = Mathf.Ceil(12f * 1.45f);
-            Text leftText = UiKit.TextAt(_imperialStrip,
-                UiTextFit.Truncate(title + " · " + eraText, leftInfoW, 12f),
-                12, TextAnchor.MiddleLeft, UiPalette.SlabGold, padX, 7f, leftInfoW, topH, UiFontRole.Title);
-            leftText.supportRichText = false;
-            leftText.raycastTarget = false;
-
-            float rightX = padX + leftInfoW + 8f;
-            float rightW = Mathf.Max(80f, pWidth - rightX - padX);
-            Text reasonText = UiKit.TextAt(_imperialStrip, UiTextFit.Truncate(statusText, rightW, 11f),
-                11, TextAnchor.MiddleRight, pEval.qualifies ? UiPalette.SlabAlive : UiPalette.SlabInkMuted,
-                rightX, 8f, rightW, Mathf.Ceil(11f * 1.45f), UiFontRole.Body);
+                candidate ? UiPalette.SlabAlive : UiPalette.LipTop);
+            string title = FormatContestStanding(status);
+            string statusText = FormatContestStatus(status);
+            float width = Mathf.Max(1f, pWidth - 24f);
+            Text titleText = UiKit.TextAt(_imperialStrip, UiTextFit.Truncate(title, width, 12f),
+                12, TextAnchor.MiddleLeft, UiPalette.SlabGold, 12f, 7f, width, 19f, UiFontRole.Title);
+            titleText.supportRichText = false;
+            titleText.raycastTarget = false;
+            Text reasonText = UiKit.TextAt(_imperialStrip, UiTextFit.Wrap(statusText, width, 11f, 2),
+                11, TextAnchor.MiddleLeft, candidate ? UiPalette.SlabAlive : UiPalette.SlabInkMuted,
+                12f, 29f, width, 32f, UiFontRole.Body);
             reasonText.supportRichText = false;
             reasonText.raycastTarget = true;
-            UiRowTip.Attach(reasonText.gameObject, title + " · " + eraText, statusText);
-
-            // 底行并排两条门槛进度条：全图陆地 / 40%、全图智慧人口 / 50%
-            float colGap = 16f;
-            float colW = Mathf.Max(90f, (pWidth - padX * 2f - colGap) * 0.5f);
-            float rowY = 30f;
-
-            bool landMet = (pEval.blockFlags & ImperialBlockFlags.LandShort) == 0;
-            float landPct = pEval.landTargetRatio > 0f ? Mathf.Clamp01(pEval.landRatio / pEval.landTargetRatio) : 0f;
-            string landLabel = string.Format(
-                UiKit.Localize("cn_imperial_strip_land_label", "全图陆地 {0:0.0}% / {1:0}%"),
-                pEval.landRatio * 100f, pEval.landTargetRatio * 100f);
-            DrawThresholdBar(_imperialStrip, padX, rowY, colW, landLabel, landPct,
-                landMet ? UiPalette.SlabAlive : UiPalette.Bronze);
-
-            bool popMet = (pEval.blockFlags & ImperialBlockFlags.PopShort) == 0;
-            float popPct = pEval.popTargetRatio > 0f ? Mathf.Clamp01(pEval.popRatio / pEval.popTargetRatio) : 0f;
-            string popLabel = string.Format(
-                UiKit.Localize("cn_imperial_strip_pop_label", "全图智慧人口 {0:0.0}% / {1:0}%"),
-                pEval.popRatio * 100f, pEval.popTargetRatio * 100f);
-            DrawThresholdBar(_imperialStrip, padX + colW + colGap, rowY, colW, popLabel, popPct,
-                popMet ? UiPalette.SlabAlive : UiPalette.CivilInk);
+            UiRowTip.Attach(reasonText.gameObject, title, statusText);
         }
+
+        internal static string FormatContestStanding(ImperialKingdomStatus status)
+        {
+            if (status.contest == null) return UiKit.Localize("cn_contest_waiting", "待年度评议");
+            if (status.standing == null || status.standing.Rank <= 0)
+                return FormatContestBlock(status.contest.Block ?? "unranked");
+            return string.Format(UiKit.Localize("cn_contest_standing", "{0}年 · 天下第{1} · 国力 {2:0.0}%"),
+                status.contest.Year, status.standing.Rank, status.standing.Power / 1_000_000d);
+        }
+
+        internal static string FormatContestStatus(ImperialKingdomStatus status)
+        {
+            if (status.contest == null || status.standing == null || status.standing.Rank <= 0) return FormatContestStanding(status);
+            var entry = status.standing;
+            var baseline = status.contest.Baseline;
+            string qualified = entry.Candidate ? UiKit.Localize("cn_contest_candidate", "争统候选") :
+                UiKit.Localize("cn_contest_not_candidate", "未入候选");
+            if (ImperialContestPlots.IsOurs(World.world.kingdoms.get(status.kingdomId)?.king?.plot))
+                qualified = UiKit.Localize("cn_contest_planning", "筹划争统");
+            string reason = FormatContestBlock(entry.Block ?? (entry.Candidate ? status.contest.Block : null));
+            string compared = string.Format(UiKit.Localize("cn_contest_relative", "对比{0} {1:0.0}%"),
+                status.baselineName ?? UiKit.Localize("cn_contest_baseline", "基准国"), 100d * entry.Power / baseline.Power);
+            return compared + " · " + qualified + (string.IsNullOrEmpty(reason) ? "" : " · " + reason);
+        }
+
+        internal static string FormatContestBlock(string block) => block switch
+        {
+            "power_unknown" => UiKit.Localize("cn_contest_block_power_unknown", "国力资料失载"),
+            "unranked" => UiKit.Localize("cn_contest_block_unranked", "未列入本年榜"),
+            "below_half" => UiKit.Localize("cn_contest_block_below_half", "国力未及基准一半"),
+            "rank_limit" => UiKit.Localize("cn_contest_block_rank_limit", "候选名额已满"),
+            "too_early" => UiKit.Localize("cn_contest_block_too_early", "天下未满百年"),
+            "ruler" => UiKit.Localize("cn_contest_block_ruler", "缺适任成年君主"),
+            "succession" => UiKit.Localize("cn_contest_block_succession", "继承待定"),
+            "cooldown" => UiKit.Localize("cn_contest_block_cooldown", "战败冷却未满"),
+            "capital_missing" => UiKit.Localize("cn_contest_block_capital_missing", "交战方缺都城"),
+            "same_alliance" => UiKit.Localize("cn_contest_block_same_alliance", "双方同盟"),
+            "unreachable" => UiKit.Localize("cn_contest_block_unreachable", "两都道路不通"),
+            "truce" => UiKit.Localize("cn_contest_block_truce", "停战期未满"),
+            "conflicting_war" => UiKit.Localize("cn_contest_block_conflicting_war", "另有战事"),
+            "no_military" => UiKit.Localize("cn_contest_block_no_military", "当前无法出兵"),
+            "next_year" => UiKit.Localize("cn_contest_block_next_year", "待来年重判"),
+            "postwar_rest" => UiKit.Localize("cn_contest_block_postwar_rest", "争统战后休整两年"),
+            "land_short" => UiKit.Localize("cn_contest_block_land_short", "榜首疆域未及各国总辖地一半"),
+            "war_active" => UiKit.Localize("cn_contest_block_war_active", "争统战进行中"),
+            "diplomacy_disabled" => UiKit.Localize("cn_contest_block_diplomacy_disabled", "外交法则已关闭"),
+            "diplomacy_unavailable" => UiKit.Localize("cn_contest_block_diplomacy_unavailable", "外交资料失载"),
+            "country_unavailable" => UiKit.Localize("cn_contest_block_country_unavailable", "国家资料失载"),
+            "war_start_failed" => UiKit.Localize("cn_contest_block_war_start_failed", "宣战未成"),
+            _ => string.Empty
+        };
 
         internal static void DrawThresholdBar(Transform pParent, float pX, float pY, float pWidth,
                                               string pLabel, float pFill01, Color pFillColor)
@@ -648,28 +693,5 @@ namespace Chinese_Name.ui
             UiKit.VLine(trackRect, restoreX, 0f, pHeight, UiPalette.BronzeHi);
         }
 
-        internal static string FormatBlockReasons(ImperialProgressEval pEval)
-        {
-            if (pEval == null) return string.Empty;
-            ImperialBlockFlags flags = pEval.blockFlags;
-            if (flags == ImperialBlockFlags.None) return string.Empty;
-
-            List<string> parts = new List<string>(7);
-            if ((flags & ImperialBlockFlags.TooEarly) != 0)
-                parts.Add(UiKit.Localize("cn_imperial_block_early", "未满百年"));
-            if ((flags & ImperialBlockFlags.NoKing) != 0)
-                parts.Add(UiKit.Localize("cn_imperial_block_no_king", "无君"));
-            if ((flags & ImperialBlockFlags.MinorKing) != 0)
-                parts.Add(UiKit.Localize("cn_imperial_block_minor", "幼主"));
-            if ((flags & ImperialBlockFlags.Provisional) != 0)
-                parts.Add(UiKit.Localize("cn_imperial_block_provisional", "摄理"));
-            if ((flags & ImperialBlockFlags.Cooldown) != 0)
-                parts.Add(string.Format(UiKit.Localize("cn_imperial_block_cooldown", "战败冷却余 {0} 年"), pEval.cooldownRemaining));
-            if ((flags & ImperialBlockFlags.LandShort) != 0)
-                parts.Add(UiKit.Localize("cn_imperial_block_land", "疆域不足"));
-            if ((flags & ImperialBlockFlags.PopShort) != 0)
-                parts.Add(UiKit.Localize("cn_imperial_block_pop", "人口不足"));
-            return string.Join(" · ", parts.ToArray());
-        }
     }
 }

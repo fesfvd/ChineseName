@@ -31,6 +31,7 @@ namespace Chinese_Name.ui
         private bool _showData;
 
         private static CountryHistoryWindow _instance;
+        internal static bool IsOpen => _instance != null;
 
         private long _kingdomId = -1L;
         private bool _penAvailable;
@@ -77,7 +78,7 @@ namespace Chinese_Name.ui
         {
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenReader(pAnchor, UiKit.Localize("cn_country_history_title", "国史"),
+            UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.History, UiKit.Localize("cn_country_history_title", "国史"),
                 DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;
 
@@ -90,6 +91,7 @@ namespace Chinese_Name.ui
 
             shell.Build();
             shell.Render();
+            shell._window.EnableResponsive(() => shell.Reflow());
         }
 
         internal static void Close()
@@ -202,7 +204,6 @@ namespace Chinese_Name.ui
                 ? ChronicleSections.Dynasties + " " + index + " / " + polities.Count + " · " + polityName
                 : string.Empty;
             _window.SetTitle(title);
-            _window.SetSubtitle(sub);
             _polityText.text = sub;
 
             _penAvailable = HeavenlyPenModal.Available;
@@ -492,6 +493,14 @@ namespace Chinese_Name.ui
                     UiToolbar.ButtonTone.Stone, 0f, 24f, 12);
                 _sectionButtons.Add(nav);
             }
+        }
+
+        internal void Reflow()
+        {
+            float position = _scroll.scroll.verticalNormalizedPosition;
+            Render(false);
+            Canvas.ForceUpdateCanvases();
+            _scroll.scroll.verticalNormalizedPosition = position;
         }
 
         private void LayoutHead(int pPolityCount)
@@ -806,6 +815,13 @@ namespace Chinese_Name.ui
                         AddParagraph(ChronicleEvents.YearText(item.year) + "，天赐国号" + ChronicleText.Quoted(item.newName) + "。",
                             pWidth, false, 3);
                     }
+                    for (int e = 0; e < pReport.events.Count; e++)
+                    {
+                        CountryEvent item = pReport.events[e];
+                        if (item == null || item.kind != CountryEventKind.ImperialHonorGranted
+                            || item.dynastyIndex != polity.index || string.IsNullOrWhiteSpace(item.note)) continue;
+                        AddParagraph(ChronicleEvents.YearText(item.year) + "，" + item.note.Trim(), pWidth, false, 3);
+                    }
                 }
             }
         }
@@ -1001,7 +1017,9 @@ namespace Chinese_Name.ui
                 return;
             }
 
-            WorldTip.showNowTop(UiKit.Localize("cn_country_export_done", "已导出：") + path, false);
+            if (UiMobile.Touch)
+                UiExportPreview.ShowFile(path, UiKit.Localize("cn_country_export_done", "已导出："));
+            else WorldTip.showNowTop(UiKit.Localize("cn_country_export_done", "已导出：") + path, false);
             Debug.Log("[CN_Lineage] 国家史导出：" + path);
         }
 

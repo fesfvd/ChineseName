@@ -158,6 +158,19 @@ internal static partial class LineageLedger
         return ArmyHistories.TryGetValue(armyId, out ArmyRecord record) ? CopyArmyRecord(record) : null;
     }
 
+    internal static int RegistrySince(long armyId, long cityId, int year)
+    {
+        if (!ArmyHistories.TryGetValue(armyId, out ArmyRecord record)) return year;
+        int start = year;
+        for (int index = record.affiliations.Count - 1; index >= 0; index--)
+        {
+            ArmyAffiliationRecord entry = record.affiliations[index];
+            if (entry.cityId != cityId || entry.year < 0 || entry.year > start) break;
+            start = entry.year;
+        }
+        return start;
+    }
+
     internal static long ReadArmyFounderKingdomId(long armyId, int foundedYear)
     {
         if (foundedYear < 0 || !ArmyHistories.TryGetValue(armyId, out ArmyRecord record) ||

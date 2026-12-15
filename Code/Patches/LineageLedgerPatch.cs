@@ -182,28 +182,39 @@ public class LineageLedgerPatch : IPatch
     private struct SaveState
     {
         public SaveFileStamp MapStamp;
+#if !CN_SHARE
         public long Start;
         public long CaptureTicks;
         public long MapStart;
+#endif
     }
 
     private static void before_save_world(string pFolder, bool pCompress, out SaveState __state)
     {
-        __state = new SaveState { Start = Stopwatch.GetTimestamp() };
+        __state = default;
+#if !CN_SHARE
+        __state.Start = Stopwatch.GetTimestamp();
         RuntimePerformance.MarkSave();
+#endif
         try { GenealogyArchive.CaptureLivingActors(); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 存档前补录失败：" + e); }
+#if !CN_SHARE
         __state.CaptureTicks = Stopwatch.GetTimestamp() - __state.Start;
+#endif
 
         // 记下写盘前的目标地图文件状态，postfix 用它判断这次存档是否真的落到了磁盘。
         // 手动存档 pCompress=true 写 map.wbox；自动存档 pCompress=false 写 map.wbax。
         __state.MapStamp = MapStamp(pFolder, pCompress);
+#if !CN_SHARE
         __state.MapStart = Stopwatch.GetTimestamp();
+#endif
     }
 
     private static void after_save_world(string pFolder, bool pCompress, SavedMap __result, SaveState __state)
     {
+#if !CN_SHARE
         long mapTicks = Stopwatch.GetTimestamp() - __state.MapStart;
+#endif
         // __result != null 只说明 saveMapData 返回了对象：原版写盘失败时同样返回这份 SavedMap
         // （SaveManager.saveMapData 内部捕获异常后照常 return）。所以改判目标地图文件：
         //   成功路径必过 Toolbox.MoveSafely(tmp, map.wbox / map.wbax)，mtime/length 必进；
@@ -227,7 +238,9 @@ public class LineageLedgerPatch : IPatch
                 "：本代谱系改动缺失。请检查磁盘空间与目录权限。");
             return;
         }
+#if !CN_SHARE
         PerfProbe.ReportSave(Stopwatch.GetTimestamp() - __state.Start, __state.CaptureTicks, mapTicks, in ledger);
+#endif
     }
 
     /// <summary>目标地图文件的存在性与时间戳快照；只读，失败一律视为「未写入」。</summary>

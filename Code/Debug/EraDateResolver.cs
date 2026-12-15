@@ -181,8 +181,8 @@ internal static class EraDateResolver
                                               Func<string, string, string> pLoc)
     {
         string temple = (pRecord.EffectiveTemple ?? string.Empty).Trim();
-        string posthumous = (pRecord.EffectivePosthumous ?? string.Empty).Trim();
-        string suffix = pRecord.imperial ? pLoc("cn_wl_rank_emperor", "帝") : pLoc("cn_wl_rank_king", "王");
+        string posthumous = (pRecord.TitledPosthumous ?? string.Empty).Trim();
+        string suffix = pRecord.ImperialTitle ? pLoc("cn_wl_rank_emperor", "帝") : pLoc("cn_wl_rank_king", "王");
 
         string honorific = string.Empty;
         if (temple.Length > 0 && posthumous.Length > 0)

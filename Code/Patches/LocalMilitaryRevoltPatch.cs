@@ -29,6 +29,7 @@ public sealed class LocalMilitaryRevoltPatch : IPatch
             prefix: new HarmonyMethod(GetType(), nameof(BeforeUpdate)));
         BindRebellion();
         _initialized = true;
+        Debug.Log("[CN_Lineage] 普通地方叛乱：密谋、转属与战争挂接已安装");
     }
 
     private static void AfterRoleCheck(PlotAsset __instance, Actor __0, ref bool __result)
@@ -41,17 +42,14 @@ public sealed class LocalMilitaryRevoltPatch : IPatch
     {
         PlotAsset rebellion = PlotsLibrary.rebellion;
         if (rebellion == null || rebellion == _boundRebellion) return;
-        PlotCheckerDelegate nativePossible = rebellion.check_is_possible;
-        PlotCheckerDelegate nativeForced = rebellion.check_can_be_forced;
-        PlotCheckerDelegate nativeContinue = rebellion.check_should_continue;
         PlotTryToStart nativeStart = rebellion.try_to_start_advanced;
-        if (nativePossible == null || nativeForced == null || nativeContinue == null || nativeStart == null) return;
-        rebellion.check_is_possible = actor => LocalMilitaryRevoltSystem.CanOpenLocalRebellion(actor) && nativePossible(actor);
-        rebellion.check_can_be_forced = actor => LocalMilitaryRevoltSystem.CanOpenLocalRebellion(actor) && nativeForced(actor);
-        rebellion.try_to_start_advanced = (actor, asset, forced) => LocalMilitaryRevoltSystem.CanOpenLocalRebellion(actor) &&
-            (!forced || nativeForced(actor)) && nativeStart(actor, asset, forced);
+        if (nativeStart == null) return;
+        rebellion.check_is_possible = LocalMilitaryRevoltSystem.CanOpenLocalRebellion;
+        rebellion.check_can_be_forced = LocalMilitaryRevoltSystem.CanOpenLocalRebellion;
+        rebellion.try_to_start_advanced = (actor, asset, forced) =>
+            LocalMilitaryRevoltSystem.CanOpenLocalRebellion(actor) && nativeStart(actor, asset, forced);
         rebellion.check_should_continue = actor => LocalMilitaryRevoltSystem.CanOpenLocalRebellion(actor) &&
-            (nativeContinue(actor) || IsOwnRebellion(actor, actor.plot));
+            IsOwnRebellion(actor, actor.plot);
         _boundRebellion = rebellion;
     }
 
@@ -64,8 +62,8 @@ public sealed class LocalMilitaryRevoltPatch : IPatch
         {
             if (__1 == null || __1.getAsset() != PlotsLibrary.rebellion) return true;
             if (!LocalMilitaryRevoltSystem.CanOpenLocalRebellion(__0) || !IsOwnRebellion(__0, __1)) return false;
-            if (LocalMilitaryRevoltSystem.HandleLocalPlot(__0, __1)) return false;
-            return __0.city.countWarriors() > 0 && PatriarchalSystem.CanFoundKingdom(__0);
+            LocalMilitaryRevoltSystem.HandleLocalPlot(__0, __1);
+            return false;
         }
         catch (Exception error) { Debug.LogWarning("[CN_Lineage] 地方兵变建案：" + error.Message); return false; }
     }

@@ -182,17 +182,23 @@ internal sealed class ArmyRouteField
     private readonly Dictionary<int, int> _distance = new Dictionary<int, int>();
     private readonly Dictionary<int, int> _next = new Dictionary<int, int>();
     private readonly Queue<int> _queue = new Queue<int>();
+    private readonly HashSet<int> _blocked = new HashSet<int>();
+    private readonly Dictionary<int, double> _travelCost = new Dictionary<int, double>();
+    private readonly List<int> _travelChain = new List<int>();
+    private double _travelRevision = double.NaN;
+    private Func<int, double> _entryCost;
     internal readonly int Centre;
     internal readonly int Radius;
     internal bool IsComplete => _queue.Count == 0;
     internal IEnumerable<int> DiscoveredTiles => _distance.Keys;
+    internal bool WasBlocked(int tile) => _blocked.Contains(tile);
 
     internal ArmyRouteField(IArmyRouteMap map, int centre, int radius, bool incremental = false)
     {
         _map = map;
         Centre = centre;
         Radius = radius;
-        if (!map.CanWalk(centre)) return;
+        if (!map.CanWalk(centre)) { _blocked.Add(centre); return; }
         _distance[centre] = 0;
         _queue.Enqueue(centre);
         if (!incremental) Step(int.MaxValue);
@@ -206,11 +212,13 @@ internal sealed class ArmyRouteField
             int tile = _queue.Dequeue();
             used++;
             int distance = _distance[tile];
-            if (distance >= Radius || !_map.CanWalk(tile)) continue;
+            if (distance >= Radius) continue;
+            if (!_map.CanWalk(tile)) { _blocked.Add(tile); continue; }
             for (int direction = 0; direction < 4; direction++)
             {
                 int next = _map.Neighbour(tile, direction);
-                if (next < 0 || _distance.ContainsKey(next) || !_map.CanWalk(next)) continue;
+                if (next < 0 || _distance.ContainsKey(next)) continue;
+                if (!_map.CanWalk(next)) { _blocked.Add(next); continue; }
                 _distance[next] = distance + 1;
                 _next[next] = tile;
                 _queue.Enqueue(next);
@@ -220,6 +228,44 @@ internal sealed class ArmyRouteField
     }
 
     internal bool TryDistance(int tile, out int distance) => _distance.TryGetValue(tile, out distance);
+
+    /// <summary>
+    /// 本轮沿父树核对实际通行并累积地格成本，共用尾路只检查一次。revision 必须在地形可能
+    /// 变化的下一轮查询时更新；同一批查询须使用同一个 entryCost 委托。
+    /// </summary>
+    internal bool TryTravelCost(int from, double revision, Func<int, double> entryCost, out double cost)
+    {
+        cost = 0;
+        if (_travelRevision != revision || _entryCost != entryCost)
+        {
+            _travelRevision = revision;
+            _entryCost = entryCost;
+            _travelCost.Clear();
+            if (_distance.ContainsKey(Centre))
+                _travelCost[Centre] = _map.CanWalk(Centre) ? 0 : double.PositiveInfinity;
+        }
+        if (!_distance.ContainsKey(from)) return false;
+        _travelChain.Clear();
+        int tile = from;
+        while (!_travelCost.TryGetValue(tile, out cost))
+        {
+            _travelChain.Add(tile);
+            if (!TryStepTowardCentre(tile, out int parent))
+            { cost = double.PositiveInfinity; break; }
+            tile = parent;
+        }
+        for (int index = _travelChain.Count - 1; index >= 0; index--)
+        {
+            int child = _travelChain[index];
+            if (!double.IsInfinity(cost))
+            {
+                double step = entryCost(_next[child]);
+                cost = step > 0 && !double.IsNaN(step) ? cost + step : double.PositiveInfinity;
+            }
+            _travelCost[child] = cost;
+        }
+        return !double.IsInfinity(cost) && !double.IsNaN(cost);
+    }
 
     internal bool Touches(int tile)
     {

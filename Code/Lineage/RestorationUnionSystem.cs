@@ -44,65 +44,14 @@ internal static class RestorationUnionSystem
     private static int Year => Date.getCurrentYear();
     private static Kingdom KingdomAt(long id) => id < 0 ? null : World.world.kingdoms.get(id);
 
-    private sealed class RealmTotals
-    {
-        internal long Land, Population;
-        internal decimal Military;
-    }
-
     private static Dictionary<long, RealmPowerSnapshot> CollectPower()
     {
         var scores = new Dictionary<long, RealmPowerSnapshot>();
-        var nations = new Dictionary<long, RealmTotals>();
-        var soldiers = new HashSet<long>();
-        var armies = new HashSet<long>();
-        long worldLand = 0, worldPopulation = 0;
-        decimal worldMilitary = 0;
-        if (World.world.zone_calculator?.zones == null || World.world.units?.units_only_alive == null ||
-            World.world.kingdoms == null || World.world.cities == null) return scores;
-        try
-        {
-            foreach (Kingdom kingdom in World.world.kingdoms.list)
-                if (IsCivilized(kingdom)) nations.Add(kingdom.getID(), new RealmTotals());
-            foreach (TileZone zone in World.world.zone_calculator.zones)
-            {
-                if (zone == null) continue;
-                worldLand += zone.tiles_with_ground;
-                if (nations.TryGetValue(Id(zone.city?.kingdom), out RealmTotals country)) country.Land += zone.tiles_with_ground;
-            }
-            foreach (Actor actor in World.world.units.units_only_alive)
-            {
-                if (actor?.data == null || !actor.isAlive() || actor.isRekt() ||
-                    actor.asset?.is_boat == true || !actor.isSapient()) continue;
-                worldPopulation++;
-                if (nations.TryGetValue(Id(actor.kingdom), out RealmTotals country)) country.Population++;
-            }
-            foreach (City city in World.world.cities)
-            {
-                if (city?.data == null || city.isRekt() || !nations.TryGetValue(Id(city.kingdom), out RealmTotals country)) continue;
-                Army army = city.getArmy();
-                if (army?.data == null || !army.isAlive() || army.isRekt() ||
-                    army.getCity() != city || army.getKingdom() != city.kingdom || !armies.Add(army.getID())) continue;
-                if (army.units == null) return scores;
-                foreach (Actor actor in army.units)
-                {
-                    if (actor?.data == null || !actor.isAlive() || !actor.hasHealth() || actor.isRekt() ||
-                        !actor.isWarrior() || actor.army != army || actor.kingdom != city.kingdom || !soldiers.Add(actor.getID())) continue;
-                    if (actor.isStatsDirty()) MilitaryOfficerService.RefreshStats(actor);
-                    if (!SoldierStrength.TryRead(actor, out decimal q)) return scores;
-                    country.Military += q;
-                    worldMilitary += q;
-                }
-            }
-            foreach (var entry in nations)
-                scores.Add(entry.Key, RealmPowerCore.Compute(new RealmPowerFacts(entry.Value.Land, worldLand,
-                    entry.Value.Population, worldPopulation, entry.Value.Military, worldMilitary, true)));
-        }
-        catch (Exception ex)
-        {
-            scores.Clear();
-            ModClass.LogWarning("[CN_Lineage] 同旗国力采集失载：" + ex.Message);
-        }
+        RealmPowerCollection facts = RealmPowerSnapshotService.Collect();
+        if (!facts.Known) return scores;
+        foreach (var entry in facts.Nations)
+            scores.Add(entry.Key, RealmPowerCore.Compute(new RealmPowerFacts(entry.Value.Land, facts.WorldLand,
+                entry.Value.Population, facts.WorldPopulation, entry.Value.Military, facts.WorldMilitary, true)));
         return scores;
     }
 

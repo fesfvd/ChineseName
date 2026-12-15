@@ -41,6 +41,20 @@ namespace Chinese_Name.ui
         private static readonly Color DeadSwatchColor = new Color32(0x45, 0x47, 0x40, 255);
 
         private static WorldTimelineWindow _instance;
+        internal static WorldTimelineWindow Current => _instance;
+        internal bool CanReadHistory => _drawerOpen && _selectedLane != null && SelectedPolityIndex() > 0;
+        internal RectTransform GuideTarget
+        {
+            get
+            {
+                if (CanReadHistory) return _drHistoryBtn.rect;
+                foreach (RowView row in _rows)
+                    if (row.nameRoot.gameObject.activeInHierarchy && row.nameRoot.anchoredPosition.y <= 0f &&
+                        row.index >= 0 && row.index < _layout.lanes.Count && _layout.lanes[row.index].currentPolityIndex > 0)
+                        return row.nameRoot;
+                return null;
+            }
+        }
         private UiWindow _window;
         private WorldTimelineReport _report;
         private readonly Dictionary<long, Color> _colors = new Dictionary<long, Color>();
@@ -174,7 +188,7 @@ namespace Chinese_Name.ui
             if (_instance != null) _instance._window.Close();
 
             CountryIndexData.CacheBanner(pAnchor);
-            UiWindow window = UiWindow.OpenFullscreen(pAnchor, L("title", "天下年表"),
+            UiWindow window = UiWindow.OpenFullscreen(pAnchor, PlaqueStyle.Timeline, L("title", "天下年表"),
                 delegate { _instance = null; });
             if (window == null) return;
 

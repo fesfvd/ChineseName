@@ -166,19 +166,19 @@ public sealed class ClanLineageGraph
     }
 
     /// <summary>本宗房图以合乎法度的始祖子女开支，房内只沿法理边。</summary>
-    internal ClanLineageGraph BuildFounderRoomGraph(DescentLaw pDescent, out Dictionary<long, int> pNumbers)
+    internal ClanLineageGraph BuildFounderRoomGraph(long pRoomFounder, DescentLaw pDescent, out Dictionary<long, int> pNumbers)
     {
-        var rooms = new ClanLineageGraph { founderId = founderId };
+        var rooms = new ClanLineageGraph { founderId = pRoomFounder };
         pNumbers = new Dictionary<long, int>();
-        if (!nodes.TryGetValue(founderId, out KinNode founder)) return rooms;
-        rooms.nodes.Add(founderId, founder);
+        if (!nodes.TryGetValue(pRoomFounder, out KinNode founder)) return rooms;
+        rooms.nodes.Add(pRoomFounder, founder);
 
         Dictionary<long, List<ClanLineageEdge>> children = LegalChildren(pDescent);
-        if (pDescent != DescentLaw.Bilateral && children.TryGetValue(founderId, out var roots))
+        if (pDescent != DescentLaw.Bilateral && children.TryGetValue(pRoomFounder, out var roots))
             NumberFounderRooms(roots, pDescent, pNumbers);
 
         var pending = new Queue<long>();
-        pending.Enqueue(founderId);
+        pending.Enqueue(pRoomFounder);
         while (pending.Count > 0)
         {
             long parent = pending.Dequeue();
@@ -186,7 +186,7 @@ public sealed class ClanLineageGraph
             foreach (ClanLineageEdge edge in links)
             {
                 if (!nodes.TryGetValue(edge.childId, out KinNode child)) continue;
-                if (parent == founderId && !CanOpenFounderRoom(child, pDescent)) continue;
+                if (parent == pRoomFounder && !CanOpenFounderRoom(child, pDescent)) continue;
                 rooms.edges.Add(edge);
                 if (rooms.nodes.TryAdd(child.id, child)) pending.Enqueue(child.id);
             }

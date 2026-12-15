@@ -65,11 +65,8 @@ namespace Chinese_Name.lineage
             KinIndex.UpStep direct;
             if (candidate_up.Steps.TryGetValue(pRootId, out direct))
             {
-                long[] direct_path = Reverse(direct.Path);
-                GenealogyProof direct_proof = new GenealogyProof(
-                    RelationKind.Direct, pRootId, pRootId, 0, direct.Distance,
-                    direct_path, LivingIntermediary(direct.Path));
-                return Accept(direct_proof, pCandidateId, pDescent);
+                return BuildProof(pRootId, pCandidateId, pDescent, root_up, candidate_up,
+                    pRootId, 0, direct.Distance);
             }
 
             // 找共同祖先。距离和最小者优先，同分取 id 较小者，保证确定性。
@@ -95,19 +92,8 @@ namespace Chinese_Name.lineage
 
             if (lca >= 0L)
             {
-                long[] root_path = root_up.Steps[lca].Path;             // root → lca
-                long[] candidate_path = candidate_up.Steps[lca].Path;   // candidate → lca
-                long[] down_path = Reverse(candidate_path);             // lca → candidate
-
-                long[] path = new long[root_path.Length + down_path.Length - 1];
-                Array.Copy(root_path, 0, path, 0, root_path.Length);
-                if (down_path.Length > 1)
-                    Array.Copy(down_path, 1, path, root_path.Length, down_path.Length - 1);
-
-                GenealogyProof collateral = new GenealogyProof(
-                    RelationKind.Collateral, pRootId, lca, root_distance, candidate_distance,
-                    path, LivingIntermediary(candidate_path));
-                return Accept(collateral, pCandidateId, pDescent);
+                return BuildProof(pRootId, pCandidateId, pDescent, root_up, candidate_up,
+                    lca, root_distance, candidate_distance);
             }
 
             // 没找到共同祖先：只有两侧闭包都完整，才敢说无血缘。
@@ -235,27 +221,32 @@ namespace Chinese_Name.lineage
             return normalized;
         }
 
-        private static long[] Reverse(long[] pPath)
+        private GenealogyProof BuildProof(long pRootId, long pCandidateId, DescentLaw pDescent,
+            KinIndex.UpClosure pRootUp, KinIndex.UpClosure pCandidateUp, long pAncestorId,
+            int pUpDepth, int pDownDepth)
         {
-            if (pPath == null || pPath.Length == 0) return Array.Empty<long>();
-            long[] result = new long[pPath.Length];
-            for (int i = 0; i < pPath.Length; i++) result[i] = pPath[pPath.Length - 1 - i];
-            return result;
-        }
-
-        private long LivingIntermediary(long[] pCandidateToCommonAncestor)
-        {
-            if (pCandidateToCommonAncestor == null || pCandidateToCommonAncestor.Length < 3) return -1L;
+            long[] path = new long[pUpDepth + pDownDepth + 1];
+            path[pUpDepth] = pAncestorId;
+            for (int pos = pUpDepth; pos > 0; pos--)
+                path[pos - 1] = pRootUp.Steps[path[pos]].ChildId;
+            for (int pos = pUpDepth; pos < path.Length - 1; pos++)
+                path[pos + 1] = pCandidateUp.Steps[path[pos]].ChildId;
 
             // 从 candidate 一侧往上找：离 candidate 最近的存活中间人。
-            for (int i = 1; i < pCandidateToCommonAncestor.Length - 1; i++)
+            long living = -1L;
+            for (int pos = path.Length - 2; pos > pUpDepth; pos--)
             {
                 KinNode node;
-                if (_graph.TryGet(pCandidateToCommonAncestor[i], out node) && node.alive)
-                    return pCandidateToCommonAncestor[i];
+                if (_graph.TryGet(path[pos], out node) && node.alive)
+                {
+                    living = path[pos];
+                    break;
+                }
             }
 
-            return -1L;
+            RelationKind kind = pUpDepth == 0 ? RelationKind.Direct : RelationKind.Collateral;
+            GenealogyProof proof = new GenealogyProof(kind, pRootId, pAncestorId, pUpDepth, pDownDepth, path, living);
+            return Accept(proof, pCandidateId, pDescent);
         }
 
         private bool HasBiologyOnlyBridge(Dictionary<long, KinIndex.UpStep> pRootUp,

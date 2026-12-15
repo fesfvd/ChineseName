@@ -57,7 +57,7 @@ internal static class UsurpationCore
         double unopposed = Math.Max(LineageRules.USURPATION_SUCCESS_MIN,
             Math.Min(LineageRules.USURPATION_SUCCESS_MAX, LineageRules.USURPATION_SUCCESS_BASE + war +
                 coupBonus + guardPoints + (actualRegent ? LineageRules.USURPATION_REGENT_BONUS : 0)));
-        return Math.Max(0, unopposed - rulerPrestige);
+        return Math.Max(0, unopposed - Math.Min(40, rulerPrestige));
     }
 
     internal static bool TryKillPredecessorPercent(bool cruelOrBloodthirsty, bool benevolent, out double percent)
@@ -89,7 +89,7 @@ internal static class UsurpationCore
 
     internal static void ShapeAttempt<T>(IList<T> pool, T coup, double baseWeight, double reserveWeight,
         double multiplier, Func<double> random, T rebellion = default, double rebellionMultiplier = 1,
-        T foreignWar = default, double foreignWarMultiplier = 1)
+        T foreignWar = default, double foreignWarMultiplier = 1, T contest = default, double contestWeight = 0)
     {
         int coupTickets = coup is null ? 0 : TakeTickets(pool, coup);
         double coupTime = coupTickets != 0 && IncludeInAttempt(baseWeight, reserveWeight, multiplier, random())
@@ -100,7 +100,9 @@ internal static class UsurpationCore
         int warTickets = foreignWar is not null && foreignWarMultiplier > 1 ? TakeTickets(pool, foreignWar) : 0;
         double warTime = warTickets != 0
             ? DrawArrival(warTickets * foreignWarMultiplier, random) : double.PositiveInfinity;
-        var arrivals = new List<(T Option, double Time)>(3);
+        var arrivals = new List<(T Option, double Time)>(4);
+        if (contest is not null && contestWeight > 0 && TakeTickets(pool, contest) > 0)
+            arrivals.Add((contest, DrawArrival(1.5 * contestWeight, random)));
         if (!double.IsPositiveInfinity(coupTime)) arrivals.Add((coup, coupTime));
         if (!double.IsPositiveInfinity(rebellionTime)) arrivals.Add((rebellion, rebellionTime));
         if (!double.IsPositiveInfinity(warTime)) arrivals.Add((foreignWar, warTime));

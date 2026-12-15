@@ -250,18 +250,8 @@ internal static class UsurpationSystem
     private static int ReignYears(ReignRecord reign) =>
         RulerPrestigeCore.ReignYears(reign.year, Date.getCurrentYear());
 
-    internal static int ReadRulerPrestige(Actor ruler, ReignRecord reign, int observedYear)
-    {
-        int years = reign == null ? -1 : RulerPrestigeCore.ReignYears(reign.year, observedYear);
-        return !MatchesActor(ruler, reign) ? RulerPrestigeCore.Score(years, null, 0, 0, false) :
-            ReadRulerPrestige(ruler, years);
-    }
-
-    internal static int ReadRulerPrestige(Actor actor, int reignYears) =>
-        RulerPrestigeService.Read(actor, reignYears);
-
-    private static bool MatchesActor(Actor actor, ReignRecord reign) =>
-        actor?.data != null && (reign == null || actor.getID() == reign.toId);
+    internal static int ReadRulerPrestige(Actor ruler, ReignRecord reign, int observedYear) =>
+        RulerPrestigeService.Details(ruler, reign, observedYear)?.Score ?? 0;
 
     internal static (double Percent, CapitalGuardModifier Guard) ReadSuccess(
         Actor actor, Kingdom kingdom, ReignRecord reign)
@@ -311,7 +301,7 @@ internal static class UsurpationSystem
             instigator == heir);
         long? appointer = LocalOfficeLoyaltyService.ReadAppointmentRuler(offices, officer, military: true);
         var courtSupport = LocalOfficeLoyaltyService.ReadSupportEvidence(offices, officer, ruler, appointer);
-        var oppositionSupport = LocalOfficeLoyaltyService.ReadSupportEvidence(offices, officer, instigator, appointer);
+        var oppositionSupport = LocalOfficeLoyaltyService.ReadSupportEvidence(offices, officer, instigator, appointer, challenger: true);
         if (!committed && (!courtSupport.PersonalFactors.HasValue || !oppositionSupport.PersonalFactors.HasValue))
             return LocalOfficeStance.Unknown;
         var response = Planner.PlanCity(court, opposition, new Planner.City(offices.City.getID(), officer.getID(),

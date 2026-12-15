@@ -965,6 +965,7 @@ internal static partial class LineageLedger
         if (!WorldReady || ReadOnly) return;
         int year = Date.getCurrentYear();
         bool changed = false;
+        TempleHallFactIndex facts = null;
         foreach (CountryRecord country in _countries.Values)
         {
             if (country == null || country.dynasties == null || country.dynasties.Count == 0) continue;
@@ -972,7 +973,9 @@ internal static partial class LineageLedger
             if (liveKingdom == null || liveKingdom.data == null || liveKingdom.isRekt() || !liveKingdom.isAlive()) continue;
             DynastyRecord dynasty = country.Current();
             if (dynasty == null || dynasty.index <= 0 || dynasty.endedYear >= 0) continue;
-            LingyanGalleryReport report = LingyanGalleryReport.BuildAnnual(country.kingdomId, dynasty.index);
+            // 所有国家在这次同步观察中共用一份历史事实，实时国属仍由各国评定读取。
+            facts ??= TempleHallReport.CaptureAnnualLingyanFacts();
+            LingyanGalleryReport report = LingyanGalleryReport.BuildAnnual(country.kingdomId, dynasty.index, facts);
             if (!report.available || report.context != LingyanContext.Current || report.merits == null) continue;
             if (dynasty.lingyanHonors == null) dynasty.lingyanHonors = new List<LingyanHonorRecord>();
             foreach (MeritCandidate candidate in report.merits.ranking)

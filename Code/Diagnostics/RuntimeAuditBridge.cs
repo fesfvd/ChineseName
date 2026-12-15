@@ -14,7 +14,7 @@ using UnityEngine;
 namespace Chinese_Name.diagnostics
 {
     /// <summary>Opt-in diagnostic sidecar. It never calls a succession service or writes world data.</summary>
-    internal static class RuntimeAuditBridge
+    internal static partial class RuntimeAuditBridge
     {
         internal sealed class Evaluation
         {
@@ -28,10 +28,14 @@ namespace Chinese_Name.diagnostics
         private const long SegmentBytes = 4 * 1024 * 1024;
         private const int SegmentCount = 4;
         private static readonly string Session = Guid.NewGuid().ToString("N");
+        private static readonly string[] Capabilities =
+            new List<string>(MilitaryAuditService.Capabilities) { "performance-v1", "magistrates-v1" }.ToArray();
         private static readonly Queue<JObject> Decisions = new Queue<JObject>();
         private static readonly Queue<string> Pending = new Queue<string>();
         private static string _root;
         private static bool _enabled;
+        private static bool _military;
+        private static string _mode;
         private static bool _ready;
         private static bool _transition = true;
         private static MapBox _world;
@@ -68,6 +72,7 @@ namespace Chinese_Name.diagnostics
                 _stable = 0;
                 _reason = "world_transition";
                 RuntimePerformanceSampler.Reset();
+                MilitaryAuditService.Invalidate();
                 Decisions.Clear();
                 _nextArmySample = 0;
                 _armyTraceUntil = 0;
@@ -79,7 +84,7 @@ namespace Chinese_Name.diagnostics
 
         internal static void WarStarted(War war)
         {
-            if (_enabled && _ready && war?.data != null)
+            if (_military && _ready && war?.data != null)
             {
                 _armyTraceUntil = Math.Max(_armyTraceUntil, Now() + 120000);
                 _nextArmySample = 0;
@@ -114,31 +119,51 @@ namespace Chinese_Name.diagnostics
                     _reason = "ready";
                 }
                 RuntimePerformanceSampler.Frame(available);
-                if (_enabled && _ready && now >= _nextArmySample)
+                MilitaryAuditService.Configure(_root, Session, _generation, _military && _ready, _military);
+                if (_military) MilitaryAuditService.Pump(now);
+                if (_military && _ready && now >= _nextArmySample)
                 {
                     _nextArmySample = now + 1000;
-                if (_armyTraceUntil != 0 && now >= _armyTraceUntil) return;
-                    try { CaptureArmyOrders(now); }
-                    catch (Exception e) { Warn(e); }
+                    if (_armyTraceUntil == 0 || now < _armyTraceUntil)
+                    {
+                        try { CaptureArmyOrders(now); }
+                        catch (Exception e) { Warn(e); }
+                    }
                 }
                 if (now < _nextPoll) return;
                 _nextPoll = now + 1000;
-                bool enabled = File.Exists(Path.Combine(_root, "enable"));
-                if (!enabled)
+                if (!File.Exists(Path.Combine(_root, "enable")))
                 {
                     if (_enabled)
                     {
                         _ready = false; _reason = "disabled"; WriteReady(now);
+                        MilitaryAuditService.Invalidate();
                         Decisions.Clear(); Pending.Clear();
+                        _magistrateLost += MagistratePending.Count;
+                        MagistratePending.Clear();
                     }
                     _enabled = false;
+                    _military = false;
+                    _mode = null;
+                    MilitaryAuditService.Configure(_root, Session, _generation, false, false);
                     RuntimePerformanceSampler.SetEnabled(false);
                     return;
                 }
+                string modePath = Path.Combine(_root, "mode");
+                string mode = File.Exists(modePath) ? File.ReadAllText(modePath).Trim() : "full";
+                if (mode != _mode)
+                {
+                    _mode = mode;
+                    _military = mode == "full" || mode == "military";
+                    _nextArmySample = _armyTraceUntil = 0;
+                    RuntimePerformanceSampler.SetEnabled(false);
+                    RuntimePerformanceSampler.SetEnabled(mode == "full" || mode == "performance");
+                    MilitaryAuditService.Configure(_root, Session, _generation, _military && _ready, _military);
+                }
                 _enabled = true;
-                RuntimePerformanceSampler.SetEnabled(true);
                 WriteReady(now);
                 FlushPending();
+                FlushMagistrates();
                 RuntimeAuditProtocol.ProcessNext(_root, Session, _generation, _ready, now, Query);
                 if (now >= _nextPrune) { _nextPrune = now + 60000; PruneResponses(); }
             }
@@ -160,7 +185,12 @@ namespace Chinese_Name.diagnostics
                 Warn(new InvalidDataException("army trace sample exceeded 512 KiB"));
                 return;
             }
-            string folder = Path.Combine(_root, "army-orders");
+            AppendSample("army-orders", json, lineBytes);
+        }
+
+        private static void AppendSample(string stream, string json, long lineBytes)
+        {
+            string folder = Path.Combine(_root, stream);
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, "live.jsonl");
             if (File.Exists(path) && new FileInfo(path).Length + lineBytes > SegmentBytes)
@@ -181,8 +211,8 @@ namespace Chinese_Name.diagnostics
             RuntimeAuditProtocol.AtomicJson(Path.Combine(_root, "ready.json"), new {
                 protocol = RuntimeAuditProtocol.Version, session = Session, generation = _generation,
                 pid = Process.GetCurrentProcess().Id, ready = _ready, heartbeatUnixMs = now,
-                reason = _reason, readOnly = true,
-                capabilities = new[] { "performance-v1" },
+                reason = _reason, readOnly = true, mode = _mode,
+                capabilities = Capabilities,
                 assembly = typeof(RuntimeAuditBridge).Assembly.ManifestModule.ModuleVersionId.ToString("N"),
                 decisionSource = "passive_kernel_evaluation_not_committed_transaction" });
         }
@@ -193,6 +223,8 @@ namespace Chinese_Name.diagnostics
                 return new { year = Date.getCurrentYear(), ledgerReady = LineageLedger.WorldReady,
                     ledgerReadOnly = LineageLedger.ReadOnly, foreignLedgerVersion = LineageLedger.ForeignVersion,
                     kingdoms = World.world.kingdoms.list.Count, clans = World.world.clans.list.Count,
+                    magistrateCaptured = _magistrateCaptured, magistrateLost = _magistrateLost,
+                    magistratePending = MagistratePending.Count,
                     militaryRules = new { normalWar = LineageRules.NORMAL_WAR_POLICY_ENABLED,
                         warLoyalty = LineageRules.WAR_LOYALTY_ENABLED, veteran = LineageRules.VETERAN_ENABLED },
                     decisionObserved = _sequence, decisionCaptured = _captured, decisionThrottled = _throttled,
@@ -202,6 +234,7 @@ namespace Chinese_Name.diagnostics
             if (request.Command == "kingdoms") return Kingdoms(request);
             if (request.Command == "clans") return Clans(request);
             if (request.Command == "performance") return RuntimePerformanceSampler.Read(request);
+            if (request.Command == "military-audit") return MilitaryAuditService.Read();
             if (request.Command == "military-stats") return MilitaryStats(request);
             if (request.Command == "army-orders")
                 return ArmyOrderService.Read(request.EntityId, request.Offset, request.Limit);
@@ -249,7 +282,7 @@ namespace Chinese_Name.diagnostics
                 int prestige = RulerPrestigeService.Read(kingdom);
                 entries.Add(new { id = kingdom.data.id, name = Clip(kingdom.data.name),
                     kingId = kingdom.data.kingID, royalClanId = kingdom.data.royal_clan_id,
-                    rulerPrestige = new { points = prestige, loyalty = prestige / 2,
+                    rulerPrestige = new { points = prestige, loyalty = RulerPrestigeCore.Influence(prestige),
                         statsDirty = kingdom.king?.isStatsDirty() },
                     dynasty = new { index = country?.Current()?.index,
                         phase = currentPhase ? (int?)phase.phase : null,
@@ -371,6 +404,7 @@ namespace Chinese_Name.diagnostics
                 veteranBonus = new {
                     firstObservedYear = veteran.FirstObservedYear,
                     completedYears = veteran.CompletedYears,
+                    serviceYears = veteran.ServiceYears,
                     earnedTier = veteran.Tier,
                     appliedTier = veteranApplied ? (int?)veteranTier : null,
                     appliedKnown = veteranApplied,
@@ -385,11 +419,11 @@ namespace Chinese_Name.diagnostics
             };
         }
 
-        internal static bool CanObserve => _enabled && _ready;
+        internal static bool CanObserve => _enabled && _ready && _mode != "performance";
 
         internal static Evaluation Begin(string kind, object request, string source = "kernel_evaluation_may_include_ui_preview")
         {
-            if (!_enabled || !_ready) return null;
+            if (!CanObserve) return null;
             _sequence++;
             long now = Now();
             if (now < _nextCapture) { _throttled++; return null; }

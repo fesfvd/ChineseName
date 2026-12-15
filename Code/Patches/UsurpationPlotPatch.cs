@@ -21,11 +21,15 @@ public sealed class UsurpationPlotPatch : IPatch
             postfix: new HarmonyMethod(typeof(UsurpationPlotPatch), nameof(AfterAssetInit)));
         harmony.Patch(AccessTools.Method(typeof(BehTryNewPlot), "fillRandomPlots"),
             postfix: new HarmonyMethod(typeof(UsurpationPlotPatch), nameof(AfterFillRandomPlots)));
-        UsurpationPlots.EnsureAsset();
+        AfterAssetInit();
         _initialized = true;
     }
 
-    private static void AfterAssetInit() => UsurpationPlots.EnsureAsset();
+    private static void AfterAssetInit()
+    {
+        UsurpationPlots.EnsureAsset();
+        ImperialContestPlots.EnsureAsset();
+    }
 
     private static void AfterFillRandomPlots(Actor __0, IList<PlotAsset> __1)
     {
@@ -46,6 +50,11 @@ public sealed class UsurpationPlotPatch : IPatch
 
     private static bool BeforeProgress(Plot __instance, Actor pActor, ref bool __result)
     {
+        if (ImperialContestPlots.IsOurs(__instance) && ImperialContestPlots.WaitingForRanking())
+        {
+            __result = false;
+            return false;
+        }
         if (!UsurpationPlots.IsOurs(__instance))
         {
             if (!IsPolitical(__instance.getAsset()) || PoliticalEligibility.CanHoldOffice(pActor)) return true;

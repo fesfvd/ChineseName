@@ -14,11 +14,14 @@ namespace Chinese_Name.utils
         public readonly bool Resident;
         public readonly bool RoyalClan;
         public readonly bool RoyalInLaw;
+        public readonly bool FormerGovernor;
         public readonly int Stewardship;
         public readonly int Age;
+        internal int AppointmentBonus => RoyalClan ? 2 : RoyalInLaw ? 1 : 0;
+        internal long AppointmentScore => (long)Stewardship + AppointmentBonus;
 
         public MagistrateCandidate(long pId, bool pAdult, bool pFemale, bool pResident,
-            bool pRoyalClan, bool pRoyalInLaw, int pStewardship, int pAge)
+            bool pRoyalClan, bool pRoyalInLaw, int pStewardship, int pAge, bool formerGovernor = false)
         {
             Id = pId;
             Adult = pAdult;
@@ -26,6 +29,7 @@ namespace Chinese_Name.utils
             Resident = pResident;
             RoyalClan = pRoyalClan;
             RoyalInLaw = pRoyalInLaw;
+            FormerGovernor = formerGovernor;
             Stewardship = pStewardship;
             Age = pAge;
         }
@@ -35,7 +39,6 @@ namespace Chinese_Name.utils
     /// 太守任命的纯规则（宪法 2.7）：资格硬门 + 确定性次序。
     ///
     /// 硬门（2.7.2）：在世由调用方过滤，这里只判成年、族法性别、非国王、非现任太守。
-    /// 次序（2.7.3）：皇家氏族 → 直接姻亲氏族 → 本城居民；同档管理 → 年龄 → id。
     /// 普通外城居民不入候选，无族本城居民仍可凭才任职。
     /// </summary>
     public static class MagistrateCore
@@ -63,7 +66,7 @@ namespace Chinese_Name.utils
             if (!SexAllowed(pCandidate.Female, pEqualLaw)) return false;
             if (pCandidate.Id == pKingId) return false;
             if (pCandidate.Id == pLeaderId) return false;
-            if (!pCandidate.RoyalClan && !pCandidate.RoyalInLaw && !pCandidate.Resident) return false;
+            if (!pCandidate.RoyalClan && !pCandidate.RoyalInLaw && !pCandidate.Resident && !pCandidate.FormerGovernor) return false;
             return true;
         }
 
@@ -89,22 +92,42 @@ namespace Chinese_Name.utils
             return has_best ? best.Id : None;
         }
 
-        /// <summary>只取直接婚姻的另一氏族；不沿姻亲链扩展（2.7.3）。</summary>
-        public static long DirectMarriageClan(long pRoyalClanId, long pFromClanId, long pToClanId)
+        internal static HashSet<long> RoyalInLawClans(long royalClan, long spouseClan,
+            bool matrilineal, KinNode ruler, KinNode? declaredHeir, System.Func<long, long> clanOf)
         {
-            if (pRoyalClanId <= 0L || pFromClanId <= 0L || pToClanId <= 0L ||
-                pFromClanId == pToClanId) return None;
-            if (pFromClanId == pRoyalClanId) return pToClanId;
-            if (pToClanId == pRoyalClanId) return pFromClanId;
+            var clans = new HashSet<long>();
+            if (royalClan <= 0 || ruler.id <= 0) return clans;
+            void Include(long clanId)
+            {
+                if (clanId > 0 && clanId != royalClan) clans.Add(clanId);
+            }
+            long Parent(KinNode person) => matrilineal ? person.father : person.mother;
+            Include(spouseClan);
+            long parentId = Parent(ruler);
+            if (parentId > 0) Include(clanOf(parentId));
+            if (declaredHeir.HasValue)
+            {
+                long heirParent = Parent(declaredHeir.Value);
+                if (heirParent > 0 && heirParent != parentId) Include(clanOf(heirParent));
+            }
+            return clans;
+        }
+
+        internal static long Review(IReadOnlyList<MagistrateCandidate> candidates, bool equalLaw,
+            long kingId, MagistrateCandidate incumbent, bool mustLeave)
+        {
+            long winner = Pick(candidates, equalLaw, kingId, incumbent.Id);
+            if (mustLeave || winner == None) return winner;
+            foreach (MagistrateCandidate candidate in candidates)
+                if (candidate.Id == winner && candidate.AppointmentScore > incumbent.AppointmentScore) return winner;
             return None;
         }
 
-        /// <summary>皇家氏族 → 直接姻亲 → 本城居民；同档管理 → 年龄 → id。</summary>
-        private static bool Better(MagistrateCandidate pLeft, MagistrateCandidate pRight)
+        internal static bool Better(MagistrateCandidate pLeft, MagistrateCandidate pRight)
         {
-            if (pLeft.RoyalClan != pRight.RoyalClan) return pLeft.RoyalClan;
-            if (pLeft.RoyalInLaw != pRight.RoyalInLaw) return pLeft.RoyalInLaw;
-            if (pLeft.Stewardship != pRight.Stewardship) return pLeft.Stewardship > pRight.Stewardship;
+            int scoreOrder = pLeft.AppointmentScore.CompareTo(pRight.AppointmentScore);
+            if (scoreOrder != 0) return scoreOrder > 0;
+            if (pLeft.AppointmentBonus != pRight.AppointmentBonus) return pLeft.AppointmentBonus > pRight.AppointmentBonus;
             if (pLeft.Age != pRight.Age) return pLeft.Age > pRight.Age;
             return pLeft.Id < pRight.Id;
         }

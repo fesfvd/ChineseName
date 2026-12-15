@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.diagnostics;
 using Chinese_Name.ui.kit;
 using HarmonyLib;
 using UnityEngine;
@@ -24,13 +25,14 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
     private readonly TileZone[,] _map;
     private readonly Color32[] _pixels;
     private readonly int _width, _height, _columns, _rows;
-    private readonly int[] _regions, _tiles;
+    private readonly int[] _regions, _tiles, _paintKeys;
     private readonly int[][] _affectedCities;
     private readonly Dictionary<City, int> _citySlots = new Dictionary<City, int>();
     private readonly List<CitySlot> _cities = new List<CitySlot> { new CitySlot(null) };
     private readonly Dictionary<IMetaObject, Palette> _palettes = new Dictionary<IMetaObject, Palette>();
     private readonly HashSet<int> _reshape = new HashSet<int>();
     private readonly HashSet<int> _repaint = new HashSet<int>();
+    private readonly HashSet<int> _retint = new HashSet<int>();
     private readonly List<int> _owners = new List<int>(9);
     private int _waterCursor;
     private bool _painted;
@@ -46,6 +48,7 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
         internal readonly City City;
         internal readonly HashSet<int> PixelsIn = new HashSet<int>();
         internal Kingdom Kingdom;
+        internal IMetaObject Meta;
         internal Palette Colors;
 
         internal CitySlot(City city) => City = city;
@@ -79,6 +82,7 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
         _regions = new int[_columns * _rows];
         _affectedCities = new int[_regions.Length][];
         _tiles = new int[pixels.Length];
+        _paintKeys = new int[pixels.Length];
         _cap = new int[pixels.Length];
         _overlay = new BorderFlipOverlay(calculator);
         for (int zone = 0; zone < _regions.Length; zone++) _reshape.Add(zone);
@@ -89,9 +93,19 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
 
     internal void InvalidatePalette() => _paintAt = 0f;
 
+    internal static PerfProbe.Scope? MeasurePhase(string name) =>
+        RuntimePerformance.Enabled ? PerfProbe.Measure(name) : (PerfProbe.Scope?)null;
+
     internal bool Draw(float now, bool clearFill, FadeColors fade, MetaTypeAsset layer = null)
     {
         layer ??= MetaTypeLibrary.kingdom;
+        bool sampling = RuntimePerformance.Enabled;
+        if (sampling)
+        {
+            RuntimePerformance.Count(layer == MetaTypeLibrary.kingdom ? "Borders.KingdomDraws" :
+                layer == MetaTypeLibrary.city ? "Borders.CityDraws" : "Borders.AllianceDraws");
+            if (_layer != null && _layer != layer) RuntimePerformance.Count("Borders.LayerSwitches");
+        }
         if (_layer != layer)
         {
             ClearFlips();
@@ -101,26 +115,56 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
             _cursor = null;
             _cursorKingdom = _selected = null;
             _paintAt = 0f;
-            // Geometry is shared across both layers; only their mapping and colors change.
+            // The layers share geometry and resolve their own owners and colors.
             for (int id = 0; id < _regions.Length; id++) _repaint.Add(id);
         }
         if (now >= _scanAt)
         {
             _scanAt = now + ScanInterval;
-            Scan();
+            using (MeasurePhase("Borders.Scan")) Scan();
         }
         if (_reshape.Count == 0 && now < _paintAt) return Animate(now);
         _paintAt = now + PaintInterval;
-        foreach (int zone in _reshape) Shape(zone);
-        _reshape.Clear();
-        Recolor(clearFill, fade);
+        if (_reshape.Count > 0)
+        {
+            if (sampling) RuntimePerformance.Count("Borders.ReshapedZones", _reshape.Count);
+            using (MeasurePhase("Borders.Shape"))
+                foreach (int zone in _reshape) Shape(zone);
+            _reshape.Clear();
+        }
+        using (MeasurePhase("Borders.Palette")) Recolor(clearFill, fade);
         UpdateWars(now);
-        UpdateSieges(now, clearFill, fade);
-        CaptureOldFaces();
+        using (MeasurePhase("Borders.Sieges")) UpdateSieges(now, clearFill, fade);
+        if (_flipCities.Count > 0)
+            using (MeasurePhase("Borders.CaptureFaces")) CaptureOldFaces();
+        // Ownership, terrain and war changes invalidate geometry. Hover pulses and other
+        // palette changes reuse the tile's owner and edge kind instead of finding its borders again.
+        int geometry = _repaint.Count;
+        HashSet<int> painted = _retint;
+        if (geometry > 0)
+        {
+            using (MeasurePhase("Borders.Classify"))
+                foreach (int zone in _repaint) ClassifyPixels(zone);
+            _repaint.UnionWith(_retint);
+            _retint.Clear();
+            painted = _repaint;
+        }
+        if (sampling)
+        {
+            if (_cursor != null) RuntimePerformance.Count("Borders.HoverPasses");
+            if (_selected != null) RuntimePerformance.Count("Borders.SelectedPasses");
+            if (_wars.Count > 0) RuntimePerformance.Count("Borders.WarPasses");
+            if (_siegeOf.Count > 0) RuntimePerformance.Count("Borders.SiegePasses");
+            RuntimePerformance.Count("Borders.ClassifiedZones", geometry);
+            RuntimePerformance.Count("Borders.TintOnlyZones", painted.Count - geometry);
+        }
         bool changed = !_painted;
-        foreach (int zone in _repaint) changed |= Paint(zone);
-        PlanFlips(now, _repaint);
-        _repaint.Clear();
+        if (painted.Count > 0)
+            using (MeasurePhase("Borders.Paint"))
+                foreach (int zone in painted) changed |= Paint(zone);
+        if (_flipCities.Count > 0 || _flips.Count > 0 && painted.Count > 0)
+            using (MeasurePhase("Borders.PlanFlips")) PlanFlips(now, painted);
+        painted.Clear();
         changed |= Animate(now);
         _painted = true;
         return changed;
@@ -156,8 +200,8 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
         if (!_painted || tile?.zone == null || (uint)tile.data.tile_id >= (uint)_tiles.Length) return false;
         layer ??= _layer;
         int index = tile.data.tile_id;
-        IMetaObject target = layer == MetaTypeLibrary.city ? CityAt(index) : KingdomAt(index);
-        if (target == null || !target.isAlive() || target is Kingdom neutral && neutral.isNeutral()) return true;
+        IMetaObject target = layer == _layer ? MetaAt(index) : ResolveMeta(layer, CityAt(index), KingdomAt(index));
+        if (target == null || !target.isAlive()) return true;
         TileZone current = tile.zone;
         if (ZoneMatches(current, layer, target))
         {
@@ -186,8 +230,18 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
     }
 
     private static bool ZoneMatches(TileZone zone, MetaTypeAsset layer, IMetaObject target) =>
-        zone?.city != null && ReferenceEquals(
-            layer == MetaTypeLibrary.city ? (IMetaObject)zone.city : CityKingdom(zone.city), target);
+        zone?.city != null && ReferenceEquals(ResolveMeta(layer, zone.city, CityKingdom(zone.city)), target);
+
+    private static IMetaObject ResolveMeta(MetaTypeAsset layer, City city, Kingdom kingdom)
+    {
+        if (layer == MetaTypeLibrary.city) return city;
+        if (layer == MetaTypeLibrary.alliance)
+        {
+            Alliance alliance = kingdom?.getAlliance();
+            return alliance.isRekt() ? (IMetaObject)city : alliance;
+        }
+        return kingdom != null && !kingdom.isNeutral() ? kingdom : null;
+    }
 
     private void Scan()
     {
@@ -284,24 +338,26 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
             List<TileZone> zones = city.isRekt() ? null : CityZones(city);
             Kingdom kingdom = zones == null || zones.Count == 0 ? null : CityKingdom(city);
             if (kingdom != null && !kingdom.isAlive()) kingdom = null;
-            IMetaObject meta = _layer == MetaTypeLibrary.city ? zones?.Count > 0 ? city : null :
-                kingdom != null && !kingdom.isNeutral() ? kingdom : null;
+            IMetaObject meta = zones?.Count > 0 ? ResolveMeta(_layer, city, kingdom) : null;
             Palette palette = default;
             if (meta != null && !_palettes.TryGetValue(meta, out palette))
             {
                 palette = CreatePalette(meta, kingdom, zones[0], clearFill, fade);
                 _palettes.Add(meta, palette);
             }
+            if (meta != null) palette = HighlightPalette(palette, meta, kingdom, clearFill);
             bool changedKingdom = !ReferenceEquals(slot.Kingdom, kingdom);
-            if (!changedKingdom && slot.Colors.Matches(palette)) continue;
+            bool changedOwner = changedKingdom || !ReferenceEquals(slot.Meta, meta);
+            if (!changedOwner && slot.Colors.Matches(palette)) continue;
             if (changedKingdom && slot.Kingdom != null && kingdom != null && _layer == MetaTypeLibrary.kingdom)
                 NoteFlip(city, kingdom);
             slot.Kingdom = kingdom;
+            slot.Meta = meta;
             slot.Colors = palette;
             foreach (int id in slot.PixelsIn)
             {
-                if (changedKingdom) MarkAround(id, 1, _repaint);
-                else _repaint.Add(id);
+                if (changedOwner) MarkAround(id, 1, _repaint);
+                else _retint.Add(id);
             }
         }
     }
@@ -311,7 +367,8 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
         ColorAsset colors = meta.getColor();
         Color32 fill = colors.getColorBorderInsideAlpha32();
         Color32 edge = colors.getColorMainSecond32();
-        fade(_calculator, anchor, ref fill, ref edge, 0f, meta, _layer, meta.isFavorite());
+        MetaTypeAsset colorLayer = meta is City ? MetaTypeLibrary.city : _layer;
+        fade(_calculator, anchor, ref fill, ref edge, 0f, meta, colorLayer, meta.isFavorite());
         Color32 ink = clearFill ? Color32.Lerp(edge, UiPalette.MapInkDark, 0.3f) :
             fill.r * 0.2126f + fill.g * 0.7152f + fill.b * 0.0722f >= 40f ?
                 Color32.Lerp(UiPalette.MapInkDark, edge, 0.1f) : Color32.Lerp(fill, UiPalette.MapInkLight, 0.45f);
@@ -321,12 +378,18 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
         Color32 inner = Color32.Lerp(fill, UiPalette.MapInkDark, 0.5f);
         inner.a = (byte)(edge.a * 0.6f);
         if (clearFill) fill = default;
+        return new Palette(fill, meta is Alliance ? ink : ImperialMapStyles.Outline(ImperialMapStyles.Read(kingdom), ink), inner, rim);
+    }
+
+    private Palette HighlightPalette(Palette palette, IMetaObject meta, Kingdom kingdom, bool clearFill)
+    {
+        Color32 fill = palette.Fill;
         Kingdom enemiesOf = _selected ?? (_highlightEnemies ? _cursorKingdom : null);
         if (kingdom != null && kingdom == _selected || ReferenceEquals(meta, _cursor))
             fill = Lift(fill, kingdom != null && kingdom == _selected ? _selectedColor : _cursorColor, clearFill);
         else if (enemiesOf != null && kingdom != null && kingdom.isEnemy(enemiesOf))
             fill = Lift(fill, _enemyColor, clearFill);
-        return new Palette(fill, ImperialMapStyles.Outline(ImperialMapStyles.Read(kingdom), ink), inner, rim);
+        return new Palette(fill, palette.Outline, palette.Inner, palette.Rim);
     }
 
     private static Color32 Lift(Color32 fill, Color32 tint, bool clearFill)
@@ -341,27 +404,42 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
         return result;
     }
 
+    private void ClassifyPixels(int id)
+    {
+        foreach (WorldTile tile in _map[id % _columns, id / _columns].tiles)
+        {
+            int index = tile.data.tile_id;
+            int slot = DisplayedSlot(index);
+            IMetaObject meta = MetaAt(index);
+            int key = 0;
+            if (slot > 0 && meta != null)
+            {
+                byte edge = EdgeAt(meta, tile.x, tile.y, index);
+                if (edge == EdgeNone && NextToOuter(meta, tile.x, tile.y, index)) edge = EdgeRim;
+                // Three low bits store the edge kind; zero owner means a transparent tile.
+                key = slot << 3 | edge;
+            }
+            _paintKeys[index] = key;
+        }
+    }
+
     private bool Paint(int id)
     {
         bool changed = false;
         foreach (WorldTile tile in _map[id % _columns, id / _columns].tiles)
         {
             int index = tile.data.tile_id;
-            int slot = DisplayedSlot(index);
+            int key = _paintKeys[index];
             Color32 color = default;
-            IMetaObject meta = MetaAt(index);
-            if (slot > 0 && meta != null)
+            if (key != 0)
             {
-                Palette palette = _cities[slot].Colors;
-                byte edge = EdgeAt(meta, tile.x, tile.y, index);
-                if (edge == EdgeFront)
-                {
-                    color = UiPalette.MapFrontRed;
-                    color.a = palette.Outline.a;
-                }
-                else color = edge == EdgeOuter ? palette.Outline :
+                Palette palette = _cities[key >> 3].Colors;
+                int edge = key & 7;
+                color = edge == EdgeOuter ? palette.Outline :
                     edge == EdgeInner ? palette.Inner :
-                    NextToOuter(meta, tile.x, tile.y, index) ? palette.Rim : palette.Fill;
+                    edge == EdgeRim ? palette.Rim :
+                    edge == EdgeFront ? UiPalette.MapFrontRed : palette.Fill;
+                if (edge == EdgeFront) color.a = palette.Outline.a;
             }
             if (Same(color, _pixels[index])) continue;
             _pixels[index] = color;
@@ -370,7 +448,7 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
         return changed;
     }
 
-    private const byte EdgeNone = 0, EdgeInner = 1, EdgeOuter = 2, EdgeFront = 3;
+    private const byte EdgeNone = 0, EdgeInner = 1, EdgeOuter = 2, EdgeFront = 3, EdgeRim = 4;
 
     private byte EdgeAt(IMetaObject meta, int x, int y, int index)
     {
@@ -387,7 +465,7 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
         if (_tiles[neighbor] == Water || ReferenceEquals(meta, MetaAt(neighbor))) return EdgeNone;
         Kingdom a = KingdomAt(index), b = KingdomAt(neighbor);
         if (a != null && b != null && a != b && AtWar(a, b)) return EdgeFront;
-        if (_layer == MetaTypeLibrary.city && a != null && ReferenceEquals(a, b))
+        if (meta is City && a != null && ReferenceEquals(a, b))
             return DisplayedSlot(index) < DisplayedSlot(neighbor) ? EdgeInner : EdgeNone;
         return EdgeOuter;
     }
@@ -421,10 +499,7 @@ internal sealed partial class SmoothKingdomBorders : IDisposable
 
     private IMetaObject MetaAt(int index)
     {
-        City city = CityAt(index);
-        if (_layer == MetaTypeLibrary.city) return city;
-        Kingdom kingdom = KingdomAt(index);
-        return kingdom != null && !kingdom.isNeutral() ? kingdom : null;
+        return _cities[DisplayedSlot(index)].Meta;
     }
 
     private static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;

@@ -49,7 +49,7 @@ internal sealed partial class TempleHallWindow : MonoBehaviour
     {
         if (pKingdomId < 0 || pAnchor == null || !LineageLedger.WorldReady) return;
         Close();
-        UiWindow window = UiWindow.OpenFullscreen(pAnchor, L("cn_temple_title", "太庙"),
+        UiWindow window = UiWindow.OpenFullscreen(pAnchor, PlaqueStyle.Hall, L("cn_temple_title", "太庙"),
             delegate { if (_instance != null) _instance.CloseDetails(); _instance = null; });
         if (window == null) return;
         var shell = window.gameObject.AddComponent<TempleHallWindow>();

@@ -39,6 +39,19 @@ internal static partial class LineageLedger
         if (record.memberIds.Add(actor.data.id)) _historyRevision++;
     }
 
+    internal static long UniqueRecordedClan(long actorId)
+    {
+        if (actorId <= 0) return -1;
+        long clanId = -1;
+        foreach (ClanRecord record in _clans.Values)
+        {
+            if (record.founderId != actorId && record.memberIds?.Contains(actorId) != true) continue;
+            if (clanId > 0) return -1;
+            clanId = record.clanId;
+        }
+        return clanId;
+    }
+
     /// <summary>
     /// 只在帝位已实际结算后记录本人本任曾享帝号，族属在首次有据观察本人帝位时冻结。
     /// 当前仍为皇帝可采集当前事实；已经结束的旧任不按今属倒填。

@@ -88,7 +88,7 @@ internal static class ArmyHistoryService
         foreach (Actor actor in ActiveMembers(army))
         {
             VeteranProgress veteran = LineageLedger.ReadVeteran(actor.data.id);
-            view.AddVeteran(veteran.Tier, veteran.FirstObservedYear >= 0);
+            view.AddVeteran(veteran.Tier, veteran.ServiceYears >= 0 || veteran.Tier > 0);
         }
         return view;
     }

@@ -8,6 +8,7 @@ using Chinese_Name.lineage;
 
 namespace Chinese_Name.diagnostics
 {
+#if !CN_SHARE
     /// <summary>
     /// 年度性能采样（临时诊断，见 HANDOVER 未决项；验证完把 ENABLED 关掉即可）。
     ///
@@ -23,6 +24,7 @@ namespace Chinese_Name.diagnostics
     ///   2. 不想改缩进时用 Stamp/Mark 成对夹住一段（TraitLifecycle 里用这种）。
     /// 同一年被调用多次时按行累加即可（报告脚本按年求和）。
     /// </summary>
+#endif
     internal static class YearlyPerfDump
     {
         /// <summary>采样总开关。临时诊断，验完改 false；关掉后只多一次 bool 判断。</summary>
@@ -84,6 +86,7 @@ namespace Chinese_Name.diagnostics
         internal const int SegSplitApply = 34;
         internal const int SegSplitLedger = 35;
 
+#if !CN_SHARE
         private const int SlotCount = 38;
 
         private const string FolderName = "_tmp";
@@ -375,5 +378,18 @@ namespace Chinese_Name.diagnostics
                 return null;
             }
         }
+#else
+        internal static void Begin() { }
+        internal static void End() { }
+        internal static void NoteFactsCall() { }
+        internal static void NotePreview(bool hit) { }
+        internal static void NoteUiClanIndex(long stamp) { }
+        internal static void NoteUiClanTree(long stamp) { }
+        internal static void NoteDirtyClan() { }
+        internal static void Reset() { }
+        internal static long Stamp() => 0;
+        internal static void Mark(int slot, long stamp) { }
+        internal static PerfProbe.Scope Sub(int slot) => default;
+#endif
     }
 }

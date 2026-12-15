@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using Chinese_Name.lineage;
 using Chinese_Name.ui;
 using Chinese_Name.ui.kit;
 using HarmonyLib;
@@ -17,7 +18,6 @@ namespace Chinese_Name;
 public class ClanWindowTabPatch : IPatch
 {
     private static MethodInfo _show_stat_row;
-    private static bool _logged_row;
 
     public void Initialize()
     {
@@ -33,7 +33,8 @@ public class ClanWindowTabPatch : IPatch
         try
         {
             ClanHistoryTab.Ensure(__instance);
-            AddTreeEntry(__instance);
+            AddBranchInformation(__instance);
+            AddSurnameEntry(__instance);
         }
         catch (Exception e)
         {
@@ -41,55 +42,68 @@ public class ClanWindowTabPatch : IPatch
         }
     }
 
-    /// <summary>
-    /// 统计页顶部加一行「大宗小宗」入口。页签里的第三个按钮是主入口；
-    /// 这一行让玩家不必先点「世系」也能看到。
-    /// </summary>
-    private static void AddTreeEntry(ClanWindow pWindow)
+    private static void AddSurnameEntry(ClanWindow window)
     {
-        if (pWindow == null) return;
-        if (FindTreeEntry(pWindow) != null) return;
+        Clan clan = SelectedMetas.selected_clan;
+        if (!HeavenlyPenModal.CanEditClan(clan)) return;
+        MethodInfo method = ResolveShowStatRow();
+        if (method == null) return;
+        KeyValueField row = AddRow(window, method, HeavenlyPenModal.ClanLabel,
+            UiKit.Localize("cn_settings_open", "打开"), "iconClan");
+        if (row == null) return;
+        row.transform.SetAsFirstSibling();
+        UiStatAction.Bind(row, () =>
+        {
+            if (window != null && SelectedMetas.selected_clan == clan)
+                HeavenlyPenModal.OpenClan(window.transform, clan);
+        });
+    }
+
+    /// <summary>
+    /// 统计页直接展示宗支身份与始祖宗；点身份仍可打开宗族树。
+    /// 原版每次刷新都会回收统计行，必须随当前选中氏族重新填写。
+    /// </summary>
+    private static void AddBranchInformation(ClanWindow pWindow)
+    {
+        Clan clan = SelectedMetas.selected_clan;
+        if (pWindow == null || clan?.data == null) return;
 
         MethodInfo method = ResolveShowStatRow();
         if (method == null) return;
 
-        object[] args =
+        ClanOriginService.Origin origin = ClanOriginService.Resolve(clan.getID());
+        KeyValueField identity = AddRow(pWindow, method,
+            UiKit.Localize("cn_clan_branch_status", "宗支身份"),
+            origin.IsBranch ? UiKit.Localize("cn_clan_tree_branch", "小宗")
+                : UiKit.Localize("cn_clan_tree_root", "大宗"), "iconClanList");
+        if (identity != null)
         {
-            "大宗小宗",
-            "查看",
-            UiPalette.GoldHex,
-            MetaType.None,
-            -1L,
-            false,
-            "iconClanList",
-            null,
-            null,
-            false
-        };
+            identity.name = "cn_clan_branch_status";
+            identity.transform.SetSiblingIndex(0);
+            identity.on_click_value = delegate { ClanHistoryTab.OpenClanTreeWindow(pWindow); };
+        }
 
-        KeyValueField row = method.Invoke(pWindow, args) as KeyValueField;
-        if (row == null) return;
-
-        row.name = "cn_clan_tree_entry";
-        row.transform.SetSiblingIndex(0);
-        row.on_click_value = delegate { ClanHistoryTab.OpenClanTreeWindow(pWindow); };
-
-        if (!_logged_row)
+        string rootName = origin.Complete ? origin.RootName
+            : UiKit.Localize("cn_clan_index_unrecorded", "未载");
+        if (origin.Complete && origin.RootEnded)
+            rootName += "（" + UiKit.Localize("cn_clan_tree_ended", "已灭") + "）";
+        KeyValueField root = AddRow(pWindow, method,
+            UiKit.Localize("cn_clan_origin_root", "始祖宗"), rootName, "iconClan");
+        if (root != null)
         {
-            _logged_row = true;
-            Debug.Log("[CN_Lineage] 氏族统计行「大宗小宗」入口已加上");
+            root.name = "cn_clan_origin_root";
+            root.transform.SetSiblingIndex(1);
         }
     }
 
-    private static KeyValueField FindTreeEntry(ClanWindow pWindow)
+    private static KeyValueField AddRow(ClanWindow pWindow, MethodInfo pMethod, string pLabel,
+        string pValue, string pIcon)
     {
-        KeyValueField[] rows = pWindow.GetComponentsInChildren<KeyValueField>(true);
-        foreach (KeyValueField row in rows)
+        return pMethod.Invoke(pWindow, new object[]
         {
-            if (row != null && row.name == "cn_clan_tree_entry") return row;
-        }
-
-        return null;
+            pLabel, pValue, UiPalette.GoldHex, MetaType.None, -1L, false, pIcon,
+            null, null, false
+        }) as KeyValueField;
     }
 
     private static MethodInfo ResolveShowStatRow()

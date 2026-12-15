@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using Chinese_Name.constants;
 using Chinese_Name.debug;
+#if !CN_SHARE
+using Chinese_Name.diagnostics;
+#endif
 using Chinese_Name.utils;
 using HarmonyLib;
 
@@ -75,8 +79,12 @@ namespace Chinese_Name.lineage
                 }
             }
 
-            List<MagistrateCandidate> candidates = CollectCandidates(kingdom, pCity, king, leader_id);
+            List<MagistrateCandidate> candidates = CollectCandidates(kingdom, pCity, king, leader_id, out var current);
             long pick = MagistrateCore.Pick(candidates, equal_law, king_id, leader_id);
+#if !CN_SHARE
+            using var audit = RuntimeAuditBridge.ObserveMagistrate(pCity, candidates, equal_law, king_id,
+                leader_id, current, pick, leader == null ? "vacancy" : "ineligible");
+#endif
 
             if (pick == MagistrateCore.None)
             {
@@ -105,36 +113,59 @@ namespace Chinese_Name.lineage
             return false;
         }
 
-        internal static void ReviewRetirements()
+        internal static void ReviewAll()
         {
             if (!PatriarchalSystem.MagistrateTakeover || !LineageLedger.WorldReady ||
                 LineageLedger.ReadOnly || World.world?.cities == null) return;
             List<City> cities = World.world.cities.list;
             for (int i = 0; i < cities.Count; i++)
             {
-                try { TryRetire(cities[i]); }
-                catch (Exception e) { ModClass.LogWarning("太守致仕巡检失败：" + e); }
+                try { Review(cities[i]); }
+                catch (Exception e) { ModClass.LogWarning("太守考课巡检失败：" + e); }
             }
         }
 
-        private static void TryRetire(City city)
+        private static void Review(City city)
         {
             if (city == null || city.data == null || city.isRekt() || city.isGettingCaptured()) return;
             Kingdom kingdom = city.kingdom;
             if (kingdom == null || kingdom.data == null || kingdom.isRekt()) return;
             Actor incumbent = city.leader;
-            if (!IsResident(incumbent, city, kingdom) || incumbent.isKing() ||
-                !incumbent.isAdult() || !OfficeRetirement.IsWilling(incumbent)) return;
+            if (!IsResident(incumbent, city, kingdom) || incumbent.isKing() || !incumbent.isAdult()) return;
+            int year = Date.getCurrentYear();
+            long incumbentId = incumbent.data.id;
+            int appointment = LocalOfficeTerm.Appointment(city.data.past_rulers, incumbentId, year);
+            int since = LocalOfficeTerm.Observe(incumbent, city, appointment, year);
+            city.data.get(DataS.civil_review_actor, out long scheduled, -1L);
+            city.data.get(DataS.civil_review_year, out int due, -1);
+            if (scheduled != incumbentId || due < 0)
+            {
+                due = OfficeTermCore.Next(appointment);
+                city.data.set(DataS.civil_review_actor, incumbentId);
+                city.data.set(DataS.civil_review_year, due);
+            }
+            if (kingdom.hasEnemies()) return;
+            bool retire = OfficeRetirement.IsWilling(incumbent);
+            OfficeReview review = OfficeTermCore.Review(year, since, due, false);
+            if (!retire && review == OfficeReview.Wait) return;
             Actor king = kingdom.king;
             bool equalLaw = PatriarchalSystem.ResolveKingdomGender(kingdom, king) == GenderLaw.Equal;
             if (!MagistrateCore.KeepsSeat(true, incumbent.data.sex == ActorSex.Female, equalLaw,
                 incumbent == king)) return;
 
             long kingId = king?.data?.id ?? -1L;
-            long incumbentId = incumbent.data.id;
-            long pick = MagistrateCore.Pick(CollectCandidates(kingdom, city, king, incumbentId),
-                equalLaw, kingId, incumbentId);
-            if (pick == MagistrateCore.None) return;
+            var candidates = CollectCandidates(kingdom, city, king, incumbentId, out var current);
+            bool mustLeave = retire || review == OfficeReview.Replace;
+            long pick = MagistrateCore.Review(candidates, equalLaw, kingId, current, mustLeave);
+#if !CN_SHARE
+            using var audit = RuntimeAuditBridge.ObserveMagistrate(city, candidates, equalLaw, kingId,
+                incumbentId, current, pick, retire ? "retirement" : mustLeave ? "term_limit" : "review", since);
+#endif
+            if (pick == MagistrateCore.None)
+            {
+                if (!mustLeave) city.data.set(DataS.civil_review_year, OfficeTermCore.Next(year));
+                return;
+            }
             Actor next = World.world.units.get(pick);
             if (next == null || next.data == null || next.isRekt() || !next.isAlive() ||
                 next.isKing() || next.isCityLeader() || next.kingdom != kingdom ||
@@ -149,8 +180,9 @@ namespace Chinese_Name.lineage
             city.setLeader(next, true);
             if (city.leader != next || !IsResident(next, city, kingdom)) return;
 
-            LineageLedger.RecordOfficeRetirement(incumbentId, false, kingdom.data.id,
-                city.data.id, pick, Date.getCurrentYear());
+            if (retire) LineageLedger.RecordOfficeRetirement(incumbentId, false, kingdom.data.id,
+                city.data.id, pick, year);
+            else LocalOfficeTerm.Release(incumbent, city, year);
             SetProfession.Invoke(incumbent, new object[] { UnitProfession.Unit, true });
         }
 
@@ -169,14 +201,29 @@ namespace Chinese_Name.lineage
             actor.joinCity(city);
         }
 
-        /// <summary>从本国收集王族、直接姻亲及本城居民；分档与排序只在纯规则里做。</summary>
         private static List<MagistrateCandidate> CollectCandidates(Kingdom pKingdom, City pCity,
-            Actor pKing, long pLeaderId)
+            Actor pKing, long pLeaderId, out MagistrateCandidate current)
         {
             List<MagistrateCandidate> candidates = new List<MagistrateCandidate>();
             Clan royal = World.world.clans.get(pKingdom.data.royal_clan_id);
             long royal_id = royal != null && !royal.isRekt() ? royal.getID() : -1L;
-            HashSet<long> in_law_clans = CollectRoyalInLaws(royal_id);
+            pKingdom.data.get(DataS.designated_heir_id, out long heirId, -1L);
+            Actor declaredHeir = null;
+            if (heirId > 0)
+            {
+                Actor heir = PatriarchalSystem.ReadCourtHeir(pKingdom, out bool declared, out _);
+                if (declared) declaredHeir = heir;
+            }
+            HashSet<long> in_law_clans = CollectRoyalInLaws(pKingdom, declaredHeir);
+            current = pCity.leader?.data != null ? Describe(pCity.leader, false) : default;
+            MagistrateCandidate Describe(Actor actor, bool former)
+            {
+                long clanId = actor.hasClan() && !actor.clan.isRekt() ? actor.clan.getID() : -1L;
+                bool royalMember = royal_id > 0L && clanId == royal_id;
+                return new MagistrateCandidate(actor.data.id, actor.isAdult(), actor.data.sex == ActorSex.Female,
+                    actor.city == pCity, royalMember, !royalMember && in_law_clans.Contains(clanId),
+                    actor.stewardship, actor.getAge(), former);
+            }
             foreach (City city in pKingdom.getCities())
             {
                 if (city == null || city.data == null || city.isRekt()) continue;
@@ -186,36 +233,49 @@ namespace Chinese_Name.lineage
                     if (actor.kingdom != pKingdom || !PoliticalEligibility.CanHoldOffice(actor)) continue;
                     if (actor == pKing || actor.isKing()) continue;
                     // 别城的太守不能调任：原版同样排除，否则一座城会把另一座城的城主挖空。
-                    if (actor.isCityLeader()) continue;
+                    if (actor.isCityLeader() || actor.army?.getCaptain() == actor) continue;
                     long actor_id = actor.data.id;
                     if (actor_id == pLeaderId || LineageLedger.HasOfficeRetirement(actor_id, false)) continue;
 
-                    long clan_id = actor.hasClan() && !actor.clan.isRekt() ? actor.clan.getID() : -1L;
-                    bool royal_member = royal_id > 0L && clan_id == royal_id;
-                    bool in_law = !royal_member && in_law_clans.Contains(clan_id);
-                    candidates.Add(new MagistrateCandidate(actor_id, actor.isAdult(),
-                        actor.data.sex == ActorSex.Female, actor.city == pCity, royal_member,
-                        in_law, actor.stewardship, actor.getAge()));
+                    var candidate = Describe(actor, actor.city != pCity && LineageLedger.HasLordship(actor_id));
+                    if (!candidate.Resident && !candidate.RoyalClan && !candidate.RoyalInLaw && !candidate.FormerGovernor) continue;
+                    if (!LocalOfficeTerm.Avoids(actor, pCity)) candidates.Add(candidate);
                 }
             }
 
             return candidates;
         }
 
-        private static HashSet<long> CollectRoyalInLaws(long pRoyalClanId)
+        internal static HashSet<long> CollectRoyalInLaws(Kingdom kingdom, Actor declaredHeir)
         {
-            HashSet<long> result = new HashSet<long>();
-            if (pRoyalClanId <= 0L) return result;
-            IReadOnlyList<ClanTie> ties = LineageLedger.ClanTies(pRoyalClanId);
-            for (int i = 0; i < ties.Count; i++)
-            {
-                ClanTie tie = ties[i];
-                if (tie == null || tie.kind != ClanTieKind.Marriage) continue;
-                long other_id = MagistrateCore.DirectMarriageClan(pRoyalClanId,
-                    tie.fromClanId, tie.toClanId);
-                if (other_id > 0L) result.Add(other_id);
-            }
-            return result;
+            Actor ruler = kingdom.king;
+            if (ruler?.data == null || !ruler.isAlive() || ruler.isRekt() || ruler.kingdom != kingdom)
+                return new HashSet<long>();
+            Actor spouse = ruler.lover;
+            long spouseClan = spouse?.data != null && spouse.isAlive() && spouse.lover == ruler
+                ? CurrentClan(spouse) : -1L;
+            bool matrilineal = PatriarchalSystem.ResolveKingdomGender(kingdom, ruler) == GenderLaw.FemaleOnly;
+            return MagistrateCore.RoyalInLawClans(CurrentClan(ruler), spouseClan, matrilineal,
+                Family(ruler), declaredHeir == null ? (KinNode?)null : Family(declaredHeir), ParentClan);
+        }
+
+        private static KinNode Family(Actor actor)
+        {
+            if (!GenealogyArchive.TryGetNode(actor.getID(), out KinNode node))
+                node = new KinNode { id = actor.getID() };
+            if (node.mother <= 0) actor.data.get(DataS.mother_id, out node.mother, -1L);
+            if (node.father <= 0) actor.data.get(DataS.father_id, out node.father, -1L);
+            return node;
+        }
+
+        private static long CurrentClan(Actor actor) =>
+            actor.clan?.data != null && !actor.clan.isRekt() ? actor.clan.getID() : -1L;
+
+        private static long ParentClan(long parentId)
+        {
+            Actor parent = World.world.units.get(parentId);
+            return parent?.data != null && parent.isAlive() && !parent.isRekt()
+                ? CurrentClan(parent) : LineageLedger.UniqueRecordedClan(parentId);
         }
     }
 }

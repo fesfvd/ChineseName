@@ -70,8 +70,10 @@ internal static partial class LineageLedger
         foreach (LedgerEvent item in _clanEvents)
         {
             if (item == null || item.kind != ClanEventKinds.BranchSplit || item.clanId != item.fromId ||
-                item.fromId == item.toId || !_clans.TryGetValue(item.toId, out ClanRecord branch) ||
-                !branch.foundedKnown || branch.foundedYear != item.year ||
+                item.fromId == item.toId || !_clans.TryGetValue(item.toId, out ClanRecord branch)) continue;
+            // 旧版内部建支可能只写了地图父宗。已灭小宗仍可凭真实分宗事件补回父关系。
+            RecordClanParent(item.toId, item.fromId);
+            if (!branch.foundedKnown || branch.foundedYear != item.year ||
                 !string.IsNullOrEmpty(branch.foundingCause)) continue;
             branch.foundingCause = ClanFoundingCauses.Subline;
         }

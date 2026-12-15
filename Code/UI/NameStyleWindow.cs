@@ -18,6 +18,7 @@ namespace Chinese_Name.ui;
 public sealed class NameStyleWindow : IPatch
 {
     private const string EntryName = "cn_name_style_entry";
+    internal static RectTransform GuideEntry { get; private set; }
     private const float WindowWidth = 820f;
     private const float WindowHeight = 620f;
     private const float PageInset = 12f;
@@ -29,6 +30,7 @@ public sealed class NameStyleWindow : IPatch
     private static readonly List<GameObject> Hidden = new List<GameObject>();
 
     private static UiWindow _window;
+    internal static bool IsOpen => _window != null;
     private static Text _status;
     private static UiToolbar.SegmentedGroup[] _groups;
     private static Text[] _sampleLabels;
@@ -89,10 +91,12 @@ public sealed class NameStyleWindow : IPatch
         layout.preferredWidth = UiPalette.TabWidth * 3f;
         layout.preferredHeight = UiPalette.TabHeight;
         entry.transform.SetAsFirstSibling();
+        GuideEntry = (RectTransform)entry.transform;
     }
 
     private static void BeforeDisable(ModConfigureWindow __instance)
     {
+        GuideEntry = null;
         if (_window != null) _window.Close();
         foreach (Transform child in __instance.GetComponentsInChildren<Transform>(true))
         {
@@ -111,10 +115,10 @@ public sealed class NameStyleWindow : IPatch
 
     // ---------------------------------------------------------------- UI 3.4 净面石雕窗
 
-    private static void Open(Transform anchor)
+    internal static void Open(Transform anchor)
     {
         if (_window != null) _window.Close();
-        _window = UiWindow.OpenReader(anchor,
+        _window = UiWindow.OpenReader(anchor, PlaqueStyle.Plain,
             UiKit.Localize("cn_name_style_title", "种族命名风格"), WindowWidth, WindowHeight,
             delegate { _window = null; _groups = null; _sampleLabels = null; _status = null; });
         if (_window == null) return;

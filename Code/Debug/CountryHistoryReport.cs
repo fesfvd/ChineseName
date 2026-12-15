@@ -784,6 +784,7 @@ internal sealed class CountryHistoryReport
             case CountryEventKind.Founded: return "建国";
             case CountryEventKind.Renamed: return "改名";
             case CountryEventKind.HeavenlyRealm: return "天赐国号";
+            case CountryEventKind.ImperialHonorGranted: return "追尊先君";
             case CountryEventKind.DynastyChanged: return "改朝";
             case CountryEventKind.Usurped: return "篡位";
             case CountryEventKind.CoupWithinDynasty: return "宗室夺位";

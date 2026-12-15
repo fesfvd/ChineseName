@@ -136,7 +136,6 @@ public class ClanFoundingPatch : IPatch
             if (LineageLedger.WorldReady)
             {
                 LineageLedger.RecordClanFounding(__result, pFounder, __state.cause);
-                if (hasOrigin) LineageLedger.RecordClanParent(__result.getID(), origin.getID());
             }
             if (hasOrigin)
             {

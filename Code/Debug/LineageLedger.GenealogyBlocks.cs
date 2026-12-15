@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Threading.Tasks;
 using Chinese_Name.constants;
+using Chinese_Name.diagnostics;
 using Chinese_Name.utils;
 using Newtonsoft.Json;
 
@@ -178,14 +179,16 @@ internal static partial class LineageLedger
         private int _bytes;
         private long _lastKey = -1L;
         private bool _needsOrder;
-        private bool _disabled;
+        private string _disabledReason;
+        private int _discardedBlocks;
         private long _maxPrepareTicks;
 
-        internal long TakeMaxPrepareTicks()
+        internal void FinishSave(ref PerfProbe.SaveTiming pTiming)
         {
-            long ticks = _maxPrepareTicks;
+            pTiming.GenealogyPrepareTicks = _maxPrepareTicks;
+            pTiming.DiscardedBlocks = _discardedBlocks;
             _maxPrepareTicks = 0;
-            return ticks;
+            _discardedBlocks = 0;
         }
 
         internal void Changed(long pId, bool pIsNew)
@@ -217,14 +220,15 @@ internal static partial class LineageLedger
             _bytes = 0;
             _lastKey = -1L;
             _needsOrder = false;
-            _disabled = false;
+            _disabledReason = null;
+            _discardedBlocks = 0;
             _maxPrepareTicks = 0;
         }
 
         internal void Prime(KinGraph pGraph)
         {
             // Pay the first dispatch while the world is still finishing its load.
-            if (_worker == null && _bytes == 0 && !_disabled && _pending.Count != 0)
+            if (_worker == null && _bytes == 0 && _disabledReason == null && _pending.Count != 0)
                 Advance(pGraph);
         }
 
@@ -232,11 +236,15 @@ internal static partial class LineageLedger
         internal bool Prepare(KinGraph pGraph)
         {
             if (_worker != null && !_worker.IsCompleted) return false;
-            if (_worker == null && (_disabled || _pending.Count == 0))
-                return !_disabled && _dirty.Count == 0 && pGraph.Count > 0;
+            if (_worker == null && (_disabledReason != null || _pending.Count == 0))
+                return _disabledReason == null && _dirty.Count == 0 && pGraph.Count > 0;
+#if !CN_SHARE
             long start = Stopwatch.GetTimestamp();
+#endif
             bool ready = Advance(pGraph);
+#if !CN_SHARE
             _maxPrepareTicks = Math.Max(_maxPrepareTicks, Stopwatch.GetTimestamp() - start);
+#endif
             return ready;
         }
 
@@ -250,20 +258,24 @@ internal static partial class LineageLedger
                     if (_workingEntry != null && _workingEntry.Version == _workingVersion)
                     {
                         _bytes += result.data.Length - (_workingEntry.Packed?.data.Length ?? 0);
-                        if (_bytes > MaximumGenealogyCacheBytes) Disable();
+                        if (_bytes > MaximumGenealogyCacheBytes) Disable("cache-bytes");
                         else
                         {
                             _workingEntry.Packed = result;
                             _dirty.Remove(result.key);
                         }
                     }
-                    else if (_workingEntry != null) _pending.Enqueue(result.key);
+                    else if (_workingEntry != null)
+                    {
+                        _discardedBlocks++;
+                        _pending.Enqueue(result.key);
+                    }
                 }
                 catch (Exception error)
                 {
                     if (_workingEntry != null)
                     {
-                        Disable();
+                        Disable("worker-error");
                         ModClass.LogWarning("谱系块准备失败，本世界继续使用普通账本：" + error.Message);
                     }
                 }
@@ -273,7 +285,7 @@ internal static partial class LineageLedger
                     _workingEntry = null;
                 }
             }
-            if (_disabled) return false;
+            if (_disabledReason != null) return false;
             if (_pending.Count == 0) return _dirty.Count == 0 && pGraph.Count > 0;
             long key = _pending.Dequeue();
             Entry entry = _entries[key];
@@ -281,7 +293,7 @@ internal static partial class LineageLedger
             if (!CopyBlock(pGraph, entry, _snapshot))
             {
                 Array.Clear(_snapshot, 0, count);
-                Disable();
+                Disable("prepare-missing-node");
                 return false;
             }
             _workingEntry = entry;
@@ -296,12 +308,12 @@ internal static partial class LineageLedger
             return false;
         }
 
-        private void Disable()
+        private void Disable(string pReason)
         {
             foreach (Entry entry in _entries.Values) entry.Packed = null;
             _workingEntry = null;
             _bytes = 0;
-            _disabled = true;
+            _disabledReason = pReason;
         }
 
         private static bool CopyBlock(KinGraph pGraph, Entry pEntry, KinNode[] pNodes)
@@ -311,22 +323,21 @@ internal static partial class LineageLedger
             return true;
         }
 
-        internal GenealogyNodeBlocks ForSave(KinGraph pGraph, out int pEncodedNodes)
+        internal GenealogyNodeBlocks ForSave(KinGraph pGraph, ref PerfProbe.SaveTiming pTiming)
         {
-            pEncodedNodes = 0;
             int count = pGraph.Count;
-            if (_disabled || count == 0 || _order.Count != count) return null;
-
-            int lateLimit = Math.Min(count / 10, MaximumLateGenealogyNodes);
-            int lateNodes = 0;
-            foreach (long key in _dirty)
-            {
-                lateNodes += _entries[key].Ids.Count;
-                if (lateNodes > lateLimit) return null;
-            }
+            pTiming.DirtyBlocks = _dirty.Count;
+            foreach (long key in _dirty) pTiming.DirtyNodes += _entries[key].Ids.Count;
+            pTiming.GenealogyFallback = _disabledReason;
+            if (_disabledReason != null) return null;
+            if (count == 0) pTiming.GenealogyFallback = "empty";
+            else if (_order.Count != count) pTiming.GenealogyFallback = "order-mismatch";
+            else if (pTiming.DirtyNodes > Math.Min(count / 10, MaximumLateGenealogyNodes))
+                pTiming.GenealogyFallback = "late-nodes";
+            if (pTiming.GenealogyFallback != null) return null;
 
             var blocks = new List<GenealogyNodeBlock>(_entries.Count);
-            if (lateNodes == 0)
+            if (pTiming.DirtyNodes == 0)
             {
                 foreach (Entry entry in _entries.Values) blocks.Add(entry.Packed);
             }
@@ -344,18 +355,27 @@ internal static partial class LineageLedger
                         blocks.Add(entry.Packed);
                         continue;
                     }
-                    if (!CopyBlock(pGraph, entry, snapshot)) return null;
+                    if (!CopyBlock(pGraph, entry, snapshot))
+                    {
+                        pTiming.GenealogyFallback = "save-missing-node";
+                        return null;
+                    }
                     GenealogyNodeBlock packed;
                     try { packed = CompressGenealogyBlock(blockEntry.Key, snapshot, entry.Ids.Count, raw); }
                     catch (Exception error) when (error is InvalidDataException || error is EncoderFallbackException)
                     {
-                        Disable();
+                        Disable("save-encode-error");
+                        pTiming.GenealogyFallback = _disabledReason;
                         ModClass.LogWarning("谱系块存档编码失败，本世界继续使用普通账本：" + error.Message);
                         return null;
                     }
-                    pEncodedNodes += packed.count;
+                    pTiming.GenealogyEncodedNodes += packed.count;
                     rawBytes += packed.bytes;
-                    if (rawBytes > MaximumLateGenealogyBytes) return null;
+                    if (rawBytes > MaximumLateGenealogyBytes)
+                    {
+                        pTiming.GenealogyFallback = "late-bytes";
+                        return null;
+                    }
                     blocks.Add(packed);
                 }
             }

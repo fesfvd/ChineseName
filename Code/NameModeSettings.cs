@@ -16,7 +16,7 @@ public static partial class NameModeSettings
     // 开机要读的开关可能分布在任意配置组里；漏一组，ReadSwitch 就会静默回落缺省值。
     // 这张表必须与 default_config.json 里所有回调本类的 SWITCH 所在组一致（Tools/scripts/validate-assets.ps1 有门）；
     // "Modset" 是旧版遗留组名，仅用于读回老配置。
-    private static readonly string[] Groups = { "命名模式", "词库风格", "编年与史官", "寿命与人口", "军事与战争", "Modset" };
+    private static readonly string[] Groups = { "命名模式", "词库风格", "编年与史官", "寿命与人口", "军事与战争", "地图显示", "Modset" };
     private static readonly string[] Styles = { "realistic", "realistic", "realistic", "realistic" };
     private static ModConfig _config;
 
@@ -64,13 +64,14 @@ public static partial class NameModeSettings
             migrated = true;
         }
         LineageRules.CHRONICLE_TAKEOVER = ReadSwitch(DataS.chronicle_takeover_config, true);
-        SetGenealogySaveCompression(ReadSwitch(DataS.genealogy_save_compression_config, false));
+        SetGenealogySaveCompression(ReadSwitch(DataS.genealogy_save_compression_config, true));
         LineageRules.HEAVENLY_PEN_ENABLED = ReadSwitch(DataS.heavenly_pen_config, false);
         LineageRules.IMPERIAL_VISUALS_ENABLED = ReadSwitch(DataS.imperial_visuals_config, true);
         SetSmoothKingdomBorders(ReadSwitch(DataS.smooth_kingdom_borders_config, true));
         LineageRules.REALISTIC_LIFESPAN = ReadSwitch(DataS.realistic_lifespan_config, true);
         LineageRules.GENERATION_CHAR = ReadSwitch(DataS.generation_char_config, true);
         SetNormalWarPolicy(ReadSwitch(DataS.normal_war_policy_config, true));
+        LineageRules.ARMY_CAMPAIGN_ENABLED = ReadSwitch(DataS.army_campaign_config, false);
         SetWarLoyalty(ReadSwitch(DataS.war_loyalty_config, true));
         SetVeteran(ReadSwitch(DataS.veteran_config, true));
         if (migrated) _config.Save();
@@ -104,6 +105,25 @@ public static partial class NameModeSettings
     }
 
     internal static bool Owns(ModConfig config) { return ReferenceEquals(_config, config); }
+
+    internal static bool TrySetSwitch(ModConfig config, ModConfigItem item, bool value)
+    {
+        bool previous = item.BoolVal;
+        if (previous == value) return true;
+
+        item.SetValue(value);
+        if (item.BoolVal != value) return false;
+        try
+        {
+            config.Save();
+            return true;
+        }
+        catch
+        {
+            item.SetValue(previous);
+            throw;
+        }
+    }
 
     private static bool IsValid(string race, string style)
     {
@@ -178,6 +198,22 @@ public static partial class NameModeSettings
     }
 
     public static void SetSmoothKingdomBorders(bool value) => SmoothKingdomBordersEnabled = value;
+
+    internal static void ApplyMapDisplayOptions()
+    {
+        SetArmyCounts(ReadSwitch(DataS.army_counts_config, true));
+        SetCityWarriorCounts(ReadSwitch(DataS.city_warrior_counts_config, true));
+    }
+
+    public static void SetArmyCounts(bool value)
+    {
+        if (Config.game_loaded) DebugConfig.setOption(DebugOption.ShowAmountNearArmy, value);
+    }
+
+    public static void SetCityWarriorCounts(bool value)
+    {
+        if (Config.game_loaded) DebugConfig.setOption(DebugOption.ShowWarriorsCityText, value);
+    }
 
     /// <summary>字辈开关：只影响之后生成的名称，既有名字不追改。</summary>
     public static void SetGenerationChar(bool value)

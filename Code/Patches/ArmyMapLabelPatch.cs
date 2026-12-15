@@ -92,9 +92,10 @@ public class ArmyMapLabelPatch : IPatch
             !code[guard + 3].Calls(getCaptain) || !LoadsStoredLocal(code[guard + 4], code[guard + 5]) ||
             !code[guard + 6].Calls(isInMagnet) ||
             (code[guard + 7].opcode != OpCodes.Brtrue && code[guard + 7].opcode != OpCodes.Brtrue_S) ||
-            !Equals(code[guard + 7].operand, skipLabel) ||
+            code[guard + 7].operand is not Label magnetSkipLabel ||
             !LoadsStoredLocal(code[guard + 4], code[positionRead - 1]) ||
-            code.FindIndex(i => i.labels.Contains(skipLabel)) <= positionRead)
+            code.FindIndex(instruction => instruction.labels.Contains(skipLabel) &&
+                instruction.labels.Contains(magnetSkipLabel)) <= positionRead)
         {
             LogPositionFallback();
             return;

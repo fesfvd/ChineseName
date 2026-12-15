@@ -72,6 +72,7 @@ internal static partial class LineageLedger
     private static readonly List<GeneralshipRecord> _generalships = new List<GeneralshipRecord>();
     private static readonly Dictionary<long, GeneralshipRecord> _generalshipsById = new Dictionary<long, GeneralshipRecord>();
     private static readonly Dictionary<long, List<GeneralshipRecord>> _generalshipsByArmy = new Dictionary<long, List<GeneralshipRecord>>();
+    private static readonly HashSet<long> _generalshipActors = new HashSet<long>();
     private static readonly Dictionary<long, GeneralshipRecord> _activeGeneralshipByActor = new Dictionary<long, GeneralshipRecord>();
     private static readonly Dictionary<long, GeneralshipRecord> _activeGeneralshipByArmy = new Dictionary<long, GeneralshipRecord>();
     private static readonly Dictionary<long, Dictionary<long, GeneralshipRecord>> _activeGeneralshipsByKingdom = new Dictionary<long, Dictionary<long, GeneralshipRecord>>();
@@ -84,6 +85,7 @@ internal static partial class LineageLedger
     {
         _generalships.Clear(); _generalshipsById.Clear();
         _generalshipsByArmy.Clear();
+        _generalshipActors.Clear();
         _activeGeneralshipByActor.Clear(); _activeGeneralshipByArmy.Clear();
         _activeGeneralshipsByKingdom.Clear(); _activeGeneralshipArmies.Clear();
         _generalshipVictims.Clear();
@@ -142,10 +144,13 @@ internal static partial class LineageLedger
     {
         _generalships.Add(record);
         _generalshipsById.Add(record.id, record);
+        _generalshipActors.Add(record.actorId);
         if (!_generalshipsByArmy.TryGetValue(record.armyId, out List<GeneralshipRecord> terms))
             _generalshipsByArmy[record.armyId] = terms = new List<GeneralshipRecord>();
         terms.Add(record);
     }
+
+    internal static bool HasGeneralship(long actorId) => actorId >= 0L && _generalshipActors.Contains(actorId);
 
     internal static List<GeneralshipRecord> CopyGeneralshipsForArmy(long armyId)
     {
@@ -325,7 +330,7 @@ internal static partial class LineageLedger
             term.actorId != actorId || term.kingdomId != kingdomId)
             return null;
         if (!(term.appointmentReignId > 0)) return null;
-        return _reignFacts.Find(fact => fact.reignId == term.appointmentReignId)?.actorId;
+        return RulerByReign.TryGetValue(term.appointmentReignId.Value, out long ruler) ? ruler : null;
     }
 
     public static void RecordGeneralshipDeath(Actor actor, DeathFact fact, long generalshipId = -1L)

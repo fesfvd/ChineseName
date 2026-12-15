@@ -32,7 +32,8 @@ internal static class DynastyPhaseCore
     internal static int LoyaltyBonus(int phase) => phase switch
     {
         Prosperity or Flourishing => LineageRules.DYNASTY_PHASE_LOYALTY_PROSPERITY,
-        Consolidation or Peace or Reduced => LineageRules.DYNASTY_PHASE_LOYALTY_CONSOLIDATION,
+        Consolidation or Peace => LineageRules.DYNASTY_PHASE_LOYALTY_CONSOLIDATION,
+        Reduced => LineageRules.DYNASTY_PHASE_LOYALTY_REDUCED,
         Decline => LineageRules.DYNASTY_PHASE_LOYALTY_DECLINE,
         Revival => LineageRules.DYNASTY_PHASE_LOYALTY_REVIVAL,
         Crisis => LineageRules.DYNASTY_PHASE_LOYALTY_CRISIS,
@@ -188,7 +189,7 @@ internal static class DynastyPhaseCore
         }
     }
 
-    private static DynastyPhaseObservationValue FiveYearsAgo(DynastyPhaseState state)
+    internal static DynastyPhaseObservationValue FiveYearsAgo(DynastyPhaseState state)
     {
         int first = state.observations.Count - LineageRules.DYNASTY_PHASE_OBSERVATIONS;
         if (first < 0) return null;

@@ -21,6 +21,7 @@ internal static class TraitCatalog
     private const string StatDiplomacy = "diplomacy";
     private const string StatWarfare = "warfare";
     private const string StatStewardship = "stewardship";
+    private const string StatCities = "cities";
     private const string StatIntelligence = "intelligence";
     private const string StatAggression = "personality_aggression";
     private const string StatRationality = "personality_rationality";
@@ -45,6 +46,7 @@ internal static class TraitCatalog
     {
         TraitIds.SOVEREIGN, TraitIds.HEIR, TraitIds.CLAN_HEAD, TraitIds.GOVERNOR,
         TraitIds.MILITARY_OFFICER,
+        TraitIds.CAPITAL_GUARD,
         TraitIds.CONSORT, TraitIds.CONSORT_HIGH, TraitIds.CONSORT_QUEEN,
         TraitIds.SUN_FACE, TraitIds.PRODIGY, TraitIds.SAINT,
         TraitIds.PHOENIX, TraitIds.FIERCE, TraitIds.SUSPICIOUS,
@@ -240,6 +242,7 @@ internal static class TraitCatalog
             AddActor(library, TraitIds.SOVEREIGN, TraitIds.GROUP_IDENTITY, TraitIds.ICON_SOVEREIGN,
                 Rarity.R3_Legendary, TraitType.Other);
             AddStat(TraitIds.SOVEREIGN, StatStewardship, 2f);
+            AddStat(TraitIds.SOVEREIGN, StatCities, 1f);
             AddStat(TraitIds.SOVEREIGN, StatDiplomacy, 2f);
             // 国君与储君互斥（分则 T2.3）：登基的人不该同时是储君。
             AddOpposite(TraitIds.SOVEREIGN, TraitIds.HEIR);
@@ -275,6 +278,17 @@ internal static class TraitCatalog
                 TraitIds.ICON_MILITARY_OFFICER, Rarity.R2_Epic, TraitType.Other);
         AddStat(TraitIds.MILITARY_OFFICER, StatMultiplierDamage, LineageRules.MILITARY_OFFICER_DAMAGE);
         AddStat(TraitIds.MILITARY_OFFICER, StatMultiplierHealth, LineageRules.MILITARY_OFFICER_HEALTH);
+
+        if (library.get(TraitIds.CAPITAL_GUARD) == null)
+            AddActor(library, TraitIds.CAPITAL_GUARD, TraitIds.GROUP_IDENTITY,
+                TraitIds.ICON_CAPITAL_GUARD, Rarity.R2_Epic, TraitType.Other);
+        library.get(TraitIds.CAPITAL_GUARD).path_icon = TraitIds.ICON_CAPITAL_GUARD;
+        AddStat(TraitIds.CAPITAL_GUARD, StatMultiplierHealth, LineageRules.CAPITAL_GUARD_HEALTH);
+        AddStat(TraitIds.CAPITAL_GUARD, StatArmor, LineageRules.CAPITAL_GUARD_ARMOR);
+        AddStat(TraitIds.CAPITAL_GUARD, StatMultiplierDamage, LineageRules.CAPITAL_GUARD_DAMAGE);
+        AddStat(TraitIds.CAPITAL_GUARD, "multiplier_stamina", LineageRules.CAPITAL_GUARD_STAMINA);
+        AddStat(TraitIds.CAPITAL_GUARD, StatMultiplierSpeed, LineageRules.CAPITAL_GUARD_SPEED);
+        AddStat(TraitIds.CAPITAL_GUARD, StatMultiplierAttackSpeed, LineageRules.CAPITAL_GUARD_ATTACK_SPEED);
 
         // ── 婚姻身份三条（分则 T1.8 / T5.8 / T5.9，2026-11-20）：随配偶授予 ──
         // 命妇两档只差子女上限保底与稀有度；寿命统一 +5（用户裁决），国夫人 +8。
@@ -314,6 +328,7 @@ internal static class TraitCatalog
                 Rarity.R3_Legendary, TraitType.Other);
             AddStat(TraitIds.EMPEROR, StatDiplomacy, 3f);
             AddStat(TraitIds.EMPEROR, StatStewardship, 3f);
+            AddStat(TraitIds.EMPEROR, StatCities, 5f);
             AddStat(TraitIds.EMPEROR, StatIntelligence, 2f);
         }
 
@@ -367,6 +382,7 @@ internal static class TraitCatalog
             AddStat(TraitIds.SUN_FACE, StatDiplomacy, 35f);
             AddStat(TraitIds.SUN_FACE, StatWarfare, 35f);
             AddStat(TraitIds.SUN_FACE, StatStewardship, 35f);
+            AddStat(TraitIds.SUN_FACE, StatCities, 8f);
             AddStat(TraitIds.SUN_FACE, StatIntelligence, 35f);
             // 帝王广嗣：宗法制最重子嗣绵延，给档位里最稀的一条加生育（少量）
             AddStat(TraitIds.SUN_FACE, StatBirthRate, 1f);
@@ -379,6 +395,7 @@ internal static class TraitCatalog
         {
             AddStat(TraitIds.PRODIGY, StatIntelligence, 20f);
             AddStat(TraitIds.PRODIGY, StatStewardship, 8f);
+            AddStat(TraitIds.PRODIGY, StatCities, 5f);
             AddStat(TraitIds.PRODIGY, StatDiplomacy, 5f);
         }
 
@@ -386,6 +403,7 @@ internal static class TraitCatalog
         if (library.get(TraitIds.SAINT) != null)
         {
             AddStat(TraitIds.SAINT, StatDiplomacy, 7f);
+            AddStat(TraitIds.SAINT, StatCities, 3f);
             AddStat(TraitIds.SAINT, StatIntelligence, 5f);
             // 大德必得其寿（《中庸》）
             AddStat(TraitIds.SAINT, StatLifespan, 5f);
@@ -403,6 +421,7 @@ internal static class TraitCatalog
             AddStat(TraitIds.PHOENIX, StatDiplomacy, 26f);
             AddStat(TraitIds.PHOENIX, StatIntelligence, 10f);
             AddStat(TraitIds.PHOENIX, StatStewardship, 6f);
+            AddStat(TraitIds.PHOENIX, StatCities, 4f);
             AddStat(TraitIds.PHOENIX, StatWarfare, 2f);
         }
 
@@ -432,6 +451,7 @@ internal static class TraitCatalog
             AddStat(TraitIds.MANDATE, StatDiplomacy, 35f);
             AddStat(TraitIds.MANDATE, StatIntelligence, 10f);
             AddStat(TraitIds.MANDATE, StatStewardship, 40f);
+            AddStat(TraitIds.MANDATE, StatCities, 10f);
             AddStat(TraitIds.MANDATE, StatWarfare, 35f);
             AddStat(TraitIds.MANDATE, StatMultiplierHealth, 0.30f);
             AddStat(TraitIds.MANDATE, StatMultiplierDamage, 0.25f);
@@ -446,6 +466,7 @@ internal static class TraitCatalog
         {
             AddStat(TraitIds.HEGEMON, StatWarfare, 40f);
             AddStat(TraitIds.HEGEMON, StatStewardship, 2f);
+            AddStat(TraitIds.HEGEMON, StatCities, 3f);
             AddStat(TraitIds.HEGEMON, StatIntelligence, 2f);
             AddStat(TraitIds.HEGEMON, StatDamage, 80f);
             AddStat(TraitIds.HEGEMON, StatMultiplierHealth, 8f);
@@ -476,6 +497,7 @@ internal static class TraitCatalog
         if (library.get(TraitIds.THRIFTY) != null)
         {
             AddStat(TraitIds.THRIFTY, StatStewardship, 2f);
+            AddStat(TraitIds.THRIFTY, StatCities, 1f);
             // 起居有节，不伤其身
             AddStat(TraitIds.THRIFTY, StatLifespan, 3f);
         }
@@ -498,6 +520,7 @@ internal static class TraitCatalog
         {
             AddStat(TraitIds.STRATEGIST, StatWarfare, 16f);
             AddStat(TraitIds.STRATEGIST, StatStewardship, 8f);
+            AddStat(TraitIds.STRATEGIST, StatCities, 6f);
             AddStat(TraitIds.STRATEGIST, StatIntelligence, 5f);
             // 临阵决机，一击制胜
             AddStat(TraitIds.STRATEGIST, StatCritical, 0.05f);
@@ -533,6 +556,7 @@ internal static class TraitCatalog
         AddClanStat(TraitIds.ETHOS_SCHOLAR, StatDiplomacy, LineageRules.ETHOS_SCHOLAR_DIPLOMACY);
         AddEthos(library, TraitIds.ETHOS_CIVIC, TraitIds.ICON_ETHOS_CIVIC, 20);
         AddClanStat(TraitIds.ETHOS_CIVIC, StatStewardship, LineageRules.ETHOS_CIVIC_STEWARDSHIP);
+        AddClanStat(TraitIds.ETHOS_CIVIC, StatCities, LineageRules.ETHOS_CIVIC_CITIES);
         AddClanStat(TraitIds.ETHOS_CIVIC, StatDiplomacy, LineageRules.ETHOS_CIVIC_DIPLOMACY);
         AddEthos(library, TraitIds.ETHOS_WARLORD, TraitIds.ICON_ETHOS_WARLORD, 10);
         AddClanStat(TraitIds.ETHOS_WARLORD, StatWarfare, LineageRules.ETHOS_WARLORD_WARFARE);

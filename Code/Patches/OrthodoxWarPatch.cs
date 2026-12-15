@@ -5,7 +5,6 @@ using HarmonyLib;
 
 namespace Chinese_Name;
 
-/// <summary>宪法5.8.7：正统战禁 AI 和谈与合战；上帝和平有显式、可嵌套且异常安全的边界。</summary>
 public sealed class OrthodoxWarPatch : IPatch
 {
     private static bool _initialized;
@@ -67,6 +66,7 @@ public sealed class OrthodoxWarPatch : IPatch
     }
 
     internal static bool AllowEnd(War pWar, WarWinner pWinner) => InPlayerPeacePower
+        || (pWinner == WarWinner.Peace && OrthodoxPeace.HasAgreement(pWar))
         || (pWinner != WarWinner.Peace && pWinner != WarWinner.Merged) || !ImperialSystem.IsOrthodoxWar(pWar);
 
     internal static bool AllowDeparture(War pWar, Kingdom pKingdom, bool pInPeace) => !pInPeace

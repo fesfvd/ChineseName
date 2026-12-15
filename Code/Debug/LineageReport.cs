@@ -63,6 +63,7 @@ internal sealed class LedgerRow
     internal int EventEraYear(int eventYear) => ReignRecord.EventEraStart(year, eraStartYear, eventYear);
     public string posthumous = string.Empty;  // 谥号：即位时定年号，卸任时定谥（与 era 分列显示）
     public bool imperial;                     // 卸任当年该国已称帝：谥号收尾写「帝」不写「王」
+    public string imperialHonorText = string.Empty;
     public string temple = string.Empty;      // 庙号（太祖、太宗…）：与谥号、年号三者并列显示（D66/Q20）
     public string posthumousReason = string.Empty;  // 谥法判据，与谥号一起落盘
     public List<ReignEvent> events = new List<ReignEvent>();  // 编年，文本在发生时写定
@@ -202,6 +203,7 @@ internal sealed class LedgerRow
         get
         {
             string word = (posthumous ?? string.Empty).Trim();
+            if (imperialHonorText.Length > 0) return ReignTitling.ImperialHonorTitle(word);
             if (word.Length == 0) return string.Empty;
             char last = word[word.Length - 1];
             if (last == '王' || last == '帝' || last == '君' || last == '后') return word;
@@ -548,6 +550,7 @@ internal static class LineageReport
                     restorationRole = record.restorationRole,
                     posthumous = record.EffectivePosthumous,
                     imperial = record.imperial,
+                    imperialHonorText = ReignTitling.ImperialHonorText(record),
                     temple = record.EffectiveTemple,
                     posthumousReason = PosthumousReason(record),
                     events = ChronicleEventsFor(record, pCurrentYear),
@@ -1051,6 +1054,7 @@ internal static class LineageReport
                     {
                         text.AppendLine("      " + ChronicleText.Posthumous(row.posthumousReason));
                     }
+                    if (row.imperialHonorText.Length > 0) text.AppendLine("      " + row.imperialHonorText);
 
                     if (row.events.Count == 0)
                     {

@@ -19,7 +19,6 @@ internal static class ArmyHistoryWindowView
     private const string HistoryTab = "cn_army_history_tab";
     private const string RosterTab = "cn_army_roster_tab";
     internal const string OfficerLoyaltyLabel = "cn_army_history_officer_loyalty";
-    private const string GovernorLoyaltyLabel = "cn_city_governor_loyalty";
     internal const float OfficerLoyaltyRefreshSeconds = 1f;
 
     private const float HeaderTopGap = 4f;
@@ -73,13 +72,14 @@ internal static class ArmyHistoryWindowView
         }
     }
 
-    internal static WindowMetaTab CreateSidebarButton(WindowMetaTabButtonsContainer tabs, string id, string icon)
+    internal static WindowMetaTab CreateSidebarButton(WindowMetaTabButtonsContainer tabs, string id, string icon,
+        string titleKey = null, string descriptionKey = null)
     {
         WindowMetaTab tab = EnsureSidebarButton(tabs, id);
         if (tab == null) return null;
         tab.tab_action = new WindowMetaTabEvent();
         LineageTabKit.ApplyIcon(tab.gameObject, icon, "ui/Icons/iconArmy");
-        LineageTabKit.ConfigureTooltip(tab, id + "_name", id + "_desc");
+        LineageTabKit.ConfigureTooltip(tab, titleKey ?? id + "_name", descriptionKey ?? id + "_desc");
         RevealTab(tab);
         return tab;
     }
@@ -108,12 +108,12 @@ internal static class ArmyHistoryWindowView
         WindowMetaTab template = LineageTabKit.FindTab(tabs, "Info");
         if (slot == null || template == null)
         {
-            WarnOnce(id, "军务左栏页签找不到原版占位或模板：" + id);
+            WarnOnce(id, "左栏页签找不到原版占位或模板：" + id);
             return null;
         }
 
         tabs.init();
-        WindowMetaTab tab = LineageTabKit.CloneTab(template, tabs, id, "军务左栏页签建立失败：");
+        WindowMetaTab tab = LineageTabKit.CloneTab(template, tabs, id, "左栏页签建立失败：");
         if (tab == null) return null;
         tab.tab_elements.Clear();
         tab.transform.SetSiblingIndex(slot.GetSiblingIndex());
@@ -142,7 +142,7 @@ internal static class ArmyHistoryWindowView
         {
             VeteranProgress prog = LineageLedger.ReadVeteran(actor.data.id);
             veterans[actor.data.id] = prog;
-            if (prog.FirstObservedYear >= 0)
+            if (prog.ServiceYears >= 0 || prog.Tier > 0)
                 tierCounts[Mathf.Clamp(prog.Tier, 0, 3)]++;
         }
 
@@ -183,15 +183,15 @@ internal static class ArmyHistoryWindowView
         float rowWidth = list.ListWidth - 4f;
         foreach (Actor actor in members)
         {
-            bool isCaptain = actor == captain;
+            bool isCaptain = actor == captain && MilitaryOfficerService.IsCurrent(actor);
             veterans.TryGetValue(actor.data.id, out VeteranProgress prog);
-            bool hasVeteran = prog.FirstObservedYear >= 0;
+            bool hasVeteran = prog.ServiceYears >= 0 || prog.Tier > 0;
             float extraH = (isCaptain || hasVeteran) ? RosterBadgeHeight : 0f;
 
             PrefabUnitElement row = CreateNativeRow(template, list.content, rowWidth, extraH, out RectTransform slot, out float nativeH);
             _unitShow.Invoke(row, new object[] { actor });
             if (extraH > 0f)
-                AttachRosterBadgeStrip(slot, rowWidth, nativeH, extraH, isCaptain, prog);
+                AttachRosterBadgeStrip(slot, rowWidth, nativeH, extraH, isCaptain, actor, prog);
         }
 
         UiKit.ApplyFont(root);
@@ -206,8 +206,8 @@ internal static class ArmyHistoryWindowView
         {
             case RosterSortMode.Veteran:
                 return members
-                    .OrderByDescending(a => veterans.TryGetValue(a.data.id, out var p) && p.FirstObservedYear >= 0 ? p.Tier : -1)
-                    .ThenByDescending(a => veterans.TryGetValue(a.data.id, out var p) ? p.CompletedYears : -1)
+                    .OrderByDescending(a => veterans.TryGetValue(a.data.id, out var p) ? p.Tier : -1)
+                    .ThenByDescending(a => veterans.TryGetValue(a.data.id, out var p) ? p.ServiceYears : -1)
                     .ThenByDescending(a => a == captain)
                     .ThenBy(a => a.getID())
                     .ToArray();
@@ -220,7 +220,7 @@ internal static class ArmyHistoryWindowView
             default:
                 return members
                     .OrderByDescending(a => a == captain)
-                    .ThenByDescending(a => veterans.TryGetValue(a.data.id, out var p) && p.FirstObservedYear >= 0 ? p.Tier : -1)
+                    .ThenByDescending(a => veterans.TryGetValue(a.data.id, out var p) ? p.Tier : -1)
                     .ThenBy(a => a.getID())
                     .ToArray();
         }
@@ -288,7 +288,7 @@ internal static class ArmyHistoryWindowView
     }
 
     private static void AttachRosterBadgeStrip(RectTransform slot, float width, float y, float height,
-        bool isCaptain, VeteranProgress prog)
+        bool isCaptain, Actor actor, VeteranProgress prog)
     {
         var stripGo = new GameObject("cn_roster_badge_strip", typeof(RectTransform), typeof(Image));
         stripGo.transform.SetParent(slot, false);
@@ -302,7 +302,8 @@ internal static class ArmyHistoryWindowView
         float cursorX = 5f;
         if (isCaptain)
         {
-            string capLabel = "【" + L("cn_army_roster_commander") + "】";
+            string capLabel = "【" + UiKit.Localize(MilitaryOfficerTitle.LocaleKey(actor),
+                MilitaryOfficerTitle.Fallback(actor)) + "】";
             float capW = Mathf.Clamp(UiTextFit.Estimate(capLabel, UiPalette.NoteSize) + 6f, 28f, width * 0.45f);
             Text capText = UiKit.TextAt(strip, capLabel, UiPalette.NoteSize, TextAnchor.MiddleLeft,
                 UiPalette.SlabGold, cursorX, 1f, capW, 11f, UiFontRole.Title);
@@ -311,11 +312,11 @@ internal static class ArmyHistoryWindowView
             cursorX += capW + 3f;
         }
 
-        if (prog.FirstObservedYear >= 0)
+        if (prog.ServiceYears >= 0 || prog.Tier > 0)
         {
             string tierName = VeteranTierName(prog.Tier);
-            string vetLabel = prog.CompletedYears > 0
-                ? Format("cn_army_roster_experience", tierName, prog.CompletedYears)
+            string vetLabel = prog.ServiceYears > 0
+                ? Format("cn_army_roster_experience", tierName, prog.ServiceYears)
                 : tierName;
             float vetW = Mathf.Max(32f, width - cursorX - 4f);
             Text vetText = UiKit.TextAt(strip, UiTextFit.Truncate(vetLabel, vetW, UiPalette.NoteSize),
@@ -456,7 +457,7 @@ internal static class ArmyHistoryWindowView
                 UiPalette.GoldHex, false, true, 21);
         LocalOfficeLoyaltyBreakdown? loyalty = LocalOfficeLoyaltyService.Read(army);
         if (loyalty.HasValue)
-            tooltip.addLineText(OfficerLoyaltyLabel, FormatOfficerLoyalty(loyalty), null, false, true, 21);
+            tooltip.addLineText(MilitaryOfficerTitle.LoyaltyKey(army), FormatOfficerLoyalty(loyalty), null, false, true, 21);
 
         ArmyHistoryView view = ArmyHistoryService.Read(army, includeSieges: true);
         string meritLabel = FormatArmyMerit(view);
@@ -491,28 +492,33 @@ internal static class ArmyHistoryWindowView
     {
         if (!loyalty.HasValue) return L("cn_military_officer_vacant");
         LocalOfficeLoyaltyBreakdown score = loyalty.Value;
-        string details = string.Join("\n",
-            Format("cn_army_loyalty_base", LocalOfficeLoyaltyBreakdown.Baseline),
-            FormatLoyaltyPart("cn_army_loyalty_kinship", score.Kinship),
-            FormatLoyaltyPart("cn_army_loyalty_appointment", score.Appointment),
-            FormatLoyaltyPart("cn_army_loyalty_prestige", score.RulerPrestige),
-            FormatLoyaltyPart("cn_office_loyalty_governance", score.Governance),
-            FormatLoyaltyPart("cn_office_loyalty_mood", score.Mood),
-            FormatLoyaltyPart("cn_office_loyalty_relations", score.PersonalRelations),
-            FormatLoyaltyPart("cn_office_loyalty_minor_ruler", score.MinorRuler),
-            FormatLoyaltyPart("cn_office_loyalty_capacity", score.RealmCapacity),
-            FormatLoyaltyPart("cn_army_loyalty_dynasty", score.Dynasty),
-            FormatLoyaltyPart("cn_army_loyalty_ethos", score.TraitsAndEthos),
-            FormatLoyaltyPart("cn_army_loyalty_victory", score.Victory),
-            FormatLoyaltyPart("cn_army_loyalty_pressure", score.WarPressure),
-            FormatLoyaltyPart("cn_army_loyalty_command", score.ConcentratedCommand));
+        string details = string.Join("\n", LoyaltyFactors(score).Select(part => FormatLoyaltyPart(part.Label, part.Points))) +
+            "\n" + L("cn_office_loyalty_actions") + "\n" + ActionFactors(score);
         return score.Known ? details :
             Format("cn_army_loyalty_partial_desc", score.KnownSubtotal) + "\n\n" + details;
     }
 
-    private static string FormatLoyaltyPart(string key, int? points)
+    internal static IEnumerable<(string Label, int? Points)> LoyaltyFactors(LocalOfficeLoyaltyBreakdown score)
     {
-        string line = Format(key, points.HasValue ?
+        yield return (L("cn_army_loyalty_base"), LocalOfficeLoyaltyBreakdown.Baseline);
+        yield return (L("cn_army_loyalty_kinship"), score.Kinship);
+        yield return (L("cn_army_loyalty_appointment"), score.Appointment);
+        yield return (L("cn_office_loyalty_favor"), score.Favor);
+        yield return (Format("cn_army_loyalty_prestige", score.ReachPercent is int reach ? reach + "%" : L("cn_army_loyalty_unknown")), score.RulerPrestige);
+        yield return (L("cn_army_loyalty_ethos"), score.TraitsAndEthos);
+        yield return (L("cn_office_loyalty_mood"), score.Mood);
+        yield return (L("cn_office_loyalty_relations"), score.PersonalRelations);
+        yield return (L("cn_office_loyalty_minor_ruler"), score.MinorRuler);
+        yield return (L("cn_army_loyalty_command"), score.ConcentratedCommand);
+    }
+
+    internal static string ActionFactors(LocalOfficeLoyaltyBreakdown score) =>
+        Format("cn_office_loyalty_resistance", score.Control?.ToString() ?? L("cn_army_loyalty_unknown"),
+            score.Risk?.ToString("+0;-0;0") ?? L("cn_army_loyalty_unknown"));
+
+    private static string FormatLoyaltyPart(string label, int? points)
+    {
+        string line = label + "  " + (points.HasValue ?
             points.Value.ToString("+0;-0;0", CultureInfo.InvariantCulture) : L("cn_army_loyalty_unknown"));
         string color = points > 0 ? UiPalette.PositiveHex : points < 0 ? UiPalette.NegativeHex : null;
         return Toolbox.coloredString(line, color);
@@ -622,7 +628,7 @@ internal static class ArmyHistoryWindowView
 
     private static void AddOfficeLoyaltyStat(StatsWindow window, Army army, City city, bool isGovernor)
     {
-        string label = isGovernor ? GovernorLoyaltyLabel : OfficerLoyaltyLabel;
+        string label = isGovernor ? PersonIdentityService.GovernorLoyaltyKey(city) : MilitaryOfficerTitle.LoyaltyKey(army);
         KeyValueField row = AddStat(window, label, L("cn_army_loyalty_unknown"),
             isGovernor ? "iconLeaders" : "iconCaptain");
         if (row == null) return;
@@ -672,6 +678,8 @@ internal static class ArmyHistoryWindowView
         {
             _nextRefresh = Time.unscaledTime + OfficerLoyaltyRefreshSeconds;
             if (!_isGovernor && _city != null) _army = _city.army;
+            _row.name_text.text = _isGovernor ? L(PersonIdentityService.GovernorLoyaltyKey(_city)) :
+                UiKit.Localize(MilitaryOfficerTitle.LoyaltyKey(_army), MilitaryOfficerTitle.LoyaltyFallback(_army));
             _loyalty = _isGovernor ? LocalOfficeLoyaltyService.Read(_city) : LocalOfficeLoyaltyService.Read(_army);
             string summary = !_isGovernor && _city != null && _army == null
                 ? L("cn_military_officer_no_army") : FormatOfficerLoyalty(_loyalty);
@@ -683,7 +691,7 @@ internal static class ArmyHistoryWindowView
             Refresh();
             return new TooltipData
             {
-                tip_name = L(_isGovernor ? GovernorLoyaltyLabel : OfficerLoyaltyLabel) + " · " + _row.value.text,
+                tip_name = _row.name_text.text + " · " + _row.value.text,
                 tip_description = !_isGovernor && _city != null && _army == null
                     ? L("cn_military_officer_no_army") : FormatOfficerLoyaltyDetails(_loyalty)
             };

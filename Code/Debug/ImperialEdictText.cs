@@ -12,7 +12,7 @@ internal static class ImperialEdictText
         return ChronicleEvents.YearText(worldYear);
     }
 
-    internal static string Claim(Kingdom kingdom, string countryName, int worldYear, string opponent,
+    internal static string Claim(Kingdom kingdom, string countryName, int worldYear,
         Func<string, string, string> localize)
     {
         Actor king = kingdom == null ? null : kingdom.king;
@@ -27,9 +27,7 @@ internal static class ImperialEdictText
                 ChronicleText.EraYear(reign.EffectiveEra, worldYear, reign.EraYear));
         }
         string yearText = WorldYearText(worldYear);
-        string template = string.IsNullOrEmpty(opponent)
-            ? localize("cn_edict_body_claimed", "{0}，{1}一统诸侯，定鼎天下，受命称帝（世元{2}）")
-            : localize("cn_edict_body_claimed_from", "{0}，{1}大破{3}，取九鼎而定天下，受命称帝（世元{2}）");
-        return string.Format(template, subject, date, yearText, opponent);
+        string template = localize("cn_edict_body_claimed", "{0}，{1}威服诸侯，定鼎天下，受命称帝（世元{2}）");
+        return string.Format(template, subject, date, yearText);
     }
 }

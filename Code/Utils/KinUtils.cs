@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Chinese_Name.constants;
+using Chinese_Name.debug;
 using Chinese_Name.lineage;
 
 namespace Chinese_Name.utils;
@@ -268,6 +269,9 @@ internal static class KinUtils
         pBranch.data.set(DataS.clan_tier, 2);
         pBranch.data.set(DataS.founder_generation, pFounderGeneration);
         pOrigin.data.set(DataS.branch_clan, pBranch.getID());
+        if (LineageLedger.WorldReady)
+            LineageLedger.EnsureClan(pBranch, pBranch.data.founder_actor_id,
+                pBranch.data.founder_actor_name, false);
     }
 
     /// <summary>
@@ -292,26 +296,13 @@ internal static class KinUtils
             origin = parent_id >= 0L ? LoadClan(parent_id) : null;
         }
 
-        Clan root = FindRootClan(origin);
-        // 自环/自我分宗时没有「本宗」可言，改名只会把原族名冲掉（存档 7 案）。
-        if (origin == pClan || root == pClan)
-        {
-            UnityEngine.Debug.LogWarning("[CN_Lineage] 拒绝把氏族的本宗改名为支名：" +
-                (pClan.data.name == null ? "?" : pClan.data.name));
-            return;
-        }
-
-        string root_name = root != null && root.data != null ? root.data.name : null;
-        string parent_name = origin != null && origin.data != null ? origin.data.name : root_name;
-
-        string branch_name = BranchNaming.Build(root_name, parent_name, full, surname,
-            candidate => IsClanNameTaken(pClan, candidate));
+        string branch_name = ClanOriginService.BuildBranchName(pClan, origin, full, surname);
         if (string.IsNullOrEmpty(branch_name)) return;
 
         pClan.data.name = branch_name;
     }
 
-    /// <summary>沿 parent_clan_id 上溯到根宗（clan_tier=1）；带环检测，64 层封顶。入继（6.6）与命名共用。</summary>
+    /// <summary>沿活族上溯；需要已灭根宗的身份与名称时使用 ClanOriginService。</summary>
     public static Clan FindRootClan(Clan pClan)
     {
         if (pClan == null || pClan.data == null) return null;
@@ -345,20 +336,6 @@ internal static class KinUtils
         if (pId < 0L) return null;
         Clan clan = World.world.clans.get(pId);
         return clan != null && !clan.isRekt() ? clan : null;
-    }
-
-    private static bool IsClanNameTaken(Clan pSelf, string pName)
-    {
-        if (string.IsNullOrEmpty(pName)) return true;
-        if (World.world.clans == null || World.world.clans.list == null) return false;
-
-        foreach (Clan clan in World.world.clans.list)
-        {
-            if (clan == null || clan == pSelf || clan.data == null) continue;
-            if (string.Equals(clan.data.name, pName, System.StringComparison.Ordinal)) return true;
-        }
-
-        return false;
     }
 
     /// <summary>

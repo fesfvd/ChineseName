@@ -113,6 +113,7 @@ internal static class DynastyPhaseSystem
         foreach (Kingdom kingdom in World.world.kingdoms.list)
         {
             if (!TryCountry(kingdom, out CountryRecord country) || country.Current() == null) continue;
+            LineageLedger.ObservePrestige(kingdom, year);
             DynastyPhaseRecord record = Initialize(country, year);
             if (record == null) continue;
             int priorPhase = record.phase;
@@ -134,7 +135,16 @@ internal static class DynastyPhaseSystem
                     imperial = country.regime == ImperialClaimCore.RegimeEmpire, lostMandate = country.lostMandate,
                     peaceKnown = World.world.wars != null, atWar = World.world.wars != null && kingdom.hasEnemies() }))
             {
-                if (record.phase != state.phase) changed.Add(kingdom.getID());
+                if (record.phase != state.phase)
+                {
+                    changed.Add(kingdom.getID());
+                    if (record.phase != DynastyPhaseCore.Revival && DynastyPhaseCore.IsDistressed(record.phase)
+                        && state.phase == DynastyPhaseCore.Revival
+                        && LineageLedger.TryGetReigningRecord(kingdom, out ReignRecord reign)
+                        && reign.dynastyIndex == country.Current().index && reign.reignId >= 0 && reign.year <= year
+                        && reign.accessionKind != AccessionKinds.Provisional && !reign.IsRebelLeader && reign.revivalYear < 0)
+                        reign.revivalYear = year;
+                }
                 Write(record, state);
                 dirty = true;
             }

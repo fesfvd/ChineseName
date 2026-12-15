@@ -45,11 +45,11 @@ public class KingdomWindowLedgerPatch : IPatch
         if (on_enable != null)
         {
             harmony.Patch(on_enable, postfix: new HarmonyMethod(GetType(), nameof(on_stats_enable)));
-            Debug.Log("[CN_Lineage] 已挂接 StatsWindow.OnEnable，用于注入王国传承页签");
+            Debug.Log("[CN_Lineage] 已挂接 StatsWindow.OnEnable，用于注入王国传承与朝堂页签");
         }
         else
         {
-            Debug.LogWarning("[CN_Lineage] 找不到 StatsWindow.OnEnable，王国传承页签不会出现");
+            Debug.LogWarning("[CN_Lineage] 找不到 StatsWindow.OnEnable，王国传承与朝堂页签无法随窗口注入");
         }
     }
 
@@ -65,11 +65,11 @@ public class KingdomWindowLedgerPatch : IPatch
             if (selected != null && selected.data != null)
                 LineageLedger.ObserveCountry(selected.getID(), selected.name);
 
-            KingdomLineageTab.Ensure(kingdom_window);
+            EnsureTabs(kingdom_window);
         }
         catch (Exception e)
         {
-            Debug.LogWarning("[CN_Lineage] 注入王国传承页签失败：" + e);
+            Debug.LogWarning("[CN_Lineage] 注入王国页签失败：" + e);
         }
     }
 
@@ -77,13 +77,19 @@ public class KingdomWindowLedgerPatch : IPatch
     {
         try
         {
-            KingdomLineageTab.Ensure(__instance);
+            EnsureTabs(__instance);
             AddEntry(__instance);
         }
         catch (Exception e)
         {
-            Debug.LogWarning("[CN_Lineage] 传承入口注入失败：" + e);
+            Debug.LogWarning("[CN_Lineage] 王国窗口入口注入失败：" + e);
         }
+    }
+
+    private static void EnsureTabs(KingdomWindow window)
+    {
+        KingdomLineageTab.Ensure(window);
+        KingdomCourtTab.Ensure(window);
     }
 
     /// <summary>
@@ -113,11 +119,10 @@ public class KingdomWindowLedgerPatch : IPatch
         KeyValueField row = method.Invoke(pWindow, args) as KeyValueField;
         if (row == null) return;
 
-        row.transform.SetSiblingIndex(0);
+        int custom_rows = AddDecreeEntries(pWindow, method);
+        row.transform.SetSiblingIndex(custom_rows++);
         row.on_click_value = delegate { KingdomLineageTab.Activate(); };
 
-        // 四个快捷入口固定在顶部，不受君主纪略的历史任数影响；页内原入口仍保留。
-        int custom_rows = 1;
         custom_rows += AddWindowEntry(pWindow, method, custom_rows,
             "cn_kingdom_lineage_chronicle", "本纪", "iconClock",
             delegate(Kingdom selected, Transform anchor) { ChronicleWindow.Open(selected, anchor); });
@@ -141,6 +146,42 @@ public class KingdomWindowLedgerPatch : IPatch
         {
             _logged_row = true;
             Debug.Log("[CN_Lineage] 统计行入口已加上");
+        }
+    }
+
+    private static int AddDecreeEntries(KingdomWindow window, MethodInfo showStatRow)
+    {
+        Kingdom kingdom = SelectedMetas.selected_kingdom;
+        if (!HeavenlyPenModal.Available || kingdom?.data == null) return 0;
+
+        int count = 0;
+        long id = kingdom.getID();
+        if (LineageLedger.TryGetCountry(id, out CountryRecord country) &&
+            country.Current() is DynastyRecord dynasty && HeavenlyPenModal.CanEditRealm(id, dynasty.index))
+        {
+            int index = dynasty.index;
+            count += AddAction(HeavenlyPenModal.RealmLabel, "iconKingdomList",
+                () => HeavenlyPenModal.OpenRealm(window.transform, id, index));
+        }
+        if (HeavenlyPenModal.CanEditHeir(kingdom))
+            count += AddAction(HeavenlyPenModal.HeirLabel, "iconKings",
+                () => HeavenlyPenModal.OpenHeir(window.transform, kingdom));
+        return count;
+
+        int AddAction(string title, string icon, Action open)
+        {
+            KeyValueField row = showStatRow.Invoke(window, new object[]
+            {
+                title, UiKit.Localize("cn_settings_open", "打开"), UiPalette.GoldHex,
+                MetaType.None, -1L, false, icon, null, null, false
+            }) as KeyValueField;
+            if (row == null) return 0;
+            row.transform.SetSiblingIndex(count);
+            UiStatAction.Bind(row, () =>
+            {
+                if (window != null && SelectedMetas.selected_kingdom == kingdom) open();
+            });
+            return 1;
         }
     }
 

@@ -141,7 +141,10 @@ public class LineageYearlyPatch : IPatch
             // 读的就是这一步刚写下的账本事实。
             using (YearlyPerfDump.Sub(YearlyPerfDump.StepImperial))
             using (PerfProbe.Measure("Yearly.Imperial"))
+            {
                 imperialWorldTotals = ImperialSystem.Annual();
+                OrthodoxPeace.Annual();
+            }
         }
         catch (System.Exception e)
         {
@@ -159,10 +162,10 @@ public class LineageYearlyPatch : IPatch
             UnityEngine.Debug.LogWarning("[CN_Lineage] 帝朝阶段年度观察异常：" + e);
         }
 
-        try { using (PerfProbe.Measure("Yearly.Magistrates")) MagistrateService.ReviewRetirements(); }
+        try { using (PerfProbe.Measure("Yearly.Magistrates")) MagistrateService.ReviewAll(); }
         catch (System.Exception e)
         {
-            UnityEngine.Debug.LogWarning("[CN_Lineage] 太守致仕巡检异常：" + e);
+            UnityEngine.Debug.LogWarning("[CN_Lineage] 太守考课巡检异常：" + e);
         }
 
         try { using (PerfProbe.Measure("Yearly.Officers")) MilitaryOfficerService.ReviewAll(); }
@@ -225,12 +228,17 @@ public class LineageYearlyPatch : IPatch
     [Hotfixable]
     private static void before_mapbox_update()
     {
+#if !CN_SHARE
         SlowWatch.Frame();
+#endif
+        VeteranService.AdvanceService();
 
+#if !CN_SHARE
         // D183：编年/账本事件只标脏，整份诊断快照改在帧边界写，避免叠在分宗、即位这些时刻上。
         // 帧内无待写时只是一次布尔判断。
         try { using (PerfProbe.Measure("Frame.DiagnosticFlush")) GenealogyArchive.FlushIfPending(); }
         catch (System.Exception) { }
+#endif
 
         using (PerfProbe.Measure("Frame.PrepareSaveBlocks")) GenealogyArchive.PrepareSaveBlocks();
 

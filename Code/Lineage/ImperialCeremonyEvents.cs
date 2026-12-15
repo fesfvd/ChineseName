@@ -5,7 +5,7 @@ namespace Chinese_Name.lineage;
 internal enum ImperialCeremonyKind
 {
     Claimed, OrthodoxWarStarted, OrthodoxWarChallengerWon, OrthodoxWarEmperorDefended,
-    LostMandate, RestoredMandate, EmpireEnded
+    LostMandate, RestoredMandate, EmpireEnded, VacantWarStarted, VacantWarDecided, VacantWarUnresolved, VacantWarWon
 }
 
 internal sealed class ImperialCeremonyNotice

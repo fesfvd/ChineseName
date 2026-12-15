@@ -71,7 +71,7 @@ namespace Chinese_Name.lineage
         public struct UpStep
         {
             public int Distance;
-            public long[] Path;
+            public long ChildId;
         }
 
         /// <summary>一次向上 BFS 的结果；Complete 表示没有撞到缺失节点。</summary>
@@ -179,6 +179,7 @@ namespace Chinese_Name.lineage
 
         // ------------------------------------------------------------ 取用
 
+#if !CN_SHARE
         /// <summary>诊断用：自上次 TakeRebuilds() 以来的索引重建次数（按图版本失效时重建）。</summary>
         internal static int RebuildCount;
 
@@ -198,6 +199,7 @@ namespace Chinese_Name.lineage
             RebuildMs = 0.0;
             return ms;
         }
+#endif
 
         /// <summary>
         /// 取这张图的索引。同一版本返回同一实例；正常路径下实例不会换，图变时它已经
@@ -211,12 +213,16 @@ namespace Chinese_Name.lineage
             KinIndex cached = cache.Index;
             if (cached != null && cached._revision == graph.Revision) return cached;
 
+#if !CN_SHARE
             RebuildCount++;
             long rebuild_stamp = Stopwatch.GetTimestamp();
+#endif
             if (cached != null) graph.DetachObserver(cached);
 
             KinIndex rebuilt = new KinIndex(graph, graph.Revision, cached);
+#if !CN_SHARE
             RebuildMs += (Stopwatch.GetTimestamp() - rebuild_stamp) * 1000.0 / Stopwatch.Frequency;
+#endif
             cache.Index = rebuilt;
             return rebuilt;
         }
@@ -818,7 +824,7 @@ namespace Chinese_Name.lineage
                 return closure;
             }
 
-            closure.Steps[pStartId] = new UpStep { Distance = 0, Path = new long[] { pStartId } };
+            closure.Steps[pStartId] = new UpStep { Distance = 0, ChildId = -1L };
             Queue<long> queue = new Queue<long>();
             queue.Enqueue(pStartId);
 
@@ -843,67 +849,44 @@ namespace Chinese_Name.lineage
                     continue;
                 }
 
-                foreach (long parent_id in LegalParents(node, pDescent))
-                {
-                    if (parent_id < 0L) continue;
-
-                    if (!_graph.Contains(parent_id))
-                    {
-                        closure.Complete = false;
-                        continue;
-                    }
-
-                    if (Contains(step.Path, parent_id))
-                    {
-                        closure.Cycle = true;
-                        closure.Complete = false;
-                        continue;
-                    }
-
-                    if (closure.Steps.ContainsKey(parent_id)) continue;
-
-                    long[] path = new long[step.Path.Length + 1];
-                    Array.Copy(step.Path, 0, path, 0, step.Path.Length);
-                    path[path.Length - 1] = parent_id;
-                    closure.Steps[parent_id] = new UpStep
-                    {
-                        Distance = step.Distance + 1,
-                        Path = path
-                    };
-                    queue.Enqueue(parent_id);
-                }
+                if (pDescent != DescentLaw.Matrilineal)
+                    VisitParent(closure, queue, current_id, step.Distance, node.father);
+                if (pDescent != DescentLaw.Patrilineal &&
+                    (pDescent == DescentLaw.Matrilineal || node.mother != node.father))
+                    VisitParent(closure, queue, current_id, step.Distance, node.mother);
             }
 
             return closure;
         }
 
-        private static IEnumerable<long> LegalParents(KinNode pNode, DescentLaw pDescent)
+        private void VisitParent(UpClosure pClosure, Queue<long> pQueue, long pChildId, int pDepth, long pParentId)
         {
-            if (pDescent == DescentLaw.Patrilineal)
+            if (pParentId < 0L) return;
+            UpStep previous;
+            if (pClosure.Steps.TryGetValue(pParentId, out previous))
             {
-                yield return pNode.father;
-                yield break;
+                if (previous.Distance > pDepth) return;
+                while (pDepth > previous.Distance)
+                {
+                    pChildId = pClosure.Steps[pChildId].ChildId;
+                    pDepth--;
+                }
+                if (pChildId == pParentId)
+                {
+                    pClosure.Cycle = true;
+                    pClosure.Complete = false;
+                }
+                return;
             }
 
-            if (pDescent == DescentLaw.Matrilineal)
+            if (!_graph.Contains(pParentId))
             {
-                yield return pNode.mother;
-                yield break;
+                pClosure.Complete = false;
+                return;
             }
 
-            yield return pNode.father;
-            if (pNode.mother != pNode.father) yield return pNode.mother;
-        }
-
-        private static bool Contains(long[] pPath, long pId)
-        {
-            if (pPath == null) return false;
-            for (int i = 0; i < pPath.Length; i++)
-            {
-                if (pPath[i] == pId) return true;
-            }
-
-            return false;
+            pClosure.Steps.Add(pParentId, new UpStep { Distance = pDepth + 1, ChildId = pChildId });
+            pQueue.Enqueue(pParentId);
         }
 
         private static int LawIndex(DescentLaw pDescent)

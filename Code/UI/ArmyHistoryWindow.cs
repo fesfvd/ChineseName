@@ -53,7 +53,7 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
         if (pArmy?.data == null || !pArmy.isAlive() || pSource == null) return;
         CloseCurrent();
 
-        UiWindow window = UiWindow.OpenReader(pSource, L("cn_army_history_tab_name"),
+        UiWindow window = UiWindow.OpenReader(pSource, PlaqueStyle.Army, L("cn_army_history_tab_name"),
             DesignWidth, DesignHeight, OnWindowClosed);
         if (window == null) return;
 
@@ -214,7 +214,8 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
 
         string captainName = captainLive ? captain.getName() : L("cn_military_officer_vacant");
         string commandStr = ArmyHistoryWindowView.FormatCommandTier(_army, out string commandTip);
-        string leaderLine = Format("cn_army_overview_captain", captainName)
+        string leaderLine = Format(MilitaryOfficerTitle.IsGuard(captain)
+            ? "cn_capital_guard_overview_captain" : "cn_army_overview_captain", captainName)
             + "  ·  " + Format("cn_army_overview_command", commandStr);
         Text leaderText = MakeText(box, UiTextFit.Truncate(leaderLine, contentW, 13), 13,
             TextAnchor.MiddleLeft, UiPalette.SlabInk, padX, y, contentW, 20f, UiFontRole.Body);
@@ -906,7 +907,7 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
     {
         _nextOfficerLoyaltyRefresh = Time.unscaledTime + ArmyHistoryWindowView.OfficerLoyaltyRefreshSeconds;
         LocalOfficeLoyaltyBreakdown? loyalty = LocalOfficeLoyaltyService.Read(_army);
-        string title = L(ArmyHistoryWindowView.OfficerLoyaltyLabel) + " · " +
+        string title = L(MilitaryOfficerTitle.LoyaltyKey(_army)) + " · " +
             ArmyHistoryWindowView.FormatOfficerLoyalty(loyalty);
         if (_officerLoyaltyText.text != title) _officerLoyaltyText.text = title;
         UiRowTip.Attach(_officerLoyaltyText.gameObject, title,

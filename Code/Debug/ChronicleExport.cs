@@ -619,10 +619,12 @@ internal static class ChronicleExport
             CountryHistoryReport preceding = CountryHistoryReport.Build(stage.polity.kingdomId,
                 pReport.currentYear, stage.polity.index);
             CollectCountryAccessions(lines, preceding, ref order);
+            CollectImperialHonors(lines, preceding, ref order);
             CollectCountryWars(lines, preceding, ref order);
             CollectCountryAbdications(lines, preceding, ref order);
         }
         CollectCountryAccessions(lines, pReport, ref order);
+        CollectImperialHonors(lines, pReport, ref order);
         CollectCountryWars(lines, pReport, ref order);
         CollectCountryAbdications(lines, pReport, ref order);
         if (lines.Count == 0) return;
@@ -713,6 +715,20 @@ internal static class ChronicleExport
                 if (entry == null || entry.kind != ReignEvent.WAR || entry.year <= 0) continue;
                 AddCountryLine(pLines, entry.year, i, RANK_WAR_START, pOrder++, entry.text);
             }
+        }
+    }
+
+    private static void CollectImperialHonors(List<ChronicleLine> pLines, CountryHistoryReport pReport, ref int pOrder)
+    {
+        foreach (CountryEvent item in pReport.events)
+        {
+            if (item == null || item.kind != CountryEventKind.ImperialHonorGranted || item.year <= 0
+                || string.IsNullOrWhiteSpace(item.note)) continue;
+            int reignIndex = item.imperialClaimantReignId >= 0
+                ? ReignIndexOfId(pReport.reigns, item.imperialClaimantReignId) : -1;
+            if (reignIndex < 0) reignIndex = ReignIndexOfYear(pReport.reigns, item.year);
+            AddCountryLine(pLines, item.year, reignIndex < 0 ? 0 : reignIndex, RANK_ACCESSION + 1,
+                pOrder++, item.note.Trim());
         }
     }
 
@@ -993,7 +1009,7 @@ internal static class ChronicleExport
         if (pRecord.IsRebelLeader) return pRecord.restorationRole;
         string country = CountryNameAt(pReport, pRecord.year);
         if (country == "无名之国") country = string.Empty;
-        return ChronicleText.WorldTitle(pRecord.Regnal, country, pRecord.realm, pRecord.imperial);
+        return ChronicleText.WorldTitle(pRecord.Regnal, country, pRecord.realm, pRecord.ImperialTitle);
     }
 
     /// <summary>任期数据行的级别：编年里的一条记事，紧跟它那句叙事。</summary>
@@ -1774,11 +1790,11 @@ internal static class ChronicleExport
     internal static string KingTitle(ReignRecord pRecord, string pCountryName)
     {
         if (pRecord == null) return "王号未定";
-        string regnal = KingTitles.Compose(string.Empty, pRecord.realm, pRecord.EffectivePosthumous, pRecord.imperial);
+        string regnal = KingTitles.Compose(string.Empty, pRecord.realm, pRecord.TitledPosthumous, pRecord.ImperialTitle);
         if (regnal.Length > 0) return regnal;
         if (pRecord.IsRebelLeader) return pRecord.restorationRole;
         // 没有谥号的亡王退回「国号 + 王」，不是「国名 + 王」：秦国 → 秦王，不写「秦国王」。
-        string title = ChronicleText.WorldTitle(string.Empty, pCountryName, pRecord.realm, pRecord.imperial);
+        string title = ChronicleText.WorldTitle(string.Empty, pCountryName, pRecord.realm, pRecord.ImperialTitle);
         return title.Length == 0 ? "王号未定" : title;
     }
 

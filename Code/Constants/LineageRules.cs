@@ -9,13 +9,21 @@ using Chinese_Name.utils;
 /// </summary>
 public static class LineageRules
 {
-    // 宪法 2.11.12：仅累计取得真实交战证据后的参战年。
+    // 宪法 2.11.18：京师直属军待遇，同类百分比从基值加算。
+    public const float CAPITAL_GUARD_HEALTH = 0.15f;
+    public const float CAPITAL_GUARD_DAMAGE = 0.12f;
+    public const float CAPITAL_GUARD_STAMINA = 0.15f;
+    public const float CAPITAL_GUARD_SPEED = 0.05f;
+    public const float CAPITAL_GUARD_ATTACK_SPEED = 0.05f;
+    public const float CAPITAL_GUARD_ARMOR = 2f;
+    // 宪法 2.11.12：服役满 1、3、5 年晋档，参战另记。
     public static bool VETERAN_ENABLED = true;
     public static bool NORMAL_WAR_POLICY_ENABLED = true;
     public static bool WAR_LOYALTY_ENABLED = true;
     // 宪法 2.11.16。启动时决定是否启用实验行军。
     public static bool ARMY_ORDERS_ENABLED = false;
-    public static bool ARMY_FORMATION_ENABLED = true;
+    public static bool ARMY_CAMPAIGN_ENABLED;
+    public static bool ARMY_FORMATION_ENABLED => ARMY_CAMPAIGN_ENABLED;
     public const float ARMY_ORDER_TICK = .5f;
     public const int ARMY_ORDER_SEGMENT_LENGTH = 24;
     public const int ARMY_ORDER_RALLY_RADIUS = 8;
@@ -104,12 +112,13 @@ public static class LineageRules
     public const int DYNASTY_PHASE_PACIFICATION_MIN_YEARS = 30;
     public const int DYNASTY_PHASE_LOYALTY_PACIFICATION = 30;
     public const int DYNASTY_PHASE_LOYALTY_IMPERIAL = 15;
-    public const int DYNASTY_PHASE_LOYALTY_PROSPERITY = 25;
-    public const int DYNASTY_PHASE_LOYALTY_CONSOLIDATION = 15;
-    public const int DYNASTY_PHASE_LOYALTY_DECLINE = 5;
-    public const int DYNASTY_PHASE_LOYALTY_REVIVAL = 20;
-    public const int DYNASTY_PHASE_LOYALTY_CRISIS = 0;
-    public const int DYNASTY_PHASE_LOYALTY_INHERITED = 10;
+    public const int DYNASTY_PHASE_LOYALTY_PROSPERITY = 20;
+    public const int DYNASTY_PHASE_LOYALTY_CONSOLIDATION = 10;
+    public const int DYNASTY_PHASE_LOYALTY_REDUCED = 5;
+    public const int DYNASTY_PHASE_LOYALTY_DECLINE = -10;
+    public const int DYNASTY_PHASE_LOYALTY_REVIVAL = 15;
+    public const int DYNASTY_PHASE_LOYALTY_CRISIS = -20;
+    public const int DYNASTY_PHASE_LOYALTY_INHERITED = 5;
     public const decimal DYNASTY_PHASE_CRISIS_LAND = .50m;
     public const decimal DYNASTY_PHASE_CRISIS_POPULATION = .40m;
     public const decimal DYNASTY_PHASE_DECLINE_LAND = .80m;
@@ -136,14 +145,18 @@ public static class LineageRules
     public const double ETHOS_LORDSHIP_WEIGHT = 10.0;
     public const double ETHOS_CIVIL_MERIT_WEIGHT = 1.5;
     public const double ETHOS_NEGATIVE_CIVIL_MERIT_WEIGHT = 2.0;
-    public const double ETHOS_USURPED_REIGN_WEIGHT = 45.0;
-    public const double ETHOS_REBELLION_FOUNDING_WEIGHT = 35.0;
-    public const double ETHOS_HEGEMON_REIGN_WEIGHT = 20.0;
+    public const double ETHOS_USURPED_REIGN_WEIGHT = 60.0;
+    public const double ETHOS_FAILED_COUP_WEIGHT = 15.0;
+    public const double ETHOS_REBELLION_FOUNDING_WEIGHT = 40.0;
+    public const double ETHOS_REBEL_DYNASTY_WEIGHT = 40.0;
+    public const double ETHOS_HEGEMON_REIGN_WEIGHT = 25.0;
+    public const double ETHOS_PLOT_SUPPORT_WEIGHT = 10.0;
     public const float ETHOS_MARTIAL_WARFARE = 2f;
     public const float ETHOS_MARTIAL_DAMAGE = 0.05f;
     public const float ETHOS_SCHOLAR_INTELLIGENCE = 2f;
     public const float ETHOS_SCHOLAR_DIPLOMACY = 1f;
     public const float ETHOS_CIVIC_STEWARDSHIP = 2f;
+    public const float ETHOS_CIVIC_CITIES = 2f;
     public const float ETHOS_CIVIC_DIPLOMACY = 1f;
     public const float ETHOS_WARLORD_WARFARE = 1f;
     public const float ETHOS_WARLORD_DIPLOMACY = -1f;
@@ -497,9 +510,12 @@ public static class LineageRules
     public static readonly int PEDIGREE_IMPERIAL_REIGNS = 1;    // 帝室：累计称帝 ≥1（压天潢）
 
     // ── 帝制与称帝（宪法 5.8，2026-11-21 用户裁决）────────────────
-    // 门槛用比例而非绝对数：全图陆地与全图智慧人口作分母（5.8.4）。
     // 天子气只加四维、不减免年限（用户 m00210：降年限对几百年后出生者无效）。
     public static readonly int IMPERIAL_MIN_YEAR = 100;
+    public const int IMPERIAL_CHALLENGE_PERCENT = 50;
+    public const int IMPERIAL_SETTLED_LAND_PERCENT = 50;
+    public const int IMPERIAL_REST_YEARS = 2;
+    public const int IMPERIAL_MAX_CONTENDERS = 4;
     public static readonly float IMPERIAL_LAND_RATIO = 0.40f;
     public static readonly float IMPERIAL_POP_RATIO = 0.50f;
     public static readonly float IMPERIAL_LOST_LAND_RATIO = 0.35f;   // 失鼎：跌破此线授

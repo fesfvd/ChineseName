@@ -21,6 +21,7 @@ public static class TraitIds
     public const string CLAN_HEAD = "cn_clan_head";
     public const string GOVERNOR = "cn_governor";
     public const string MILITARY_OFFICER = "cn_military_officer";
+    public const string CAPITAL_GUARD = "cn_capital_guard";
 
     // ── 婚姻身份（分则 T1.8 / T5.8 / T5.9，2026-11-20）：随配偶的身份授予 ──
     // 命妇两档按夫家门第分：望之妻为 cn_consort，卿/天潢之妻为 cn_consort_high；
@@ -96,6 +97,7 @@ public static class TraitIds
     public const string ICON_STRATEGIST = IconDir + "iconStrategist";
     // 都尉复用现有军令图案，身份资产独立，不追加未经审定的图档。
     public const string ICON_MILITARY_OFFICER = ICON_STRATEGIST;
+    public const string ICON_CAPITAL_GUARD = IconDir + "iconCapitalGuard";
     public const string ICON_TIER_HUMBLE = IconDir + "iconTierHumble";
     public const string ICON_TIER_NOTED = IconDir + "iconTierNoted";
     public const string ICON_TIER_MINISTER = IconDir + "iconTierMinister";
@@ -152,6 +154,7 @@ public static class TraitIds
     {
         return pId == SOVEREIGN || pId == HEIR || pId == CLAN_HEAD || pId == GOVERNOR ||
                pId == MILITARY_OFFICER ||
+               pId == CAPITAL_GUARD ||
                pId == EMPEROR || pId == EMPRESS || pId == CROWN_PRINCE ||
                pId == USURPER || pId == LOST_MANDATE;
     }

@@ -203,6 +203,7 @@ internal static class WorldChronicle
         switch (pEvent.kind)
         {
             case CountryEventKind.ImperialClaimed:
+            case CountryEventKind.ImperialHonorGranted:
             case CountryEventKind.ImperialWarStarted:
             case CountryEventKind.ImperialWarWon:
             case CountryEventKind.ImperialLostMandate:
@@ -324,6 +325,8 @@ internal static class WorldChronicle
 
     private static string ImperialText(CountryEvent pEvent)
     {
+        if (pEvent.kind == CountryEventKind.ImperialHonorGranted)
+            return string.IsNullOrWhiteSpace(pEvent.note) ? string.Empty : pEvent.note.Trim();
         string name = Trim(pEvent.newName);
         if (name.Length == 0) return string.Empty;
         string other = Trim(pEvent.relatedKingdomName);
@@ -332,12 +335,16 @@ internal static class WorldChronicle
             case CountryEventKind.ImperialClaimed:
                 return name + (other.Length > 0 ? "夺" + other + "帝号，称帝。" : "称帝。");
             case CountryEventKind.ImperialWarStarted:
+                if (pEvent.oldName == "vacant_contest") return "帝位虚悬，" + name + "举兵伐" + other + "，争天下正统。";
                 return other.Length > 0 ? name + "伐" + other + "，争天下正统。" : name + "举兵争天下正统。";
             case CountryEventKind.ImperialWarWon:
                 string victory = name + (other.Length > 0 ? "胜" + other : "战胜") + "，";
                 if (pEvent.oldName == "usurped") return victory + "夺其帝号。";
                 if (pEvent.oldName == "defended") return victory + "帝号如故。";
                 if (pEvent.oldName == "vacant") return victory + "帝号暂悬。";
+                if (pEvent.oldName == "vacant_decided") return victory + "争统定鼎。";
+                if (pEvent.oldName == "vacant_unclaimed") return victory + "帝位仍悬。";
+                if (pEvent.oldName == "vacant_draw") return name + "与" + other + "罢兵，帝位仍悬。";
                 return string.Empty;
             case CountryEventKind.ImperialLostMandate: return name + "失鼎。";
             case CountryEventKind.ImperialRestoredMandate: return name + "复鼎。";
@@ -345,6 +352,7 @@ internal static class WorldChronicle
                 return pEvent.oldName == "ended" ? name + "亡，帝号绝。"
                     : pEvent.oldName == "partitioned" ? name + "断统瓦解，帝号绝。"
                     : pEvent.oldName == ImperialSystem.ForeignWarExtinction ? name + "兵祸断嗣，更朝称王，帝位暂悬。"
+                    : pEvent.oldName == ImperialSystem.DynastyChanged ? name + "改朝，新君称王，帝位虚悬。"
                     : pEvent.oldName == "defeated" ? name + "去帝号，复称王。" : string.Empty;
             default: return string.Empty;
         }

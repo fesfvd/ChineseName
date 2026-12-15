@@ -19,8 +19,7 @@ internal static class KingdomLineageTable
     internal const float RowHeight = 26f;
     internal const float HeaderHeight = 22f;
     internal const float FooterHeight = 22f;
-    // 右列不再顶到裁切边：所有右对齐文本统一停在这里，给覆盖式滚动条留 10px 呼吸。
-    internal const float RightTextPad = 10f;
+    internal const float RightTextPad = 4f;
     // 右列按内容上限收紧，把宽度让给帝系：承继最长「无共同祖先」5 字 = 40px；
     // 帝系要容下「庙号+谥号+（年号）+姓名」的完整前缀。
     // 在位列不写死：按表里最长的一条「N 年」现量（Metrics），年份涨到五位数时列自己变宽。

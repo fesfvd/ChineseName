@@ -5,67 +5,129 @@ using Chinese_Name.utils;
 
 namespace Chinese_Name.lineage;
 
-/// <summary>按 setKing 同步回调协调普通继位和明确改朝的即位结算。</summary>
+/// <summary>统一组织同步立君回调与显式补核、谋位、军事继统的即位结算。</summary>
 internal static class AccessionCoordinator
 {
     internal static void RecordInstalledKing(Kingdom kingdom, long previousId, string previousName,
         Actor successor, bool fromLoad, bool restorationUprising, Func<Predicate<string>, string> ordinaryName)
     {
+        RecordAccession(kingdom, previousId, previousName, successor, fromLoad, restorationUprising,
+            ordinaryName, AccessionContextBridge.Current);
+    }
+
+    internal static void RecordAccession(Kingdom pKingdom, long pPrevId, string pPrevName,
+        Actor pNewKing, bool pFromLoad, bool pRestorationUprising = false,
+        Func<Predicate<string>, string> pRestorationOrdinaryName = null, AccessionContext pContext = null)
+    {
+        Kingdom kingdom = pKingdom;
+        long previousId = pPrevId;
+        string previousName = pPrevName;
+        Actor successor = pNewKing;
+        bool fromLoad = pFromLoad;
+        bool restorationUprising = pRestorationUprising;
+        Func<Predicate<string>, string> restorationOrdinaryName = pRestorationOrdinaryName;
+        AccessionContext context = pContext ?? AccessionContextBridge.Current;
         if (LineageLedger.ReadOnly || !LineageLedger.WorldReady || kingdom?.data == null ||
             !KinUtils.IsAvailable(successor)) return;
 
-        AccessionContext context = AccessionContextBridge.Current;
-        long kingdomId = kingdom.getID();
-        long successorId = successor.data.id;
-        bool reform = context.Kind == AccessionKinds.DynastyFounded &&
-            IsExtinctionReformCause(context.FoundingCause);
-        bool lawful = context.Kind == AccessionKinds.LawfulAccession && context.FoundingCause.Length == 0;
-        if (fromLoad || restorationUprising || previousId < 0L ||
-            (!lawful && !reform) || context.CoupAttemptId >= 0L ||
-            context.MilitarySuccessionId >= 0L || context.MilitaryWithinDynasty ||
-            AccessionContextBridge.KingdomId != kingdomId || AccessionContextBridge.ActorId != successorId ||
-            kingdom.king?.data?.id != successorId ||
-            !LineageLedger.TryGetCountry(kingdomId, out CountryRecord country) ||
-            country.restoration != null || country.HasEnded() ||
-            country.Current() is not DynastyRecord dynasty ||
-            !LineageLedger.TryGetLastRecord(kingdom, out ReignRecord previous) ||
-            previous.dynastyIndex != dynasty.index ||
-            (previous.toId != previousId && !LineageLedger.IsRepeatAccession(previous, successorId)))
-        {
-            LineageLedger.RecordAccession(kingdom, previousId, previousName, successor, fromLoad,
-                restorationUprising, ordinaryName, context);
-            return;
-        }
-
         LineageLedger.CaptureAncestry(successor);
-        // 同人复位须有已结束的旧任。重复通知仍保留账本原有的名称观测时机。
-        if (previousId == successorId && LineageLedger.IsRepeatAccession(previous, successorId)) return;
-        KingdomLedger ledger = LineageLedger.Get(kingdomId, kingdom.name);
-        if (LineageLedger.IsRepeatAccession(previous, successorId)) return;
+        // 读档时只补谱系快照；不把已存在的在位君主再记成一次交接。
+        if (fromLoad) return;
 
+        long successorId = successor.data.id;
+        if (previousId == successorId)
+        {
+            if (!LineageLedger.TryGetLastRecord(kingdom, out ReignRecord sameActor) ||
+                sameActor.toId != successorId || sameActor.reignEndYear < 0) return;
+        }
+
+        long kingdomId = kingdom.getID();
+        KingdomLedger ledger = LineageLedger.Get(kingdomId, kingdom.name);
+        ReignRecord previous = ledger.records.Count > 0 ? ledger.records[ledger.records.Count - 1] : null;
+
+        if (LineageLedger.TryGetCountry(kingdomId, out CountryRecord observedCountry))
+            LineageLedger.SettleEarlierRestorationWar(observedCountry, Date.getCurrentYear());
+
+        if (LineageLedger.IsRepeatAccession(previous, successorId)) return;
         LineageLedger.FreezeAccessionPredecessor(kingdom, previous);
-        int year = context.Year ?? Date.getCurrentYear();
-        string newName = reform ? GenerateNewDynastyName(kingdom, country, ordinaryName) : null;
+
+        int accessionYear = context.Year ?? Date.getCurrentYear();
+        LineageLedger.TryGetCountry(kingdomId, out CountryRecord existingCountry);
+        string ordinaryName = null;
+        string frozenMilitaryName = context.MilitarySuccessionId >= 0L ? context.FrozenName : null;
+        Func<Predicate<string>, string> ordinaryGenerator = !string.IsNullOrEmpty(frozenMilitaryName)
+            ? accept => accept(frozenMilitaryName) ? frozenMilitaryName
+                : throw new InvalidOperationException("地方争位冻结国号不符合现行复国撤称规则")
+            : context.CoupAttemptId >= 0L
+            ? accept => accept(context.FrozenName) ? context.FrozenName
+                : throw new InvalidOperationException("主动谋位冻结国号不符合现行复国撤称规则")
+            : restorationOrdinaryName;
+        bool withdrew = context.Kind != AccessionKinds.Provisional &&
+            LineageLedger.WithdrawRestoration(kingdom, existingCountry, successor, accessionYear,
+                ordinaryGenerator, out ordinaryName);
+        string foundingCause = context.FoundingCause;
+        if (withdrew && foundingCause != DynastyFoundingCause.CoupUsurpation)
+            foundingCause = DynastyFoundingCause.RestorationWithdrawal;
+        string newDynastyName = withdrew ? ordinaryName
+            : context.CoupAttemptId >= 0L && foundingCause == DynastyFoundingCause.CoupUsurpation ? context.FrozenName
+            : !string.IsNullOrEmpty(foundingCause)
+                ? GenerateNewDynastyName(kingdom, existingCountry, ordinaryGenerator)
+                : null;
         KinshipResult kinship = LineageLedger.DescribeAccessionKinship(previousId, successorId);
-        // 改朝重算世代。法定同朝仍沿用现任谱系的世代口径。
-        bool resetGeneration = reform || (kinship.known && !kinship.related);
+
+        // 改朝：前任存在、亲缘证据完整且无共同祖先；同宗旁支仍属一朝。
+        bool startsNewDynasty = previous != null && previousId >= 0L && kinship.known && !kinship.related;
+        if (withdrew || AccessionKinds.StartsDynasty(context.Kind)) startsNewDynasty = true;
+        if (context.Kind == AccessionKinds.Provisional || context.Kind == AccessionKinds.CoupWithinDynasty ||
+            context.MilitaryWithinDynasty) startsNewDynasty = false;
+
         ReignRecord record = LineageLedger.CreateAccessionRecord(kingdom, ledger, previous, previousId,
-            previousName, successor, year, context, kinship, resetGeneration, newName);
-        if (reform)
+            previousName, successor, accessionYear, context, kinship, startsNewDynasty, newDynastyName);
+        string realm = record.realm;
+        record.accessionKind = withdrew && context.Kind != AccessionKinds.CoupFoundedDynasty
+            ? AccessionKinds.DynastyFounded
+            : !string.IsNullOrEmpty(context.Kind)
+                ? context.Kind
+                : (startsNewDynasty ? AccessionKinds.DynastyFounded : AccessionKinds.LawfulAccession);
+        bool isReform = AccessionKinds.StartsDynasty(record.accessionKind);
+
+        CountryRecord country = LineageLedger.EnsureCountry(kingdomId, kingdom.name, record.year);
+        DynastyRecord dynasty = country.Current();
+        string houseSurname = context.HouseSurname ?? string.Empty;
+        if (isReform && (previous != null || withdrew || !string.IsNullOrEmpty(foundingCause)))
+            dynasty = LineageLedger.OpenAccessionDynasty(country, dynasty, record, newDynastyName,
+                houseSurname, foundingCause);
+        if (dynasty != null)
         {
-            LineageLedger.RecordFoundedDynastyAccession(ledger, country, dynasty, record, kingdom.name, newName,
-                context.HouseSurname, context.FoundingCause);
-            ApplyNewDynastyName(kingdom, ledger, newName);
+            bool provisional = record.accessionKind == AccessionKinds.Provisional;
+            LineageLedger.AssignAccessionDynasty(record, dynasty, houseSurname, isReform,
+                recordFounder: !provisional && (isReform || previous == null));
+            if (isReform && newDynastyName == null) record.realm = string.Empty;
+            if (LineageLedger.RestorationRealmIsProven(country, dynasty))
+                LineageLedger.ApplyRestoredReignIdentity(record, dynasty,
+                    new GenealogyRepository(LineageLedger.Graph));
         }
-        else
+        record.restorationRole = LineageLedger.RestorationRole(country, record, restorationUprising);
+        LineageLedger.AppendAccessionRecord(ledger, record);
+        if (withdrew)
         {
-            LineageLedger.RecordSameDynastyAccession(ledger, country, dynasty, record, kingdom.name, context.HouseSurname);
+            string oldName = kingdom.name;
+            LineageLedger.ApplyWithdrawalName(kingdom, ordinaryName, accessionYear, resetVanillaHistory: true);
+            if (!AccessionKinds.StartsDynasty(context.Kind))
+                LineageLedger.RecordCountryDynastyChanged(kingdomId, null, oldName, ordinaryName, accessionYear,
+                    "故朝宗室失位，撤称改朝", CountryEndKind.DynastyFall, houseSurname);
         }
+        else if (newDynastyName != null && context.CoupAttemptId < 0L)
+            ApplyNewDynastyName(kingdom, ledger, newDynastyName);
 
         ReignTitling.Grant(ledger, record, previous, record.year);
-        if (country.regime == ImperialClaimCore.RegimeEmpire)
-            SettleImperialSuccession(kingdom, ledger, country, previous, record, reform, context.FoundingCause);
-        LineageLedger.CompleteAccessionFacts(kingdom, ledger, country, record, context, reform, record.realm);
+        if (previous != null && previous.posthumousFinalized &&
+            AccessionKinds.EndsDynastyByUsurpation(record.accessionKind))
+            LineageLedger.ReviseUsurpedPredecessor(ReignTitling.Scope(ledger), previous, record);
+        if (record.accessionKind != AccessionKinds.Provisional && country.regime == ImperialClaimCore.RegimeEmpire)
+            SettleImperialSuccession(kingdom, ledger, country, previous, record, isReform, foundingCause);
+        LineageLedger.GrantRestorationHonor(country, ledger, record, record.year);
+        LineageLedger.CompleteAccessionFacts(kingdom, ledger, country, record, context, isReform, realm);
     }
 
     internal static string GenerateNewDynastyName(Kingdom kingdom, CountryRecord country,
@@ -104,7 +166,10 @@ internal static class AccessionCoordinator
         bool foreignExtinction = reform && outgoing?.deathForeignWarId >= 0L &&
             outgoing.dynastyIndex > 0 && outgoing.dynastyIndex != record.dynastyIndex &&
             IsExtinctionReformCause(foundingCause);
-        ImperialSystem.OnSuccession(kingdom, country, record.year, foreignExtinction);
+        string vacancyReason = !reform ? null
+            : foundingCause == DynastyFoundingCause.PartitionSuccession ? "partitioned"
+            : foreignExtinction ? ImperialSystem.ForeignWarExtinction : ImperialSystem.DynastyChanged;
+        ImperialSystem.OnSuccession(kingdom, country, record.year, vacancyReason);
     }
 
     private static bool IsExtinctionReformCause(string cause) =>

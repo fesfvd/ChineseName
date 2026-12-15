@@ -296,6 +296,8 @@ internal static class HistoryHtml
                     + (reign.year > 0 ? "第 " + reign.year + " 年即位" : "即位年失载")
                     + (reign.reignEndYear > 0 ? "，第 " + reign.reignEndYear + " 年去位" : "，终年未载")
                     + (reign.restored ? "，复位" : string.Empty) + "。\n";
+                string imperialHonor = ReignTitling.ImperialHonorText(reign);
+                if (imperialHonor.Length > 0) person.text += imperialHonor + "\n";
                 if (!string.IsNullOrEmpty(reign.EffectivePosthumous))
                     person.text += "王号：" + ChronicleExport.KingTitle(reign, name) + "。\n";
                 string discussion = ChronicleText.Posthumous(LineageReport.PosthumousReason(reign));

@@ -21,6 +21,7 @@ internal sealed class CoupAttempt
 {
     public long attemptId = -1, plotId = -1, kingdomId = -1, targetReignId = -1;
     public long instigatorId = -1, targetActorId = -1, resultingReignId = -1;
+    public Dictionary<long, long> plotClans;
     public int dynastyIndex = -1, startedYear = -1, resolvedYear = -1;
     public string state = CoupStates.Preparing;
     public bool won, killPredecessor, royalKinProven;
@@ -540,7 +541,7 @@ internal static partial class LineageLedger
             if (!attempt.accessionRecorded)
             {
                 world.PrepareAccession(kingdom, instigator);
-                RecordAccession(kingdom, attempt.targetActorId, target.toName, instigator, false,
+                AccessionCoordinator.RecordAccession(kingdom, attempt.targetActorId, target.toName, instigator, false,
                     pContext: AccessionContextBridge.Current.ForCoup(attempt));
                 ReignRecord installed;
                 if (!TryGetReigningRecord(kingdom, out installed) || installed.toId != attempt.instigatorId

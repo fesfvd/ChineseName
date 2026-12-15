@@ -795,11 +795,7 @@ internal static class ReignTitling
         input.rebDefWins = scope.RebellionWins(record.reignId);
         scope.ExcludeLaterWarResults(record, input);
 
-        if (LineageLedger.TryGetCountry(scope.ledger.kingdomId, out CountryRecord country)
-            && country.restoration is RestorationClaim claim && claim.status == RestorationStatus.Confirmed
-            && claim.claimedDynastyIndex == record.dynastyIndex
-            && claim.confirmedYear >= record.year && claim.confirmedYear <= endYear)
-            input.restored = true;
+        input.restorationSovereign = LineageLedger.IsRestorationSovereign(input.kingdomId, record);
 
         foreach (CountryEvent item in LineageLedger.CountryEvents(scope.ledger.kingdomId))
         {
@@ -920,6 +916,8 @@ internal static class ReignTitling
     {
         PosthumousInput input = PosthumousFacts(null, record, endYear);
         input.kingdomId = kingdomId;
+        input.restorationSovereign = LineageLedger.IsRestorationSovereign(kingdomId, record);
+        input.revival = record.revivalYear >= record.year && record.revivalYear <= endYear;
         PosthumousOutcome outcome = PosthumousModelCore.Pick(input, used, null, usage);
         reason = outcome.ReasonText;
         return outcome.Word;
@@ -1091,34 +1089,36 @@ internal static class ReignTitling
             afterEnd ? ReignTag.AfterDeath : ReignTag.None));
     }
 
-    /// <summary>
-    /// 王号全称：国号 + 谥号 + 王（楚武王、秦昭襄王）。没有谥号时返回空串，界面据此整列隐藏。
-    /// 本作里各国君主是诸侯王而非皇帝（游戏机制上都是 king），所以收尾用「王」，
-    /// 谥为双谥时整读如「秦昭襄王」，为单谥时如「楚武王」。改元不做，一任一号。
-    /// 庙号是另一件事（太祖、太宗），不进王号，单独成列。
-    /// </summary>
+    internal static string ImperialHonorTitle(string posthumous)
+    {
+        string word = (posthumous ?? string.Empty).Trim();
+        if (word.Length > 0 && "王帝君后".IndexOf(word[word.Length - 1]) >= 0)
+            word = word.Substring(0, word.Length - 1);
+        return word + "帝";
+    }
+
+    internal static string TitledPosthumous(ReignRecord record) => record == null ? string.Empty
+        : record.imperialHonor == null ? record.EffectivePosthumous
+        : ImperialHonorTitle(record.imperialHonor.posthumous);
+
+    internal static string ImperialHonorText(ReignRecord record)
+    {
+        ImperialHonor honor = record?.imperialHonor;
+        if (honor == null) return string.Empty;
+        return "生前为王。" + ChronicleEvents.YearText(honor.year) + "，" + honor.grantorName
+            + "追尊为" + ImperialHonorTitle(honor.posthumous) + "。";
+    }
+
     internal static string Regnal(ReignRecord pRecord)
     {
         if (pRecord == null || pRecord.IsRebelLeader && string.IsNullOrEmpty(pRecord.revisedPosthumous))
             return string.Empty;
-        return Regnal(pRecord, pRecord.EffectivePosthumous);
+        return KingTitles.Compose(string.Empty, pRecord.realm, pRecord.TitledPosthumous, pRecord.ImperialTitle);
     }
 
     internal static string RegnalFromInitial(ReignRecord record)
     {
-        return Regnal(record, record?.posthumous);
-    }
-
-    private static string Regnal(ReignRecord pRecord, string word)
-    {
-        if (pRecord == null || (pRecord.IsRebelLeader && string.IsNullOrEmpty(word))) return string.Empty;
-        string realm = (pRecord.realm ?? string.Empty).Trim();
-        string posthumous = (word ?? string.Empty).Trim();
-        if (posthumous.Length == 0) return string.Empty;
-        char last = posthumous[posthumous.Length - 1];
-        // 帝号随国（5.8.8）：在位时该国已称帝，王号收尾写「帝」，否则仍写「王」。
-        string suffix = pRecord.imperial ? "帝" : "王";
-        string title = last == '王' || last == '帝' || last == '君' || last == '后' ? posthumous : posthumous + suffix;
-        return realm.Length == 0 ? title : realm + title;
+        return record == null ? string.Empty
+            : KingTitles.Compose(string.Empty, record.realm, record.posthumous, record.imperial);
     }
 }

@@ -48,7 +48,7 @@ namespace Chinese_Name.ui
             if (pClanId < 0L || pAnchor == null) return;
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenReader(pAnchor, L("cn_clan_archive_title", "氏族档案"),
+            UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.Clan, L("cn_clan_archive_title", "氏族档案"),
                 DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;
 

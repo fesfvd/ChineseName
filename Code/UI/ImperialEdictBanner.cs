@@ -31,7 +31,6 @@ public sealed class ImperialEdictBanner : IPatch
     private const float BannerTopOffset = 42f;
     private const float BannerBgAlpha = 0.88f;
     private const float BannerBtnSize = 22f;
-    private const float MergeWindowSeconds = 1.5f;
 
     private static bool _subscribed;
     private static readonly Queue<BannerItem> _queue = new Queue<BannerItem>();
@@ -63,49 +62,17 @@ public sealed class ImperialEdictBanner : IPatch
     {
         if (pNotice == null || !LineageRules.IMPERIAL_VISUALS_ENABLED) return;
 
-        // 夺鼎结算时后端依次发 OrthodoxWarChallengerWon 与 Claimed；同国同年合并为一条登基御诏避免连弹重复横幅。
-        if (pNotice.kind == ImperialCeremonyKind.Claimed && TryMergeUsurpationClaim(pNotice))
-        {
-            return;
-        }
-
         if (pNotice.hasWorldPos)
         {
             SpawnImperialSparkles(pNotice.worldX, pNotice.worldY, pNotice.kind);
         }
 
-        BannerItem item = BuildItem(pNotice, false);
+        BannerItem item = BuildItem(pNotice);
         if (_queue.Count >= MaxQueueSize) _queue.Dequeue();
         _queue.Enqueue(item);
 
         BannerRunner runner = EnsureRunner();
         if (runner != null) runner.Kick();
-    }
-
-    private static bool TryMergeUsurpationClaim(ImperialCeremonyNotice pClaimNotice)
-    {
-        if (_runner != null && _runner.TryUpgradeActiveChallengerWin(pClaimNotice))
-        {
-            return true;
-        }
-
-        if (_queue.Count == 0) return false;
-        BannerItem[] items = _queue.ToArray();
-        for (int i = items.Length - 1; i >= 0; i--)
-        {
-            BannerItem existing = items[i];
-            if (existing.kind == ImperialCeremonyKind.OrthodoxWarChallengerWon
-                && existing.year == pClaimNotice.year
-                && existing.primaryKingdomId == pClaimNotice.primaryKingdomId)
-            {
-                BannerItem upgraded = BuildItem(pClaimNotice, true, existing.secondaryKingdomName);
-                items[i] = upgraded;
-                _queue.Clear();
-                for (int j = 0; j < items.Length; j++) _queue.Enqueue(items[j]);
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void HandleVisualsEnabledChanged(bool pEnabled)
@@ -149,15 +116,12 @@ public sealed class ImperialEdictBanner : IPatch
         }
     }
 
-    private static BannerItem BuildItem(ImperialCeremonyNotice pNotice, bool pMergedUsurpation,
-                                        string pFallbackSecondaryName = null)
+    private static BannerItem BuildItem(ImperialCeremonyNotice pNotice)
     {
         string primary = string.IsNullOrEmpty(pNotice.primaryKingdomName)
             ? L("cn_briefing_unknown_kingdom", "无名之国")
             : pNotice.primaryKingdomName;
-        string secondary = !string.IsNullOrEmpty(pNotice.secondaryKingdomName)
-            ? pNotice.secondaryKingdomName
-            : (!string.IsNullOrEmpty(pFallbackSecondaryName) ? pFallbackSecondaryName : string.Empty);
+        string secondary = pNotice.secondaryKingdomName ?? string.Empty;
 
         string title;
         string body;
@@ -169,17 +133,10 @@ public sealed class ImperialEdictBanner : IPatch
         switch (pNotice.kind)
         {
             case ImperialCeremonyKind.Claimed:
-                if (pMergedUsurpation || pNotice.secondaryKingdomId >= 0L || secondary.Length > 0)
-                {
-                    title = L("cn_edict_title_usurped", "克鼎登基");
-                }
-                else
-                {
-                    title = L("cn_edict_title_claimed", "受命称帝");
-                }
+                title = L("cn_edict_title_claimed", "受命称帝");
                 Kingdom kingdom = World.world != null && World.world.kingdoms != null
                     ? World.world.kingdoms.get(pNotice.primaryKingdomId) : null;
-                body = ImperialEdictText.Claim(kingdom, primary, pNotice.year, secondary, L);
+                body = ImperialEdictText.Claim(kingdom, primary, pNotice.year, L);
                 break;
 
             case ImperialCeremonyKind.OrthodoxWarStarted:
@@ -190,11 +147,26 @@ public sealed class ImperialEdictBanner : IPatch
                     : string.Format(L("cn_edict_body_war_started_single", "{0}兴师问鼎，移檄天下，争天下正统（世元{1}）"), primary, yearText);
                 break;
 
+            case ImperialCeremonyKind.VacantWarStarted:
+                warStyle = true;
+                title = L("cn_contest_vacant", "群雄争统");
+                body = string.Format(L("cn_contest_edict_started", "帝位虚悬，{0}与{1}举兵争统（世元{2}）"), primary, secondary, yearText);
+                break;
+            case ImperialCeremonyKind.VacantWarDecided:
+                title = L("cn_contest_edict_decided_title", "争统定鼎");
+                body = string.Format(L("cn_contest_edict_decided", "{0}克胜{1}，争统定鼎（世元{2}）"), primary, secondary, yearText);
+                break;
+            case ImperialCeremonyKind.VacantWarUnresolved:
+                title = L("cn_contest_edict_unresolved_title", "帝位仍悬");
+                body = string.Format(L("cn_contest_edict_unresolved", "{0}与{1}争统，帝位仍悬（世元{2}）"), primary, secondary, yearText);
+                break;
+            case ImperialCeremonyKind.VacantWarWon:
             case ImperialCeremonyKind.OrthodoxWarChallengerWon:
+                warStyle = true;
                 title = L("cn_edict_title_challenger_won", "问鼎克胜");
                 body = secondary.Length > 0
-                    ? string.Format(L("cn_edict_body_challenger_won", "{0}大破{1}之师，九鼎既移，天下归{0}（世元{2}）"), primary, secondary, yearText)
-                    : string.Format(L("cn_edict_body_challenger_won_single", "{0}克胜正统之战，九鼎既移（世元{1}）"), primary, yearText);
+                    ? string.Format(L("cn_edict_body_challenger_won", "{0}胜{1}，帝位虚悬，天下未定（世元{2}）"), primary, secondary, yearText)
+                    : string.Format(L("cn_edict_body_challenger_won_single", "{0}争统得胜，帝位虚悬（世元{1}）"), primary, yearText);
                 break;
 
             case ImperialCeremonyKind.OrthodoxWarEmperorDefended:
@@ -217,10 +189,16 @@ public sealed class ImperialEdictBanner : IPatch
 
             case ImperialCeremonyKind.EmpireEnded:
                 lostStyle = true;
-                if (IsPartitionDethrone(pNotice.primaryKingdomId, pNotice.year))
+                string cause = DethroneCause(pNotice.primaryKingdomId, pNotice.year);
+                if (cause == "partitioned")
                 {
                     title = L("cn_edict_title_empire_partitioned", "断统去帝");
                     body = string.Format(L("cn_edict_body_empire_partitioned", "{0}久无嗣君，疆土分崩，帝统遂绝（世元{1}）"), primary, yearText);
+                }
+                else if (cause == ImperialSystem.DynastyChanged || cause == ImperialSystem.ForeignWarExtinction)
+                {
+                    title = L("cn_edict_title_dynasty_changed", "改朝去帝");
+                    body = string.Format(L("cn_edict_body_dynasty_changed", "{0}改朝，新君称王，帝位虚悬（世元{1}）"), primary, yearText);
                 }
                 else
                 {
@@ -237,11 +215,8 @@ public sealed class ImperialEdictBanner : IPatch
 
         return new BannerItem
         {
-            kind = pNotice.kind,
-            year = pNotice.year,
             primaryKingdomId = pNotice.primaryKingdomId,
             primaryKingdomName = primary,
-            secondaryKingdomName = secondary,
             capitalCityId = pNotice.capitalCityId,
             worldX = pNotice.worldX,
             worldY = pNotice.worldY,
@@ -284,18 +259,18 @@ public sealed class ImperialEdictBanner : IPatch
         return _lostMandateIcon;
     }
 
-    private static bool IsPartitionDethrone(long pKingdomId, int pYear)
+    private static string DethroneCause(long pKingdomId, int pYear)
     {
-        if (pKingdomId < 0L) return false;
+        if (pKingdomId < 0L) return null;
         IReadOnlyList<CountryEvent> events = LineageLedger.CountryEvents(pKingdomId);
         for (int i = events.Count - 1; i >= 0; i--)
         {
             CountryEvent item = events[i];
             if (item == null || item.kind != CountryEventKind.ImperialDethroned) continue;
             if (pYear > 0 && item.year != pYear) continue;
-            return string.Equals(item.oldName, "partitioned", StringComparison.Ordinal);
+            return item.oldName;
         }
-        return false;
+        return null;
     }
 
     private static string L(string pKey, string pFallback)
@@ -305,11 +280,8 @@ public sealed class ImperialEdictBanner : IPatch
 
     private sealed class BannerItem
     {
-        internal ImperialCeremonyKind kind;
-        internal int year;
         internal long primaryKingdomId;
         internal string primaryKingdomName;
-        internal string secondaryKingdomName;
         internal long capitalCityId;
         internal float worldX;
         internal float worldY;
@@ -425,18 +397,6 @@ public sealed class ImperialEdictBanner : IPatch
             {
                 ShowNext();
             }
-        }
-
-        internal bool TryUpgradeActiveChallengerWin(ImperialCeremonyNotice pClaimNotice)
-        {
-            if (_active == null) return false;
-            if (_active.kind != ImperialCeremonyKind.OrthodoxWarChallengerWon) return false;
-            if (_active.year != pClaimNotice.year || _active.primaryKingdomId != pClaimNotice.primaryKingdomId) return false;
-            if (_elapsed > MergeWindowSeconds) return false;
-
-            BannerItem upgraded = BuildItem(pClaimNotice, true, _active.secondaryKingdomName);
-            ApplyItem(upgraded);
-            return true;
         }
 
         internal void HideImmediate()

@@ -41,7 +41,6 @@ internal static class KingdomLineageTab
     private const float SectionHeaderHeight = 22f;
     private const float SectionHeaderTopGap = 4f;
     private const float SectionHeaderBottomGap = 4f;
-    // 标题栏铺满滚动列表 host 宽度；行内容自己扣 5px 给滚动指示条。
 
     private static float _section_header_height = SectionHeaderHeight;
     private static float SectionHeaderReserve
@@ -462,12 +461,8 @@ internal static class KingdomLineageTab
         // 它在滚动区之外，列表再长也不会把标题滚走。
         _section_header = BuildSectionHeader(root.transform, width);
 
-        // 列表自带滚动。原版窗口的内容区撑不开（本页根 ignoreLayout，外层布局组看不见它），
-        // 二十多任王直接画到窗口外面且手指拖不动，所以不再指望外层 ScrollRect。
-        // 预留「上留白 + 标题栏 + 下留白」，列表从它下面开始。
-        // 0 = 右侧指示条改为覆盖在列表上，不再吃掉 5px 行宽；行内自己留 RightTextPad。
         _scroll_list = ClanScrollList.Create(root.transform, pWindowViewport, width,
-            SectionHeaderReserve, 0f, "cn_lineage_scroll", 0f);
+            SectionHeaderReserve, 0f, "cn_lineage_scroll");
         ApplyScrollWell(_scroll_list);
         RectTransform list_host = _scroll_list.transform as RectTransform;
         if (list_host != null)
@@ -633,7 +628,9 @@ internal static class KingdomLineageTab
                 return;
             }
 
-            WorldTip.showNowTop(UiKit.Localize("cn_chronicle_export_done", "已导出：") + path, false);
+            if (UiMobile.Touch)
+                UiExportPreview.ShowFile(path, UiKit.Localize("cn_mobile_open_export", "查看导出文件"));
+            else WorldTip.showNowTop(UiKit.Localize("cn_chronicle_export_done", "已导出：") + path, false);
             Debug.Log("[CN_Lineage] 传承核查导出：" + path);
         });
 

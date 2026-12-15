@@ -36,6 +36,8 @@ internal sealed class CityMilitaryOfficerStat : MonoBehaviour
     private void Refresh()
     {
         Actor actor = MilitaryOfficerService.Current(_city);
+        _row.name_text.text = Chinese_Name.ui.kit.UiKit.Localize(
+            MilitaryOfficerTitle.LocaleKey(actor), MilitaryOfficerTitle.Fallback(actor));
         _row.value.text = actor != null ? actor.getName() : LocalizedTextManager.getText(
             _city != null && _city.army != null ? "cn_military_officer_vacant" : "cn_military_officer_no_army",
             null, false);

@@ -64,7 +64,7 @@ namespace Chinese_Name.ui
             if (pAnchor == null) return;
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenReader(pAnchor,
+            UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.Index,
                 L("cn_country_index_title", "往昔之国"),
                 DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;

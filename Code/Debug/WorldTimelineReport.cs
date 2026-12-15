@@ -119,6 +119,11 @@ namespace Chinese_Name.debug
                 else if (item.kind == CountryEventKind.DynastyChanged) kind = TimelineMarkerKind.DynastyChanged;
                 else if (item.kind == CountryEventKind.Usurped) kind = TimelineMarkerKind.Usurped;
                 else if (item.kind == CountryEventKind.CoupWithinDynasty) kind = TimelineMarkerKind.PalaceCoup;
+                else if (item.kind == CountryEventKind.ImperialWarStarted && item.oldName == "vacant_contest")
+                {
+                    AddMarker(country, item.year, TimelineMarkerKind.ImperialWar, "群雄争统");
+                    continue;
+                }
                 else if (item.kind == CountryEventKind.Ended) kind = TimelineMarkerKind.Ended;
                 else continue;
                 AddMarker(country, item.year, kind, item.note);

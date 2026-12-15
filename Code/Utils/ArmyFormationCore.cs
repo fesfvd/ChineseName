@@ -5,6 +5,11 @@ namespace Chinese_Name.utils;
 
 internal static class ArmyFormationCore
 {
+    internal static float AverageSpeed(double total, int count) => count > 0 ? (float)(total / count) : 0;
+
+    internal static float MarchBudgetScale(float individual, float taskMultiplier, float marchPace) =>
+        marchPace / (individual * taskMultiplier);
+
     internal static bool Ready(int arrived, int participants) => (long)arrived * 5 >= (long)participants * 4;
 
     internal static bool AtSlot(float x, float y, float slotX, float slotY, bool moving)

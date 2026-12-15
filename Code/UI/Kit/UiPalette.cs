@@ -198,6 +198,49 @@ internal static class UiPalette
     /// <summary>3.4 古铜暖金名号（#E6C47C）。</summary>
     internal static readonly Color SlabGold = new Color32(0xE6, 0xC4, 0x7C, 255);
 
+    internal const int PlaqueTitleSize = 21;
+    internal const int PlaqueNarrowSize = 17;
+    internal const int PlaqueSubtitleSize = 12;
+    internal const int CourtTitleSize = 28;
+    internal static readonly Color32 PlaqueGold = Rgb(0xF5D58A);
+    internal static readonly Color32 CourtBronze = Rgb(0xB17942);
+    internal static readonly Color32 CourtHighlight = Rgb(0xF8D789);
+    internal static readonly Color32 HallVermilion = Rgb(0xB75D3C);
+
+    private static Color32 Rgb(int value)
+    {
+        return new Color32((byte)(value >> 16), (byte)(value >> 8), (byte)value, 255);
+    }
+
+    internal readonly struct PlaqueTones
+    {
+        internal readonly Color32 Panel, Rim, Lining, Ornament;
+
+        internal PlaqueTones(int panel, int rim, int lining, int ornament)
+        {
+            Panel = Rgb(panel);
+            Rim = Rgb(rim);
+            Lining = Rgb(lining);
+            Ornament = Rgb(ornament);
+        }
+    }
+
+    internal static PlaqueTones Plaque(PlaqueStyle style)
+    {
+        switch (style)
+        {
+            case PlaqueStyle.Court: return new PlaqueTones(0x3E241D, 0xC49B5B, 0x895139, 0xE5B964);
+            case PlaqueStyle.History: return new PlaqueTones(0x24251F, 0x887248, 0x454432, 0xBE9F60);
+            case PlaqueStyle.Clan: return new PlaqueTones(0x1C302B, 0x698D78, 0x354C40, 0x8EBE9F);
+            case PlaqueStyle.Army: return new PlaqueTones(0x322522, 0x905544, 0x54382B, 0xDC8E6A);
+            case PlaqueStyle.Index: return new PlaqueTones(0x24251F, 0x767666, 0x454432, 0xA9A38A);
+            case PlaqueStyle.Hall: return new PlaqueTones(0x292017, 0xD0A05E, 0x81512E, 0xE5B964);
+            case PlaqueStyle.Lineage: return new PlaqueTones(0x1C2C2D, 0x588381, 0x314644, 0x8BBBB1);
+            case PlaqueStyle.Timeline: return new PlaqueTones(0x242932, 0x65758C, 0x383D48, 0x9CACC5);
+            default: return new PlaqueTones(0x242620, 0x535747, 0x242620, 0x242620);
+        }
+    }
+
     /// <summary>3.4 暗龛虚位文字（#5D5B4F）。</summary>
     internal static readonly Color NicheText = new Color32(0x5D, 0x5B, 0x4F, 255);
 
@@ -285,6 +328,9 @@ internal static class UiPalette
     /// <summary>T1：卷名、面板大标题。</summary>
     internal const int TitleSize = 10;
 
+    /// <summary>人物姓名上方的金色名衔。</summary>
+    internal const int PersonHeadingSize = 12;
+
     /// <summary>T2：君主标题行、行主文、页签。</summary>
     internal const int BodySize = 9;
 
@@ -296,6 +342,9 @@ internal static class UiPalette
 
     /// <summary>设计空间阅读档（880 高母本）；原生页签仍使用上方原生字号。</summary>
     internal const int ReaderTitleSize = 26;
+    internal const float TouchTargetPadding = 8f;
+    internal const float TouchActionHeight = 42f;
+    internal const float TouchLayoutWidth = 720f;
     internal const int ReaderBodySize = 18;
     internal const int ReaderDetailSize = 16;
     internal const int ReaderNoteSize = 14;

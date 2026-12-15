@@ -73,6 +73,11 @@ internal sealed partial class WorldRelationshipWindow : MonoBehaviour
 
     private static readonly long FrameBudget = Math.Max(1L, Stopwatch.Frequency / 500);
     private static WorldRelationshipWindow _instance;
+    internal static WorldRelationshipWindow Current => _instance;
+    internal bool ShowingPair => PairReady && !_picker.gameObject.activeSelf && _people[0] != _people[1];
+    internal bool ChoosingSecond => _people[0] >= 0L;
+    internal RectTransform GuideTarget => _picker.gameObject.activeSelf ? _input.transform as RectTransform :
+        _portraits[ChoosingSecond ? 1 : 0].Pick.rect;
     private readonly long[] _people = { -1L, -1L };
     private UiWindow _window;
     private UiWindow _evidence;

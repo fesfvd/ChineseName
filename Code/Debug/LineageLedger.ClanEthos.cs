@@ -177,7 +177,9 @@ internal static partial class LineageLedger
                     clan = EthosActorClan(actorClans, reign.toId);
                 ClanEthosFacts f;
                 if (!result.TryGetValue(clan, out f)) continue;
-                if (AccessionKinds.IsUsurpation(reign.accessionKind)) f.usurpedReigns = EthosCount(f.usurpedReigns, 1);
+                if (reign.militarySuccessionId < 0 && AccessionKinds.IsUsurpation(reign.accessionKind) &&
+                    (reign.coupAttemptId < 0 || !_coupAttempts.ContainsKey(reign.coupAttemptId)))
+                    f.usurpedReigns = EthosCount(f.usurpedReigns, 1);
                 if (TraitMask.Has(reign.traitMask, TraitMask.Hegemon)) f.hegemonReigns = EthosCount(f.hegemonReigns, 1);
                 if ((reign.traitMask & (TraitMask.Wise | TraitMask.Genius | TraitMask.Prodigy | TraitMask.Saint)) != 0)
                     f.wiseReigns = EthosCount(f.wiseReigns, 1);
@@ -187,6 +189,7 @@ internal static partial class LineageLedger
             CollectEthosRebellions(ledger.ledgerEvents, rebelCountries);
         }
         CollectEthosRebellions(_clanEvents, rebelCountries);
+        CollectEthosPlots(result, actorClans, reignClans);
         foreach (CountryRecord country in _countries.Values)
         {
             if (country == null || (country.origin != CountryOrigins.RebellionFounded
@@ -202,6 +205,70 @@ internal static partial class LineageLedger
             result[clan] = f;
         }
         return result;
+    }
+
+    internal static Dictionary<long, long> CapturePlotClans(Actor leader, IEnumerable<Actor> participants)
+    {
+        var clans = new Dictionary<long, long> { [leader.getID()] = leader.clan?.getID() ?? -1L };
+        foreach (Actor actor in participants)
+            if (actor?.data != null && actor.kingdom == leader.kingdom)
+                clans[actor.getID()] = actor.clan?.getID() ?? -1L;
+        return clans;
+    }
+
+    private static void CollectEthosPlots(Dictionary<long, ClanEthosFacts> result,
+        Dictionary<long, long> actorClans, Dictionary<long, long> reignClans)
+    {
+        foreach (CoupAttempt attempt in _coupAttempts.Values)
+        {
+            if (attempt.state != CoupStates.Recorded || attempt.instigatorId < 0) continue;
+            long clan = PlotClan(attempt.instigatorId, attempt.plotClans, attempt.resultingReignId);
+            if (result.TryGetValue(clan, out ClanEthosFacts facts))
+            {
+                if (attempt.won) facts.usurpedReigns = EthosCount(facts.usurpedReigns, 1);
+                else facts.failedCoups = EthosCount(facts.failedCoups, 1);
+                result[clan] = facts;
+            }
+            if (attempt.plotClans != null)
+                CountSupporters(attempt.instigatorId, attempt.plotClans.Keys, attempt.plotClans);
+        }
+
+        foreach (MilitarySuccessionCase item in _militarySuccessions)
+        {
+            if (item.coupId >= 0 || item.localRestoration == true || item.leaderId < 0 ||
+                item.leaderId != item.supportedActorId) continue;
+            if (item.result == "Acceded" && !item.withinDynasty && item.resultingReignId >= 0)
+            {
+                long clan = PlotClan(item.leaderId, item.plotClans, item.resultingReignId);
+                if (result.TryGetValue(clan, out ClanEthosFacts facts))
+                {
+                    facts.rebelDynasties = EthosCount(facts.rebelDynasties, 1);
+                    result[clan] = facts;
+                }
+            }
+            if (item.localPlotSupporterIds?.Count > 0)
+                CountSupporters(item.leaderId, item.plotClans == null
+                    ? (IEnumerable<long>)new HashSet<long>(item.localPlotSupporterIds) : item.plotClans.Keys, item.plotClans);
+        }
+
+        long PlotClan(long actor, Dictionary<long, long> snapshot, long reignId)
+        {
+            if (snapshot != null && snapshot.TryGetValue(actor, out long frozen)) return frozen;
+            if (reignId >= 0 && reignClans.TryGetValue(reignId, out long reigning)) return reigning;
+            return actorClans.TryGetValue(actor, out long known) ? known : -1L;
+        }
+
+        void CountSupporters(long leader, IEnumerable<long> members, Dictionary<long, long> snapshot)
+        {
+            foreach (long actor in members)
+            {
+                if (actor < 0 || actor == leader) continue;
+                long clan = PlotClan(actor, snapshot, -1);
+                if (!result.TryGetValue(clan, out ClanEthosFacts facts)) continue;
+                facts.plotSupporters = EthosCount(facts.plotSupporters, 1);
+                result[clan] = facts;
+            }
+        }
     }
 
     private static void CollectEthosRebellions(List<LedgerEvent> events, HashSet<long> countries)

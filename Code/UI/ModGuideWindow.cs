@@ -23,9 +23,9 @@ internal static class ModGuideWindow
     private const float CardPadY = 11f;
     private const float SealSize = 28f;
     private const float HeroSealSize = 36f;
-    private const string FeedbackGroupUrl = "https://qm.qq.com/q/m912PEzJ16";
 
     private static UiWindow _window;
+    private static ClanScrollList _list;
 
     internal static void Open(Transform anchor)
     {
@@ -36,12 +36,21 @@ internal static class ModGuideWindow
             _window = null;
         }
 
-        _window = UiWindow.OpenReader(anchor,
+        _window = UiWindow.OpenReader(anchor, PlaqueStyle.History,
             UiKit.Localize("cn_patriarchal_guide", "介绍与玩法"),
             DesignWidth, DesignHeight, () => _window = null);
         if (_window == null) return;
 
+        _list = null;
         _window.SetSubtitle(UiKit.Localize("cn_mod_guide_subtitle", "为世界立姓，为列国修史"));
+        _window.EnableResponsive(Reflow);
+    }
+
+    private static void Reflow()
+    {
+        if (_window == null) return;
+        float position = _list == null ? 1f : _list.scroll.verticalNormalizedPosition;
+        UiKit.Clear(_window.Content);
 
         RectTransform content = _window.Content;
         float contentW = _window.ContentWidth;
@@ -51,17 +60,25 @@ internal static class ModGuideWindow
         RectTransform bar = UiToolbar.CreateBar(content, 0f, 0f, contentW, UiToolbar.BarHeight, "cn_mod_guide_toolbar");
         float barBtnY = (UiToolbar.BarHeight - UiToolbar.ButtonHeight) * 0.5f;
         UiToolbar.StoneButton webBtn = UiToolbar.CompactButton(bar, "cn_mod_guide_web",
-            UiKit.Localize("cn_mod_guide_reader_web", "打开完整网页"), 0f, barBtnY,
-            () => ModGuideEntry.OpenGuide(content),
+            UiMobile.Touch ? UiKit.Localize("cn_update_notice_site_button", "前往星空社下载") : UiKit.Localize("cn_mod_guide_reader_web", "打开完整网页"), 0f, barBtnY,
+            () => { if (UiMobile.Touch) Application.OpenURL("https://xingkongshe.top/mods.html"); else ModGuideEntry.OpenGuide(content); },
             UiToolbar.ButtonTone.Gold, 0f, UiToolbar.ButtonHeight, 13);
         float webX = contentW - PageInset - webBtn.width;
         webBtn.SetPosition(webX, barBtnY);
 
         UiToolbar.StoneButton qqBtn = UiToolbar.CompactButton(bar, "cn_mod_guide_qq",
-            "QQ群 1136063960", 0f, barBtnY, () => Application.OpenURL(FeedbackGroupUrl),
+            "QQ群 " + ModGuideEntry.FeedbackGroupNumber, 0f, barBtnY, () => Application.OpenURL(ModGuideEntry.FeedbackGroupUrl),
             UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 13);
         float qqX = webX - Gap - qqBtn.width;
         qqBtn.SetPosition(qqX, barBtnY);
+        float barHeight = UiToolbar.BarHeight;
+        if (qqX < PageInset)
+        {
+            qqBtn.SetPosition(PageInset, barBtnY);
+            webBtn.SetPosition(PageInset, barBtnY + UiToolbar.ButtonHeight + Gap);
+            barHeight += UiToolbar.ButtonHeight + Gap;
+            bar.sizeDelta = new Vector2(contentW, barHeight);
+        }
 
         string noteText = UiKit.Localize("cn_mod_guide_feedback_group", "世界盒子&宗法制模组交流反馈群");
         float noteW = Mathf.Max(0f, qqX - PageInset - Gap);
@@ -72,7 +89,7 @@ internal static class ModGuideWindow
         note.raycastTarget = false;
 
         // 2. L-1 内凹主滚动石槽
-        float wellY = UiToolbar.BarHeight + Gap;
+        float wellY = barHeight + Gap;
         float wellW = Mathf.Max(120f, contentW - PageInset * 2f);
         float wellH = Mathf.Max(160f, contentH - wellY - 4f);
         GameObject wellGo = new GameObject("cn_mod_guide_well", typeof(RectTransform), typeof(Image));
@@ -88,6 +105,7 @@ internal static class ModGuideWindow
         float scrollH = Mathf.Max(120f, wellH - WellPad * 2f);
         ClanScrollList list = ClanScrollList.Create(content, content, scrollW, wellY + WellPad, 10f,
             "cn_mod_guide_scroll", 14f);
+        _list = list;
         UiKit.TopLeft((RectTransform)list.transform, PageInset + WellPad, wellY + WellPad, scrollW, scrollH);
         float rowWidth = list.ListWidth - 4f;
 
@@ -129,7 +147,7 @@ internal static class ModGuideWindow
             UiKit.Localize("cn_mod_guide_seal_history", "史"), UiCompactRow.SealStyle.Martial,
             UiKit.Localize("cn_mod_guide_history_title", "追一国兴亡"),
             UiKit.Localize("cn_mod_guide_history_path", "宗 → 天下年表 → 朝代条带"),
-            UiKit.Localize("cn_mod_guide_reader_history", "点朝代条带进入国史，切换实录或列传。想按在位次序读君主生平，可从国家统计页打开「本纪」。"),
+            UiKit.Localize("cn_mod_guide_reader_history", "点国名或朝代条带，展开史要栏，再点「详阅国史」读实录与列传。想按在位次序读君主生平，可从国家统计页打开「本纪」。"),
             true,
             UiKit.Localize("cn_mod_guide_go_timeline", "开年表"),
             OpenTimelineFromGuide);
@@ -154,12 +172,18 @@ internal static class ModGuideWindow
         UiSectionHeader.HallDivider(list.content, rowWidth,
             UiKit.Localize("cn_mod_guide_footer_divider", "详述与图录"));
         AddFooterBanner(list.content, rowWidth, content);
+        AddGuideCard(list.content, rowWidth, "谢", UiCompactRow.SealStyle.Neutral,
+            UiKit.Localize("cn_mobile_credits_title", "鸣谢"), string.Empty,
+            UiKit.Localize("cn_mobile_credits", "鸣谢：外交大修作者 Lapis0x0 分享平滑边界方案。"),
+            false, null, null);
 
         UiKit.ApplyFont(_window.Frame);
         Canvas.ForceUpdateCanvases();
         LayoutRebuilder.ForceRebuildLayoutImmediate(list.content);
-        list.ResetToTop();
+        Canvas.ForceUpdateCanvases();
+        list.scroll.verticalNormalizedPosition = position;
     }
+
 
     private static void AddHeroPlaque(RectTransform column, float width)
     {
@@ -222,7 +246,7 @@ internal static class ModGuideWindow
         y += titleH + 4f;
 
         string overview = UiKit.Localize("cn_mod_guide_reader_overview",
-            "由 Inmny 的「一米中文名」改编。看姓氏随氏族传承、王位随君统更替，也能从史书追查一族一国的兴亡。");
+            "从 Inmny 的「一米中文名」出发，宗法制把一家人的谱牒与列国的兴亡连在了一起。查宗亲、看朝堂、点阅军团，再从简报和国史里追看谁夺得帝位，谁又起兵复国。");
         y += PlaceParagraph(panel, overview, 15, UiPalette.SlabInk, textX, y, textW);
 
         // 底部三枚横向 L+1 凸起指标铭牌
@@ -245,7 +269,17 @@ internal static class ModGuideWindow
             UiKit.Localize("cn_mod_guide_stat_book_val", "十类 · 一书"),
             UiKit.Localize("cn_mod_guide_stat_book_lbl", "史档与离线史书"));
 
-        float totalH = y + statH + CardPadY + 2f;
+        y += statH + Gap;
+        float actionWidth = (innerW - Gap) * 0.5f;
+        float actionHeight = UiMobile.Touch ? UiPalette.TouchActionHeight : UiToolbar.ButtonHeight;
+        UiToolbar.CompactButton(panel, "cn_mod_guide_replay",
+            UiKit.Localize("cn_welcome_replay", "新手引导"), CardPadX, y,
+            () => ModWelcomeWindow.Open(panel, CloseIfOpen), UiToolbar.ButtonTone.Gold, actionWidth, actionHeight);
+        UiToolbar.CompactButton(panel, "cn_mod_guide_reward",
+            UiKit.Localize("cn_welcome_reward", "交流与支持"), CardPadX + actionWidth + Gap, y,
+            () => ModWelcomeWindow.ShowSupport(panel), UiToolbar.ButtonTone.Stone, actionWidth, actionHeight);
+
+        float totalH = y + actionHeight + CardPadY + 2f;
         LayoutElement layout = row.GetComponent<LayoutElement>();
         layout.preferredWidth = width;
         layout.preferredHeight = totalH;
@@ -400,8 +434,8 @@ internal static class ModGuideWindow
         bg.raycastTarget = false;
 
         UiToolbar.StoneButton btn = UiToolbar.CompactButton(panel, "cn_mod_guide_footer_web",
-            UiKit.Localize("cn_mod_guide_reader_web", "打开完整网页"), 0f, 0f,
-            () => ModGuideEntry.OpenGuide(webAnchor),
+            UiMobile.Touch ? UiKit.Localize("cn_update_notice_site_button", "前往星空社下载") : UiKit.Localize("cn_mod_guide_reader_web", "打开完整网页"), 0f, 0f,
+            () => { if (UiMobile.Touch) Application.OpenURL("https://xingkongshe.top/mods.html"); else ModGuideEntry.OpenGuide(webAnchor); },
             UiToolbar.ButtonTone.Gold, 0f, UiToolbar.ButtonHeight, 13);
 
         string tip = UiKit.Localize("cn_mod_guide_footer_note",
@@ -419,7 +453,7 @@ internal static class ModGuideWindow
         UiKit.TopLeft(panel, 0f, 0f, width, totalH);
     }
 
-    private static float PlaceParagraph(RectTransform panel, string value, int size, Color color,
+    internal static float PlaceParagraph(RectTransform panel, string value, int size, Color color,
                                         float x, float y, float width)
     {
         float minHeight = Mathf.Ceil(size * 1.45f);

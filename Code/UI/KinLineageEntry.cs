@@ -11,28 +11,13 @@ namespace Chinese_Name.ui
     /// 以本人为焦点、默认并进同胞与配偶（预设见 <see cref="ClanLineageCanvas.Show"/>）。
     ///
     /// 有族的人走氏族谱；没有族或不在当前世界的人走账本快照，不伪造 Clan。
-    /// 玩家自己关掉后，同一人物在本次页面显示期间不再自动弹；换人、退出人物面板后重置。
+    /// 玩家关闭后回到原版默认属性页，同时更新原版记忆的页签。
     /// </summary>
     internal static class KinLineageEntry
     {
-        // 面板选中项：换人就把「别再自动弹」清掉（原 KinWindow 的同一套行为）。
-        private static long _lastSelected = -1L;
-        // 玩家关掉的那一位：同一个人重复触发 showContent 时不再叠窗。
-        private static long _dismissedId = -1L;
-
-        /// <summary>每帧跟随人物面板的选中项；只改两个静态标记，不做界面工作。</summary>
-        internal static void Tick()
-        {
-            Actor selected = SelectedUnit.unit;
-            long id = selected == null || selected.data == null ? -1L : selected.data.id;
-            if (id == _lastSelected) return;
-            _lastSelected = id;
-            _dismissedId = -1L;
-        }
-
         /// <summary>
         /// 原版「家谱」页一显示就走这里。已经在看世系图时不再叠第二扇窗；
-        /// 同一个人刚被玩家关掉时保持关闭，等换人再开。
+        /// 玩家关闭后回到属性页，下一次主动选择家谱页时重新打开。
         /// </summary>
         internal static void TakeOver(Transform pPage)
         {
@@ -40,13 +25,12 @@ namespace Chinese_Name.ui
             if (actor == null || actor.data == null || pPage == null) return;
 
             long id = actor.data.id;
-            if (id == _dismissedId) return;
             if (ClanLineageWindow.IsOpen) return;
 
             Clan clan = actor.hasClan() ? actor.clan : null;
             if (clan != null && clan.data != null)
             {
-                ClanLineageWindow.Open(clan, pPage, OpenActor, id, false, true, delegate { Dismiss(id); });
+                ClanLineageWindow.Open(clan, pPage, OpenActor, id, false, true, () => ReturnToAttributes(pPage));
                 if (ClanLineageWindow.FocusReady(id)) return;
 
                 // 族册里有他、本族世系里却接不到（外姓入族、旧档缺始祖线）：
@@ -66,12 +50,15 @@ namespace Chinese_Name.ui
                 return;
             }
 
-            ClanLineageWindow.OpenSnapshot(graph, founder, null, id, pPage, OpenActor, true, delegate { Dismiss(id); });
+            ClanLineageWindow.OpenSnapshot(graph, founder, null, id, pPage, OpenActor, true, () => ReturnToAttributes(pPage));
         }
 
-        private static void Dismiss(long pId)
+        private static void ReturnToAttributes(Transform pPage)
         {
-            _dismissedId = pId;
+            ScrollWindow owner = pPage == null ? null : pPage.GetComponentInParent<ScrollWindow>();
+            WindowMetaTabButtonsContainer tabs = owner == null ? null : owner.tabs;
+            if (tabs != null && tabs.tab_default != null)
+                tabs.showTab(tabs.tab_default);
         }
 
         /// <summary>双击谱里的人：收起世系图，打开人物面板；死者没有活 Actor，静默不动。</summary>

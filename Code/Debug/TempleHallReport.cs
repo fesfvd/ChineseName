@@ -32,6 +32,28 @@ internal sealed class TempleHallSource
     internal List<MeritCollectionIssue> collectionIssues = new List<MeritCollectionIssue>();
     internal Dictionary<long, string> liveRoles = new Dictionary<long, string>();
     internal Dictionary<int, List<TempleHallSource>> restorationSources = new Dictionary<int, List<TempleHallSource>>();
+    internal TempleHallFactIndex factIndex;
+
+    internal TempleHallSource Indexed()
+    {
+        TempleHallSource copy = IndexedLocal();
+        if (restorationSources == null) return copy;
+        copy.restorationSources = new Dictionary<int, List<TempleHallSource>>();
+        foreach (var entry in restorationSources)
+        {
+            var stages = new List<TempleHallSource>();
+            foreach (TempleHallSource stage in entry.Value) stages.Add(stage.IndexedLocal());
+            copy.restorationSources.Add(entry.Key, stages);
+        }
+        return copy;
+    }
+
+    private TempleHallSource IndexedLocal()
+    {
+        var copy = (TempleHallSource)MemberwiseClone();
+        copy.factIndex = new TempleHallFactIndex(this);
+        return copy;
+    }
 }
 
 /// <summary>指定一国一朝的只读装配层；展示与敕定校验共用同一份事实，不持久化派生分数。</summary>
@@ -66,14 +88,19 @@ internal sealed class TempleHallReport
         return ReadRuntimeSource(pKingdomId, 0, true);
     }
 
-    internal static TempleHallSource ReadAnnualLingyanSource(long kingdomId, int dynastyIndex)
+    internal static TempleHallFactIndex CaptureAnnualLingyanFacts() =>
+        new TempleHallFactIndex(ReadRuntimeSourceLocal(-1, false));
+
+    internal static TempleHallSource ReadAnnualLingyanSource(long kingdomId, int dynastyIndex,
+        TempleHallFactIndex facts)
     {
-        return ReadRuntimeSource(kingdomId, dynastyIndex, false);
+        return ReadRuntimeSource(kingdomId, dynastyIndex, false, facts);
     }
 
-    private static TempleHallSource ReadRuntimeSource(long pKingdomId, int selectedIndex, bool includePresentation)
+    private static TempleHallSource ReadRuntimeSource(long pKingdomId, int selectedIndex, bool includePresentation,
+        TempleHallFactIndex facts = null)
     {
-        TempleHallSource source = ReadRuntimeSourceLocal(pKingdomId, includePresentation);
+        TempleHallSource source = ReadRuntimeSourceLocal(pKingdomId, includePresentation, facts);
         foreach (PolityView polity in source.polities)
         {
             if (selectedIndex > 0 && polity.index != selectedIndex) continue;
@@ -93,7 +120,8 @@ internal sealed class TempleHallReport
                     clans = source.clans, chiefs = source.chiefs, generalships = source.generalships,
                     wars = source.wars, civilMeritEntries = source.civilMeritEntries,
                     siegeCredits = source.siegeCredits, collectionIssues = source.collectionIssues,
-                    liveRoles = source.liveRoles, tryReadDeathAffiliation = source.tryReadDeathAffiliation
+                    liveRoles = source.liveRoles, tryReadDeathAffiliation = source.tryReadDeathAffiliation,
+                    factIndex = source.factIndex
                 };
                 predecessors.Add(prior);
             }
@@ -102,7 +130,8 @@ internal sealed class TempleHallReport
         return source;
     }
 
-    private static TempleHallSource ReadRuntimeSourceLocal(long pKingdomId, bool includePresentation)
+    private static TempleHallSource ReadRuntimeSourceLocal(long pKingdomId, bool includePresentation,
+        TempleHallFactIndex facts = null)
     {
         LineageLedger.TryGet(pKingdomId, out KingdomLedger ledger);
         LineageLedger.TryGetCountry(pKingdomId, out CountryRecord country);
@@ -143,14 +172,17 @@ internal sealed class TempleHallReport
             readOnly = LineageLedger.ReadOnly || !LineageLedger.WorldReady,
             meritTrackingStartYear = LineageLedger.MeritTrackingStartYear,
             ledger = ledger, country = country, graph = LineageLedger.Graph,
-            polities = LineageLedger.PolitiesOf(pKingdomId), lordships = LineageLedger.CopyLordships(),
+            polities = LineageLedger.PolitiesOf(pKingdomId),
+            lordships = facts != null ? facts.source.lordships : LineageLedger.CopyLordships(),
             currentLords = LineageLedger.CurrentLordsOf(pKingdomId),
-            clans = new List<ClanRecord>(LineageLedger.Clans()), chiefs = new List<ClanChiefTerm>(ClanChiefArchive.All()),
-            generalships = LineageLedger.CopyGeneralships(), wars = LineageLedger.CopyWars(),
-            civilMeritEntries = LineageLedger.CopyCivilMeritEntries(),
-            siegeCredits = LineageLedger.CopySiegeCredits(),
-            collectionIssues = LineageLedger.CopyMeritCollectionIssues(),
-            liveRoles = roles
+            clans = facts != null ? facts.source.clans : new List<ClanRecord>(LineageLedger.Clans()),
+            chiefs = facts != null ? facts.source.chiefs : new List<ClanChiefTerm>(ClanChiefArchive.All()),
+            generalships = facts != null ? facts.source.generalships : LineageLedger.CopyGeneralships(),
+            wars = facts != null ? facts.source.wars : LineageLedger.CopyWars(),
+            civilMeritEntries = facts != null ? facts.source.civilMeritEntries : LineageLedger.CopyCivilMeritEntries(),
+            siegeCredits = facts != null ? facts.source.siegeCredits : LineageLedger.CopySiegeCredits(),
+            collectionIssues = facts != null ? facts.source.collectionIssues : LineageLedger.CopyMeritCollectionIssues(),
+            liveRoles = roles, factIndex = facts
         };
     }
 
@@ -401,7 +433,8 @@ internal sealed class TempleHallReport
         var civilEvidence = new Dictionary<long, Dictionary<long, CivilMeritEntry>>();
         if (pSource.civilMeritEntries != null)
         {
-            foreach (CivilMeritEntry e in pSource.civilMeritEntries)
+            foreach (CivilMeritEntry e in pSource.factIndex != null
+                ? pSource.factIndex.CivilMerits(pSource.kingdomId, dynasty.index) : pSource.civilMeritEntries)
             {
                 if (e == null || e.kingdomId != pSource.kingdomId || e.dynastyIndex != dynasty.index || e.actorId < 0) continue;
                 hasTrackedCivil.Add(e.actorId);
@@ -530,7 +563,8 @@ internal sealed class TempleHallReport
         Dictionary<long, MeritPersonFact> people, DeathEvidence deceased)
     {
         if (source.civilMeritEntries == null) return;
-        foreach (CivilMeritEntry e in source.civilMeritEntries)
+        foreach (CivilMeritEntry e in source.factIndex != null
+            ? source.factIndex.CivilMerits(source.kingdomId, dynastyIndex) : source.civilMeritEntries)
         {
             if (e == null || e.kingdomId != source.kingdomId || e.dynastyIndex != dynastyIndex || e.actorId < 0) continue;
             MeritPersonFact person = Person(people, source.graph, deceased, e.actorId, e.actorName);
@@ -553,11 +587,11 @@ internal sealed class TempleHallReport
         int from, int to, Dictionary<long, MeritPersonFact> people, Dictionary<long, List<int>> localYears,
         DeathEvidence deceased)
     {
-        var wars = new Dictionary<long, WarRecord>();
-        if (source.wars != null) foreach (WarRecord war in source.wars)
-            if (war != null && war.id >= 0 && !wars.ContainsKey(war.id)) wars.Add(war.id, war);
+        Dictionary<long, WarRecord> wars = source.factIndex != null
+            ? source.factIndex.wars : TempleHallFactIndex.IndexWars(source.wars);
         if (source.generalships == null) return;
-        foreach (GeneralshipRecord g in source.generalships)
+        foreach (GeneralshipRecord g in source.factIndex != null
+            ? source.factIndex.Generalships(source.kingdomId, dynastyIndex) : source.generalships)
         {
             if (g == null || g.actorId < 0 || g.kingdomId != source.kingdomId || g.dynastyIndex != dynastyIndex) continue;
             report.generalships.Add(CopyGeneralship(g));
@@ -644,15 +678,10 @@ internal sealed class TempleHallReport
         int from, int to, Dictionary<long, MeritPersonFact> people, Dictionary<long, List<int>> years,
         DeathEvidence deceased)
     {
-        var cities = new Dictionary<long, List<LordshipRecord>>();
-        if (source.lordships != null) foreach (LordshipRecord fact in source.lordships)
-        {
-            if (fact == null || fact.actorId < 0 || fact.cityId < 0) continue;
-            List<LordshipRecord> city;
-            if (!cities.TryGetValue(fact.cityId, out city)) cities[fact.cityId] = city = new List<LordshipRecord>();
-            city.Add(fact); // 外国后任、缺年后任也是终点证据，不能过滤或重排。
-        }
-        foreach (List<LordshipRecord> city in cities.Values)
+        IEnumerable<List<LordshipRecord>> cities = source.factIndex != null
+            ? source.factIndex.LordshipCities(source.kingdomId)
+            : TempleHallFactIndex.GroupLordships(source.lordships).Values;
+        foreach (List<LordshipRecord> city in cities)
             for (int i = 0; i < city.Count; i++)
             {
                 LordshipRecord fact = city[i];
@@ -697,11 +726,10 @@ internal sealed class TempleHallReport
         Dictionary<long, MeritPersonFact> people, Dictionary<long, List<int>> years)
     {
         if (source.clans == null || source.chiefs == null || from <= 0 || to <= from) return;
-        var roots = new HashSet<long>();
-        foreach (ClanRecord clan in source.clans)
-            if (clan != null && clan.foundedKnown && clan.foundedYear > 0 && clan.founderId >= 0 && clan.parentClanId < 0)
-                roots.Add(clan.clanId);
-        foreach (ClanChiefTerm term in source.chiefs)
+        HashSet<long> roots = source.factIndex != null
+            ? source.factIndex.rootClans : TempleHallFactIndex.RootClans(source.clans);
+        foreach (ClanChiefTerm term in source.factIndex != null
+            ? source.factIndex.Chiefs(people.Keys) : source.chiefs)
         {
             if (term == null || term.chiefId < 0 || term.accession != "合法宗子" || !roots.Contains(term.clanId)
                 || term.startYear <= 0) continue;
@@ -775,13 +803,12 @@ internal sealed class TempleHallReport
 
     private static DeathEvidence KnownDeaths(TempleHallSource source)
     {
-        var result = new HashSet<long>();
+        var result = source.factIndex != null
+            ? new HashSet<long>(source.factIndex.deceasedGenerals)
+            : TempleHallFactIndex.DeceasedGenerals(source.generalships);
         if (source.ledger != null && source.ledger.records != null) foreach (ReignRecord r in source.ledger.records)
             if (r != null && r.toId >= 0 && (r.deathYear > 0 || r.deathActorId == r.toId || r.endKind == ReignEndKind.Death))
                 result.Add(r.toId);
-        if (source.generalships != null) foreach (GeneralshipRecord g in source.generalships)
-            if (g != null && g.actorId >= 0 && (g.endKind == GeneralshipEndKind.DiedInBattle || g.endKind == GeneralshipEndKind.DiedOther))
-                result.Add(g.actorId);
         return new DeathEvidence(result, source.tryReadDeathAffiliation);
     }
 

@@ -44,15 +44,21 @@ internal sealed class LingyanGalleryReport
     /// <summary>年度只读评定：共享功绩事实与资格规则，省去太庙礼制和实时职务文案。</summary>
     internal static LingyanGalleryReport BuildAnnual(long kingdomId, int dynastyIndex)
     {
+        return BuildAnnual(kingdomId, dynastyIndex, null);
+    }
+
+    internal static LingyanGalleryReport BuildAnnual(long kingdomId, int dynastyIndex, TempleHallFactIndex facts)
+    {
         if (!AnnualFactsEnabled) return Build(kingdomId, dynastyIndex);
-        return Build(TempleHallReport.ReadAnnualLingyanSource(kingdomId, dynastyIndex), dynastyIndex,
+        facts ??= TempleHallReport.CaptureAnnualLingyanFacts();
+        return Build(TempleHallReport.ReadAnnualLingyanSource(kingdomId, dynastyIndex, facts), dynastyIndex,
             Date.getCurrentYear(), actorId => ReadRuntimeAffiliation(actorId, kingdomId), false);
     }
 
     internal static LingyanGalleryReport BuildAnnual(TempleHallSource source, int dynastyIndex, int year)
     {
         if (!AnnualFactsEnabled) return Build(source, dynastyIndex, year);
-        return Build(source, dynastyIndex, year, null, false);
+        return Build(source?.Indexed(), dynastyIndex, year, null, false);
     }
 
     private static LingyanGalleryReport Build(TempleHallSource pSource, int pPolityIndex, int pCurrentYear,

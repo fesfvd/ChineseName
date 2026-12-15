@@ -17,8 +17,27 @@ public class KingdomWarPatch : IPatch
         public Kingdom kingdom;
         public int outcome;
         public bool closed;
+        public War surviving;
     }
     [ThreadStatic] private static Stack<Departure> _departures;
+
+    private sealed class MergeScope
+    {
+        internal MergeScope parent;
+        internal Kingdom totalAttacker;
+        internal War first;
+        internal War second;
+
+        internal War Survivor(War closed)
+        {
+            if (closed.data.winner != WarWinner.Merged) return null;
+            if (totalAttacker != null)
+                return !closed.isTotalWar() && closed.isMainAttacker(totalAttacker) ? first : null;
+            if (ReferenceEquals(first, closed)) return second;
+            return ReferenceEquals(second, closed) ? first : null;
+        }
+    }
+    [ThreadStatic] private static MergeScope _merge;
 
     public void Initialize()
     {
@@ -40,12 +59,39 @@ public class KingdomWarPatch : IPatch
                 new[] { typeof(War), typeof(WarWinner) }),
             prefix: new HarmonyMethod(GetType(), nameof(before_close)),
             postfix: new HarmonyMethod(GetType(), nameof(after_close)));
+        harmony.Patch(AccessTools.Method(typeof(Alliance), nameof(Alliance.mergeWars), Type.EmptyTypes),
+            prefix: new HarmonyMethod(GetType(), nameof(before_alliance_merge)),
+            finalizer: new HarmonyMethod(GetType(), nameof(finish_merge)));
+        harmony.Patch(AccessTools.Method(typeof(War), nameof(War.isSameAs), new[] { typeof(War) }),
+            postfix: new HarmonyMethod(GetType(), nameof(after_comparison)));
+        harmony.Patch(AccessTools.Method(typeof(DiplomacyManager), "startTotalWar",
+                new[] { typeof(Kingdom), typeof(WarTypeAsset) }),
+            prefix: new HarmonyMethod(GetType(), nameof(before_total_war)),
+            finalizer: new HarmonyMethod(GetType(), nameof(finish_merge)));
         harmony.Patch(AccessTools.Method(typeof(War), nameof(War.joinAttackers), new[] { typeof(Kingdom) }),
             postfix: new HarmonyMethod(GetType(), nameof(after_join)));
         harmony.Patch(AccessTools.Method(typeof(War), nameof(War.joinDefenders), new[] { typeof(Kingdom) }),
             postfix: new HarmonyMethod(GetType(), nameof(after_join)));
         _initialized = true;
-        Debug.Log("[CN_Lineage] 战事采集已挂接：newWar / removeFromWar / endWar / joinAttackers / joinDefenders / wonWar / newKillAction");
+        Debug.Log("[CN_Lineage] 战事采集已挂接：newWar / removeFromWar / endWar / joinAttackers / joinDefenders / wonWar / newKillAction / mergeWars / isSameAs / startTotalWar");
+    }
+
+    private static void before_alliance_merge(out MergeScope __state) =>
+        _merge = __state = new MergeScope { parent = _merge };
+
+    private static void before_total_war(Kingdom pAttacker, out MergeScope __state) =>
+        _merge = __state = new MergeScope { parent = _merge, totalAttacker = pAttacker };
+
+    private static void finish_merge(MergeScope __state)
+    {
+        if (__state != null && ReferenceEquals(_merge, __state)) _merge = __state.parent;
+    }
+
+    private static void after_comparison(War __instance, War pWar, bool __runOriginal, bool __result)
+    {
+        if (_merge == null || _merge.totalAttacker != null || !__runOriginal || !__result) return;
+        _merge.first = __instance;
+        _merge.second = pWar;
     }
 
     private static void before_departure(War __instance, Kingdom pKingdom, bool pInPeace, out Departure __state)
@@ -74,7 +120,7 @@ public class KingdomWarPatch : IPatch
                 try { RestorationUnionSystem.AfterWarDeparture(__state.war, __state.kingdom, __state.outcome == LineageLedger.WAR_PEACE); }
                 catch (Exception e) { Debug.LogWarning("[CN_Restoration] 同旗逐国离战结案失败：" + e.Message); }
             }
-            if (__state.closed && __state.war.hasEnded()) RecordClosed(__state.war);
+            if (__state.closed && __state.war.hasEnded()) RecordClosed(__state.war, __state.surviving);
             RestorationSystem.AfterWarFacts(__state.war);
         }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 逐国离战入账失败：" + e.Message); }
@@ -102,20 +148,27 @@ public class KingdomWarPatch : IPatch
         if (!__state || pWar == null || !pWar.hasEnded()) return;
         try { ImperialSystem.AfterWarEnds(pWar); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 正统之战结算失败：" + e.Message); }
+        War surviving = _merge?.Survivor(pWar);
         if (_departures != null)
             foreach (Departure departure in _departures)
-                if (ReferenceEquals(departure.war, pWar)) { departure.closed = true; return; }
+                if (ReferenceEquals(departure.war, pWar))
+                {
+                    departure.closed = true;
+                    departure.surviving = surviving;
+                    return;
+                }
         try
         {
-            RecordClosed(pWar);
+            RecordClosed(pWar, surviving);
             RestorationSystem.AfterWarFacts(pWar);
         }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 整战终结入账失败：" + e.Message); }
     }
 
-    private static void RecordClosed(War war)
+    private static void RecordClosed(War war, War surviving)
     {
         LineageLedger.RecordWarClosed(war);
+        if (surviving != null) RestorationSystem.AfterWarMerge(war, surviving);
         if (war.data.list_attackers != null)
             foreach (long id in war.data.list_attackers) ObserveClosedCountry(id);
         if (war.data.list_defenders != null)
@@ -143,6 +196,9 @@ public class KingdomWarPatch : IPatch
         try
         {
             LineageLedger.RecordWarStart(pAttacker, pDefender, __result);
+            if (_merge?.totalAttacker != null && ReferenceEquals(pAttacker, _merge.totalAttacker)
+                && pDefender == null && __result.isTotalWar() && __result.isMainAttacker(pAttacker))
+                _merge.first = __result;
             WarLoyaltySystem.StartWar(__result, __state);
         }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 战事初始入账失败：" + e.Message); }

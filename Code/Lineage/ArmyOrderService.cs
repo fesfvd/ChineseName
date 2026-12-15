@@ -102,8 +102,10 @@ internal static class ArmyOrderService
     private static long _version;
     private static float _elapsed;
     private static double _time;
+#if !CN_SHARE
     private static int _queries;
     private static double _queryMilliseconds;
+#endif
     private static string _lastError;
     private static int _nextOrder;
     private static BehaviourTaskActor _task;
@@ -147,8 +149,10 @@ internal static class ArmyOrderService
         _map = null;
         _elapsed = 0;
         _time = 0;
+#if !CN_SHARE
         _queries = 0;
         _queryMilliseconds = 0;
+#endif
         _lastError = null;
         _nextOrder = 0;
         DirtyTiles.Clear();
@@ -344,7 +348,9 @@ internal static class ArmyOrderService
         order.Detail = goals.Count == 0 ? "目标区域无可用陆地入口" : "陆路查询中";
         order.LastProgress = _time;
         order.BestDistance = long.MaxValue;
+#if !CN_SHARE
         _queries++;
+#endif
     }
 
     private static void Update(Order order, ref int budget)
@@ -389,10 +395,14 @@ internal static class ArmyOrderService
         }
         if (order.Search?.State == ArmyRouteSearchState.Pending && budget > 0)
         {
+#if !CN_SHARE
             long began = Stopwatch.GetTimestamp();
+#endif
             int allowance = Math.Min(budget, 512);
             budget -= order.Search.Step(allowance);
+#if !CN_SHARE
             _queryMilliseconds += (Stopwatch.GetTimestamp() - began) * 1000d / Stopwatch.Frequency;
+#endif
         }
         if (order.Route == null && order.Search?.State == ArmyRouteSearchState.Ready)
         {
@@ -951,6 +961,8 @@ internal static class ArmyOrderService
                 Exclusions.TryGetValue(army, out string excluded);
                 entries.Add(new { armyId = army.data.id, phase = "Unmanaged",
                     reason = excluded ?? MilitaryAiCompat.Reason,
+                    campaign = ArmyCampaignService.Read(army),
+                    captain = ArmyOrderAccess.LiveActor.ReadCaptain(army.getCaptain()),
                     formation = ArmyFormationService.Read(army),
                     members = armyId.HasValue ? ReadMembers(army, null) : null });
             }
@@ -959,7 +971,10 @@ internal static class ArmyOrderService
             enabled = LineageRules.ARMY_ORDERS_ENABLED, ready = _ready, epoch = _epoch,
             year = Date.getCurrentYear(), sampledFrame = UnityEngine.Time.frameCount,
             owner = MilitaryAiCompat.Owner, reason = MilitaryAiCompat.Reason,
-            queries = _queries, queryMilliseconds = _queryMilliseconds, lastError = _lastError,
+#if !CN_SHARE
+            queries = _queries, queryMilliseconds = _queryMilliseconds,
+#endif
+            lastError = _lastError,
             matches, offset, entries, hasMore = offset + entries.Count < matches
         };
     }
@@ -1034,6 +1049,8 @@ internal static class ArmyOrderService
                     side,
                     cityId = city?.data?.id,
                     targetCityId = ArmyOrderAccess.TargetCity(city)?.data?.id,
+                    campaign = ArmyCampaignService.Read(army),
+                    captain = ArmyOrderAccess.LiveActor.ReadCaptain(army.getCaptain()),
                     phase = order?.Phase.ToString() ?? "Unmanaged",
                     reason = order == null ? unmanagedReason : order.Detail,
                     participants = order?.Members.Count ?? army.units.Count,

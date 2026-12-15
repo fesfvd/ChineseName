@@ -361,13 +361,19 @@ namespace Chinese_Name.ui.kit
             return false;
         }
 
-        private static Sprite BuildPointSprite(int pWidth, int pHeight, Color32[] pPixels, Vector4 pBorder)
+        internal static Texture2D BuildTexture(int pWidth, int pHeight, Color32[] pPixels, FilterMode pFilter)
         {
-            Texture2D texture = new Texture2D(pWidth, pHeight, TextureFormat.RGBA32, false);
+            Texture2D texture = new Texture2D(pWidth, pHeight, TextureFormat.RGBA32, pFilter != FilterMode.Point);
             texture.wrapMode = TextureWrapMode.Clamp;
-            texture.filterMode = FilterMode.Point;
+            texture.filterMode = pFilter;
             texture.SetPixels32(pPixels);
             texture.Apply();
+            return texture;
+        }
+
+        internal static Sprite BuildPointSprite(int pWidth, int pHeight, Color32[] pPixels, Vector4 pBorder)
+        {
+            Texture2D texture = BuildTexture(pWidth, pHeight, pPixels, FilterMode.Point);
             return Sprite.Create(texture, new Rect(0f, 0f, pWidth, pHeight), new Vector2(0.5f, 0.5f), 1f, 0,
                 SpriteMeshType.FullRect, pBorder);
         }

@@ -17,6 +17,7 @@ public sealed class SmoothKingdomBordersPatch : IPatch
     private static Action<MapLayer> _upload;
     private static SmoothKingdomBorders.FadeColors _fade;
     private static SmoothKingdomBorders _renderer;
+    private static MetaTypeAsset _allianceTooltipAsset;
     private static bool _installed, _failed;
     private static MethodInfo _redraw;
     private static readonly AccessTools.FieldRef<MapBox, ZoneCalculator> WorldCalculator =
@@ -45,6 +46,7 @@ public sealed class SmoothKingdomBordersPatch : IPatch
         Patch(harmony, AccessTools.Method(typeof(MetaTypeLibrary), "checkCursorTooltipDefault"), nameof(BeforeTooltip));
         Patch(harmony, AccessTools.Method(typeof(ActionLibrary), nameof(ActionLibrary.inspectKingdom)), nameof(BeforeInspectKingdom));
         Patch(harmony, AccessTools.Method(typeof(ActionLibrary), nameof(ActionLibrary.inspectCity)), nameof(BeforeInspectCity));
+        Patch(harmony, AccessTools.Method(typeof(ActionLibrary), nameof(ActionLibrary.inspectAlliance)), nameof(BeforeInspectAlliance));
         Patch(harmony, AccessTools.Method(typeof(QuantumSpriteLibrary), "drawCursorZones"), nameof(BeforeHover));
         Patch(harmony, AccessTools.Method(typeof(QuantumSpriteLibrary), "drawSelectedKingdomZones"), nameof(BeforeSelected));
         Patch(harmony, AccessTools.Method(typeof(QuantumSpriteLibrary), "drawCapturingZones"), nameof(BeforeCapturing));
@@ -71,7 +73,7 @@ public sealed class SmoothKingdomBordersPatch : IPatch
     }
 
     private static bool Handles(MetaTypeAsset asset) =>
-        asset != null && (asset == MetaTypeLibrary.kingdom || asset == MetaTypeLibrary.city) &&
+        asset != null && (asset == MetaTypeLibrary.kingdom || asset == MetaTypeLibrary.city || asset == MetaTypeLibrary.alliance) &&
         asset.getZoneOptionState() == 0;
 
     private static bool HasFrame(MetaTypeAsset asset)
@@ -87,7 +89,9 @@ public sealed class SmoothKingdomBordersPatch : IPatch
         if (SmoothLoader.isLoading()) return _renderer == null;
         try
         {
-            bool foreign = DiplomacyOverhaulBorderCompat.YieldRendering(_redraw);
+            bool foreign;
+            using (SmoothKingdomBorders.MeasurePhase("Borders.Compatibility"))
+                foreign = DiplomacyOverhaulBorderCompat.YieldRendering(_redraw);
             TileZone[,] map = _map(__instance);
             Color32[] pixels = _pixels(__instance);
             if (_renderer != null && !_renderer.Matches(__instance, map, pixels)) DropRenderer();
@@ -103,13 +107,17 @@ public sealed class SmoothKingdomBordersPatch : IPatch
 
             if (_renderer == null)
             {
+                using var timing = SmoothKingdomBorders.MeasurePhase("Borders.Initialize");
                 _renderer = new SmoothKingdomBorders(__instance, map, pixels);
                 __instance.dirtyAndClear();
                 _cleanup(__instance).Clear();
                 Array.Clear(pixels, 0, pixels.Length);
             }
+            MetaTypeAsset layer = _mode(__instance);
+            if (layer == MetaTypeLibrary.alliance) BindAllianceTooltip(layer);
             using (PerfProbe.Measure("Borders.DrawAndUpload"))
-                if (_renderer.Draw(Time.unscaledTime, MapBox.isRenderGameplay(), _fade, _mode(__instance))) _upload(__instance);
+                if (_renderer.Draw(Time.unscaledTime, MapBox.isRenderGameplay(), _fade, layer))
+                    using (SmoothKingdomBorders.MeasurePhase("Borders.Upload")) _upload(__instance);
             return false;
         }
         catch (Exception error)
@@ -125,10 +133,11 @@ public sealed class SmoothKingdomBordersPatch : IPatch
     private static void Release(ZoneCalculator calculator)
     {
         if (_renderer == null) return;
+        using var timing = SmoothKingdomBorders.MeasurePhase("Borders.Release");
         DropRenderer();
         Color32[] pixels = _pixels(calculator);
         Array.Clear(pixels, 0, pixels.Length);
-        _upload(calculator);
+        using (SmoothKingdomBorders.MeasurePhase("Borders.ClearUpload")) _upload(calculator);
         foreach (TileZone zone in calculator.zones) zone.resetRenderHelpers();
         calculator.dirtyAndClear();
         _cleanup(calculator).Clear();
@@ -147,9 +156,24 @@ public sealed class SmoothKingdomBordersPatch : IPatch
         return true;
     }
 
+    private static void BindAllianceTooltip(MetaTypeAsset layer)
+    {
+        if (_allianceTooltipAsset == layer) return;
+        // The alliance asset has its own tooltip delegate, bypassing the default helper.
+        var original = layer.check_cursor_tooltip;
+        layer.check_cursor_tooltip = (zone, asset, option) =>
+        {
+            bool result = false;
+            return BeforeTooltip(ref zone, asset, ref result) ? original(zone, asset, option) : result;
+        };
+        _allianceTooltipAsset = layer;
+    }
+
     private static void BeforeInspectKingdom(ref WorldTile pTile) => RemapInspection(ref pTile, MetaTypeLibrary.kingdom);
 
     private static void BeforeInspectCity(ref WorldTile pTile) => RemapInspection(ref pTile, MetaTypeLibrary.city);
+
+    private static void BeforeInspectAlliance(ref WorldTile pTile) => RemapInspection(ref pTile, MetaTypeLibrary.alliance);
 
     private static void RemapInspection(ref WorldTile tile, MetaTypeAsset target)
     {
@@ -182,7 +206,7 @@ public sealed class SmoothKingdomBordersPatch : IPatch
             !HasFrame(World.world.getCachedMapMetaAsset()) ||
             !_renderer.TryDisplayedZone(World.world.getMouseTilePosCachedFrame(), out TileZone zone)) return;
         MetaTypeAsset layer = World.world.getCachedMapMetaAsset();
-        NanoObject next = zone == null ? null : layer.tile_get_metaobject(zone, 0) as NanoObject;
+        NanoObject next = zone == null ? null : layer.tile_get_metaobject?.Invoke(zone, 0) as NanoObject;
         if (next == ____cursor_nano_object) return;
         ____cursor_nano_object = next;
         ____selection_changed_dirty = true;

@@ -49,13 +49,14 @@ namespace Chinese_Name.ui
         private Text _note;
         private UiToolbar.StoneButton _timelineBtn;
         private UiToolbar.StoneButton _exportBtn;
+        private WorldChronicleBook _book;
 
         internal static void Open(Transform pAnchor)
         {
             if (pAnchor == null) return;
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenReader(pAnchor,
+            UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.History,
                 L("cn_world_chronicle_title", "世界全史"),
                 DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;
@@ -66,6 +67,7 @@ namespace Chinese_Name.ui
 
             shell.Build();
             shell.Render();
+            window.EnableResponsive(shell.Reflow);
         }
 
         internal static void Close()
@@ -115,11 +117,20 @@ namespace Chinese_Name.ui
             _column.name = "cn_world_chronicle_column";
         }
 
-        private void Render()
+        private void Reflow()
+        {
+            float position = _scroll.scroll.verticalNormalizedPosition;
+            Render(true);
+            Canvas.ForceUpdateCanvases();
+            _scroll.scroll.verticalNormalizedPosition = position;
+        }
+
+        private void Render(bool pReflow = false)
         {
             if (_window == null || _column == null) return;
 
-            WorldChronicleBook book = WorldChronicle.Build();
+            if (!pReflow) _book = WorldChronicle.Build();
+            WorldChronicleBook book = _book;
 
             _window.SetTitle(L("cn_world_chronicle_title", "世界全史"));
             string range = RangeText(book);
@@ -130,8 +141,11 @@ namespace Chinese_Name.ui
             UiKit.Clear(_column);
             _centuryRows.Clear();
             _centuryLabels.Clear();
-            _eraPage = 0;
-            _activeEra = -1;
+            if (!pReflow)
+            {
+                _eraPage = 0;
+                _activeEra = -1;
+            }
             ClearCenturyButtons();
 
             List<WorldChronicleSection> sections = book == null ? null : book.sections;
@@ -201,7 +215,7 @@ namespace Chinese_Name.ui
             UiKit.ApplyFont(_window.Frame);
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(_scroll.content);
-            _scroll.ResetToTop();
+            if (!pReflow) _scroll.ResetToTop();
         }
 
         private void ClearCenturyButtons()
@@ -559,8 +573,11 @@ namespace Chinese_Name.ui
                 return;
             }
 
-            WorldTip.showNowTop(L("cn_country_export_all_done", "已导出 ")
-                + files + L("cn_country_export_files", " 个文件至 ") + root, false);
+            if (UiMobile.Touch)
+                UiExportPreview.ShowDirectory(root, L("cn_mobile_open_export", "查看导出文件"));
+            else
+                WorldTip.showNowTop(L("cn_country_export_all_done", "已导出 ")
+                    + files + L("cn_country_export_files", " 个文件至 ") + root, false);
             Debug.Log("[CN_Lineage] 世界全史导出：" + files + " 个文件 → " + root);
         }
 

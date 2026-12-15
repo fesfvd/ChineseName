@@ -7,12 +7,13 @@ namespace Chinese_Name.diagnostics
     /// Bounded, wall-clock frame statistics. No Unity, game, disk, forced GC or business getters.
     /// Caller supplies monotonic milliseconds; query snapshots are detached from the live counters.
     /// </summary>
-    internal static class RuntimePerformance
+    internal static partial class RuntimePerformance
     {
         internal const int WindowSeconds = 60;
         internal const int RetainedWindows = 20;
-        private const int MaxScopes = 64;
-        private const int MaxFrameScopes = 24;
+        internal const int MaxScopes = 80;
+        private const int MaxFrameScopes = 48;
+        private const int MaxCounters = 32;
         private const int MaxReportedFrameScopes = 8;
         private const double SlowFrameThresholdMs = 1000.0;
         private const double FrameScopeThresholdMs = 250.0;
@@ -26,6 +27,8 @@ namespace Chinese_Name.diagnostics
             new Distribution(), new Distribution(), new Distribution()
         };
         private static readonly Dictionary<string, Timing> Scopes = new Dictionary<string, Timing>(MaxScopes);
+        private static readonly Dictionary<string, long> Counters = new Dictionary<string, long>(MaxCounters);
+        private static long _counterOverflow;
         private static readonly Dictionary<string, Timing> FrameScopes = new Dictionary<string, Timing>(MaxFrameScopes);
         private static readonly SlowFrame[] Worst = new SlowFrame[8];
         private static volatile bool _enabled;
@@ -72,8 +75,12 @@ namespace Chinese_Name.diagnostics
             public int scopeOverflow;
         }
 
-        internal static bool Enabled { get { return _enabled; } }
-        internal static long CaptureEpoch { get { lock (Gate) return _enabled ? _captureEpoch : -1; } }
+        static partial void ReadEnabled(ref bool enabled) => enabled = _enabled;
+        static partial void ReadEpoch(ref long epoch)
+        {
+            if (!_enabled) return;
+            lock (Gate) if (_enabled) epoch = _captureEpoch;
+        }
 
         internal static void SetEnabled(bool enabled)
         {
@@ -108,13 +115,13 @@ namespace Chinese_Name.diagnostics
             }
         }
 
-        internal static void Fault(Exception error)
+        static partial void ReportFault(Exception error)
         {
             // Diagnosis must never replace a game exception or turn into repeated hot-path logging.
             lock (Gate) { _enabled = false; _fault = error.GetType().Name; _baseline = false; }
         }
 
-        internal static void MarkSave()
+        static partial void RecordSaveAttempt()
         {
             if (!_enabled) return;
             lock (Gate) { _saving = true; _saveAttempts++; }
@@ -126,7 +133,7 @@ namespace Chinese_Name.diagnostics
             lock (Gate) { _interrupted = true; }
         }
 
-        internal static void Save(object details)
+        static partial void RecordSave(object details)
         {
             if (!_enabled) return;
             lock (Gate) { _lastSave = details; _saveCompleted++; }
@@ -147,7 +154,22 @@ namespace Chinese_Name.diagnostics
             }
         }
 
-        internal static void Scope(string name, double milliseconds, long captureEpoch = -1)
+        static partial void RecordCount(string name, int amount)
+        {
+            if (!_enabled || string.IsNullOrEmpty(name) || name.Length > 64 || amount < 0) return;
+            lock (Gate)
+            {
+                if (!_enabled) return;
+                if (!Counters.TryGetValue(name, out long previous) && Counters.Count >= MaxCounters)
+                {
+                    _counterOverflow++;
+                    return;
+                }
+                Counters[name] = previous + amount;
+            }
+        }
+
+        static partial void RecordScope(string name, double milliseconds, long captureEpoch)
         {
             if (!_enabled || name == null || name.Length > 96 ||
                 milliseconds < 0 || double.IsNaN(milliseconds) || double.IsInfinity(milliseconds)) return;
@@ -315,6 +337,7 @@ namespace Chinese_Name.diagnostics
                 sequence = _sequence + 1, partial, startedUnixMs = _startUnixMs, endedUnixMs = unixMs,
                 wallMs = Math.Max(0, nowMs - _startMs), startYear = _startYear, endYear = _endYear,
                 all = All.Read(), contexts, worstFrames = worst, scopes = timings, scopeOverflow = _scopeOverflow,
+                counters = new Dictionary<string, long>(Counters), counterOverflow = _counterOverflow,
                 saveAttempts = _saveAttempts, completedSaves = _saveCompleted,
                 memory = new { first = _memoryStart, last = _memoryLast,
                     managedHeapMinBytes = _heapMin, managedHeapMaxBytes = _heapMax,
@@ -330,6 +353,8 @@ namespace Chinese_Name.diagnostics
             All.Clear();
             foreach (var stats in ByContext) stats.Clear();
             Scopes.Clear();
+            Counters.Clear();
+            _counterOverflow = 0;
             FrameScopes.Clear();
             _frameOpen = false;
             _frameScopeOverflow = 0;

@@ -34,7 +34,6 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
     private const float MinScrollHeight = 84f;
     private const float WellInset = 4f;
     private const float WellReserved = 8f;
-    private const float ContenderTwoColMinWidth = 126f;
     private const float TwoColGridMinListWidth = 316f;
 
     private const float DefaultWidthRatio = 0.22f;
@@ -84,6 +83,10 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
 
     private static bool _worldResetSubscribed;
     private static WorldBriefingWindow _instance;
+    internal static WorldBriefingWindow Current => _instance;
+    internal RectTransform GuideTarget => _collapsed ? _collapseBtn.rect : _tabButtons[(int)TabKind.Alerts].rect;
+    internal bool IsCollapsed => _collapsed;
+    internal bool ShowingAlerts => !_collapsed && _activeTab == TabKind.Alerts;
 
     // 记住本局用户调好的位置、宽、高与透明度（关闭再重开直接还原，屏幕变小时安全钳制回屏内）
     private static bool _hasSavedLayout;
@@ -298,7 +301,6 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
             prodigyIconSize = Mathf.Round(18f * scale),
             prodigyIconGap = Mathf.Max(3f, Mathf.Round(4f * scale)),
             mandateBarHeight = Mathf.Max(5f, Mathf.Round(6f * scale)),
-            contenderBarHeight = Mathf.Max(3f, Mathf.Round(4f * scale)),
             sectionHeight = Mathf.Max(cardBodyLineH + 3f, Mathf.Round(16f * scale))
         };
     }
@@ -1208,7 +1210,7 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
     {
         _dirty = false;
         _lastRefreshTime = Time.unscaledTime;
-        _snapshot = WorldBriefingReport.BuildSnapshot(5, 24, 10);
+        _snapshot = WorldBriefingReport.BuildSnapshot(int.MaxValue, 24, 10);
         _lastYear = _snapshot != null && _snapshot.worldReady ? _snapshot.currentYear : -1;
 
         UpdateHeaderTitle();
@@ -1351,7 +1353,15 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
             AddNoEmpireCard(pWidth, pMetrics);
         }
 
-        AddSectionHeading(pWidth, L("cn_briefing_contenders_head", "竞逐前五"), pMetrics);
+        AddSectionHeading(pWidth, _snapshot.contest == null ? L("cn_contest_waiting", "待年度评议") :
+            string.Format(L("cn_contest_heading", "{0}年天下榜"), _snapshot.contest.Year), pMetrics);
+        if (_snapshot.contest?.Block != null || (empire == null && _snapshot.contest?.ContestedVacancy == true))
+        {
+            string state = KingdomLineageWindow.FormatContestBlock(_snapshot.contest.Block);
+            if (empire == null && _snapshot.contest.ContestedVacancy)
+                state = L("cn_contest_vacant", "群雄争统") + (state.Length == 0 ? "" : " · " + state);
+            AddEmptyCard(pWidth, state, pMetrics);
+        }
         List<int> validIndices = new List<int>(_snapshot.contenders.Count);
         for (int i = 0; i < _snapshot.contenders.Count; i++)
         {
@@ -1365,40 +1375,13 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
             return;
         }
 
-        bool twoCol = pWidth >= TwoColGridMinListWidth;
-        if (!twoCol)
-        {
-            for (int i = 0; i < validIndices.Count; i++)
+        RenderCardRows<ContenderCardLayout>(validIndices.Count, pWidth, pMetrics,
+            (index, width) =>
             {
-                int idx = validIndices[i];
-                ContenderCardLayout layout = MeasureContenderCard(pWidth, idx + 1, _snapshot.contenders[idx], pMetrics);
-                BuildContenderCard(_column, 0f, 0f, pWidth, layout.naturalHeight, i, layout, pMetrics, true);
-            }
-            return;
-        }
-
-        float gap = pMetrics.gridColGap;
-        float cardW = Mathf.Max(60f, (pWidth - gap) * 0.5f);
-        for (int i = 0; i < validIndices.Count; i += 2)
-        {
-            int rowIdx = i / 2;
-            int leftIdx = validIndices[i];
-            ContenderCardLayout left = MeasureContenderCard(cardW, leftIdx + 1, _snapshot.contenders[leftIdx], pMetrics);
-            if (i + 1 < validIndices.Count)
-            {
-                int rightIdx = validIndices[i + 1];
-                ContenderCardLayout right = MeasureContenderCard(cardW, rightIdx + 1, _snapshot.contenders[rightIdx], pMetrics);
-                float rowH = Mathf.Max(left.naturalHeight, right.naturalHeight);
-                RectTransform row = CreateGridRow(pWidth, rowH);
-                BuildContenderCard(row, 0f, 0f, cardW, rowH, rowIdx, left, pMetrics, false);
-                BuildContenderCard(row, cardW + gap, 0f, cardW, rowH, rowIdx, right, pMetrics, false);
-            }
-            else
-            {
-                RectTransform row = CreateGridRow(pWidth, left.naturalHeight);
-                BuildContenderCard(row, 0f, 0f, cardW, left.naturalHeight, rowIdx, left, pMetrics, false);
-            }
-        }
+                int idx = validIndices[index];
+                return MeasureContenderCard(width, _snapshot.contenders[idx], pMetrics);
+            },
+            layout => layout.naturalHeight, BuildContenderCard);
     }
 
     private void AddCurrentEmpireCard(float pWidth, ImperialKingdomStatus pEmpire, UiMetrics pMetrics)
@@ -1433,8 +1416,8 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
 
         float phaseY = kingY + kingH + pMetrics.cardLineGap;
         float phaseW = phaseY < locateBottom ? topTextW : fullTextW;
-        string phaseLine = FormatDynastyPhase(pEmpire);
-        string phaseWrapped = UiTextFit.Wrap(phaseLine, Mathf.Max(24f, phaseW - 2f), pMetrics.cardBodyFont, 2);
+        string phaseLine = FormatDynastyPhase(pEmpire) + "\n" + KingdomLineageWindow.FormatContestStanding(pEmpire);
+        string phaseWrapped = UiTextFit.Wrap(phaseLine, Mathf.Max(24f, phaseW - 2f), pMetrics.cardBodyFont, 3);
         int phaseLines = CountLines(phaseWrapped);
 
         float nextY = phaseY + phaseLines * pMetrics.cardBodyLineH + pMetrics.cardLineGap;
@@ -1460,9 +1443,7 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
 
         float pctY = statsY + statsH + pMetrics.cardLineGap;
         float pctW = pctY < locateBottom ? topTextW : fullTextW;
-        string pctLine = string.Format(
-            L("cn_imperial_strip_mandate_scale", "全图陆地 {0:0.0}%（失鼎 < {1:0}% · 复鼎 ≥ {2:0}%）"),
-            eval.landRatio * 100f, eval.lostLandRatio * 100f, eval.restoreLandRatio * 100f);
+        string pctLine = KingdomLineageWindow.FormatMandate(pEmpire);
         string pctWrapped = UiTextFit.Wrap(pctLine, Mathf.Max(24f, pctW - 2f), pMetrics.cardBodyFont, 2);
         int pctLines = CountLines(pctWrapped);
         float pctH = pctLines * pMetrics.cardBodyLineH;
@@ -1495,11 +1476,7 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
         AddWrappedCardText(card, pctWrapped, pMetrics.cardBodyFont, pMetrics.cardBodyLineH, pctLines,
             UiPalette.SlabInkMuted, textLeft, pctY, pctW, UiFontRole.Body);
 
-        Color fillColor = eval.lostMandate
-            ? UiPalette.SealInk
-            : (eval.landRatio < eval.lostLandRatio + 0.03f ? UiPalette.MartialInk : UiPalette.SlabGold);
-        KingdomLineageWindow.DrawMandateScaleBar(card, textLeft, barY, Mathf.Max(30f, fullTextW), pMetrics.mandateBarHeight,
-            eval.landRatio, eval.lostLandRatio, eval.restoreLandRatio, fillColor);
+        KingdomLineageWindow.DrawMandateBar(card, textLeft, barY, Mathf.Max(30f, fullTextW), pMetrics.mandateBarHeight, pEmpire);
 
         UiRowTip.Attach(card.gameObject, titleLine, phaseLine + "\n" + statsLine + "\n" + pctLine);
 
@@ -1541,61 +1518,29 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
             UiPalette.SlabInkMuted, pMetrics.cardPadX, subY, textW, UiFontRole.Body);
     }
 
-    private static ContenderCardLayout MeasureContenderCard(float pCardW, int pRank, ImperialKingdomStatus pStatus,
+    private static ContenderCardLayout MeasureContenderCard(float pCardW, ImperialKingdomStatus pStatus,
                                                             UiMetrics pMetrics)
     {
-        ImperialProgressEval eval = pStatus.eval;
         float textLeft = pMetrics.cardPadX;
         float fullW = Mathf.Max(40f, pCardW - textLeft - pMetrics.cardPadX);
         float topW = Mathf.Max(40f, pCardW - textLeft - pMetrics.locateReserve);
 
-        string nameLine = "#" + pRank + " " + SafeKingdomName(pStatus.kingdomName);
+        string nameLine = SafeKingdomName(pStatus.kingdomName);
         string nameWrapped = UiTextFit.Wrap(nameLine, Mathf.Max(24f, topW - 2f), pMetrics.cardTitleFont, 2);
         int nameLines = CountLines(nameWrapped);
         float nameH = nameLines * pMetrics.cardTitleLineH;
 
-        float landPct = eval.landTargetRatio > 0f ? Mathf.Clamp01(eval.landRatio / eval.landTargetRatio) : 0f;
-        float popPct = eval.popTargetRatio > 0f ? Mathf.Clamp01(eval.popRatio / eval.popTargetRatio) : 0f;
-        bool landMet = (eval.blockFlags & ImperialBlockFlags.LandShort) == 0;
-        bool popMet = (eval.blockFlags & ImperialBlockFlags.PopShort) == 0;
-
-        string landTxt = string.Format(L("cn_briefing_land_short", "陆 {0:0.0}%"), eval.landRatio * 100f);
-        string popTxt = string.Format(L("cn_briefing_pop_short", "民 {0:0.0}%"), eval.popRatio * 100f);
-
-        bool singleCol = pCardW < ContenderTwoColMinWidth;
-        float barsStartY = Mathf.Max(pMetrics.cardPadY + nameH + pMetrics.cardLineGap,
+        float statsY = Mathf.Max(pMetrics.cardPadY + nameH + pMetrics.cardLineGap,
             pMetrics.cardPadY + pMetrics.locateBtnSize + 1f);
-        float labelToBarGap = 1f;
-        float barBlockGap = pMetrics.cardLineGap + 1f;
 
-        float landLabelY = barsStartY;
-        float landBarY = landLabelY + pMetrics.cardBodyLineH + labelToBarGap;
-        float popLabelY;
-        float popBarY;
-        float statsY;
-
-        if (singleCol)
-        {
-            popLabelY = landBarY + pMetrics.contenderBarHeight + barBlockGap;
-            popBarY = popLabelY + pMetrics.cardBodyLineH + labelToBarGap;
-            statsY = popBarY + pMetrics.contenderBarHeight + barBlockGap;
-        }
-        else
-        {
-            popLabelY = landLabelY;
-            popBarY = landBarY;
-            statsY = landBarY + pMetrics.contenderBarHeight + barBlockGap;
-        }
-
-        string statsLine = FormatRealStats(pStatus) + "\n" + FormatDynastyPhase(pStatus);
-        string statsWrapped = UiTextFit.Wrap(statsLine, Mathf.Max(24f, fullW - 2f), pMetrics.cardBodyFont, 3);
+        string statsLine = KingdomLineageWindow.FormatContestStanding(pStatus) + "\n" +
+            FormatRealStats(pStatus) + "\n" + FormatDynastyPhase(pStatus);
+        string statsWrapped = UiTextFit.Wrap(statsLine, Mathf.Max(24f, fullW - 2f), pMetrics.cardBodyFont, 4);
         int statsLines = CountLines(statsWrapped);
         float statsH = statsLines * pMetrics.cardBodyLineH;
 
         float reasonY = statsY + statsH + pMetrics.cardLineGap;
-        string reasons = eval.qualifies
-            ? L("cn_imperial_strip_qualified", "已具称帝之资")
-            : KingdomLineageWindow.FormatBlockReasons(eval);
+        string reasons = KingdomLineageWindow.FormatContestStatus(pStatus);
         string reasonsWrapped = UiTextFit.Wrap(reasons, Mathf.Max(24f, fullW - 2f), pMetrics.cardBodyFont, 3);
         int reasonLines = CountLines(reasonsWrapped);
         float reasonH = reasonLines * pMetrics.cardBodyLineH;
@@ -1609,17 +1554,6 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
             nameLine = nameLine,
             nameWrapped = nameWrapped,
             nameLines = nameLines,
-            landPct = landPct,
-            popPct = popPct,
-            landMet = landMet,
-            popMet = popMet,
-            landTxt = landTxt,
-            popTxt = popTxt,
-            singleCol = singleCol,
-            landLabelY = landLabelY,
-            landBarY = landBarY,
-            popLabelY = popLabelY,
-            popBarY = popBarY,
             statsLine = statsLine,
             statsWrapped = statsWrapped,
             statsLines = statsLines,
@@ -1636,55 +1570,24 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
                                     ContenderCardLayout pLayout, UiMetrics pMetrics, bool pAddLayoutElement)
     {
         ImperialKingdomStatus status = pLayout.status;
-        ImperialProgressEval eval = status.eval;
+        bool candidate = status.standing?.Candidate == true;
         float textLeft = pMetrics.cardPadX;
         float fullW = Mathf.Max(40f, pCardW - textLeft - pMetrics.cardPadX);
         float topW = Mathf.Max(40f, pCardW - textLeft - pMetrics.locateReserve);
 
         RectTransform card = CreateCard(pParent, pX, pY, pCardW, pCardH,
             pRowIndex % 2 == 0 ? UiPalette.SlabRowOdd : UiPalette.SlabRowEven,
-            eval.qualifies ? UiPalette.SlabAlive : UiPalette.Bronze,
+            candidate ? UiPalette.SlabAlive : UiPalette.Bronze,
             delegate { OpenKingdomOrHistory(status.kingdomId); }, 0.82f, pMetrics.stripeWidth, pAddLayoutElement);
 
         AddWrappedCardText(card, pLayout.nameWrapped, pMetrics.cardTitleFont, pMetrics.cardTitleLineH, pLayout.nameLines,
-            eval.qualifies ? UiPalette.SlabAlive : UiPalette.SlabInk, textLeft, pMetrics.cardPadY, topW, UiFontRole.Title);
-
-        if (pLayout.singleCol)
-        {
-            // 极端窄卡（cardW < 126）：纵向单列两行铺满全宽，避免并排挤压截断
-            AddCardText(card, pLayout.landTxt, pMetrics.cardBodyFont, pLayout.landMet ? UiPalette.SlabAlive : UiPalette.SlabInkMuted,
-                textLeft, pLayout.landLabelY, fullW, UiFontRole.Body);
-            KingdomLineageWindow.DrawSimpleBar(card, textLeft, pLayout.landBarY, fullW, pMetrics.contenderBarHeight, pLayout.landPct,
-                pLayout.landMet ? UiPalette.SlabAlive : UiPalette.Bronze);
-
-            AddCardText(card, pLayout.popTxt, pMetrics.cardBodyFont, pLayout.popMet ? UiPalette.SlabAlive : UiPalette.SlabInkMuted,
-                textLeft, pLayout.popLabelY, fullW, UiFontRole.Body);
-            KingdomLineageWindow.DrawSimpleBar(card, textLeft, pLayout.popBarY, fullW, pMetrics.contenderBarHeight, pLayout.popPct,
-                pLayout.popMet ? UiPalette.SlabAlive : UiPalette.CivilInk);
-        }
-        else
-        {
-            // 常规、紧凑窄窗与 2 列网格卡（cardW >= 126）：并排双列短进度条
-            float barGapX = Mathf.Max(4f, Mathf.Round(5f * pMetrics.scale));
-            float halfW = Mathf.Max(24f, (fullW - barGapX) * 0.5f);
-            float rightX = textLeft + halfW + barGapX;
-
-            AddCardText(card, pLayout.landTxt, pMetrics.cardBodyFont, pLayout.landMet ? UiPalette.SlabAlive : UiPalette.SlabInkMuted,
-                textLeft, pLayout.landLabelY, halfW, UiFontRole.Body);
-            KingdomLineageWindow.DrawSimpleBar(card, textLeft, pLayout.landBarY, halfW, pMetrics.contenderBarHeight, pLayout.landPct,
-                pLayout.landMet ? UiPalette.SlabAlive : UiPalette.Bronze);
-
-            AddCardText(card, pLayout.popTxt, pMetrics.cardBodyFont, pLayout.popMet ? UiPalette.SlabAlive : UiPalette.SlabInkMuted,
-                rightX, pLayout.popLabelY, halfW, UiFontRole.Body);
-            KingdomLineageWindow.DrawSimpleBar(card, rightX, pLayout.popBarY, halfW, pMetrics.contenderBarHeight, pLayout.popPct,
-                pLayout.popMet ? UiPalette.SlabAlive : UiPalette.CivilInk);
-        }
+            candidate ? UiPalette.SlabAlive : UiPalette.SlabInk, textLeft, pMetrics.cardPadY, topW, UiFontRole.Title);
 
         AddWrappedCardText(card, pLayout.statsWrapped, pMetrics.cardBodyFont, pMetrics.cardBodyLineH,
             pLayout.statsLines, UiPalette.SlabInkMuted, textLeft, pLayout.statsY, fullW, UiFontRole.Body);
 
         Text reasonTxt = AddWrappedCardText(card, pLayout.reasonsWrapped, pMetrics.cardBodyFont, pMetrics.cardBodyLineH,
-            pLayout.reasonLines, eval.qualifies ? UiPalette.SlabAlive : UiPalette.SlabInkFaint,
+            pLayout.reasonLines, candidate ? UiPalette.SlabAlive : UiPalette.SlabInkFaint,
             textLeft, pLayout.reasonY, fullW, UiFontRole.Body);
         UiRowTip.Attach(card.gameObject, pLayout.nameLine, pLayout.statsLine + "\n" + pLayout.reasons);
         if (reasonTxt != null) reasonTxt.raycastTarget = false;
@@ -1706,37 +1609,9 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
             return;
         }
 
-        bool twoCol = pWidth >= TwoColGridMinListWidth;
-        if (!twoCol)
-        {
-            for (int i = 0; i < _snapshot.alerts.Count; i++)
-            {
-                AlertCardLayout layout = MeasureAlertCard(pWidth, _snapshot.alerts[i], pMetrics);
-                BuildAlertCard(_column, 0f, 0f, pWidth, layout.naturalHeight, i, layout, pMetrics, true);
-            }
-            return;
-        }
-
-        float gap = pMetrics.gridColGap;
-        float cardW = Mathf.Max(60f, (pWidth - gap) * 0.5f);
-        for (int i = 0; i < _snapshot.alerts.Count; i += 2)
-        {
-            int rowIdx = i / 2;
-            AlertCardLayout left = MeasureAlertCard(cardW, _snapshot.alerts[i], pMetrics);
-            if (i + 1 < _snapshot.alerts.Count)
-            {
-                AlertCardLayout right = MeasureAlertCard(cardW, _snapshot.alerts[i + 1], pMetrics);
-                float rowH = Mathf.Max(left.naturalHeight, right.naturalHeight);
-                RectTransform row = CreateGridRow(pWidth, rowH);
-                BuildAlertCard(row, 0f, 0f, cardW, rowH, rowIdx, left, pMetrics, false);
-                BuildAlertCard(row, cardW + gap, 0f, cardW, rowH, rowIdx, right, pMetrics, false);
-            }
-            else
-            {
-                RectTransform row = CreateGridRow(pWidth, left.naturalHeight);
-                BuildAlertCard(row, 0f, 0f, cardW, left.naturalHeight, rowIdx, left, pMetrics, false);
-            }
-        }
+        RenderCardRows<AlertCardLayout>(_snapshot.alerts.Count, pWidth, pMetrics,
+            (index, width) => MeasureAlertCard(width, _snapshot.alerts[index], pMetrics),
+            layout => layout.naturalHeight, BuildAlertCard);
     }
 
     private AlertCardLayout MeasureAlertCard(float pCardW, BriefingAlertItem pAlert, UiMetrics pMetrics)
@@ -1838,14 +1713,14 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
                     pAlert.valuePrimary, pAlert.valueSecondary > 0 ? pAlert.valueSecondary : LineageRules.KING_VACANCY_MAX_YEARS);
 
             case BriefingAlertKind.ImperialCrisis:
-                float landPct = _snapshot != null && _snapshot.currentEmpire != null && _snapshot.currentEmpire.eval != null
-                    ? _snapshot.currentEmpire.eval.landRatio * 100f
-                    : 0f;
                 if (pAlert.flagCode == "orthodox_war")
                     return L("cn_briefing_alert_orthodox_war", "正统之战激战中");
+                if (!(_snapshot?.currentEmpire?.MandateShare is float share))
+                    return L("cn_contest_waiting", "待年度评议");
+                float landPct = share * 100f;
                 if (pAlert.flagCode == "lost_mandate")
-                    return string.Format(L("cn_briefing_alert_lost_mandate", "天子失鼎 · 陆地 {0:0.0}%（< 35%）"), landPct);
-                return string.Format(L("cn_briefing_alert_land_near", "帝土逼近失鼎线 · 陆地 {0:0.0}%"), landPct);
+                    return string.Format(L("cn_briefing_alert_lost_mandate", "天子失鼎 · 辖地占比 {0:0.0}%"), landPct);
+                return string.Format(L("cn_briefing_alert_land_near", "逼近失鼎线 · 辖地占比 {0:0.0}%"), landPct);
 
             case BriefingAlertKind.SuccessionPeril:
             {
@@ -1894,37 +1769,9 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
             return;
         }
 
-        bool twoCol = pWidth >= TwoColGridMinListWidth;
-        if (!twoCol)
-        {
-            for (int i = 0; i < _snapshot.prodigies.Count; i++)
-            {
-                ProdigyCardLayout layout = MeasureProdigyCard(pWidth, _snapshot.prodigies[i], pMetrics);
-                BuildProdigyCard(_column, 0f, 0f, pWidth, layout.naturalHeight, i, layout, pMetrics, true);
-            }
-            return;
-        }
-
-        float gap = pMetrics.gridColGap;
-        float cardW = Mathf.Max(60f, (pWidth - gap) * 0.5f);
-        for (int i = 0; i < _snapshot.prodigies.Count; i += 2)
-        {
-            int rowIdx = i / 2;
-            ProdigyCardLayout left = MeasureProdigyCard(cardW, _snapshot.prodigies[i], pMetrics);
-            if (i + 1 < _snapshot.prodigies.Count)
-            {
-                ProdigyCardLayout right = MeasureProdigyCard(cardW, _snapshot.prodigies[i + 1], pMetrics);
-                float rowH = Mathf.Max(left.naturalHeight, right.naturalHeight);
-                RectTransform row = CreateGridRow(pWidth, rowH);
-                BuildProdigyCard(row, 0f, 0f, cardW, rowH, rowIdx, left, pMetrics, false);
-                BuildProdigyCard(row, cardW + gap, 0f, cardW, rowH, rowIdx, right, pMetrics, false);
-            }
-            else
-            {
-                RectTransform row = CreateGridRow(pWidth, left.naturalHeight);
-                BuildProdigyCard(row, 0f, 0f, cardW, left.naturalHeight, rowIdx, left, pMetrics, false);
-            }
-        }
+        RenderCardRows<ProdigyCardLayout>(_snapshot.prodigies.Count, pWidth, pMetrics,
+            (index, width) => MeasureProdigyCard(width, _snapshot.prodigies[index], pMetrics),
+            layout => layout.naturalHeight, BuildProdigyCard);
     }
 
     private static ProdigyCardLayout MeasureProdigyCard(float pCardW, BriefingProdigyItem pItem, UiMetrics pMetrics)
@@ -1950,7 +1797,7 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
         string countryPart = !string.IsNullOrEmpty(pItem.kingdomName)
             ? pItem.kingdomName
             : L("cn_briefing_prodigy_wild", "在野");
-        string rolePart = RoleLabel(pItem.roleKind);
+        string rolePart = RoleLabel(pItem.roleKind, pItem.actorId);
         string agePart = string.Format(L("cn_briefing_prodigy_age", "{0}岁"), pItem.age);
         string subLine = countryPart + " · " + rolePart + " · " + agePart;
         if (!string.IsNullOrEmpty(pItem.clanName)) subLine += " · " + pItem.clanName;
@@ -2056,11 +1903,15 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
         return UiPalette.IdentityChief;
     }
 
-    private static string RoleLabel(string pRoleKind)
+    private static string RoleLabel(string pRoleKind, long pActorId)
     {
         if (pRoleKind == "king") return L("cn_briefing_role_king", "君主");
         if (pRoleKind == "governor") return L("cn_briefing_role_governor", "太守");
-        if (pRoleKind == "officer") return L("cn_city_military_officer", "都尉");
+        if (pRoleKind == "officer")
+        {
+            Actor actor = FindLiveActor(pActorId);
+            return L(MilitaryOfficerTitle.LocaleKey(actor), MilitaryOfficerTitle.Fallback(actor));
+        }
         return L("cn_briefing_role_person", "庶人");
     }
 
@@ -2074,37 +1925,9 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
             return;
         }
 
-        bool twoCol = pWidth >= TwoColGridMinListWidth;
-        if (!twoCol)
-        {
-            for (int i = 0; i < _snapshot.recentEvents.Count; i++)
-            {
-                EventCardLayout layout = MeasureEventCard(pWidth, _snapshot.recentEvents[i], pMetrics);
-                BuildEventCard(_column, 0f, 0f, pWidth, layout.naturalHeight, i, layout, pMetrics, true);
-            }
-            return;
-        }
-
-        float gap = pMetrics.gridColGap;
-        float cardW = Mathf.Max(60f, (pWidth - gap) * 0.5f);
-        for (int i = 0; i < _snapshot.recentEvents.Count; i += 2)
-        {
-            int rowIdx = i / 2;
-            EventCardLayout left = MeasureEventCard(cardW, _snapshot.recentEvents[i], pMetrics);
-            if (i + 1 < _snapshot.recentEvents.Count)
-            {
-                EventCardLayout right = MeasureEventCard(cardW, _snapshot.recentEvents[i + 1], pMetrics);
-                float rowH = Mathf.Max(left.naturalHeight, right.naturalHeight);
-                RectTransform row = CreateGridRow(pWidth, rowH);
-                BuildEventCard(row, 0f, 0f, cardW, rowH, rowIdx, left, pMetrics, false);
-                BuildEventCard(row, cardW + gap, 0f, cardW, rowH, rowIdx, right, pMetrics, false);
-            }
-            else
-            {
-                RectTransform row = CreateGridRow(pWidth, left.naturalHeight);
-                BuildEventCard(row, 0f, 0f, cardW, left.naturalHeight, rowIdx, left, pMetrics, false);
-            }
-        }
+        RenderCardRows<EventCardLayout>(_snapshot.recentEvents.Count, pWidth, pMetrics,
+            (index, width) => MeasureEventCard(width, _snapshot.recentEvents[index], pMetrics),
+            layout => layout.naturalHeight, BuildEventCard);
     }
 
     private static EventCardLayout MeasureEventCard(float pCardW, BriefingEventItem pEv, UiMetrics pMetrics)
@@ -2291,6 +2114,44 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
 
     // ---------------------------------------------------------------- UI 原语
 
+    private void RenderCardRows<TLayout>(int pCount, float pWidth, UiMetrics pMetrics,
+        Func<int, float, TLayout> pMeasure, Func<TLayout, float> pNaturalHeight,
+        Action<Transform, float, float, float, float, int, TLayout, UiMetrics, bool> pBuild)
+    {
+        bool twoCol = pWidth >= TwoColGridMinListWidth;
+        if (!twoCol)
+        {
+            for (int i = 0; i < pCount; i++)
+            {
+                TLayout layout = pMeasure(i, pWidth);
+                pBuild(_column, 0f, 0f, pWidth, pNaturalHeight(layout), i, layout, pMetrics, true);
+            }
+            return;
+        }
+
+        float gap = pMetrics.gridColGap;
+        float cardW = Mathf.Max(60f, (pWidth - gap) * 0.5f);
+        for (int i = 0; i < pCount; i += 2)
+        {
+            int rowIdx = i / 2;
+            TLayout left = pMeasure(i, cardW);
+            float leftHeight = pNaturalHeight(left);
+            if (i + 1 < pCount)
+            {
+                TLayout right = pMeasure(i + 1, cardW);
+                float rowH = Mathf.Max(leftHeight, pNaturalHeight(right));
+                RectTransform row = CreateGridRow(pWidth, rowH);
+                pBuild(row, 0f, 0f, cardW, rowH, rowIdx, left, pMetrics, false);
+                pBuild(row, cardW + gap, 0f, cardW, rowH, rowIdx, right, pMetrics, false);
+            }
+            else
+            {
+                RectTransform row = CreateGridRow(pWidth, leftHeight);
+                pBuild(row, 0f, 0f, cardW, leftHeight, rowIdx, left, pMetrics, false);
+            }
+        }
+    }
+
     private RectTransform CreateGridRow(float pWidth, float pHeight)
     {
         GameObject rowGo = new GameObject("cn_briefing_grid_row", typeof(RectTransform), typeof(LayoutElement));
@@ -2370,7 +2231,7 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
         string.Format(L("cn_briefing_dynasty_phase", "王朝阶段：{0}"), status.dynastyPhaseObserving
             ? L("cn_briefing_phase_unknown", "观察中") : DynastyPhaseLabel(status.dynastyPhase));
 
-    private static string DynastyPhaseLabel(int phase) => phase switch
+    internal static string DynastyPhaseLabel(int phase) => phase switch
     {
         DynastyPhaseCore.Pacification => L("cn_briefing_phase_pacification", "平定天下"),
         DynastyPhaseCore.Prosperity => L("cn_briefing_phase_prosperity", "鼎盛"),
@@ -2743,7 +2604,6 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
         internal float prodigyIconSize;
         internal float prodigyIconGap;
         internal float mandateBarHeight;
-        internal float contenderBarHeight;
         internal float sectionHeight;
     }
 
@@ -2753,17 +2613,6 @@ internal sealed class WorldBriefingWindow : MonoBehaviour
         internal string nameLine;
         internal string nameWrapped;
         internal int nameLines;
-        internal float landPct;
-        internal float popPct;
-        internal bool landMet;
-        internal bool popMet;
-        internal string landTxt;
-        internal string popTxt;
-        internal bool singleCol;
-        internal float landLabelY;
-        internal float landBarY;
-        internal float popLabelY;
-        internal float popBarY;
         internal string statsLine;
         internal string statsWrapped;
         internal int statsLines;

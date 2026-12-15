@@ -18,6 +18,7 @@ public sealed class PosthumousInput
     public int builds, newCities, books, cultureCreated, cultureChanged, diplomacy, mercifulRites;
     public int personalKills, personalLoot, ascensions, destructiveRites, brokenAlliances, madnessRite;
     public bool isFounder, isUsurper, imperial, lostMandate, restored, countryEnded;
+    public bool restorationSovereign, revival;
     public bool contemporaryScaleQualified, activeUsurpation, provenRegicide;
     public bool statsKnown = true;
     public string deathCause = "";
@@ -263,7 +264,7 @@ public static class PosthumousModelCore
         o.SteadyScore = Limit(35 * Limit(x.years / 25.0) + 25 * peace + (o.Unrest < .15 && o.Loss < .05 ? 20 : 0)
             + 15 * Limit((f.growth + .1) / .4) + (Bit(x,7) || Bit(x,8) || Bit(x,9) || Bit(x,23) ? 10 : 0),0,100);
         double baseGong = Limit(42 + .38 * o.MartialScore + .34 * o.CivilScore + .16 * o.SteadyScore
-            + 6 * Limit(x.legitimacy) + (x.isFounder ? 6 : 0) + (x.imperial ? 6 : 0) + (x.restored ? 5 : 0)
+            + 6 * Limit(x.legitimacy) + (x.isFounder ? 6 : 0) + (x.imperial ? 6 : 0) + (x.restorationSovereign || x.revival ? 5 : 0)
             - 12 * Math.Max(0,-f.growth) - 10 * Math.Max(0,-f.net),0,100);
         o.Gong = Limit(baseGong + (x.dynastyPriorCount >= 2 && baseGong >= 45 ? Limit(.2 * (baseGong - x.dynastyMedianGong),-5,6) : 0),0,100);
         RateVice(x,o,f);
@@ -451,13 +452,16 @@ public static class PosthumousModelCore
             && (o.Nature == PosthumousNature.Praise || o.Nature == PosthumousNature.Neutral);
         bool balanced = o.MartialScore >= 55 && o.CivilScore >= 55;
         bool contemporary = o.ScaleTier == 0 && x.contemporaryScaleQualified && balanced;
+        bool distinguished = balanced || f.gain > 0 && f.growth >= .25 || o.Gong >= 84;
+        bool recovery = x.restorationSovereign || x.revival;
         bool combined = o.Nature == PosthumousNature.Praise && o.FaultTier <= 1 && x.years >= 8
-            && (contemporary || o.ScaleTier >= 1
-                && (balanced || f.gain > 0 && f.growth >= .25 || x.restored || o.Gong >= 84));
+            && (contemporary || o.ScaleTier >= 1 && (distinguished || recovery));
         if (serious ? !fault : !imperial && !combined) return false;
         int pairScale = contemporary ? 1 : o.ScaleTier;
         PosthumousPairEntry best = null;
         double bestScore = -1;
+        PosthumousPairEntry special = null;
+        double specialScore = -1;
         foreach (var p in PosthumousSenseBank.Pairs)
         {
             if (!Eligible(p.Eligibility,x,f)) continue;
@@ -479,8 +483,26 @@ public static class PosthumousModelCore
             {
                 if (p.IsFaultPair || (p.IsImperial ? !imperial : !combined)) continue;
                 var axis = o.Axis == PosthumousAxis.CivilNeutral ? PosthumousAxis.Civil : o.Axis == PosthumousAxis.Longevity ? PosthumousAxis.Steady : o.Axis;
-                if (p.Axis != axis || p.Word == "光武" && !x.restored) continue;
-                score = (p.IsImperial ? 5 : 1) + (p.Word == "光武" && x.restored || p.Word == "昭襄" && f.gain > 0 ? 2 : 0);
+                if (p.Axis != axis) continue;
+                bool? qualified = p.Word switch
+                {
+                    "光武" => recovery,
+                    "昭襄" => distinguished && f.gain > 0 && x.warWon > 0,
+                    "武成" => distinguished && o.ScaleTier >= 1 && x.rebDefWins > 0 && f.growth > 0,
+                    _ => null
+                };
+                if (qualified.HasValue)
+                {
+                    if (!qualified.Value) continue;
+                    double draw = PairPriority(x, p.Word, 7, global);
+                    if (draw > specialScore)
+                    {
+                        special = p;
+                        specialScore = draw;
+                    }
+                    continue;
+                }
+                score = p.IsImperial ? 5 : 1;
             }
             double priority = PairPriority(x, p.Word, score, global);
             if (best == null || (p.IsImperial == best.IsImperial ? priority > bestScore : p.IsImperial))
@@ -489,6 +511,7 @@ public static class PosthumousModelCore
                 bestScore = priority;
             }
         }
+        if (specialScore > bestScore) best = special;
         if (best == null)
         {
             if (fault) return false;
@@ -806,12 +829,15 @@ public static class PosthumousModelCore
     {
         var facts = new List<string>();
         string Num(int n) { return ChronicleText.Number(n); }
+        if (x.restorationSovereign) facts.Add("复国");
+        if (x.revival) facts.Add("中兴");
         if (o.Axis == PosthumousAxis.Martial || o.IsFaultPair)
         {
             if (x.annexed > 0) facts.Add("并国" + Num(x.annexed));
             if (x.rebDefWins > 0) facts.Add("定乱" + Num(x.rebDefWins) + "役");
             if (x.warWon > 0) facts.Add("克敌" + Num(x.warWon) + "役");
             if (f.gain > 0) facts.Add("拓土");
+            if (o.Word == "武成") facts.Add("户口增殖");
         }
         if (o.Axis == PosthumousAxis.Civil || o.Axis == PosthumousAxis.CivilNeutral)
         {
@@ -850,7 +876,7 @@ public static class PosthumousModelCore
                     : f.gain > 0 ? "拓土" : x.warWon > 0 ? "克敌" + Num(x.warWon) + "役"
                     : f.growth > 0 ? "户口增殖" : x.books + x.cultureCreated + x.cultureChanged > 0 ? "兴文教"
                     : x.builds + x.newCities > 0 ? "有所营建" : x.mercifulRites > 0 ? "施惠于民"
-                    : x.diplomacy > 0 ? "与邻邦修好" : x.restored ? "复国" : x.isFounder ? "建国"
+                    : x.diplomacy > 0 ? "与邻邦修好" : x.restorationSovereign ? "复国" : x.revival ? "中兴" : x.isFounder ? "建国"
                     : x.years >= 5 && x.reignCities > 0 && x.endCities >= x.reignCities && o.Loss < .05 ? "守土" + Num(x.years) + "年" : "";
                 o.DisputeText = merit.Length > 0
                     ? "初，礼官以其篡立拟议「僭」，群臣以" + merit + "为辩，乃驳定「" + o.Word + "」。"

@@ -10,28 +10,16 @@ namespace Chinese_Name.ui;
 
 internal sealed partial class ClanLineageCanvas
 {
-    private sealed class RelationshipView
-    {
-        internal long focus, selected, branch, room, pinned;
-        internal int up, down;
-        internal bool overview, agnatic, single, notable, spouses, siblings;
-        internal Vector2 pan;
-        internal float zoom, localZoom;
-        internal Dictionary<int, int> layers;
-        internal List<long> history;
-    }
-
     private readonly Dictionary<long, HashSet<long>> _founderRooms = new Dictionary<long, HashSet<long>>();
     private readonly Dictionary<long, List<long>> _roomParents = new Dictionary<long, List<long>>();
     private readonly Dictionary<ClanLineageGraph, ClanLineageLayout> _overviewLayouts =
         new Dictionary<ClanLineageGraph, ClanLineageLayout>();
     private ClanLineageGraph _agnaticGraph;
     private ClanLineageGraph _roomGraph;
+    private long _roomFounder;
     private Dictionary<long, int> _roomNumbers;
     private KinIndex _relationshipIndex;
-    private RelationshipView _relationshipReturn;
-    private long _roomId = -1L;
-    private long _pinnedAncestorId = -1L;
+    private ViewState _relationshipReturn;
     private List<long> _pinnedPath;
     private UiToolbar.StoneButton _relationshipReturnButton;
 
@@ -44,7 +32,7 @@ internal sealed partial class ClanLineageCanvas
             pX + width + 4f, pY, OpenRoomList, UiToolbar.ButtonTone.Stone, width, 24f, 11);
         UiToolbar.CompactButton(pBar, "cn_patriarchal_relationship", R("cn_patriarchal_relationship", "查关系"),
             pX + 2f * (width + 4f), pY,
-            () => WorldRelationshipSelection.Pick(transform, _selected >= 0L ? _selected : _focusId, LocateRelationship),
+            () => WorldRelationshipSelection.Pick(transform, _view.selected >= 0L ? _view.selected : _view.focus, LocateRelationship),
             UiToolbar.ButtonTone.Stone, width, 24f, 11);
         _relationshipReturnButton = UiToolbar.CompactButton(pBar, "cn_lineage_relationship_back",
             R("cn_lineage_relationship_back", "返回原图"), pX + 3f * (width + 4f), pY, RestoreRelationshipView,
@@ -56,8 +44,8 @@ internal sealed partial class ClanLineageCanvas
     {
         _relationshipReturn = null;
         _relationshipReturnButton?.SetInteractable(false);
-        _roomId = -1L;
-        _pinnedAncestorId = -1L;
+        _view.room = -1L;
+        _view.pinned = -1L;
         _pinnedPath = null;
         _founderRooms.Clear();
         _roomParents.Clear();
@@ -68,14 +56,36 @@ internal sealed partial class ClanLineageCanvas
         _relationshipIndex = null;
     }
 
+    private void ResolveRoomLineage(Clan clan, long roomClanId, long focusId)
+    {
+        _roomFounder = _fullGraph.founderId;
+        if (roomClanId >= 0L)
+        {
+            Clan live = ClanIndexData.FindLiveClan(roomClanId);
+            long founder = live?.data.founder_actor_id ?? LineageLedger.FindClan(roomClanId)?.founderId ?? -1L;
+            if (_fullGraph.nodes.ContainsKey(founder) &&
+                _relationshipIndex.Upward(focusId, DescentLaw.Bilateral).Steps.ContainsKey(founder))
+            {
+                _roomFounder = founder;
+                clan = live;
+            }
+        }
+        _hasClanLaw = ClanChiefTable.TryResolveDescent(clan, out _clanLaw);
+        if (!_hasClanLaw && clan == null && GenealogyArchive.TryGetContext(_roomFounder, out LineageContext context) && context.Valid)
+        {
+            _hasClanLaw = true;
+            _clanLaw = context.Descent;
+        }
+    }
+
     private void BuildFounderRooms()
     {
         if (_fullGraph == null || _missingFounder) return;
-        long founder = _fullGraph.founderId;
+        long founder = _roomFounder;
         if (!_fullGraph.nodes.ContainsKey(founder)) return;
         _founderRooms.Add(founder, new HashSet<long> { founder });
         if (!_hasClanLaw) return;
-        _roomGraph = _fullGraph.BuildFounderRoomGraph(_clanLaw, out _roomNumbers);
+        _roomGraph = _fullGraph.BuildFounderRoomGraph(founder, _clanLaw, out _roomNumbers);
         var children = new Dictionary<long, List<long>>();
         foreach (ClanLineageEdge edge in _roomGraph.edges)
         {
@@ -111,6 +121,8 @@ internal sealed partial class ClanLineageCanvas
                     _relationshipIndex.TryGetAllChildren(pId, out List<long> children) ? children.Count : 0;
         string text = count > 0 ? string.Format(R("cn_lineage_children_recorded", "已录子女 {0} 人"), count)
             : R("cn_lineage_children_unrecorded", "暂无子女记录");
+        if (pId == _fullGraph.founderId && pId != _roomFounder)
+            return text + "\n" + R("cn_lineage_room_founder", "始祖");
         if (!_founderRooms.TryGetValue(pId, out HashSet<long> rooms)) return text;
         if (rooms.Count > 1)
             return text + "\n" + R("cn_lineage_rooms", "可追溯至多支");
@@ -120,17 +132,19 @@ internal sealed partial class ClanLineageCanvas
 
     private string RoomName(long pRoom)
     {
-        if (pRoom == _fullGraph.founderId) return R("cn_lineage_room_founder", "始祖");
+        if (pRoom == _roomFounder) return _roomFounder == _fullGraph.founderId
+            ? R("cn_lineage_room_founder", "始祖") : R("cn_lineage_clan_founder", "本宗始祖");
         string name = string.Format(R("cn_lineage_room_name", "{0}一支"), Name(pRoom));
         if (_roomNumbers != null && _roomNumbers.TryGetValue(pRoom, out int order))
-            name = string.Format(R("cn_lineage_room_order", "始祖第 {0} 房"), order) + " · " + name;
+            name = string.Format(_roomFounder == _fullGraph.founderId
+                ? R("cn_lineage_room_order", "始祖第 {0} 房") : R("cn_lineage_clan_room_order", "本宗第 {0} 房"), order) + " · " + name;
         return name;
     }
 
     private void OpenRoomList()
     {
         ClearClickState();
-        long id = _selected >= 0L ? _selected : _focusId;
+        long id = _view.selected >= 0L ? _view.selected : _view.focus;
         if (!_founderRooms.TryGetValue(id, out HashSet<long> rooms))
         {
             _details.text = _roomGraph != null && _fullGraph.nodes.ContainsKey(id) && !_adoptedLayer.ContainsKey(id)
@@ -152,12 +166,12 @@ internal sealed partial class ClanLineageCanvas
         {
             long person = pending.Pop();
             if (!seen.Add(person) || !_roomParents.TryGetValue(person, out List<long> parents)) continue;
-            if (parents.Contains(_fullGraph.founderId)) ordered.Add(person);
+            if (parents.Contains(_roomFounder)) ordered.Add(person);
             foreach (long parent in parents)
-                if (parent != _fullGraph.founderId) pending.Push(parent);
+                if (parent != _roomFounder) pending.Push(parent);
         }
         ordered.Sort();
-        UiWindow window = UiWindow.OpenReader(transform, R("cn_lineage_room", "看这一房"), null);
+        UiWindow window = UiWindow.OpenReader(transform, PlaqueStyle.Clan, R("cn_lineage_room", "看这一房"), null);
         if (window == null) return;
         foreach (long room in ordered)
             items.Add(new RelationshipList.Row(RoomName(room), () =>
@@ -171,15 +185,15 @@ internal sealed partial class ClanLineageCanvas
     private void ShowRoom(long pRoot, long pOriginal)
     {
         SaveRelationshipView();
-        _roomId = pRoot;
-        _focusId = pRoot;
-        _selected = pOriginal;
-        _notablesOn = false;
-        _branchOnly = false;
+        _view.room = pRoot;
+        _view.focus = pRoot;
+        _view.selected = pOriginal;
+        _view.notable = false;
+        _view.single = false;
         if (!_graph.nodes.ContainsKey(pRoot) || !_graph.nodes.ContainsKey(pOriginal) ||
-            (_agnaticOnly && !OnFatherLine(pOriginal, pRoot)))
+            (_view.agnatic && !OnFatherLine(pOriginal, pRoot)))
         {
-            _agnaticOnly = false;
+            _view.agnatic = false;
             _graph = _fullGraph;
         }
         ApplyFocus(true, pOriginal);
@@ -199,54 +213,33 @@ internal sealed partial class ClanLineageCanvas
     private void OpenAncestorList()
     {
         ClearClickState();
-        long id = _selected >= 0L ? _selected : _focusId;
+        long id = _view.selected >= 0L ? _view.selected : _view.focus;
         if (_archive == null || !_archive.Contains(id)) return;
         SaveRelationshipView();
-        var ancestors = _archive.Ancestors(id, KinshipRules.FULL_DEPTH);
-        var ids = new List<long>(ancestors.Keys);
-        ids.Sort((a, b) =>
-        {
-            int result = ancestors[a].distance.CompareTo(ancestors[b].distance);
-            return result == 0 ? a.CompareTo(b) : result;
-        });
-        UiWindow window = UiWindow.OpenReader(transform, R("cn_lineage_ancestry", "追溯先祖") + " · " + Name(id), null);
-        if (window == null) return;
-        var items = new List<RelationshipList.Row>();
-        foreach (long person in ids)
-        {
-            int distance = ancestors[person].distance;
-            string text = distance + " · " + Name(person);
-            if (distance > 0 && _archive.TryGet(ancestors[person].via, out KinNode child))
-                text += " · " + (child.father == person ? R("cn_kin_father", "父")
-                    : child.mother == person ? R("cn_kin_mother", "母")
-                    : R("cn_lineage_ancestry_parent_slot", "亲缘槽记录"));
-            if (!_archive.Contains(person))
+        AncestorTraceWindow.Open(transform, _archive, id, Name,
+            person => _fullGraph != null && _fullGraph.nodes.ContainsKey(person),
+            (person, path) =>
             {
-                items.Add(new RelationshipList.Row(text + " · " + R("cn_kin_missing", "谱系资料缺失")));
-                continue;
-            }
-            items.Add(new RelationshipList.Row(text, () =>
-            {
-                _pinnedAncestorId = id;
-                _pinnedPath = WorldRelationshipWindow.Path(ancestors, person);
-                if (!LocateRelationship(person)) return;
-                window.Close();
+                if (!LocateRelationship(person)) return false;
+                _view.pinned = id;
+                // 证据路径按先祖到本人排列，画布的高亮遍历从本人往上走。
+                _pinnedPath = new List<long>(path);
+                _pinnedPath.Reverse();
                 RebuildTrace();
                 _dirty = true;
-            }));
-        }
-        RelationshipList.Open(window, 8f, items);
+                return true;
+            });
     }
 
     private bool LocateRelationship(long pId)
     {
         if (this == null || _fullGraph == null || !_fullGraph.nodes.ContainsKey(pId)) return false;
         SaveRelationshipView();
-        if (!_graph.nodes.ContainsKey(pId) || (_roomId >= 0L &&
+        if (!_graph.nodes.ContainsKey(pId) || (_view.room >= 0L &&
             (_layout == null || !_layout.positions.ContainsKey(pId))))
         {
-            _roomId = -1L;
-            _agnaticOnly = false;
+            _view.room = -1L;
+            _view.agnatic = false;
             _graph = _fullGraph;
             FocusOn(pId);
         }
@@ -256,50 +249,30 @@ internal sealed partial class ClanLineageCanvas
     private void SaveRelationshipView()
     {
         if (_relationshipReturn == null)
-            _relationshipReturn = new RelationshipView
-            {
-                focus = _focusId, selected = _selected, branch = _branchRoot, room = _roomId,
-                pinned = _pinnedAncestorId, up = _focusUp, down = _focusDown, overview = _overview,
-                agnatic = _agnaticOnly, single = _branchOnly, notable = _notablesOn, spouses = _spousesOn,
-                siblings = _siblingsOn, pan = _pan, zoom = _zoom, localZoom = _localZoom,
-                layers = new Dictionary<int, int>(_layerExtra), history = new List<long>(_history)
-            };
+            _relationshipReturn = _view.Clone();
         _relationshipReturnButton?.SetInteractable(true);
     }
 
     private void RestoreRelationshipView()
     {
-        RelationshipView view = _relationshipReturn;
+        ViewState view = _relationshipReturn;
         if (view == null) return;
+        Vector2 pan = view.pan;
+        float zoom = view.zoom;
+        float localZoom = view.localZoom;
         ClearClickState();
         _relationshipReturn = null;
         _relationshipReturnButton?.SetInteractable(false);
-        _focusId = view.focus;
-        _selected = view.selected;
-        _branchRoot = view.branch;
-        _roomId = view.room;
-        _pinnedAncestorId = view.pinned;
+        _view = view;
         _pinnedPath = null;
-        _focusUp = view.up;
-        _focusDown = view.down;
-        _overview = view.overview;
-        _agnaticOnly = view.agnatic;
-        _branchOnly = view.single;
-        _notablesOn = view.notable;
-        _spousesOn = view.spouses;
-        _siblingsOn = view.siblings;
         _graph = ViewOf(_fullGraph);
-        _layerExtra.Clear();
-        foreach (KeyValuePair<int, int> layer in view.layers) _layerExtra.Add(layer.Key, layer.Value);
-        _history.Clear();
-        _history.AddRange(view.history);
         _fitPending = false;
-        ApplyFocus(false, _selected);
-        _pan = view.pan;
-        _zoom = view.zoom;
-        _localZoom = view.localZoom;
+        ApplyFocus(false, _view.selected);
+        _view.pan = pan;
+        _view.zoom = zoom;
+        _view.localZoom = localZoom;
         _dirty = true;
-        if (_selected >= 0L) Describe(_selected);
+        if (_view.selected >= 0L) Describe(_view.selected);
     }
 
     private static string R(string pKey, string pFallback) => UiKit.Localize(pKey, pFallback);

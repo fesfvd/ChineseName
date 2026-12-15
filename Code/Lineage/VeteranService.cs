@@ -6,8 +6,30 @@ namespace Chinese_Name.lineage;
 
 internal static class VeteranService
 {
-    internal static VeteranProgress Read(Actor actor) => actor?.data == null || !LineageLedger.WorldReady
-        ? VeteranProgress.Unknown : LineageLedger.ReadVeteran(actor.data.id);
+    internal static double? Strength(Actor actor)
+    {
+        if (!LineageRules.VETERAN_ENABLED) return 0;
+        if (actor?.data == null || !LineageLedger.WorldReady || LineageLedger.ReadOnly) return null;
+        return LineageLedger.ReadVeteran(actor.data.id).Tier / 3.0;
+    }
+
+    internal static void ProfessionChanged(Actor actor, bool warrior)
+    {
+        if (actor?.data == null || !LineageRules.VETERAN_ENABLED || !LineageLedger.WorldReady || World.world == null) return;
+        LineageLedger.SetVeteranService(actor.data.id, warrior, World.world.getCurWorldTime());
+    }
+
+    internal static void AdvanceService()
+    {
+        if (!LineageRules.VETERAN_ENABLED || !LineageLedger.WorldReady || World.world?.units == null) return;
+        LineageLedger.AdvanceVeteranService(World.world.getCurWorldTime(), RefreshActor);
+    }
+
+    private static void RefreshActor(long actorId)
+    {
+        Actor actor = World.world.units.get(actorId);
+        if (actor != null && actor.isAlive() && !actor.isRekt()) actor.setStatsDirty();
+    }
 
     internal static void ObserveDamage(Actor attacker, Actor victim)
     {
@@ -39,28 +61,36 @@ internal static class VeteranService
 
     internal static void RefreshAfterLoad()
     {
-        if (LineageRules.VETERAN_ENABLED) RefreshBonusRecipients();
+        RefreshBonusRecipients();
     }
 
     internal static void RefreshBonusRecipients()
     {
         if (!LineageLedger.WorldReady || World.world?.units == null) return;
-        foreach (long actorId in LineageLedger.VeteransWithBonus())
+        double now = World.world.getCurWorldTime();
+        foreach (long id in LineageLedger.ServingVeterans())
         {
-            Actor actor = World.world.units.get(actorId);
-            if (actor != null && actor.isAlive() && !actor.isRekt()) actor.setStatsDirty();
+            Actor actor = World.world.units.get(id);
+            if (!LineageRules.VETERAN_ENABLED || actor?.data == null || !actor.isAlive() || !actor.isWarrior())
+                LineageLedger.SetVeteranService(id, false, now);
         }
+        if (LineageRules.VETERAN_ENABLED)
+        {
+            foreach (Actor actor in World.world.units.units_only_alive)
+                if (actor?.data != null && actor.isWarrior()) LineageLedger.SetVeteranService(actor.data.id, true, now);
+            AdvanceService();
+        }
+        foreach (long actorId in LineageLedger.VeteransWithBonus()) RefreshActor(actorId);
     }
 
     internal static void Annual()
     {
         if (World.world?.units == null) return;
         var units = World.world.units;
-        foreach (long actorId in LineageLedger.SettleVeterans(Date.getCurrentYear() - 1, id =>
+        LineageLedger.SettleVeterans(Date.getCurrentYear() - 1, id =>
         {
             Actor actor = units.get(id);
             return actor?.data != null && actor.isAlive() && !actor.isRekt() && actor.hasHealth();
-        }))
-            units.get(actorId)?.setStatsDirty();
+        });
     }
 }

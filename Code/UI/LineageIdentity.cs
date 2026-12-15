@@ -59,6 +59,7 @@ internal sealed class LineageIdentityIndex
     private readonly Dictionary<long, List<string>> _lords = new Dictionary<long, List<string>>();
     private readonly Dictionary<long, LineageIdentity> _cache = new Dictionary<long, LineageIdentity>();
     private readonly List<string> _titles = new List<string>();
+    private readonly List<string> _honorNotes = new List<string>();
 
     private Dictionary<long, List<string>> _officerCities;
 
@@ -120,8 +121,10 @@ internal sealed class LineageIdentityIndex
 
         // 王：账本里的历任任期（含追尊与复辟），按即位年排序去重。
         _titles.Clear();
-        LineageLedger.CollectReignTitles(pId, _titles);
+        _honorNotes.Clear();
+        LineageLedger.CollectReignTitles(pId, _titles, _honorNotes);
         for (int i = 0; i < _titles.Count && i < 3; i++) info.lines.Add(_titles[i]);
+        for (int i = 0; i < _honorNotes.Count && i < 3; i++) info.lines.Add(_honorNotes[i]);
         king = _titles.Count > 0;
 
         // 活王可能还没落任期（或尚未生成谥号），用当前国名兜底，至少提示得出是哪一国的王。

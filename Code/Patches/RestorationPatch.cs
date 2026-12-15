@@ -23,9 +23,10 @@ public sealed class RestorationPatch : IPatch
         _initialized = true;
     }
 
-    private static void Before(Actor pActor, out RestorationSystem.Attempt __state)
+    private static void Before(Actor pActor, Plot __1, out RestorationSystem.Attempt __state)
     {
         __state = null;
+        if (__1 != null && __1.getAsset() == PlotsLibrary.rebellion) return;
         try { __state = RestorationSystem.Begin(pActor); }
         catch (Exception e) { Debug.LogWarning("[CN_Restoration] 宗室起兵提名失败：" + e); }
     }

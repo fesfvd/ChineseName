@@ -58,8 +58,10 @@ public sealed class ArmyFormationPatch : IPatch
 
     private static bool BeforeWalk(Actor __0, ref BehResult __result)
     {
-        if (__0.isTask(ArmyFormationService.LeaderTask) && ArmyFormationService.HoldCaptain(__0))
+        if (__0.isTask(ArmyFormationService.LeaderTask) &&
+            (ArmyFormationService.HoldCaptain(__0) || ArmyCampaignService.Hold(__0)))
         {
+            if (__0.is_moving && !ArmyOrderAccess.Fighting(__0)) __0.stopMovement();
             __result = BehResult.RepeatStep;
             return false;
         }

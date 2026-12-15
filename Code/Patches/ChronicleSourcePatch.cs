@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
+using Chinese_Name.utils;
 using HarmonyLib;
 using UnityEngine;
 
@@ -60,6 +62,11 @@ public class ChronicleSourcePatch : IPatch
             new[] { typeof(Kingdom), typeof(bool), typeof(bool) },
             prefix: nameof(before_join_another_kingdom),
             postfix: nameof(after_join_another_kingdom))) _failedHooks++;
+
+        if (!Patch(harmony, typeof(City), "makeOwnKingdom",
+            new[] { typeof(Actor), typeof(bool), typeof(bool) },
+            prefix: nameof(before_join_another_kingdom),
+            postfix: nameof(after_make_own_kingdom))) _failedHooks++;
 
         if (!Patch(harmony, typeof(CityManager), "removeObject", new[] { typeof(City) },
             prefix: nameof(before_remove_last_city),
@@ -281,6 +288,7 @@ public class ChronicleSourcePatch : IPatch
     private struct CityTransferState
     {
         public Kingdom oldKingdom;
+        public LocalIdentityState identity;
         // 易主前是不是旧国都城：换主之后 kingdom.capital 已经指向别处，只能提前记。
         public bool wasCapital;
     }
@@ -293,19 +301,38 @@ public class ChronicleSourcePatch : IPatch
             oldKingdom = old,
             wasCapital = old != null && __instance != null && old.capital == __instance
         };
+        try { __state.identity = LocalIdentityService.Capture(__instance); }
+        catch (Exception error) { Debug.LogWarning("[CN_Chronicle] 地方认同取证失败：" + error.Message); }
     }
 
-    private static void after_join_another_kingdom(City __instance, Kingdom pNewSetKingdom,
-        bool pCaptured, bool pRebellion, CityTransferState __state)
+    private static void after_make_own_kingdom(City __instance, Kingdom __result, bool __runOriginal, CityTransferState __state)
+    {
+        if (__runOriginal && __result != null && __state.oldKingdom != __result && __instance.kingdom == __result)
+            RecordLocalTransfer(__instance, __state, __result, false);
+    }
+
+    private static void RecordLocalTransfer(City city, CityTransferState before, Kingdom recipient, bool conquered)
     {
         try
         {
-            if (__instance == null) return;
+            DynastyLoyaltyPatch.RecordTransfer(city, conquered);
+            LocalIdentityService.Transfer(city, before.identity, recipient);
+        }
+        catch (Exception error) { Debug.LogWarning("[CN_Chronicle] 地方认同结转失败：" + error.Message); }
+    }
+
+    private static void after_join_another_kingdom(City __instance, Kingdom pNewSetKingdom,
+        bool pCaptured, bool pRebellion, bool __runOriginal, CityTransferState __state)
+    {
+        try
+        {
+            if (!__runOriginal || __instance == null) return;
             Kingdom oldKingdom = __state.oldKingdom;
             Kingdom newKingdom = pNewSetKingdom;
 
+            if (oldKingdom == newKingdom || __instance.kingdom != newKingdom || newKingdom == null) return;
+            RecordLocalTransfer(__instance, __state, newKingdom, pCaptured && !pRebellion);
             if (!IsRealKingdom(oldKingdom) || !IsRealKingdom(newKingdom)) return;
-            if (oldKingdom == newKingdom || __instance.kingdom != newKingdom) return;
             if (pCaptured && !pRebellion)
                 Chinese_Name.lineage.NormalWarPolicyService.RecordCapture(oldKingdom, newKingdom);
             if (!LineageLedger.WorldReady) return;
@@ -383,6 +410,11 @@ public class ChronicleSourcePatch : IPatch
 
     private static void after_set_capital(Kingdom __instance, City pCity, City __state)
     {
+        if (__state != __instance?.capital)
+        {
+            traits.TraitLifecycle.SyncCapitalGuardMembers(__state?.army);
+            traits.TraitLifecycle.SyncCapitalGuardMembers(__instance?.capital?.army);
+        }
         try
         {
             // 初次设都没有旧都；清空都城没有新都。两者都不算迁都。

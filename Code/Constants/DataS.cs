@@ -2,6 +2,8 @@ namespace Chinese_Name.constants;
 
 public static class DataS
 {
+    public const string welcome_seen = "BoxZongFaZhi.welcome_seen";
+    public const string contest_plot_kind = "chinese_contest_plot_kind";
     public const string normal_ai_war_policy = "chinese_normal_ai_war_policy";
     public const string normal_ai_war_peace_plot = "chinese_normal_ai_war_peace_plot";
     public const string normal_ai_war_alliance_plot = "chinese_normal_ai_war_alliance_plot";
@@ -15,12 +17,32 @@ public static class DataS
     // 宪法5.8.7：随原版 WarData 保存，定鼎与终战分开；旧账本 DTO 不变。
     public const string orthodox_war = "chinese_orthodox_war";
     public const string orthodox_war_settled = "chinese_orthodox_war_settled";
+    public const string orthodox_war_winner_id = "chinese_orthodox_war_winner_id";
+    public const string orthodox_war_settled_year = "chinese_orthodox_war_settled_year";
+    public const string orthodox_peace_year = "chinese_orthodox_peace_year";
+    public const string orthodox_peace_proposer_id = "chinese_orthodox_peace_proposer_id";
     public const string orthodox_war_emperor_id = "chinese_orthodox_war_emperor_id";
     public const string orthodox_war_challenger_id = "chinese_orthodox_war_challenger_id";
+    public const string orthodox_war_kind = "chinese_orthodox_war_kind";
+    public const string orthodox_war_attacker_id = "chinese_orthodox_war_attacker_id";
+    public const string orthodox_war_defender_id = "chinese_orthodox_war_defender_id";
+    public const string orthodox_war_attacker_capital = "chinese_orthodox_war_attacker_capital";
+    public const string orthodox_war_defender_capital = "chinese_orthodox_war_defender_capital";
 
     // 都尉考课排期落在 ArmyData，独立于史料拆任；旧档缺键为 -1。
     public const string military_review_actor = "chinese_military_review_actor";
     public const string military_review_year = "chinese_military_review_year";
+    public const string civil_review_actor = "chinese_civil_review_actor";
+    public const string civil_review_year = "chinese_civil_review_year";
+    public const string local_office_city = "chinese_local_office_city";
+    public const string local_office_since = "chinese_local_office_since";
+    public const string local_office_seen = "chinese_local_office_seen";
+    public const string local_office_avoid_city = "chinese_local_office_avoid_city";
+    public const string local_office_avoid_until = "chinese_local_office_avoid_until";
+    // 旧档中地方普通兵外调的年度记录，首都本地补员沿用原户籍，不再读写这些键。
+    public const string capital_guard_levy_year = "chinese_capital_guard_levy_year";
+    public const string capital_guard_levy_start = "chinese_capital_guard_levy_start";
+    public const string capital_guard_levy_used = "chinese_capital_guard_levy_used";
     public const string army_designation = "chinese_army_designation";
     // 军团行政军籍独立于原版 id_city/id_kingdom。旧档缺键时从有效原版关系读取。
     public const string army_affiliation_city = "chinese_army_affiliation_city";
@@ -46,7 +68,10 @@ public static class DataS
     public const string heavenly_pen_config = "heavenly_pen.enabled";
     public const string imperial_visuals_config = "imperial.visuals";
     public const string smooth_kingdom_borders_config = "map.smooth_kingdom_borders";
+    public const string army_counts_config = "map.army_counts";
+    public const string city_warrior_counts_config = "map.city_warrior_counts";
     public const string normal_war_policy_config = "military.normal_war_policy";
+    public const string army_campaign_config = "military.army_campaign";
     public const string war_loyalty_config = "military.war_loyalty";
     public const string veteran_config = "military.veteran";
 
@@ -190,4 +215,6 @@ public static class DataS
     // 城市建城时的所属王国 id：供统计页「始建于」反查建城当年的在位年号与君主；
     // 旧档缺此键按 -1 读，若未易主则退读当前 kingdomID，易主旧城不猜史实。
     public const string city_founder_kingdom_id = "chinese_city_founder_kingdom_id";
+    public const string city_local_identity = "chinese_city_local_identity";
+    public const string city_conquest_kingdom_id = "chinese_city_conquest_kingdom_id";
 }

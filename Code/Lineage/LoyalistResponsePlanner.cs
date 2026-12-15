@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Chinese_Name.utils;
 
 namespace Chinese_Name.lineage
 {
@@ -6,9 +7,18 @@ namespace Chinese_Name.lineage
     public static class LoyalistResponsePlanner
     {
         private const int LegalTitleBonus = 8;
-        private const int CloseKinBonus = 6;
-        private const int FirstAppointmentBonus = 4;
+        private const int FirstAppointmentBonus = 10;
         private const int PublicSupportMargin = 6;
+        internal const int MaximumPersonalPrestige = 40;
+        internal const int MaximumAuthoritySupport = MaximumPersonalPrestige + LegalTitleBonus + 20 + FirstAppointmentBonus;
+
+        internal static int? AuthoritySupport(int? prestige, bool hasLegalTitle, int? kinship, bool? firstAppointed)
+        {
+            if (!prestige.HasValue && !hasLegalTitle && !kinship.HasValue && firstAppointed != true) return null;
+            return System.Math.Max(0, System.Math.Min(MaximumPersonalPrestige, prestige ?? 0)) +
+                (hasLegalTitle ? LegalTitleBonus : 0) + (kinship ?? 0) +
+                (firstAppointed == true ? FirstAppointmentBonus : 0);
+        }
 
         public enum Side { None, Court, Opposition }
         public enum Participation { None, Court, Opposition, Other, Unknown }
@@ -43,16 +53,24 @@ namespace Chinese_Name.lineage
 
         public readonly struct SupportEvidence
         {
-            public bool CloseKin { get; }
+            public int? Kinship { get; }
             public bool FirstAppointed { get; }
             public int? PersonalFactors { get; }
+            public int? Reach { get; }
+            public int? ActionModifier { get; }
 
-            public SupportEvidence(bool closeKin = false, bool firstAppointed = false,
-                int? personalFactors = 0)
+            internal static SupportEvidence Legacy(int? prestige, bool closeKin, bool appointed) =>
+                new SupportEvidence(personalFactors: (prestige ?? 0) + (closeKin ? 6 : 0) + (appointed ? 4 : 0),
+                    reach: null);
+
+            public SupportEvidence(int? kinship = null, bool firstAppointed = false,
+                int? personalFactors = 0, int? reach = 100, int? actionModifier = 0)
             {
-                CloseKin = closeKin;
+                Kinship = kinship;
                 FirstAppointed = firstAppointed;
                 PersonalFactors = personalFactors;
+                Reach = reach;
+                ActionModifier = actionModifier;
             }
         }
 
@@ -86,6 +104,9 @@ namespace Chinese_Name.lineage
                 CanMobilize = canMobilize;
                 LoyaltyPreference = loyaltyPreference;
             }
+
+            internal City WithAvailableTroops(int? troops) => new City(CityId, LeaderId, troops, Commitment,
+                Participation, CourtSupport, OppositionSupport, LeaderAlive, CanMobilize, LoyaltyPreference);
         }
 
         public sealed class CityResponse
@@ -206,11 +227,27 @@ namespace Chinese_Name.lineage
         private static long? Score(Candidate person, SupportEvidence support)
         {
             if (person == null) return null;
-            long score = (long)(person.PersonalPrestige ?? 0) + (support.PersonalFactors ?? 0);
+            long score = (long)(LocalOfficeLoyaltyCore.LocalPrestige(person.PersonalPrestige, support.Reach) ?? 0) +
+                (support.PersonalFactors ?? 0) + (support.ActionModifier ?? 0) + (support.Kinship ?? 0);
             if (person.HasLegalTitle) score += LegalTitleBonus;
-            if (support.CloseKin) score += CloseKinBonus;
             if (support.FirstAppointed) score += FirstAppointmentBonus;
             return score;
+        }
+
+        internal static bool HasKnownSupport(Candidate candidate, SupportEvidence evidence) =>
+            IsEligible(candidate) && (candidate.HasLegalTitle || candidate.PersonalPrestige.HasValue && evidence.Reach.HasValue ||
+                evidence.Kinship > 0 || evidence.FirstAppointed || evidence.PersonalFactors.HasValue);
+
+        internal static long? LocalSupportMargin(Candidate court, SupportEvidence courtSupport,
+            Candidate challenger, SupportEvidence challengerSupport, int cityLoyalty, bool opposesCourt = false)
+        {
+            if (!HasKnownSupport(challenger, challengerSupport)) return null;
+            long challengerScore = Score(challenger, challengerSupport).Value;
+            if (opposesCourt) return challengerScore >= PublicSupportMargin ? challengerScore : null;
+            long margin = challengerScore - (IsEligible(court) ? Score(court, courtSupport).Value : 0);
+            // 安稳环境提高公开倒戈门槛，城市忠诚不写入个人分或候选分。
+            int threshold = cityLoyalty < 0 ? PublicSupportMargin : 2 * PublicSupportMargin;
+            return margin >= threshold ? margin : null;
         }
 
         private static (ResponseAction, ActionReason) DecideAction(City city, Side side, bool hasOpponent)

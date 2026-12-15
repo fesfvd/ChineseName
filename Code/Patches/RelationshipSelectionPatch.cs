@@ -2,8 +2,6 @@ using System;
 using HarmonyLib;
 using Chinese_Name.ui;
 using Chinese_Name.ui.kit;
-using UnityEngine;
-using UnityEngine.UI;
 
 namespace Chinese_Name;
 
@@ -44,7 +42,7 @@ public sealed class RelationshipSelectionPatch : IPatch
         if (!WorldRelationshipSelection.Ready || unit?.data == null) return;
         KeyValueField row = AddRow(__instance, WorldRelationshipSelection.ActionText(unit.data.id));
         if (row == null) return;
-        RelationshipStatAction.Bind(row, () =>
+        UiStatAction.Bind(row, () =>
         {
             Actor current = SelectedUnit.unit;
             if (current?.data == null || !current.isAlive()) return;
@@ -59,36 +57,15 @@ public sealed class RelationshipSelectionPatch : IPatch
         if (!WorldRelationshipSelection.Ready || SelectedMetas.selected_clan == null) return;
         KeyValueField row = AddRow(__instance, UiKit.Localize("cn_relationship_pick_member", "选族人"));
         if (row != null)
-            RelationshipStatAction.Bind(row, () =>
+            UiStatAction.Bind(row, () =>
                 WorldRelationshipSelection.OpenClanPicker(__instance.transform, SelectedMetas.selected_clan));
     }
 
     private static KeyValueField AddRow(StatsWindow pWindow, string pAction)
     {
         KeyValueField row = ShowStat.Invoke(pWindow,
-            new object[] { RowKey, pAction, MetaType.None, -1L, null, null, null }) as KeyValueField;
+            new object[] { RowKey, pAction, MetaType.None, -1L, "iconFamily", null, null }) as KeyValueField;
         if (row != null) row.transform.SetAsFirstSibling();
         return row;
     }
-}
-
-internal sealed class RelationshipStatAction : MonoBehaviour
-{
-    private Action _action;
-
-    internal static void Bind(KeyValueField pRow, Action pAction)
-    {
-        var binding = pRow.GetComponent<RelationshipStatAction>();
-        if (binding == null)
-        {
-            binding = pRow.gameObject.AddComponent<RelationshipStatAction>();
-            // The native value callback waits for a tooltip on touch input.
-            pRow.value.GetComponent<Button>().onClick.AddListener(binding.Click);
-        }
-        binding._action = pAction;
-    }
-
-    private void Click() => _action?.Invoke();
-
-    private void OnDisable() => _action = null;
 }

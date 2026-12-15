@@ -37,6 +37,7 @@ internal sealed class ChronicleBiography
     internal string name = string.Empty;
     internal int kingTerms;
     internal bool imperial;
+    internal bool posthumouslyHonored;
     internal int governorYears;
     internal List<ChronicleVolumes.YearSpan> governorSpans = new List<ChronicleVolumes.YearSpan>();
     internal List<ReignRecord> reigns = new List<ReignRecord>();
@@ -183,6 +184,8 @@ internal static class ChronicleVolumes
                     .Append('，').Append(PersonName(record.toName)).Append(ChronicleExport.AccessionPhrase(record)).Append("。\n");
             }
             ChronicleExport.AppendEvents(text, false, record, ChronicleLayout.EndYear(all, i, endYear, legacy));
+            string imperialHonor = ReignTitling.ImperialHonorText(record);
+            if (imperialHonor.Length > 0) text.Append("　　").Append(imperialHonor).Append('\n');
             text.Append('\n');
         }
         text.Append("补编\n");
@@ -270,11 +273,16 @@ internal static class ChronicleVolumes
                 if (record != null) Person(people, fact.actorId, record.toName).reigns.Add(record);
             }
         }
+        HashSet<long> emperors = new HashSet<long>();
         if (pSource.ledger != null && pSource.ledger.records != null)
             foreach (ReignRecord record in pSource.ledger.records)
                 if (record != null && record.toId >= 0)
+                {
                     Person(people, record.toId, record.toName).reigns.Add(record);
-        HashSet<long> emperors = new HashSet<long>();
+                    // 任期自己标了皇帝也算：名录与帝号显示读同一处事实。
+                    if (record.imperial) emperors.Add(record.toId);
+                    if (record.imperialHonor != null) Person(people, record.toId, record.toName).posthumouslyHonored = true;
+                }
         foreach (ReignFact fact in pSource.imperialReigns)
         {
             if (fact == null || fact.actorId < 0) continue;
@@ -314,6 +322,7 @@ internal static class ChronicleVolumes
                 ChronicleBiography person = result.Find(p => p.actorId == earlier.actorId);
                 if (person == null) { result.Add(earlier); continue; }
                 person.imperial |= earlier.imperial;
+                person.posthumouslyHonored |= earlier.posthumouslyHonored;
                 person.kingTerms = Math.Max(person.kingTerms, earlier.kingTerms);
                 person.governorSpans.AddRange(earlier.governorSpans);
                 person.reigns.AddRange(earlier.reigns);
@@ -329,7 +338,7 @@ internal static class ChronicleVolumes
         }
         foreach (ChronicleBiography person in result)
             person.governorYears = person.governorSpans.Count > 0 ? UnionYears(person.governorSpans) : 0;
-        if (pQualifyingOnly) result.RemoveAll(person => !person.imperial && person.kingTerms < 2 &&
+        if (pQualifyingOnly) result.RemoveAll(person => !person.imperial && !person.posthumouslyHonored && person.kingTerms < 2 &&
             person.governorYears < 20 && (person.generalships == null || person.generalships.Count == 0));
         result.Sort(delegate(ChronicleBiography a, ChronicleBiography b)
         {
@@ -362,7 +371,7 @@ internal static class ChronicleVolumes
                                           int pCasualtyFactor = 1)
     {
         if (pSource == null) return "尚无可考列传。";
-        List<ChronicleBiography> people = SelectBiographies(pSource, pCurrentYear);
+        List<ChronicleBiography> people = SelectBiographies(pSource, pCurrentYear, false);
         for (int i = 0; i < people.Count; i++)
             if (people[i].actorId == pActorId) return BuildChapter(pSource, people[i], pCasualtyFactor);
         return "尚无可考列传。";
@@ -374,6 +383,7 @@ internal static class ChronicleVolumes
         if (pPerson == null) return string.Empty;
         List<string> parts = new List<string>();
         if (pPerson.imperial) parts.Add("曾称帝");
+        if (pPerson.posthumouslyHonored) parts.Add("曾受追尊");
         if (pPerson.kingTerms >= 2) parts.Add("历" + ChronicleEvents.CountText(pPerson.kingTerms) + "任国王");
         if (pPerson.governorYears > 0) parts.Add("太守实职" + ChronicleEvents.CountText(pPerson.governorYears) + "年");
         if (pPerson.generalships != null && pPerson.generalships.Count > 0)
@@ -581,6 +591,8 @@ internal static class ChronicleVolumes
             string head = pName + ChronicleExport.AccessionPhrase(reign) + "；" + span + "。";
             if (reign.year > 0) AppendYearSentence(text, reign.year, string.Empty, head.Substring(0, head.Length - 1));
             else AppendSentence(text, "即位年失载，" + head);
+            string imperialHonor = ReignTitling.ImperialHonorText(reign);
+            if (imperialHonor.Length > 0) AppendSentence(text, imperialHonor);
 
             List<string> trends = new List<string>();
             string cities = ReignStatsText.Trend("城", "座", reign.reignCities, reign.endCities);

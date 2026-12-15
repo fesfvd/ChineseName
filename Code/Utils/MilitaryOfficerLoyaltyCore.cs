@@ -1,3 +1,5 @@
+using System;
+
 namespace Chinese_Name.utils;
 
 internal enum LocalOfficeStance { Unknown, Compare, Court, Opposition }
@@ -5,64 +7,67 @@ internal enum LocalOfficeStance { Unknown, Compare, Court, Opposition }
 /// <summary>已核事实的独立百分点。null 是缺证，0 是已知无修正。</summary>
 internal readonly struct LocalOfficeLoyaltyInput
 {
-    internal readonly bool? SameHouseOrClan, AppointedUnderRuler;
-    internal readonly int? RulerPrestige, Dynasty, TraitsAndEthos, Victory, WarPressure, ConcentratedCommand;
-    internal readonly int? Governance, Mood, PersonalRelations, MinorRuler, RealmCapacity;
+    internal readonly bool? AppointedUnderRuler;
+    internal readonly int? Kinship, RulerPrestige, TraitsAndEthos, ConcentratedCommand;
+    internal readonly int? Favor, Control, ReachPercent, Risk, Mood, PersonalRelations, MinorRuler;
 
-    internal LocalOfficeLoyaltyInput(bool? sameHouseOrClan, bool? appointedUnderRuler,
-        int? rulerPrestige, int? dynasty, int? traitsAndEthos, int? victory, int? warPressure,
-        int? concentratedCommand, int? governance = 0, int? mood = 0, int? personalRelations = 0,
-        int? minorRuler = 0, int? realmCapacity = 0)
+    internal LocalOfficeLoyaltyInput(int? kinship, bool? appointedUnderRuler, int? rulerPrestige,
+        int? favor, int? control, int? reachPercent, int? risk, int? traitsAndEthos = 0,
+        int? concentratedCommand = 0, int? mood = 0, int? personalRelations = 0, int? minorRuler = 0)
     {
-        SameHouseOrClan = sameHouseOrClan;
+        Kinship = kinship;
         AppointedUnderRuler = appointedUnderRuler;
         RulerPrestige = rulerPrestige;
-        Dynasty = dynasty;
         TraitsAndEthos = traitsAndEthos;
-        Victory = victory;
-        WarPressure = warPressure;
         ConcentratedCommand = concentratedCommand;
-        Governance = governance;
+        Favor = favor;
+        Control = control;
+        ReachPercent = reachPercent;
+        Risk = risk;
         Mood = mood;
         PersonalRelations = personalRelations;
         MinorRuler = minorRuler;
-        RealmCapacity = realmCapacity;
     }
 }
 
 internal readonly struct LocalOfficeLoyaltyBreakdown
 {
-    internal const int Baseline = 50;
-    internal readonly int? Kinship, Appointment, RulerPrestige, Dynasty, TraitsAndEthos, Victory, WarPressure,
-        ConcentratedCommand, Governance, Mood, PersonalRelations, MinorRuler, RealmCapacity, Total;
+    internal const int Baseline = 40;
+    internal const int OppositionThreshold = 25;
+    internal const int CourtThreshold = 55;
+    internal readonly int? Kinship, Appointment, RulerPrestige, TraitsAndEthos, ConcentratedCommand,
+        Favor, Control, ReachPercent, Risk, Mood, PersonalRelations, MinorRuler, Total;
     internal readonly LocalOfficeStance Stance;
+    internal int? Dynasty => 0;
+    internal int? Victory => 0;
+    internal int? WarPressure => 0;
+    internal int? RealmCapacity => 0;
+    internal int? Governance => 0;
     internal bool Known => Total.HasValue;
     internal int KnownSubtotal => Baseline + (Kinship ?? 0) + (Appointment ?? 0) + (RulerPrestige ?? 0) +
-        (Dynasty ?? 0) + (TraitsAndEthos ?? 0) + (Victory ?? 0) + (WarPressure ?? 0) +
-        (ConcentratedCommand ?? 0) + (Governance ?? 0) + (Mood ?? 0) + (PersonalRelations ?? 0) +
-        (MinorRuler ?? 0) + (RealmCapacity ?? 0);
+        (TraitsAndEthos ?? 0) + (ConcentratedCommand ?? 0) + (Favor ?? 0) + (Mood ?? 0) +
+        (PersonalRelations ?? 0) + (MinorRuler ?? 0);
 
     internal LocalOfficeLoyaltyBreakdown(LocalOfficeLoyaltyInput input)
     {
-        Kinship = input.SameHouseOrClan.HasValue ? input.SameHouseOrClan.Value ? 15 : 0 : null;
+        Kinship = input.Kinship;
         Appointment = input.AppointedUnderRuler.HasValue ? input.AppointedUnderRuler.Value ? 10 : 0 : null;
-        RulerPrestige = input.RulerPrestige >= 0 && input.RulerPrestige <= 20 ? input.RulerPrestige : null;
-        Dynasty = input.Dynasty;
+        ReachPercent = input.ReachPercent;
+        RulerPrestige = LocalOfficeLoyaltyCore.LocalPrestige(input.RulerPrestige, ReachPercent);
         TraitsAndEthos = input.TraitsAndEthos >= -15 && input.TraitsAndEthos <= 15 ? input.TraitsAndEthos : null;
-        Victory = input.Victory;
-        WarPressure = input.WarPressure;
         ConcentratedCommand = input.ConcentratedCommand == 0 ||
             (input.ConcentratedCommand >= -15 && input.ConcentratedCommand <= -5) ? input.ConcentratedCommand : null;
-        Governance = input.Governance;
+        Favor = input.Favor;
+        Control = input.Control;
+        Risk = input.Risk;
         Mood = input.Mood;
         PersonalRelations = input.PersonalRelations;
         MinorRuler = input.MinorRuler;
-        RealmCapacity = input.RealmCapacity;
-        Total = Baseline + Kinship + Appointment + RulerPrestige + Dynasty + TraitsAndEthos + Victory + WarPressure +
-            ConcentratedCommand + Governance + Mood + PersonalRelations + MinorRuler + RealmCapacity;
+        Total = Baseline + Kinship + Appointment + RulerPrestige + TraitsAndEthos +
+            ConcentratedCommand + Favor + Mood + PersonalRelations + MinorRuler;
         Stance = !Total.HasValue ? LocalOfficeStance.Unknown :
-            Total.Value < 25 ? LocalOfficeStance.Opposition :
-            Total.Value >= 55 ? LocalOfficeStance.Court : LocalOfficeStance.Compare;
+            Total.Value < OppositionThreshold ? LocalOfficeStance.Opposition :
+            Total.Value >= CourtThreshold ? LocalOfficeStance.Court : LocalOfficeStance.Compare;
     }
 }
 
@@ -70,4 +75,69 @@ internal static class LocalOfficeLoyaltyCore
 {
     internal static LocalOfficeLoyaltyBreakdown Evaluate(LocalOfficeLoyaltyInput input) =>
         new LocalOfficeLoyaltyBreakdown(input);
+
+    internal static int? Reach(double distanceRatio, bool? connected)
+    {
+        if (!(distanceRatio >= 0) || double.IsInfinity(distanceRatio)) return null;
+        if (distanceRatio < .10) return 100;
+        if (distanceRatio < .25) return 90;
+        if (distanceRatio < .45) return 75;
+        return connected.HasValue ? connected.Value ? 55 : 35 : null;
+    }
+
+    private static int Scale(double value, int percent) =>
+        (int)Math.Round(value * percent / 100, MidpointRounding.AwayFromZero);
+
+    internal static int? LocalPrestige(int? prestige, int? reach) => prestige >= 0 && reach.HasValue
+        ? Scale(RulerPrestigeCore.Influence(prestige.Value), reach.Value) : null;
+
+    internal static int? Favor(float diplomacy, bool merciful, bool fierce) =>
+        Policy(diplomacy, merciful == fierce ? 35 : merciful ? 50 : 20);
+
+    private static int? Policy(float ability, int percent) => float.IsNaN(ability) || float.IsInfinity(ability)
+        ? null : Scale(Math.Max(0, Math.Min(30, ability)), percent);
+
+    internal static int? Control(float stewardship, bool suspicious, int? reach)
+    {
+        int? control = Policy(stewardship, suspicious ? 65 : 50);
+        if (!control.HasValue) return null;
+        int percent = reach switch { 100 => 100, 90 => 85, 75 => 65, 55 => 40, 35 => 20, _ => 0 };
+        return percent > 0 ? Scale(control.Value, percent) : null;
+    }
+
+    internal static int? Kinship(KinGraph graph, long holder, long ruler, bool filial, bool rebel)
+    {
+        if (holder == ruler) return 0;
+        if (graph == null || !graph.TryGet(holder, out _) || !graph.TryGet(ruler, out _)) return null;
+        var first = graph.Ancestors(holder, 4);
+        var second = graph.Ancestors(ruler, 4);
+        int distance = 5;
+        bool complete = true;
+        foreach (var entry in first)
+        {
+            if (second.TryGetValue(entry.Key, out var other))
+                distance = Math.Min(distance, Math.Max(entry.Value.distance, other.distance));
+            if (entry.Value.distance < 4 && !graph.TryGet(entry.Key, out _)) complete = false;
+        }
+        if (distance == 5)
+        {
+            if (!complete) return null;
+            foreach (var entry in second)
+                if (entry.Value.distance < 4 && !graph.TryGet(entry.Key, out _)) return null;
+            return 0;
+        }
+        int points = distance switch { 1 => 15, 2 => 10, 3 => 5, _ => 2 };
+        return rebel ? 0 : points + (filial ? 5 : 0);
+    }
+
+    internal static int? ActionModifier(int? risk, int? control, bool covetsThrone, bool protectsDynasty) =>
+        risk - control + (covetsThrone ? 12 : 0) - (protectsDynasty ? 12 : 0);
+
+    internal static bool CanRise(LocalOfficeLoyaltyBreakdown? loyalty, bool covetsThrone)
+    {
+        if (loyalty?.Stance != LocalOfficeStance.Opposition) return false;
+        var score = loyalty.Value;
+        return LocalOfficeLoyaltyBreakdown.OppositionThreshold - score.Total +
+            ActionModifier(score.Risk, score.Control, covetsThrone, false) > 0;
+    }
 }

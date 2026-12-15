@@ -45,7 +45,7 @@ internal static class RealmCapacityCore
         if (isCapital) return 0;
 
         double excess = Math.Max(0d, actualCities / (double)Math.Max(1, effectiveCapacity) - 1d);
-        double penalty = Math.Min(100d, 40d * excess + 20d * excess * excess);
+        double penalty = Math.Min(100d, 80d * excess + 40d * excess * excess);
         return -(int)Math.Round(penalty, MidpointRounding.AwayFromZero);
     }
 }

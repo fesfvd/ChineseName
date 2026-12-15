@@ -153,7 +153,7 @@ internal static partial class LineageLedger
         return null;
     }
 
-    private static bool WithdrawRestoration(Kingdom kingdom, CountryRecord country, Actor king, int year,
+    internal static bool WithdrawRestoration(Kingdom kingdom, CountryRecord country, Actor king, int year,
         Func<Predicate<string>, string> generateName, out string ordinaryName)
     {
         ordinaryName = null;
@@ -205,7 +205,7 @@ internal static partial class LineageLedger
     }
 
     // 较早已冻结战果先结案，不让后来登位者否定此前已经完成的复国。
-    private static void SettleEarlierRestorationWar(CountryRecord country, int year)
+    internal static void SettleEarlierRestorationWar(CountryRecord country, int year)
     {
         RestorationClaim claim = country?.restoration;
         if (claim?.status != RestorationStatus.Claimed || claim.warId < 0L) return;
@@ -238,7 +238,8 @@ internal static partial class LineageLedger
         ReignRecord reign = ledger.records.Count == 0 ? null : ledger.records[ledger.records.Count - 1];
         if (reign == null || reign.toId != king.data.id || reign.reignEndYear >= 0)
         {
-            RecordAccession(kingdom, reign?.toId ?? -1L, reign?.toName, king, false, false, generateName);
+            AccessionCoordinator.RecordAccession(kingdom, reign?.toId ?? -1L, reign?.toName, king, false,
+                false, generateName);
             return country.restoration.status == RestorationStatus.Withdrawn;
         }
         if (!WithdrawRestoration(kingdom, country, king, year, generateName, out string name)) return false;
@@ -272,7 +273,7 @@ internal static partial class LineageLedger
         return true;
     }
 
-    private static void ApplyWithdrawalName(Kingdom kingdom, string name, int year, bool resetVanillaHistory = false)
+    internal static void ApplyWithdrawalName(Kingdom kingdom, string name, int year, bool resetVanillaHistory = false)
     {
         string oldName = kingdom.name;
         kingdom.data.name = name;
@@ -283,6 +284,17 @@ internal static partial class LineageLedger
             PolityStateStore.Write(kingdom, PolityState.Dynastic(country.Current().founderId));
         if (resetVanillaHistory) RealmNamer.ResetVanillaHistoryForNewDynasty(kingdom);
         else RealmNamer.SyncKingdomArmies(kingdom);
+    }
+
+    internal static bool IsRestorationSovereign(long kingdomId, ReignRecord record)
+    {
+        if (record == null || record.toId <= 0L || record.reignId < 0L || record.dynastyIndex <= 0
+            || !TryGetCountry(kingdomId, out CountryRecord country)) return false;
+        RestorationClaim claim = country.restoration;
+        return claim?.status == RestorationStatus.Confirmed && claim.claimedDynastyIndex == record.dynastyIndex
+            && claim.success?.reignId == record.reignId && claim.success.actorId == record.toId
+            && claim.success.year == claim.confirmedYear && claim.confirmedYear >= record.year
+            && (record.reignEndYear < 0 || claim.confirmedYear <= record.reignEndYear);
     }
 
     internal static RestorationAccession ReadRestorationAccession(CountryRecord country, int dynastyIndex)
@@ -391,7 +403,7 @@ internal static partial class LineageLedger
             && string.Equals(dynasty.realm, snapshot.realm, StringComparison.Ordinal);
     }
 
-    /// <summary>原版完成建战后绑定；不得把未决宣称迁到另一场战争。</summary>
+    /// <summary>起兵时首次绑定，合战由现场另行确认。</summary>
     public static bool AttachRestorationWar(long pKingdomId, long pWarId)
     {
         if (ReadOnly || !_world_ready || pWarId < 0L) return false;
@@ -403,6 +415,46 @@ internal static partial class LineageLedger
         _historyRevision++;
         RequestChronicleFlush();
         return true;
+    }
+
+    internal static void ContinueRestorationWars(War merged, War surviving)
+    {
+        if (ReadOnly || !_world_ready || merged?.data == null || surviving?.data == null) return;
+        WarRecord previous = FindWar(merged.data.id);
+        if (previous?.participants == null || previous.winner != WAR_WINNER_MERGED) return;
+        bool changed = false;
+        foreach (WarParticipantRecord participant in previous.participants)
+        {
+            if (participant == null || !_countries.TryGetValue(participant.kingdomId, out CountryRecord country)) continue;
+            RestorationClaim claim = country.restoration;
+            if (claim?.status != RestorationStatus.Claimed || claim.warId != previous.id || country.HasEnded()
+                || country.Current()?.index != claim.claimedDynastyIndex
+                || !CanContinueRestorationWar(merged, surviving, country.kingdomId)) continue;
+            claim.warId = surviving.data.id;
+            changed = true;
+        }
+        if (!changed) return;
+        _historyRevision++;
+        RequestChronicleFlush();
+    }
+
+    internal static bool CanContinueRestorationWar(War merged, War surviving, long kingdomId)
+    {
+        if (merged?.data == null || surviving?.data == null || merged.data.id < 0 || surviving.data.id < 0
+            || merged.data.id == surviving.data.id || !merged.hasEnded() || merged.data.winner != WarWinner.Merged
+            || !surviving.isAlive() || surviving.hasEnded()) return false;
+        WarRecord previous = FindWar(merged.data.id);
+        WarRecord next = FindWar(surviving.data.id);
+        if (previous?.ended != true || previous.winner != WAR_WINNER_MERGED || next?.ended != false) return false;
+        WarParticipantRecord origin = previous.ParticipantOf(kingdomId);
+        WarParticipantRecord remaining = next.ParticipantOf(kingdomId);
+        if (origin?.settled != true || origin.outcome >= 0 || remaining?.settled != false) return false;
+        if (merged.data.list_attackers?.Contains(kingdomId) != true
+            && merged.data.list_defenders?.Contains(kingdomId) != true) return false;
+        if (surviving.data.list_attackers?.Contains(kingdomId) == true
+            || surviving.data.list_defenders?.Contains(kingdomId) == true) return true;
+        return next.totalWar && remaining.source == "WarStart" && next.defenderIds.Contains(kingdomId)
+            && World.world.kingdoms.get(kingdomId) != null;
     }
 
     /// <summary>仅由起兵事务为已绑定本战的未决宣称写一次，不修改战争事实。</summary>
@@ -553,7 +605,7 @@ internal static partial class LineageLedger
         SettleRestoration(country.kingdomId, war.id, participant.outcome, participant.endYear, survives, sovereign);
     }
 
-    private static string RestorationRole(CountryRecord country, ReignRecord record, bool uprising)
+    internal static string RestorationRole(CountryRecord country, ReignRecord record, bool uprising)
     {
         RestorationClaim claim = country.restoration;
         if (record.accessionKind == AccessionKinds.Provisional)
@@ -632,7 +684,7 @@ internal static partial class LineageLedger
         }
     }
 
-    private static void GrantRestorationHonor(CountryRecord country, KingdomLedger ledger, ReignRecord grantor, int year)
+    internal static void GrantRestorationHonor(CountryRecord country, KingdomLedger ledger, ReignRecord grantor, int year)
     {
         RestorationClaim claim = country.restoration;
         if (claim == null || claim.status != RestorationStatus.Confirmed || claim.honor != null ||
@@ -719,7 +771,7 @@ internal static partial class LineageLedger
                 ApplyRestoredReignIdentity(record, pDynasty, repository);
     }
 
-    private static void ApplyRestoredReignIdentity(ReignRecord pRecord, DynastyRecord pDynasty,
+    internal static void ApplyRestoredReignIdentity(ReignRecord pRecord, DynastyRecord pDynasty,
         GenealogyRepository pRepository)
     {
         pRecord.realm = pDynasty.realm ?? string.Empty;
@@ -740,7 +792,7 @@ internal static partial class LineageLedger
         if (pRecord.generationKnown) pRecord.dynastyGeneration = proof.DownDepth + 1;
     }
 
-    private static bool RestorationRealmIsProven(CountryRecord pCountry, DynastyRecord pDynasty)
+    internal static bool RestorationRealmIsProven(CountryRecord pCountry, DynastyRecord pDynasty)
     {
         RestorationClaim claim = pCountry.restoration;
         if (claim == null || claim.status != RestorationStatus.Confirmed || claim.warId < 0L ||

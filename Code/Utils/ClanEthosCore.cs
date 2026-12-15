@@ -17,8 +17,11 @@ internal struct ClanEthosFacts
     internal int lordshipTerms;
     internal double netCivilMerit;
     internal int usurpedReigns;
+    internal int failedCoups;
     internal int rebellionFoundings;
+    internal int rebelDynasties;
     internal int hegemonReigns;
+    internal int plotSupporters;
 }
 
 internal struct ClanEthosScores
@@ -74,9 +77,12 @@ internal static class ClanEthosCore
             civic = Math.Max(0, Sum(Weight(pFacts.lordshipTerms, LineageRules.ETHOS_LORDSHIP_WEIGHT),
                 Product(civil, civil < 0 ? LineageRules.ETHOS_NEGATIVE_CIVIL_MERIT_WEIGHT
                     : LineageRules.ETHOS_CIVIL_MERIT_WEIGHT))),
-            warlord = Sum(Weight(pFacts.usurpedReigns, LineageRules.ETHOS_USURPED_REIGN_WEIGHT),
-                Sum(Weight(pFacts.rebellionFoundings, LineageRules.ETHOS_REBELLION_FOUNDING_WEIGHT),
-                    Weight(pFacts.hegemonReigns, LineageRules.ETHOS_HEGEMON_REIGN_WEIGHT)))
+            warlord = Weight(pFacts.usurpedReigns, LineageRules.ETHOS_USURPED_REIGN_WEIGHT)
+                + Weight(pFacts.failedCoups, LineageRules.ETHOS_FAILED_COUP_WEIGHT)
+                + Weight(pFacts.rebellionFoundings, LineageRules.ETHOS_REBELLION_FOUNDING_WEIGHT)
+                + Weight(pFacts.rebelDynasties, LineageRules.ETHOS_REBEL_DYNASTY_WEIGHT)
+                + Weight(pFacts.hegemonReigns, LineageRules.ETHOS_HEGEMON_REIGN_WEIGHT)
+                + Weight(pFacts.plotSupporters, LineageRules.ETHOS_PLOT_SUPPORT_WEIGHT)
         };
     }
 

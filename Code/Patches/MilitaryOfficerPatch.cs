@@ -1,5 +1,6 @@
 using System;
 using ai.behaviours;
+using Chinese_Name.debug;
 using Chinese_Name.lineage;
 using Chinese_Name.traits;
 using HarmonyLib;
@@ -56,7 +57,12 @@ public sealed class MilitaryOfficerPatch : IPatch
     {
         if (!MilitaryAiCompat.CanChooseOfficers) return true;
         __result = null;
-        try { __result = MilitaryOfficerService.ChooseVacancy(__instance); }
+        try
+        {
+            __result = MilitaryOfficerService.ChooseVacancy(__instance);
+            if (__result != null && CapitalGuardService.IsArmy(__instance) &&
+                !CapitalGuardService.PrepareAppointment(__instance, __result)) __result = null;
+        }
         catch (Exception e) { ModClass.LogWarning("都尉补缺选任失败：" + e.Message); }
         return false;
     }
@@ -66,7 +72,9 @@ public sealed class MilitaryOfficerPatch : IPatch
         __state = __instance.getCaptain();
         if (!__1 && __0 == null) MilitaryOfficerService.ObserveCaptainRemoval(__instance, __state);
         // Restore the saved office long enough for the vacancy pass to close its historical term.
-        return __1 || __0 == null || PoliticalEligibility.CanHoldOffice(__0);
+        if (__1 || __0 == null) return true;
+        if (!PoliticalEligibility.CanHoldOffice(__0) || LineageLedger.HasOfficeRetirement(__0.getID(), true)) return false;
+        return !LocalOfficeTerm.Avoids(__0, ArmyAffiliationService.ReadRegistryCity(__instance) ?? __instance.getCity());
     }
 
     private static void after_set_captain(Army __instance, Actor __state, bool __1, bool __runOriginal)
@@ -84,6 +92,7 @@ public sealed class MilitaryOfficerPatch : IPatch
         if (__result != null)
         {
             MilitaryOfficerService.EnsureSchedule(__result);
+            CapitalGuardService.ReviewInitial(__result);
             Sync(__result.getCaptain());
             SettleClan(__result.getCaptain());
         }
@@ -92,6 +101,7 @@ public sealed class MilitaryOfficerPatch : IPatch
     private static void after_actor_change(Actor __instance)
     {
         Sync(__instance);
+        CapitalGuardIdentity.Sync(__instance);
     }
 
     private static void before_city_army(City __instance, ref Actor __state)

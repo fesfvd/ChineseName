@@ -2,12 +2,11 @@ using System;
 using System.Collections.Generic;
 using Chinese_Name.constants;
 using Chinese_Name.debug;
-using Chinese_Name.diagnostics;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.lineage;
 
-internal static class NormalWarPolicyService
+internal static partial class NormalWarPolicyService
 {
     [ThreadStatic] internal static int AiAttemptDepth;
     [ThreadStatic] internal static Kingdom PolicyKingdom;
@@ -92,8 +91,8 @@ internal static class NormalWarPolicyService
     }
 
     internal static bool IsPolicyWar(War war) => OriginalTarget(war) >= 0;
-    internal static bool IsModelPeaceWar(Kingdom kingdom, War war) =>
-        IsNormalWar(war) && kingdom != null && war.isMainAttacker(kingdom) &&
+    internal static bool IsModelPeaceWar(War war) =>
+        IsNormalWar(war) &&
         !ImperialSystem.IsOrthodoxWar(war) && !RestorationUnionSystem.IsFullPurpose(war);
 
     private static void BindAlliance()
@@ -151,7 +150,7 @@ internal static class NormalWarPolicyService
         var action = asset.action;
         asset.try_to_start_advanced = (actor, plotAsset, forced) =>
         {
-            if (!LineageRules.NORMAL_WAR_POLICY_ENABLED || AiAttemptDepth == 0)
+            if (!LineageRules.NORMAL_WAR_POLICY_ENABLED)
                 return start(actor, plotAsset, forced);
 
             Kingdom kingdom = actor.kingdom;
@@ -194,19 +193,16 @@ internal static class NormalWarPolicyService
         if (!LineageRules.NORMAL_WAR_POLICY_ENABLED) return true;
         Plot plot = actor?.plot;
         if (plot?.target_war == null) return true;
-        bool marked = IsMarkedPlot(plot, DataS.normal_ai_war_peace_plot);
-        if (IsModelPeaceWar(actor?.kingdom, plot.target_war))
-            return CanSeekPeace(actor.kingdom, plot.target_war, phase);
-        return !marked || CanSeekPeace(actor.kingdom, plot.target_war, phase);
+        if (IsModelPeaceWar(plot.target_war)) return CanSeekPeace(actor.kingdom, plot.target_war, phase);
+        return !IsMarkedPlot(plot, DataS.normal_ai_war_peace_plot);
     }
 
     private static bool CanSeekPeace(Kingdom kingdom, War war, string phase)
     {
-        long targetId = OriginalTarget(war);
-        if (!IsNormalWar(war) || war.getAsset()?.can_end_with_plot != true || kingdom == null ||
-            war.hasEnded() || !war.isMainAttacker(kingdom) ||
-            ImperialSystem.IsOrthodoxWar(war) || RestorationUnionSystem.IsFullPurpose(war)) return false;
+        if (!IsModelPeaceWar(war) || war.getAsset()?.can_end_with_plot != true || kingdom == null ||
+            war.hasEnded() || !war.isMainAttacker(kingdom)) return false;
 
+        long targetId = OriginalTarget(war);
         war.data.get(DataS.normal_ai_war_target_conquered, out bool lastCityTaken, false);
         bool conquered = targetId >= 0 && lastCityTaken && war.data.died_defenders.Contains(targetId);
         int attackers = war.countAttackersWarriors(), defenders = war.countDefendersWarriors();
@@ -248,56 +244,12 @@ internal static class NormalWarPolicyService
         return reading.Decision == NormalWarPeaceDecision.SeekPeace;
     }
 
-    private static void RecordPeaceEvaluation(string phase, War war, Kingdom kingdom,
+    static partial void RecordPeaceEvaluation(string phase, War war, Kingdom kingdom,
         int attackers, int defenders, long? ownLosses, long? enemyLosses, long? roundLosses,
-        int? population, bool burdenUnknown, NormalWarPeaceReading reading)
-    {
-        if (!RuntimeAuditBridge.CanObserve) return;
-        var sample = RuntimeAuditBridge.Begin("normal_war_peace", new Dictionary<string, object>
-        {
-            ["kingdomId"] = kingdom?.getID(),
-            ["warId"] = war?.data?.id,
-            ["phase"] = phase,
-            ["F"] = attackers,
-            ["E"] = defenders,
-            ["D"] = ownLosses,
-            ["K"] = enemyLosses,
-            ["roundLosses"] = roundLosses,
-            ["population"] = population,
-            ["exchangeKnown"] = ownLosses.HasValue && enemyLosses.HasValue,
-            ["burdenKnown"] = roundLosses.HasValue && population.HasValue && !burdenUnknown
-        }, "normal_ai_war_peace_evaluation");
-        RuntimeAuditBridge.End(sample, new Dictionary<string, object>
-        {
-            ["decision"] = reading.Decision.ToString(),
-            ["reason"] = reading.Reason,
-            ["known"] = reading.Decision != NormalWarPeaceDecision.Unknown,
-            ["R"] = reading.ForceRatio,
-            ["T0"] = reading.BaseBudget,
-            ["M"] = reading.ExchangeRatio.HasValue ? Math.Clamp(reading.ExchangeRatio.Value, 1m, 2m) : (decimal?)null,
-            ["T"] = reading.MinBudget,
-            ["TMax"] = reading.MaxBudget,
-            ["B"] = reading.BurdenLower,
-            ["BMax"] = reading.BurdenUpper,
-            ["actionEnded"] = false
-        });
-    }
-
-    private static void RecordPeaceActionOutcome(Actor actor, War war, bool result)
-    {
-        if (!RuntimeAuditBridge.CanObserve) return;
-        var sample = RuntimeAuditBridge.Begin("normal_war_peace_action", new Dictionary<string, object>
-        {
-            ["kingdomId"] = actor?.kingdom?.getID(),
-            ["warId"] = war?.data?.id,
-            ["phase"] = "action_result"
-        }, "normal_ai_war_peace_action");
-        RuntimeAuditBridge.End(sample, new Dictionary<string, object>
-        {
-            ["actionResult"] = result,
-            ["warEnded"] = war?.hasEnded() == true
-        });
-    }
+        int? population, bool burdenUnknown, NormalWarPeaceReading reading);
+    static partial void RecordPeaceActionOutcome(Actor actor, War war, bool result);
+    static partial void BeginTargetObservation(Kingdom kingdom, bool observe, ref Action<string> reject,
+        ref Action<Kingdom, bool, NormalWarPolicyReading> finish);
 
     private static bool IsNormalWar(War war) => war?.data != null && war.getAsset() == WarTypeLibrary.normal;
 
@@ -345,14 +297,9 @@ internal static class NormalWarPolicyService
 
     private static Kingdom SelectTarget(Kingdom kingdom, bool observe, out NormalWarPolicyReading selectedForces)
     {
-        var sample = observe && RuntimeAuditBridge.CanObserve
-            ? RuntimeAuditBridge.Begin("normal_war_target", new Dictionary<string, object>
-            {
-                ["kingdomId"] = kingdom.getID(),
-                ["vanillaBlocksForExistingWar"] = World.world.wars.hasWars(kingdom)
-            }, "normal_ai_war_target_evaluation")
-            : null;
-        var rejected = sample != null ? new Dictionary<string, int>() : null;
+        Action<string> reject = null;
+        Action<Kingdom, bool, NormalWarPolicyReading> finish = null;
+        BeginTargetObservation(kingdom, observe, ref reject, ref finish);
         Kingdom selected = null;
         selectedForces = default;
         var neighbours = LandNeighbours(kingdom);
@@ -366,11 +313,7 @@ internal static class NormalWarPolicyService
             string reason = TargetRejection(kingdom, target, peaceYears, borders, out NormalWarPolicyReading forces);
             if (reason != null)
             {
-                if (rejected != null)
-                {
-                    rejected.TryGetValue(reason, out int count);
-                    rejected[reason] = count + 1;
-                }
+                reject?.Invoke(reason);
                 continue;
             }
             float distance = Kingdom.distanceBetweenKingdom(kingdom, target);
@@ -381,19 +324,7 @@ internal static class NormalWarPolicyService
             selected = target;
             selectedForces = forces;
         }
-        if (sample != null)
-            RuntimeAuditBridge.End(sample, new Dictionary<string, object>
-            {
-                ["targetKingdomId"] = selected?.getID(),
-                ["sharesLandBorder"] = selected != null && selectedBorders,
-                ["rejected"] = rejected,
-                ["militaryTier"] = selected == null ? (int?)null : selectedForces.Tier,
-                ["selectionWeight"] = selected == null ? (float?)null : selectedForces.SelectionWeight,
-                ["homeReserve"] = selected == null ? (int?)null : selectedForces.Reserve,
-                ["committed"] = selected == null ? (int?)null : selectedForces.Committed,
-                ["available"] = selected == null ? (int?)null : selectedForces.Available,
-                ["required"] = selected == null ? (int?)null : selectedForces.Required
-            });
+        finish?.Invoke(selected, selectedBorders, selectedForces);
         return selected;
     }
 

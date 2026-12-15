@@ -33,6 +33,7 @@ internal sealed partial class SmoothKingdomBorders
         internal City City;
         internal Kingdom By, Defender;
         internal int Slot, Meta, Shown;
+        internal IMetaObject DisplayOwner;
         internal int[] Tiles = Array.Empty<int>();
         internal float[] Keys = Array.Empty<float>();
         internal Vector2 Center, Direction;
@@ -60,7 +61,7 @@ internal sealed partial class SmoothKingdomBorders
         _sieges.Clear();
         _freeSieges.Clear();
         _siegeOf.Clear();
-        // Keep direction memory across city/kingdom layer switches. A new world gets a new renderer.
+        // Keep direction memory across layer switches. A new world gets a new renderer.
     }
 
     private void MarkSlot(int slot)
@@ -71,6 +72,7 @@ internal sealed partial class SmoothKingdomBorders
     private void UpdateWars(float now)
     {
         if (now < _warAt) return;
+        using var timing = MeasurePhase("Borders.Wars");
         _warAt = now + 1f;
         PruneFronts();
         _nextWars.Clear();
@@ -194,16 +196,17 @@ internal sealed partial class SmoothKingdomBorders
             Siege siege = _sieges[id - 1];
             City anchorCity = AttackingCity(siege.By);
             int meta = anchorCity == null ? 0 : GetSlot(anchorCity);
+            IMetaObject attacker = ResolveMeta(_layer, anchorCity, siege.By);
             if (meta > 0)
             {
-                IMetaObject attacker = _layer == MetaTypeLibrary.city ? (IMetaObject)anchorCity : siege.By;
                 if (!_palettes.TryGetValue(attacker, out Palette palette))
                 {
                     palette = CreatePalette(attacker, siege.By, CityZones(anchorCity)[0], clearFill, fade);
                     _palettes.Add(attacker, palette);
                 }
                 _cities[meta].Kingdom = siege.By;
-                _cities[meta].Colors = palette;
+                _cities[meta].Meta = attacker;
+                _cities[meta].Colors = HighlightPalette(palette, attacker, siege.By, clearFill);
             }
             if (siege.Meta != meta)
             {
@@ -217,10 +220,15 @@ internal sealed partial class SmoothKingdomBorders
             }
             int shown = meta == 0 ? 0 : CountSiege(siege.Keys, siege.Progress);
             if (shown != siege.Shown) Retreat(siege, id, shown);
+            if (!ReferenceEquals(siege.DisplayOwner, attacker))
+            {
+                siege.DisplayOwner = attacker;
+                MarkSlot(slot);
+            }
             if (meta > 0 && !siege.Colors.Matches(_cities[meta].Colors))
             {
                 siege.Colors = _cities[meta].Colors;
-                MarkSlot(slot);
+                foreach (int zone in _cities[slot].PixelsIn) MarkAround(zone, 1, _retint);
             }
         }
     }

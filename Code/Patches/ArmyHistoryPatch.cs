@@ -103,9 +103,10 @@ public sealed class ArmyHistoryPatch : IPatch
         catch (Exception e) { ModClass.LogWarning("军窗统计填充失败：" + e); }
     }
 
-    private static void after_army_list(ArmyListElement __instance, CountUpOnClick ____renown)
+    private static void after_army_list(ArmyListElement __instance, CountUpOnClick ____renown,
+        UiUnitAvatarElement ____captain)
     {
-        try { ArmyListOfficerLoyalty.Bind(__instance, ____renown); }
+        try { ArmyListOfficerLoyalty.Bind(__instance, ____renown, ____captain); }
         catch (Exception e) { ModClass.LogWarning("军队列表忠心填充失败：" + e); }
     }
 

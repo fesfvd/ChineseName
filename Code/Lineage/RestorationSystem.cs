@@ -21,6 +21,7 @@ namespace Chinese_Name.lineage
             internal RestorationWarNameContext naming;
             internal RestorationCountryNames countryNames;
             internal long newWarId = -1L;
+            internal bool merged;
             internal string newWarName = string.Empty;
             internal string name;
             internal RestorationBanner banner;
@@ -34,18 +35,14 @@ namespace Chinese_Name.lineage
         private static int _indexedWarCount;
         private static readonly Dictionary<long, WarRecord> WarById = new Dictionary<long, WarRecord>();
 
-        internal static Attempt Begin(Actor actor)
+        internal static Attempt Begin(Actor actor, HashSet<long> otherLeaders = null)
         {
             if (!LineageLedger.WorldReady || LineageLedger.ReadOnly || actor == null ||
                 actor.data == null || actor.city == null || actor.kingdom == null) return null;
             Kingdom parent = actor.kingdom;
             if (actor.city.kingdom != parent) return null;
             var candidates = new List<RestorationCandidate>();
-            var actors = new List<Actor>();
-            var seen = new HashSet<long>();
-            foreach (City city in parent.getCities())
-                foreach (Actor member in city.units)
-                    if (Eligible(member, parent) && seen.Add(member.getID())) actors.Add(member);
+            List<long> actors = null;
             int year = Date.getCurrentYear();
             foreach (CountryRecord country in LineageLedger.Countries())
             {
@@ -54,12 +51,11 @@ namespace Chinese_Name.lineage
                 {
                     if (!LineageLedger.IsRestorableDynasty(country, dynasty) ||
                         !LineageLedger.CanRaiseRestorationBanner(country.kingdomId, dynasty.index, year, out _)) continue;
-                    foreach (Actor member in actors)
+                    actors ??= ReadEligibleActors(parent, otherLeaders);
+                    foreach (long actorId in actors)
                     {
-                        if (!PatriarchalContextResolver.TryResolveExisting(member, out LineageContext context)) continue;
-                        LineageLedger.StoreContext(context);
-                        if (!LineageLedger.IsRestorationRoyal(dynasty.founderId, member.getID())) continue;
-                        candidates.Add(new RestorationCandidate { ActorId = member.getID(),
+                        if (!LineageLedger.IsRestorationRoyal(dynasty.founderId, actorId)) continue;
+                        candidates.Add(new RestorationCandidate { ActorId = actorId,
                             SourceKingdomId = country.kingdomId, SourceDynastyIndex = dynasty.index,
                             EndedYear = dynasty.endedYear });
                     }
@@ -118,6 +114,22 @@ namespace Chinese_Name.lineage
             attempt.prepared = true;
         }
 
+        private static List<long> ReadEligibleActors(Kingdom parent, HashSet<long> otherLeaders)
+        {
+            var actors = new List<long>();
+            var seen = new HashSet<long>();
+            foreach (City city in parent.getCities())
+                foreach (Actor member in city.units)
+                {
+                    if (member?.data == null || otherLeaders?.Contains(member.getID()) == true ||
+                        !seen.Add(member.getID()) || !Eligible(member, parent) ||
+                        !PatriarchalContextResolver.TryResolveExisting(member, out LineageContext context)) continue;
+                    LineageLedger.StoreContext(context);
+                    actors.Add(member.getID());
+                }
+            return actors;
+        }
+
         private static bool Eligible(Actor actor, Kingdom parent)
         {
             return actor != null && actor.data != null && actor.kingdom == parent &&
@@ -168,6 +180,17 @@ namespace Chinese_Name.lineage
             return true;
         }
 
+        internal static void AfterWarMerge(War merged, War surviving)
+        {
+            LineageLedger.ContinueRestorationWars(merged, surviving);
+            if (_attempts == null || _attempts.Count == 0) return;
+            Attempt attempt = _attempts.Peek();
+            if (!IsCurrent(attempt) || attempt.newWarId != merged.data.id
+                || !LineageLedger.CanContinueRestorationWar(merged, surviving, attempt.createdId)) return;
+            attempt.newWarId = surviving.data.id;
+            attempt.merged = true;
+        }
+
         internal static void Complete(Attempt attempt)
         {
             if (attempt == null) return;
@@ -184,10 +207,11 @@ namespace Chinese_Name.lineage
                     attempt.cityId, attempt.naming.Origin, attempt.naming.Claimant, attempt.countryNames)) return;
                 foreach (War war in created.getWars(false))
                 {
-                    if (war == null || war.data == null || war.getAsset() != WarTypeLibrary.rebellion ||
-                        war.data.list_attackers == null || !war.data.list_attackers.Contains(attempt.parentId) ||
-                        war.data.list_defenders == null || !war.data.list_defenders.Contains(created.getID())) continue;
+                    if (war?.data == null || war.hasEnded()) continue;
                     if (attempt.newWarId >= 0L && attempt.newWarId != war.data.id) continue;
+                    if (!attempt.merged && (war.getAsset() != WarTypeLibrary.rebellion ||
+                        war.data.list_attackers?.Contains(attempt.parentId) != true ||
+                        war.data.list_defenders?.Contains(created.getID()) != true)) continue;
                     if (!LineageLedger.AttachRestorationWar(created.getID(), war.data.id)) break;
                     string purpose = attempt.newWarName;
                     if (attempt.newWarId < 0L) RestorationWarNaming.TryGenerate(attempt.naming, out purpose);

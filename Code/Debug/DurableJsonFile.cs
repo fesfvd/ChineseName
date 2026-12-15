@@ -43,9 +43,13 @@ internal static class DurableJsonFile
         bool pKeepBackup, string pBackupSuffix)
     {
         PerfProbe.SaveTiming timing = WriteBodyDurable(pPath + TemporarySuffix, pBody);
+#if !CN_SHARE
         long start = Stopwatch.GetTimestamp();
+#endif
         Commit(pPath, pDurableBackup, pKeepBackup, pBackupSuffix);
+#if !CN_SHARE
         timing.CommitTicks = Stopwatch.GetTimestamp() - start;
+#endif
         return timing;
     }
 
@@ -102,7 +106,9 @@ internal static class DurableJsonFile
 
     private static PerfProbe.SaveTiming WriteBodyDurable(string pPath, Action<JsonTextWriter> pBody)
     {
+#if !CN_SHARE
         long start = Stopwatch.GetTimestamp();
+#endif
         PerfProbe.SaveTiming timing = default;
         using (FileStream stream = new FileStream(pPath, FileMode.Create, FileAccess.Write, FileShare.None,
                    BufferBytes))
@@ -113,10 +119,14 @@ internal static class DurableJsonFile
                 pBody(writer);
                 writer.Flush();
             }
+#if !CN_SHARE
             long flushStart = Stopwatch.GetTimestamp();
             timing.BodyTicks = flushStart - start;
+#endif
             stream.Flush(true);
+#if !CN_SHARE
             timing.FlushTicks = Stopwatch.GetTimestamp() - flushStart;
+#endif
         }
         return timing;
     }

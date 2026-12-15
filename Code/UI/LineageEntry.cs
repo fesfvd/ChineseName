@@ -48,7 +48,9 @@ namespace Chinese_Name.ui
                 return;
             }
 
-            ClanLineageWindow.OpenSnapshot(graph, founder, null, pRow.toId, pParent, ShowActor);
+            long roomClanId = pRow.reignId >= 0L || pRow.kingdomId >= 0L
+                ? LineageLedger.ReignClanId(pRow.reignId, pRow.toId) : -1L;
+            ClanLineageWindow.OpenSnapshot(graph, founder, null, pRow.toId, pParent, ShowActor, pRoomClanId: roomClanId);
             Debug.Log("[CN_Lineage] " + pSource + " 宗谱入口：toId=" + pRow.toId + " founder=" + founder);
         }
 

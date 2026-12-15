@@ -780,6 +780,18 @@ namespace Chinese_Name.lineage
             return true;
         }
 
+        internal static Actor ReadCourtHeir(Kingdom kingdom, out bool declared, out IReadOnlyList<KingdomCandidate> candidates)
+        {
+            declared = false;
+            candidates = null;
+            if (!HasLegalReigningKing(kingdom)
+                || !TryBuildKingdomRequest(kingdom, null, true, out var request, out _, pSeedPrevious: false)) return null;
+            candidates = request.Candidates;
+            if (!TryResolveBloodHeir(request, out Actor heir)) return null;
+            declared = request.DesignatedHeirId == heir.getID();
+            return heir;
+        }
+
         internal static bool CanDesignateHeir(Kingdom pKingdom)
         {
             return LineageLedger.HeavenlyPenAvailable && HasLegalReigningKing(pKingdom);
@@ -1240,7 +1252,7 @@ namespace Chinese_Name.lineage
         private static void CollectClanPools(Clan pClan, long pPreviousId, GenderLaw pGender,
             DescentLaw pDescent, List<ChiefCandidate> pChiefs, List<ActingPick> pActing)
         {
-            List<Actor> members = CollectClanMembers(pClan);
+            List<Actor> members = ClanMembershipService.CollectMembers(pClan);
 
             for (int i = 0; i < members.Count; i++)
             {
@@ -1418,8 +1430,7 @@ namespace Chinese_Name.lineage
             PendingKingdoms.Clear();
             KingdomUnblockedThisYear.Clear();
             MagistrateService.ResetYear();
-            ClanMemberCounts.Clear();
-            ClanMemberCountYear = int.MinValue;
+            ClanMembershipService.ResetWorld();
             HeirPreviews.Clear();
             ChiefBlocked.Clear();
             ChiefUnblockedThisYear.Clear();
@@ -1925,7 +1936,7 @@ namespace Chinese_Name.lineage
             List<AdoptionCandidate> pool = new List<AdoptionCandidate>();
             for (int i = 0; i < clans.Count; i++)
             {
-                List<Actor> members = CollectClanMembers(clans[i]);
+                List<Actor> members = ClanMembershipService.CollectMembers(clans[i]);
                 for (int j = 0; j < members.Count; j++)
                 {
                     Actor member_actor = members[j];
@@ -2071,7 +2082,7 @@ namespace Chinese_Name.lineage
         private static ChiefDecision FallbackChief(Clan pClan, long pPreviousId, GenderLaw pGender,
             string pFallbackReason, string pVacantReason)
         {
-            List<Actor> members = CollectClanMembers(pClan);
+            List<Actor> members = ClanMembershipService.CollectMembers(pClan);
             List<ChiefVacancyCore.Member> pool = new List<ChiefVacancyCore.Member>(members.Count);
             for (int i = 0; i < members.Count; i++)
             {
@@ -2333,7 +2344,7 @@ namespace Chinese_Name.lineage
             bool split_before = LastSplitPeriod.TryGetValue(pClan.getID(), out last_period);
 
             int soft = pClan.getMaxMembers();
-            bool at_hard_limit = soft > 0 && CountMembersExact(pClan) >= ClanSweepCore.HardLimit(soft);
+            bool at_hard_limit = soft > 0 && ClanMembershipService.CountExact(pClan) >= ClanSweepCore.HardLimit(soft);
 
             if (split_before && !at_hard_limit &&
                 !ClanSweepCore.SplitAllowedInPeriod(period, last_period))
@@ -2372,7 +2383,7 @@ namespace Chinese_Name.lineage
         {
             if (pClan == null || !no_split_reported.Add(pClan.getID())) return;
 
-            int members = CountMembers(pClan);
+            int members = ClanMembershipService.Count(pClan);
             // 常规状态不是错误：走普通日志，免得整份 Player.log 看着像一堆报错（2026-11-20）。
             UnityEngine.Debug.Log("[CN_Lineage] 五服别族未分宗：" +
                 (string.IsNullOrEmpty(pReason) ? "未命中任何分宗条件" : pReason) +
@@ -2422,7 +2433,7 @@ namespace Chinese_Name.lineage
             // 宪法 8.5.14：承嗣候补保护在未到硬保险丝时生效。人数只精确数一次，
             // 逐候选再数会把一次巡检放大成 O(n²)（上千人的族每帧跑不完）。
             bool protection = AdoptionCore.ProtectionActive(Config.EnableHeirPresumptionProtection,
-                CountMembersExact(pClan), ClanSweepCore.HardLimit(pClan.getMaxMembers()));
+                ClanMembershipService.CountExact(pClan), ClanSweepCore.HardLimit(pClan.getMaxMembers()));
 
             // 宪法 8.5.14（v1.42）：承嗣线 L(r) 每族每次巡检只算一次——以现任宗子为前任
             // 只读预览宗祧第一顺位，再取宗子到 r 的证明路径。保护关或族到硬保险丝时整条短路
@@ -2491,7 +2502,7 @@ namespace Chinese_Name.lineage
                 return false;
             }
 
-            if (!Split(pClan, candidate, descent, out pNewChief))
+            if (!ClanBranchEffects.Split(pClan, candidate, descent, out pNewChief))
             {
                 pReason = "建小宗失败";
                 return false;
@@ -2715,7 +2726,7 @@ namespace Chinese_Name.lineage
             int best_reason_generation = -1;
             // 不再读 pClan.units：那是脏缓存（刚建族时只剩 1 人，Q1 零分宗的根因）。
             // 以「活人 + actor.clan == pClan」为族籍真相，谱系再由 BuildSplitRequest 证明。
-            List<Actor> members = CollectClanMembers(pClan);
+            List<Actor> members = ClanMembershipService.CollectMembers(pClan);
             if (members.Count == 0) return null;
 
             Actor best = null;
@@ -2771,207 +2782,8 @@ namespace Chinese_Name.lineage
             return best;
         }
 
-        /// <summary>
-        /// 建小宗。先建族再迁移：建族失败就一个人也不动（宁可这次不分宗）。
-        /// </summary>
-        private static bool Split(Clan pOrigin, Actor pCandidate, DescentLaw pDescent,
-            out Actor pNewChief)
-        {
-            pNewChief = null;
-
-            // 礼制已判定该分宗，闸门不得再裁决一次（见 _ceremonial_founding 注释）。
-            Clan founded;
-            long split_clan_stamp = YearlyPerfDump.Stamp();
-            BeginCeremonialFounding();
-            try
-            {
-                founded = World.world.clans.newClan(pCandidate, true);
-            }
-            finally
-            {
-                EndCeremonialFounding();
-            }
-            YearlyPerfDump.Mark(YearlyPerfDump.SegSplitClan, split_clan_stamp);
-
-            if (founded == null || founded.data == null) return false;
-
-            // 防御：闸门若被改回二次裁决，newClan 会把原族当结果返回。
-            // 此时继续写宗支键等于把原族改成自己的小宗（tier / parent / 名字全脏），
-            // 宁可这次不分宗，也不许污染本宗。
-            if (founded == pOrigin || pOrigin != null && founded.getID() == pOrigin.getID())
-            {
-                UnityEngine.Debug.LogWarning("[CN_Lineage] 分宗建族被驳回（newClan 返回原族），" +
-                    "本次不分宗：" + (pOrigin.data == null ? "?" : pOrigin.data.name));
-                return false;
-            }
-
-            // 宗支 5 键只在 KinUtils.BindBranchClan 一处写（立族与分宗共用同一口径）。
-            KinUtils.BindBranchClan(pOrigin, founded, pCandidate.data.generation);
-
-            int left = MigrateBranch(pOrigin, founded, pCandidate, pDescent);
-            if (left > 0)
-            {
-                UnityEngine.Debug.Log("[CN_Lineage] 分宗人数已满，" + left +
-                    " 名后代留在原族：" + (pOrigin.data == null ? "?" : pOrigin.data.name));
-            }
-
-            long ledger_stamp = YearlyPerfDump.Stamp();
-            KinUtils.RenameAsBranch(founded, pCandidate, pOrigin);
-
-            // P5：分宗事件入账（顶层 clanEvents），便于事后核对每支是谁分出去的。
-            LineageLedger.RecordClanEvent(pOrigin, ClanEventKinds.BranchSplit, pOrigin.getID(),
-                founded.getID(), "别子：" + pCandidate.getName() +
-                "，新族：" + founded.data.name);
-            int split_year = Date.getCurrentYear();
-            ChronicleEvents.RegisterForRoyalClan(pOrigin, split_year, ReignEvent.DIVISION,
-                ChronicleEvents.BranchSplitText(pCandidate.getName(), founded.data.name,
-                    ChronicleEvents.ActorSeed(pCandidate.getID(), split_year, "branch_split")),
-                ReignTag.None);
-            YearlyPerfDump.Mark(YearlyPerfDump.SegSplitLedger, ledger_stamp);
-
-            pNewChief = pCandidate;
-            return true;
-        }
-
-        /// <summary>
-        /// 把别子及其全部合法后代迁进新族：不设「向下四代」截断，只迁当前仍在原族的活人；
-        /// 新族满员即停，未迁者留在原族。
-        /// </summary>
-        private static int MigrateBranch(Clan pOrigin, Clan pFounded, Actor pCandidate,
-            DescentLaw pDescent)
-        {
-            long plan_stamp = YearlyPerfDump.Stamp();
-            IReadOnlyList<long> descendants =
-                GenealogyArchive.LegalDescendants(pCandidate.data.id, pDescent, -1);
-
-            ClanBranchPlanner.Plan plan = ClanBranchPlanner.Build(descendants,
-                CountMembersExact(pFounded), pFounded.getMaxMembers(), delegate(long id)
-                {
-                    Actor member = World.world.units.get(id);
-                    return member != null && member.data != null && member.isAlive() && !member.isRekt() &&
-                        member.clan == pOrigin;
-                });
-            YearlyPerfDump.Mark(YearlyPerfDump.SegSplitPlan, plan_stamp);
-
-            long apply_stamp = YearlyPerfDump.Stamp();
-            for (int i = 0; i < plan.Move.Count; i++)
-            {
-                Actor actor = World.world.units.get(plan.Move[i]);
-                if (actor == null || actor.data == null) continue;
-                if (actor.isRekt() || !actor.isAlive()) continue;
-                if (!actor.hasClan() || actor.clan != pOrigin) continue;
-
-                actor.setClan(pFounded);
-            }
-            YearlyPerfDump.Mark(YearlyPerfDump.SegSplitApply, apply_stamp);
-
-            // 成批迁出后两侧人数都变了：作废缓存，下次访问重扫一次该族。
-            InvalidateClanMemberCount(pOrigin);
-            InvalidateClanMemberCount(pFounded);
-
-            return plan.LeftBehind;
-        }
-
-        /// <summary>
-        /// 族籍真相：活人里 actor.clan == pClan 的全部成员。clan.units 是引擎脏缓存，
-        /// 只在 setClan 时置脏标记，刚建族 / 刚收族时不能当成员名单用（Q1）。
-        /// 需要 Actor 对象（宗祧、分宗）时用它；只需要人数时用 CountMembers。
-        /// </summary>
-        private static List<Actor> CollectClanMembers(Clan pClan)
-        {
-            List<Actor> result = new List<Actor>();
-            if (pClan == null) return result;
-
-            List<Actor> alive = World.world.units.units_only_alive;
-            for (int i = 0; i < alive.Count; i++)
-            {
-                Actor actor = alive[i];
-                if (actor == null || actor.data == null) continue;
-                if (!actor.isAlive() || actor.isRekt()) continue;
-                if (!actor.hasClan() || actor.clan != pClan) continue;
-                result.Add(actor);
-            }
-
-            return result;
-        }
-
-        /// <summary>
-        /// 族籍人数缓存（P0-1）。族籍真相仍是「活人里 actor.clan == pClan」，但出生热路径
-        /// 一年数千次逐次扫全图不可接受：缓存按游戏年重建一次，出生在缓存上 +1，
-        /// 立族/分家等批量迁移显式作废对应族；年内死亡不回写缓存（只会多算、不会少算，
-        /// 宁可早一点标「待分家」），靠近硬保险丝时改用精确扫描兜住规则边界。
-        /// </summary>
-        private static int CountMembers(Clan pClan)
-        {
-            if (pClan == null) return 0;
-
-            EnsureClanMemberCounts();
-            int count;
-            if (ClanMemberCounts.TryGetValue(pClan.getID(), out count)) return count;
-
-            // 缓存里没有（新族、或刚被批量迁移作废）：只重扫这一族，不重建整张表。
-            return CountMembersExact(pClan);
-        }
-
-        /// <summary>精确人数：扫全图并回写缓存。只在规则边界（硬保险丝、分宗规划）用。</summary>
-        private static int CountMembersExact(Clan pClan)
-        {
-            if (pClan == null) return 0;
-
-            List<Actor> alive = World.world.units.units_only_alive;
-            int count = 0;
-            for (int i = 0; i < alive.Count; i++)
-            {
-                Actor actor = alive[i];
-                if (actor == null || actor.data == null || actor.isRekt()) continue;
-                if (actor.clan == pClan) count++;
-            }
-
-            EnsureClanMemberCounts();
-            ClanMemberCounts[pClan.getID()] = count;
-            return count;
-        }
-
-        private static void EnsureClanMemberCounts()
-        {
-            int year = Date.getCurrentYear();
-            if (year == ClanMemberCountYear) return;
-
-            ClanMemberCounts.Clear();
-            ClanMemberCountYear = year;
-            List<Actor> alive = World.world.units.units_only_alive;
-            for (int i = 0; i < alive.Count; i++)
-            {
-                Actor actor = alive[i];
-                if (actor == null || actor.data == null || actor.isRekt()) continue;
-                if (!actor.hasClan() || actor.clan == null) continue;
-                long id = actor.clan.getID();
-                int count;
-                ClanMemberCounts.TryGetValue(id, out count);
-                ClanMemberCounts[id] = count + 1;
-            }
-        }
-
-        /// <summary>出生入族成功后 +1；缓存不是今年时不必记，下一次访问会整体重建。</summary>
-        private static void BumpClanMemberCount(Clan pClan)
-        {
-            if (pClan == null || ClanMemberCountYear != Date.getCurrentYear()) return;
-
-            // 只做算术：调用点已经 setClan（婴儿已在真相里），重扫会把本人再算一次。
-            long id = pClan.getID();
-            int count;
-            ClanMemberCounts[id] = ClanMemberCounts.TryGetValue(id, out count) ? count + 1 : 1;
-        }
-
-        /// <summary>批量迁移（立族、分家、入别支、并族）后作废，下次访问重新扫一次该族。</summary>
-        internal static void InvalidateClanMemberCount(Clan pClan)
-        {
-            if (pClan == null) return;
-            ClanMemberCounts.Remove(pClan.getID());
-        }
-
-        private static readonly Dictionary<long, int> ClanMemberCounts = new Dictionary<long, int>();
-        private static int ClanMemberCountYear = int.MinValue;
+        /// <summary>批量迁族后作废族籍人数，由唯一成员服务维护缓存。</summary>
+        internal static void InvalidateClanMemberCount(Clan pClan) => ClanMembershipService.Invalidate(pClan);
 
         /// <summary>靠近硬保险丝时改用精确扫描的余量：年内死亡只让缓存偏大，越靠边越不能忍。</summary>
         private const int ClanMemberCountExactMargin = 8;
@@ -2988,14 +2800,14 @@ namespace Chinese_Name.lineage
             if (pClan == null || pClan.data == null || pClan.isRekt()) return false;
 
             int soft = pClan.getMaxMembers();
-            int count = CountMembers(pClan);
+            int count = ClanMembershipService.Count(pClan);
             int hard = soft > 0 ? ClanSweepCore.HardLimit(soft) : 0;
 
             // 年内死亡不回写缓存，缓存只会偏大；靠近硬保险丝时改用精确人数，
             // 免得「实际已降到线下、缓存仍在线以上」拒掉本该收的旁支。
             if (soft > 0 && count >= hard - ClanMemberCountExactMargin)
             {
-                count = CountMembersExact(pClan);
+                count = ClanMembershipService.CountExact(pClan);
             }
 
             // 直系例外只在硬保险丝才需要判定：DecideAdmission 只在 count >= HardLimit(soft)
@@ -3010,7 +2822,7 @@ namespace Chinese_Name.lineage
             if (outcome == ClanAdmissionOutcome.Refuse) return false;
 
             pBaby.setClan(pClan);
-            BumpClanMemberCount(pClan);
+            ClanMembershipService.OnBirthJoined(pClan);
 
             // 已过软水位：标脏待分家，但人先留在族里（软水位不是入族门槛）。
             if (outcome == ClanAdmissionOutcome.JoinAndQueue) MarkClanDirty(pClan);
@@ -3068,7 +2880,7 @@ namespace Chinese_Name.lineage
             if (pClan == null || pClan.data == null) return false;
             int soft = pClan.getMaxMembers();
             if (soft <= 0) return false;
-            return CountMembers(pClan) >= soft;
+            return ClanMembershipService.Count(pClan) >= soft;
         }
 
         /// <summary>

@@ -41,11 +41,13 @@ public sealed class CityMilitaryOfficerPatch : IPatch
             // 与太守统计行同一元类型：原生人物 tooltip 与点击，不直接调 internal API。
             KeyValueField row = (KeyValueField)_showStat.Invoke(__instance, new object[]
             {
-                "cn_city_military_officer", value, null, actor != null ? MetaType.Unit : MetaType.None,
+                MilitaryOfficerTitle.LocaleKey(actor), value, null, actor != null ? MetaType.Unit : MetaType.None,
                 actor != null ? actor.data.id : -1L, false, "actor_traits/iconStrategist", null, null, true
             });
             CityMilitaryOfficerStat.Bind(row, city);
-            ArmyHistoryWindowView.AddOfficerLoyaltyStat(__instance, city.army, city);
+            LocalOfficeSnapshot offices = LocalOfficeCandidateService.Capture(city);
+            if (offices.MilitaryOfficer == null || offices.DistinctMilitaryOfficer != null)
+                ArmyHistoryWindowView.AddOfficerLoyaltyStat(__instance, city.army, city);
         }
         catch (Exception e) { ModClass.LogWarning("城市都尉统计行失败：" + e.Message); }
     }

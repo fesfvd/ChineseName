@@ -18,9 +18,6 @@ namespace Chinese_Name
 
         private void Update()
         {
-            // 人物面板换人/关窗时复位家谱的「别再自动弹」标记；只比两个 id，不碰界面。
-            Chinese_Name.ui.KinLineageEntry.Tick();
-
             // P0-7：全局参数只随游戏年月变化，原来每帧重拼（月份名、年号、干支各一次
             // 本地化查表）。改成年月变了才刷新，空世界直接跳过。
             if (World.world == null) return;
@@ -61,12 +58,16 @@ namespace Chinese_Name
                 yield return null;
             }
 
-            DebugConfig.setOption(DebugOption.ShowAmountNearArmy, true);
-            DebugConfig.setOption(DebugOption.ShowWarriorsCityText, true);
+            NameModeSettings.ApplyMapDisplayOptions();
+            DebugConfig.setOption(DebugOption.DebugButton, true);
 
             string status = $"[CN_Startup] 军队人数={DebugConfig.isOn(DebugOption.ShowAmountNearArmy)}" +
-                $"，城市士兵数={DebugConfig.isOn(DebugOption.ShowWarriorsCityText)}";
+                $"，城市士兵数={DebugConfig.isOn(DebugOption.ShowWarriorsCityText)}" +
+                $"，调试入口={DebugConfig.isOn(DebugOption.DebugButton)}";
             LogInfo(status);
+
+            yield return ui.ModWelcomeWindow.ShowOnce();
+            yield return UpdateChecker.CheckAndShow();
         }
 
         protected override void OnModLoad()

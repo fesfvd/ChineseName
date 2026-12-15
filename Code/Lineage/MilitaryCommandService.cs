@@ -23,6 +23,7 @@ internal static class MilitaryCommandService
         internal long Id;
         internal BaseStats Stats;
         internal BaseStats OfficeSource;
+        internal BaseStats GuardSource;
         internal bool Observing;
         internal bool Ready;
         internal int AppliedTier;
@@ -34,6 +35,10 @@ internal static class MilitaryCommandService
         internal float SpeedMultiplier;
         internal float HealthMultiplier;
         internal float DamageMultiplier;
+        internal float AttackSpeedMultiplier;
+        internal float GuardArmor;
+        internal float CleanArmor;
+        internal float CleanAttackSpeed;
         internal float Health;
         internal float Damage;
     }
@@ -45,6 +50,8 @@ internal static class MilitaryCommandService
         internal readonly BaseStatsContainer Health = new BaseStatsContainer { id = "health" };
         internal BaseStatsContainer PeaceSpeed;
         internal readonly BaseStatsContainer Damage = new BaseStatsContainer { id = "damage" };
+        internal readonly BaseStatsContainer Armor = new BaseStatsContainer { id = "armor" };
+        internal readonly BaseStatsContainer AttackSpeed = new BaseStatsContainer { id = "attack_speed" };
     }
 
     private sealed class ActorSnapshot
@@ -53,6 +60,8 @@ internal static class MilitaryCommandService
         internal readonly long Id;
         internal readonly float Health;
         internal readonly float Damage;
+        internal readonly float Armor;
+        internal readonly float AttackSpeed;
         internal readonly int CommandTier;
         internal readonly int AppliedTier;
         internal readonly int VeteranTier;
@@ -68,6 +77,8 @@ internal static class MilitaryCommandService
             Id = actor.data.id;
             Health = frame.Health;
             Damage = frame.Damage;
+            Armor = frame.CleanArmor;
+            AttackSpeed = frame.CleanAttackSpeed;
             CommandTier = frame.Observing
                 ? MilitaryCommandCore.GetTier(actor.stats["warfare"], actor.hasTrait(TraitIds.HEGEMON)) : 0;
             AppliedTier = frame.AppliedTier;
@@ -297,11 +308,14 @@ internal static class MilitaryCommandService
         StatsFrame previous = _frame;
         bool rebuilding = actor.isStatsDirty();
         ActorTrait office = TraitCatalog.GetActor(TraitIds.MILITARY_OFFICER);
+        ActorTrait guard = TraitCatalog.GetActor(TraitIds.CAPITAL_GUARD);
         _frame = new StatsFrame { Actor = actor, Data = actor.data,
             Id = actor.data == null ? -1L : actor.data.id, Stats = actor.stats,
             Observing = rebuilding && actor.isAlive() && actor.isWarrior(),
             OfficeSource = office != null && actor.hasTrait(TraitIds.MILITARY_OFFICER)
-                ? office.base_stats : null };
+                ? office.base_stats : null,
+            GuardSource = guard != null && actor.hasTrait(TraitIds.CAPITAL_GUARD)
+                ? guard.base_stats : null };
         // 原版脏更新会先清标记；失败或死亡早退时不能沿用旧快照。
         if (rebuilding && Actors.TryGetValue(actor, out ActorState state))
             Volatile.Write(ref state.Valid, false);
@@ -310,14 +324,22 @@ internal static class MilitaryCommandService
 
     internal static void ObserveSource(BaseStats target, BaseStats source, float multiplier)
     {
-        if (!_frame.Observing || _frame.Ready || !ReferenceEquals(_frame.Stats, target) ||
-            ReferenceEquals(_frame.OfficeSource, source)) return;
+        if (!_frame.Observing || _frame.Ready || !ReferenceEquals(_frame.Stats, target)) return;
+        if (ReferenceEquals(_frame.GuardSource, source))
+        {
+            BaseStatsContainer armor = source.getContainer("armor");
+            if (armor != null) _frame.GuardArmor += armor.value * multiplier;
+            return;
+        }
+        if (ReferenceEquals(_frame.OfficeSource, source)) return;
         // 原版 mergeStats 按来源逐项 float 加算；不从聚合值减身份，避免消去误差改变整数战力。
         // 两项原版 multiplier 资产不做 normalize；其它来源、装备折损倍率保留真实顺序。
         BaseStatsContainer health = source.getContainer("multiplier_health");
         BaseStatsContainer damage = source.getContainer("multiplier_damage");
         if (health != null) _frame.HealthMultiplier += health.value * multiplier;
         if (damage != null) _frame.DamageMultiplier += damage.value * multiplier;
+        BaseStatsContainer attackSpeed = source.getContainer("multiplier_attack_speed");
+        if (attackSpeed != null) _frame.AttackSpeedMultiplier += attackSpeed.value * multiplier;
     }
 
     internal static void Apply(BaseStats stats)
@@ -339,6 +361,8 @@ internal static class MilitaryCommandService
             float damage = stats["damage"];
             _frame.Health = health + health * _frame.HealthMultiplier;
             _frame.Damage = damage + damage * (_frame.DamageMultiplier + veteranDamage);
+            _frame.CleanAttackSpeed = stats["attack_speed"] * (1f + _frame.AttackSpeedMultiplier);
+            _frame.CleanArmor = stats["armor"] - _frame.GuardArmor;
             _frame.AppliedTier = RecipientTier(actor);
             _frame.Sovereign = GetSovereignFor(actor);
         }
@@ -350,6 +374,7 @@ internal static class MilitaryCommandService
         if (speedBonus != 0f) stats["multiplier_speed"] += speedBonus;
         int sovereignTier = _frame.Sovereign?.Tier ?? 0;
         int armorBonus = VeteranCore.ArmorBonus(_frame.VeteranTier) + MilitaryCommandCore.GetSovereignArmor(sovereignTier);
+        _frame.CleanArmor += armorBonus;
         if (armorBonus != 0) stats["armor"] += armorBonus;
 
         _frame.SpeedBase = stats["speed"];
@@ -383,8 +408,14 @@ internal static class MilitaryCommandService
             // 使用原版资产的规范边界，不复制或猜测上下限。
             state.Health.normalize();
             state.Damage.normalize();
+            state.Armor.value = _frame.CleanArmor;
+            state.AttackSpeed.value = _frame.CleanAttackSpeed;
+            state.Armor.normalize();
+            state.AttackSpeed.normalize();
             _frame.Health = state.Health.value;
             _frame.Damage = state.Damage.value;
+            _frame.CleanArmor = state.Armor.value;
+            _frame.CleanAttackSpeed = state.AttackSpeed.value;
         }
         if (_frame.HasPeaceSpeed)
         {
@@ -419,6 +450,18 @@ internal static class MilitaryCommandService
             return false;
         health = snapshot.Health;
         damage = snapshot.Damage;
+        return true;
+    }
+
+    internal static bool TryGetUnmodifiedCombat(Actor actor, out float health, out float damage,
+        out float armor, out float attackSpeed)
+    {
+        health = damage = armor = attackSpeed = 0;
+        if (!TryGetCleanSnapshot(actor, out ActorSnapshot snapshot) || !actor.isWarrior()) return false;
+        health = snapshot.Health;
+        damage = snapshot.Damage;
+        armor = snapshot.Armor;
+        attackSpeed = snapshot.AttackSpeed;
         return true;
     }
 
@@ -464,6 +507,7 @@ internal static class MilitaryCommandService
 
     internal static void ResetWorld()
     {
+        MilitaryOfficerService.ResetReviews();
         Interlocked.Increment(ref _worldEpoch);
         while (PendingActors.TryDequeue(out _)) { }
         while (PendingArmies.TryDequeue(out _)) { }
@@ -574,6 +618,7 @@ internal static class MilitaryCommandService
     /// <summary>MapBox 等待 Actor Parallel jobs 结束后调用 ArmyManager.update，此处才可写其它人物。</summary>
     internal static void Flush()
     {
+        MilitaryOfficerService.ResumeReviews();
         if (PendingActors.IsEmpty && PendingArmies.IsEmpty && PendingKingdoms.IsEmpty) return;
         while (PendingActors.TryDequeue(out ActorRequest request))
         {

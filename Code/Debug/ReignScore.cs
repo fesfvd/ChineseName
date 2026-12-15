@@ -1091,6 +1091,7 @@ internal static class ReignScore
         input.activeUsurpation = AccessionKinds.IsActiveCoup(record.accessionKind);
         input.imperial = record.imperial;
         input.restored = record.restored;
+        input.revival = record.revivalYear >= 0 && record.revivalYear >= record.year && record.revivalYear <= endYear;
         input.countryEnded = record.endKind == ReignEndKind.CountryEnded;
         input.statsKnown = record.statsKnown;
         input.contemporaryScaleQualified = record.contemporaryScaleQualified;

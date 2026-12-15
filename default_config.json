@@ -46,6 +46,24 @@
     { "Id": "name_style.dwarf", "Type": "TEXT", "TextVal": "" },
     { "Id": "name_style.schema_version", "Type": "TEXT", "TextVal": "" }
   ],
+  "地图显示": [
+    {
+      "Id": "map.army_counts",
+      "Type": "SWITCH",
+      "BoolVal": true,
+      "TextVal": "map.army_counts",
+      "Tooltip": "map.army_counts Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetArmyCounts"
+    },
+    {
+      "Id": "map.city_warrior_counts",
+      "Type": "SWITCH",
+      "BoolVal": true,
+      "TextVal": "map.city_warrior_counts",
+      "Tooltip": "map.city_warrior_counts Description",
+      "Callback": "Chinese_Name.NameModeSettings:SetCityWarriorCounts"
+    }
+  ],
   "编年与史官": [
     {
       "Id": "imperial.visuals",
@@ -87,7 +105,7 @@
       "Id": "genealogy.save_compression",
       "Type": "SWITCH",
       "IconPath": "ui/Icons/iconClock",
-      "BoolVal": false,
+      "BoolVal": true,
       "TextVal": "genealogy.save_compression",
       "Tooltip": "genealogy.save_compression Description",
       "Callback": "Chinese_Name.NameModeSettings:SetGenealogySaveCompression"
@@ -102,6 +120,14 @@
       "TextVal": "military.normal_war_policy",
       "Tooltip": "military.normal_war_policy Description",
       "Callback": "Chinese_Name.NameModeSettings:SetNormalWarPolicy"
+    },
+    {
+      "Id": "military.army_campaign",
+      "Type": "SWITCH",
+      "IconPath": "ui/Icons/iconWarriors",
+      "BoolVal": false,
+      "TextVal": "military.army_campaign",
+      "Tooltip": "military.army_campaign Description"
     },
     {
       "Id": "military.war_loyalty",

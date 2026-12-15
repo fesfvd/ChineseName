@@ -227,6 +227,7 @@ namespace Chinese_Name.map
         bool Animate(float pNow)
         {
             if (_flips.Count == 0) return false;
+            using var timing = MeasurePhase("Borders.Animate");
             _overlay.Begin();
             bool changed = false;
             _flipDone.Clear();

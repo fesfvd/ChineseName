@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ai.behaviours;
 using Chinese_Name.utils;
 using HarmonyLib;
@@ -6,14 +7,33 @@ using HarmonyLib;
 namespace Chinese_Name.lineage;
 
 /// <summary>以真实地块四邻构图。仅支持普通陆地，查询不改原版寻路器。</summary>
-internal sealed class ArmyRouteAdapter : IArmyRouteMap
+internal sealed class ArmyRouteAdapter : IArmyRouteMap, IArmyPassMap
 {
     private static readonly AccessTools.FieldRef<MapBox, WorldTile[]> Tiles =
         AccessTools.FieldRefAccess<MapBox, WorldTile[]>("tiles_list");
     private readonly WorldTile[] _tiles;
     private readonly MapBox _world;
+    private readonly Dictionary<int, bool> _walkable = new();
+    private bool _cacheWalkability;
+    internal int TopologyRevision { get; private set; }
+    internal int WalkRevision { get; private set; }
+    internal int TileCount => _tiles.Length;
+    internal readonly HashSet<int> ChangedTiles = new();
 
     internal ArmyRouteAdapter(MapBox world) { _world = world; _tiles = Tiles(world); }
+
+    internal void BeginBatch() { _walkable.Clear(); _cacheWalkability = true; }
+    internal void EndBatch() => _cacheWalkability = false;
+
+    internal void TerrainChanged(WorldTile tile, bool topology)
+    {
+        _walkable.Clear();
+        WalkRevision++;
+        if (topology) TopologyRevision++;
+        ChangedTiles.Add(tile.tile_id);
+        // 原版邻墙限制作用于周围地格；墙拆除也须通知曾经受阻的路线。
+        foreach (WorldTile neighbour in tile.neighboursAll) ChangedTiles.Add(neighbour.tile_id);
+    }
 
     internal WorldTile Tile(int id) => id >= 0 && id < _tiles.Length ? _tiles[id] : null;
 
@@ -23,9 +43,12 @@ internal sealed class ArmyRouteAdapter : IArmyRouteMap
 
     public bool CanWalk(int id)
     {
+        if (_cacheWalkability && _walkable.TryGetValue(id, out bool cached)) return cached;
         WorldTile tile = Tile(id);
-        return tile?.Type != null && tile.Type.ground && !tile.Type.block &&
+        bool result = tile?.Type != null && tile.Type.ground && !tile.Type.block &&
             !tile.Type.ocean && !tile.Type.lava && !tile.isOnFire() && !tile.hasWallsAround();
+        if (_cacheWalkability) _walkable[id] = result;
+        return result;
     }
 
     public int Neighbour(int id, int direction)
@@ -33,6 +56,19 @@ internal sealed class ArmyRouteAdapter : IArmyRouteMap
         WorldTile tile = Tile(id);
         WorldTile[] adjacent = tile?.neighbours;
         return adjacent != null && direction < adjacent.Length ? adjacent[direction].tile_id : -1;
+    }
+
+    public bool CanTraverse(int id)
+    {
+        WorldTile tile = Tile(id);
+        return tile?.Type != null && tile.Type.ground && !tile.Type.block && !tile.Type.ocean && !tile.Type.lava;
+    }
+
+    public int PassNeighbour(int id, int direction)
+    {
+        // 包含全部对角边；邻墙限制可能随建筑变化，不能把临时限行当物理关口。
+        WorldTile[] adjacent = Tile(id)?.neighboursAll;
+        return adjacent != null && direction >= 0 && direction < adjacent.Length ? adjacent[direction].tile_id : -1;
     }
 
     public int Estimate(int from, int to)
@@ -66,6 +102,26 @@ internal static class ArmyOrderAccess
                 BehaviourActionActor, BehaviourActorCondition>, BehaviourActionActor>("action");
         private static readonly AccessTools.FieldRef<Actor, WorldTile> TileTarget =
             AccessTools.FieldRefAccess<Actor, WorldTile>("tile_target");
+        private static readonly AccessTools.FieldRef<Actor, WorldTile> BehaviourTarget =
+            AccessTools.FieldRefAccess<Actor, WorldTile>("beh_tile_target");
+
+        internal static object ReadCaptain(Actor captain)
+        {
+            if (captain == null) return null;
+            var state = Read(captain);
+            return new
+            {
+                actorId = captain.getID(), tile = captain.current_tile?.tile_id,
+                task = state.TaskId, action = state.ActionName, moving = captain.is_moving,
+                behaviourTarget = BehaviourTarget(captain)?.tile_id, tileTarget = state.TargetTile
+            };
+        }
+
+        internal static float ReadTaskSpeed(Actor actor)
+        {
+            AiSystemActor ai = Ai(actor);
+            return ai == null ? 1f : Task(ai)?.speed_multiplier ?? 1f;
+        }
 
         internal static (string TaskId, string ActionName, int? TargetTile) Read(Actor actor)
         {

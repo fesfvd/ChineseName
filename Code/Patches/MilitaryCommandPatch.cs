@@ -1,5 +1,6 @@
 using System;
 using Chinese_Name.lineage;
+using Chinese_Name.utils;
 using HarmonyLib;
 
 namespace Chinese_Name;
@@ -101,6 +102,11 @@ public sealed class MilitaryCommandPatch : IPatch
 
     private static void after_city_army(City __instance, Army __state)
     {
+        if (__instance.kingdom?.capital == __instance && __state != __instance.army)
+        {
+            traits.CapitalGuardIdentity.SyncMembers(__state);
+            traits.CapitalGuardIdentity.SyncMembers(__instance.army);
+        }
         MilitaryCommandService.Invalidate(__state);
         MilitaryCommandService.Invalidate(__instance.army);
     }
@@ -115,7 +121,19 @@ public sealed class MilitaryCommandPatch : IPatch
     private static void before_movement_delta(Actor __instance, ref float __0)
     {
         if (__instance.army == null) return;
+        if (__instance.isTask(ArmyFormationService.LeaderTask) && !ArmyOrderAccess.Fighting(__instance) &&
+            ArmyCampaignService.Hold(__instance))
+        {
+            __0 = 0f;
+            return;
+        }
         float individualSpeed = __instance.stats["speed"];
+        if (individualSpeed > 0f && ArmyCampaignService.TryMarchBudget(__instance, out float pace))
+        {
+            float taskMultiplier = ArmyOrderAccess.LiveActor.ReadTaskSpeed(__instance);
+            if (taskMultiplier > 0f) __0 *= ArmyFormationCore.MarchBudgetScale(individualSpeed, taskMultiplier, pace);
+            return;
+        }
         if (individualSpeed > 0f && ArmyOrderService.TryGetMarchSpeed(__instance, out float speed))
         {
             // Scale the frame budget before vanilla subtracts the distance already walked.
@@ -133,5 +151,6 @@ public sealed class MilitaryCommandPatch : IPatch
         if (_elapsed < 1f) return;
         _elapsed = 0f;
         MilitaryCommandService.ReconcileAll();
+        CapitalGuardService.Update();
     }
 }

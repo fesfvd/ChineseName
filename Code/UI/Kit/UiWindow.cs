@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace Chinese_Name.ui.kit
@@ -61,6 +62,8 @@ namespace Chinese_Name.ui.kit
         private RectTransform _frame;
         private RectTransform _header;
         private RectTransform _plaque;
+        private PlaqueStyle _plaqueStyle;
+        private RawImage _leftOrnament, _rightOrnament;
         private Text _title;
         private Text _subtitle;
         private UnityAction _onClose;
@@ -78,6 +81,13 @@ namespace Chinese_Name.ui.kit
         private bool _designUnits;
 
         private ShellStyle _style;
+        private Rect _available;
+        private bool _relayout;
+        private float _requestedWidth;
+        private float _requestedHeight;
+        private GameObject _keyboardSelection;
+        private bool _keyboardWasVisible;
+        internal event Action LayoutChanged;
 
         /// <summary>框本体：调用方按需往里放内容，坐标以框左上角为原点。</summary>
         internal RectTransform Frame { get { return _frame; } }
@@ -121,27 +131,29 @@ namespace Chinese_Name.ui.kit
         /// UI 3.4 全屏画布窗（口径 A）：铺满画布（仅留 Edge=10px），
         /// 使用 SlabWindowFrame + L+1 石楣顶栏 + L-2 居中嵌匾，零噪点零塑料渐变。
         /// </summary>
-        internal static UiWindow OpenFullscreen(Transform pAnchor, string pTitle, UnityAction pOnClose)
+        internal static UiWindow OpenFullscreen(Transform pAnchor, PlaqueStyle pPlaque, string pTitle, UnityAction pOnClose)
         {
-            return OpenInternal(pAnchor, pTitle, pOnClose, 0f, 0f, false, ShellStyle.Fullscreen);
+            return OpenInternal(pAnchor, pTitle, pOnClose, 0f, 0f, false, ShellStyle.Fullscreen, pPlaque);
         }
 
         /// <summary>
         /// UI 3.4 定尺阅读 / 目录窗（口径 A）：默认 ReaderDesignWidth × ReaderDesignHeight，
         /// 窄屏自适应，使用 SlabWindowFrame + L+1 石楣顶栏 + L-2 居中嵌匾。
         /// </summary>
-        internal static UiWindow OpenReader(Transform pAnchor, string pTitle, UnityAction pOnClose)
+        internal static UiWindow OpenReader(Transform pAnchor, PlaqueStyle pPlaque, string pTitle, UnityAction pOnClose)
         {
-            return OpenReader(pAnchor, pTitle, ReaderWidth(pAnchor, ReaderDesignWidth), ReaderDesignHeight, pOnClose);
+            return OpenReader(pAnchor, pPlaque, pTitle, ReaderDesignWidth, ReaderDesignHeight, pOnClose);
         }
 
         /// <summary>UI 3.4 自定义定尺阅读 / 目录窗。</summary>
-        internal static UiWindow OpenReader(Transform pAnchor, string pTitle, float pWidthDesign,
+        internal static UiWindow OpenReader(Transform pAnchor, PlaqueStyle pPlaque, string pTitle, float pWidthDesign,
                                             float pHeightDesign, UnityAction pOnClose)
         {
             float width = pWidthDesign > 0f ? ReaderWidth(pAnchor, pWidthDesign) : ReaderWidth(pAnchor, ReaderDesignWidth);
             float height = pHeightDesign > 0f ? pHeightDesign : ReaderDesignHeight;
-            return OpenInternal(pAnchor, pTitle, pOnClose, width, height, true, ShellStyle.Reader);
+            UiWindow window = OpenInternal(pAnchor, pTitle, pOnClose, width, height, true, ShellStyle.Reader, pPlaque);
+            if (window != null) window._requestedWidth = pWidthDesign > 0f ? pWidthDesign : ReaderDesignWidth;
+            return window;
         }
 
         /// <summary>
@@ -173,7 +185,8 @@ namespace Chinese_Name.ui.kit
         }
 
         private static UiWindow OpenInternal(Transform pAnchor, string pTitle, UnityAction pOnClose,
-                                             float pWidth, float pHeight, bool pDesignUnits, ShellStyle pStyle)
+                                             float pWidth, float pHeight, bool pDesignUnits, ShellStyle pStyle,
+                                             PlaqueStyle pPlaque = PlaqueStyle.Plain)
         {
             if (pAnchor == null) return null;
             Canvas canvas = pAnchor.GetComponentInParent<Canvas>();
@@ -194,45 +207,72 @@ namespace Chinese_Name.ui.kit
             window._onClose = pOnClose;
             window._fixedWidth = pWidth;
             window._fixedHeight = pHeight;
+            window._requestedWidth = pWidth;
+            window._requestedHeight = pHeight;
             window._designUnits = pDesignUnits;
             window._style = pStyle;
+            window._plaqueStyle = pPlaque;
             window._open_order = ++_open_seq;
             _open.Add(window);
             if (pStyle == ShellStyle.Legacy) window.Build(pTitle);
             else window.BuildSlab(pTitle);
+            window.ApplyAvailableArea();
+            UiMobile.PrepareControls(host.transform);
             return window;
         }
 
         /// <summary>换标题（换族、换人、换朝时用）。</summary>
         internal void SetTitle(string pTitle)
         {
-            if (_title != null) _title.text = pTitle ?? string.Empty;
+            if (_title == null) return;
+            _title.text = pTitle ?? string.Empty;
+            if (_plaque != null) LayoutPlaque();
         }
 
         /// <summary>设置 3.4 嵌匾副标题（为空时自动隐藏，单标题居中对齐）。</summary>
         internal void SetSubtitle(string pSubtitle)
         {
-            if (_subtitle == null || _title == null || _plaque == null) return;
-            string text = pSubtitle ?? string.Empty;
-            bool show = text.Length > 0 && _frame != null && _frame.sizeDelta.x >= 560f;
-            _subtitle.gameObject.SetActive(show);
-            _subtitle.text = text;
+            if (_subtitle == null) return;
+            _subtitle.text = pSubtitle ?? string.Empty;
+            LayoutPlaque();
+        }
 
+        private void LayoutPlaque()
+        {
+            float frameWidth = _frame.sizeDelta.x;
             float plaqueW = _plaque.sizeDelta.x;
             float plaqueH = _plaque.sizeDelta.y;
+            bool show = frameWidth >= 560f && !string.IsNullOrEmpty(_subtitle.text);
+            _subtitle.gameObject.SetActive(show);
+            _title.fontSize = frameWidth < 680f ? UiPalette.PlaqueNarrowSize :
+                _plaqueStyle == PlaqueStyle.Court ? UiPalette.CourtTitleSize : UiPalette.PlaqueTitleSize;
+            float titleH = Mathf.Ceil(_title.fontSize * 1.45f);
+            _title.resizeTextMaxSize = _title.fontSize;
+            UiKit.TopLeft(_title.rectTransform, 10f, show ? 3f : (plaqueH - titleH) * 0.5f, plaqueW - 20f, titleH);
             if (show)
             {
-                float titleH = Mathf.Ceil(_title.fontSize * 1.4f);
                 float subH = Mathf.Ceil(_subtitle.fontSize * 1.42f);
-                UiKit.TopLeft(_title.rectTransform, 10f, 3f, plaqueW - 20f, titleH);
-                UiKit.TopLeft(_subtitle.rectTransform, 10f, Mathf.Max(3f + titleH - 2f, plaqueH - subH - 2f),
-                    plaqueW - 20f, subH);
+                UiKit.TopLeft(_subtitle.rectTransform, 10f, plaqueH - subH - 2f, plaqueW - 20f, subH);
             }
-            else
-            {
-                float titleH = Mathf.Min(plaqueH - 4f, Mathf.Ceil(_title.fontSize * 1.45f));
-                UiKit.TopLeft(_title.rectTransform, 10f, (plaqueH - titleH) * 0.5f, plaqueW - 20f, titleH);
-            }
+            if (_leftOrnament == null) return;
+            float space = (plaqueW - TextWidth(_title)) * 0.5f;
+            Texture texture = _leftOrnament.texture;
+            float maxWidth = show ? (titleH - 9f) * texture.width / texture.height : texture.width;
+            float width = Mathf.Floor(Mathf.Min(Mathf.Min(maxWidth, plaqueW * 0.29f), space - 18f));
+            _leftOrnament.enabled = _rightOrnament.enabled = width >= 42f;
+            if (!_leftOrnament.enabled) return;
+            float height = Mathf.Round(width * texture.height / texture.width);
+            float inset = Mathf.Round((space - width) * 0.5f);
+            float center = show ? 3f + titleH * 0.5f : plaqueH * 0.5f;
+            float top = Mathf.Round(center - height * 0.5f);
+            UiKit.TopLeft(_leftOrnament.rectTransform, inset, top, width, height);
+            UiKit.TopLeft(_rightOrnament.rectTransform, plaqueW - inset - width, top, width, height);
+        }
+
+        private static float TextWidth(Text label)
+        {
+            float estimate = UiTextFit.Estimate(label.text, label.fontSize);
+            return label.font == null ? estimate : Mathf.Max(estimate, label.preferredWidth);
         }
 
         internal void Close()
@@ -456,8 +496,7 @@ namespace Chinese_Name.ui.kit
             {
                 // 全屏/阅读窗：L-2 居中嵌匾 + 左右对称操作槽
                 bool narrow = frameWidth < 680f;
-                float plaqueMax = narrow ? Mathf.Max(160f, frameWidth * 0.50f) : Mathf.Min(460f, frameWidth * 0.36f);
-                float plaqueW = Mathf.Clamp(plaqueMax, 160f, Mathf.Max(160f, headerWidth - 160f));
+                float plaqueW = PlaqueWidth(frameWidth);
                 float plaqueH = headerHeight - 10f;
                 float plaqueX = (headerWidth - plaqueW) * 0.5f;
 
@@ -465,27 +504,33 @@ namespace Chinese_Name.ui.kit
                 plaqueGo.transform.SetParent(_header, false);
                 _plaque = plaqueGo.transform as RectTransform;
                 UiKit.TopLeft(_plaque, plaqueX, 5f, plaqueW, plaqueH);
+                UiPlaque artwork = UiPlaque.Get(_plaqueStyle);
                 Image plaqueImg = plaqueGo.GetComponent<Image>();
-                plaqueImg.sprite = UiChrome.RecessWell(true);
+                plaqueImg.sprite = artwork.Face;
                 plaqueImg.type = Image.Type.Sliced;
+                plaqueImg.pixelsPerUnitMultiplier = _canvas.referencePixelsPerUnit;
                 plaqueImg.color = Color.white;
                 if (_style != ShellStyle.Fullscreen) UiDrag.Attach(plaqueImg, _frame);
                 else plaqueImg.raycastTarget = false;
+                if (artwork.Ornament != null)
+                {
+                    _leftOrnament = CreateOrnament("cn_plaque_left", artwork.Ornament);
+                    _rightOrnament = CreateOrnament("cn_plaque_right", artwork.Ornament);
+                    _rightOrnament.uvRect = new Rect(1f, 0f, -1f, 1f);
+                }
 
-                int titleFont = narrow ? 17 : 21;
-                float titleH = Mathf.Ceil(titleFont * 1.42f);
-                _title = UiKit.TextAt(_plaque, pTitle ?? string.Empty, titleFont, TextAnchor.MiddleCenter,
-                    UiPalette.SlabGold, 10f, (plaqueH - titleH) * 0.5f, plaqueW - 20f, titleH, UiFontRole.Title);
+                Color titleColor = _plaqueStyle == PlaqueStyle.Plain ? UiPalette.SlabInk : (Color)UiPalette.PlaqueGold;
+                _title = UiKit.Label(_plaque, pTitle ?? string.Empty, UiPalette.PlaqueTitleSize, TextAnchor.MiddleCenter,
+                    titleColor, pRole: UiFontRole.Title);
+                _title.resizeTextForBestFit = true;
+                _title.resizeTextMinSize = UiPalette.PlaqueSubtitleSize;
                 _title.supportRichText = false;
                 _title.raycastTarget = false;
-
-                int subFont = 12;
-                float subH = Mathf.Ceil(subFont * 1.42f);
-                _subtitle = UiKit.TextAt(_plaque, string.Empty, subFont, TextAnchor.MiddleCenter,
-                    UiPalette.SlabInkMuted, 10f, plaqueH - subH - 2f, plaqueW - 20f, subH, UiFontRole.Body);
+                _subtitle = UiKit.Label(_plaque, string.Empty, UiPalette.PlaqueSubtitleSize, TextAnchor.MiddleCenter,
+                    UiPalette.SlabInkMuted);
                 _subtitle.supportRichText = false;
                 _subtitle.raycastTarget = false;
-                _subtitle.gameObject.SetActive(false);
+                LayoutPlaque();
 
                 // 顶栏左右操作槽（紧贴嵌匾两侧，不越过嵌匾也不压关闭键）
                 float slotPad = narrow ? 10f : 18f;
@@ -626,22 +671,157 @@ namespace Chinese_Name.ui.kit
 
             // 原版窗口被切走时一并收起，避免浮层悬空。
             if (_owner != null && !_owner.gameObject.activeInHierarchy) Close();
+            ApplyAvailableArea();
             // Esc/返回由原版导航边界统一分派，不能再独立轮询同一次按键。
         }
 
         // 屏幕/UI 缩放变化时保留逻辑布局、滚动与焦点，仅重算根缩放；重开整屏窗再取新宽高比。
         private void OnRectTransformDimensionsChange()
         {
-            if (_frame == null) return;
+            if (_frame == null || _relayout) return;
+            ApplyAvailableArea(true);
+        }
+
+        private void ApplyAvailableArea(bool force = false)
+        {
+            if (_frame == null || _canvas == null || _relayout) return;
+            Rect available = UiMobile.Available(_canvas);
+            GameObject selectedBefore = EventSystem.current == null ? null : EventSystem.current.currentSelectedGameObject;
+            bool keyboard = UiMobile.Touch && TouchScreenKeyboard.visible;
+            if (!force && available == _available && keyboard == _keyboardWasVisible &&
+                (!keyboard || selectedBefore == _keyboardSelection)) return;
+            _available = available;
+            _keyboardWasVisible = keyboard;
+            _relayout = true;
+            try
+            {
             RectTransform host = transform as RectTransform;
-            float width = Mathf.Max(1f, host.rect.width - Edge * 2f);
-            float height = Mathf.Max(1f, host.rect.height - Edge * 2f);
-            DesignScale = Mathf.Min(UiDesign.ScaleByHeight(height),
-                Mathf.Min(width / _frame.rect.width, height / _frame.rect.height));
+            _keyboardSelection = keyboard ? selectedBefore : null;
+            // 键盘期间保留布局与输入组合；先让整窗适合可用高度，再将输入框夹在可用区域内。
+            if (keyboard)
+            {
+                float scale = Mathf.Min(DesignScale, Mathf.Min(
+                    Mathf.Max(1f, available.width - Edge * 2f) / _frame.rect.width,
+                    Mathf.Max(1f, available.height - Edge * 2f) / _frame.rect.height));
+                _frame.localScale = new Vector3(scale, scale, 1f);
+                _frame.anchoredPosition = available.center - host.rect.center;
+                RectTransform input = selectedBefore == null ? null : selectedBefore.transform as RectTransform;
+                float deltaY = 0f;
+                if (input != null && input.IsChildOf(transform))
+                {
+                    Bounds bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(_canvas.transform, input);
+                    if (bounds.min.y < available.yMin + 16f)
+                        deltaY = available.yMin + 16f - bounds.min.y;
+                }
+                Bounds frameBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(_canvas.transform, _frame);
+                deltaY = Mathf.Clamp(deltaY, available.yMin + Edge - frameBounds.min.y,
+                    available.yMax - Edge - frameBounds.max.y);
+                _frame.anchoredPosition += new Vector2(0f, deltaY);
+                return;
+            }
+            float width = Mathf.Max(1f, available.width - Edge * 2f);
+            float height = Mathf.Max(1f, available.height - Edge * 2f);
+            float desiredScale = UiDesign.ScaleByHeight(height);
+            if (_responsive && UiMobile.Touch) desiredScale = Mathf.Max(0.65f, desiredScale);
+            if (_responsive)
+            {
+                float frameWidth = _requestedWidth > 0f ? Mathf.Min(_requestedWidth, width / desiredScale) : width / desiredScale;
+                float frameHeight = _requestedHeight > 0f ? Mathf.Min(_requestedHeight, height / desiredScale) : height / desiredScale;
+                _frame.sizeDelta = new Vector2(frameWidth, frameHeight);
+                float top = (_style == ShellStyle.Modal ? ModalHeaderHeight : SlabHeaderHeight) + 7f;
+                float pad = _style == ShellStyle.Modal ? 14f : 10f;
+                ContentWidth = Mathf.Max(80f, frameWidth - pad * 2f);
+                ContentHeight = Mathf.Max(80f, frameHeight - top - 12f);
+                UiKit.TopLeft(Content, pad, top, ContentWidth, ContentHeight);
+                ResizeHeader(frameWidth);
+            }
+            DesignScale = Mathf.Min(desiredScale, Mathf.Min(width / _frame.rect.width, height / _frame.rect.height));
             _frame.localScale = new Vector3(DesignScale, DesignScale, 1f);
+            _frame.anchoredPosition = available.center - host.rect.center;
             UiDrag drag = _frame.GetComponentInChildren<UiDrag>();
             if (drag != null) drag.ClampToArea();
+            if (EventSystem.current != null && selectedBefore != null && selectedBefore.activeInHierarchy)
+                EventSystem.current.SetSelectedGameObject(selectedBefore);
+            LayoutChanged?.Invoke();
+            UiMobile.PrepareControls(transform);
+            }
+            finally { _relayout = false; }
         }
+
+        /// <summary>由支持重排的页面订阅；窗壳调整宽度，页面重排内容并保留滚动与输入。</summary>
+        internal void EnableResponsive(Action relayout)
+        {
+            LayoutChanged += relayout;
+            _responsive = true;
+            ApplyAvailableArea(true);
+        }
+
+        internal void RefreshLayout()
+        {
+            LayoutChanged?.Invoke();
+            UiMobile.PrepareControls(transform);
+        }
+
+        private bool _responsive;
+
+        private float PlaqueWidth(float frameWidth)
+        {
+            float desired = Mathf.Clamp(frameWidth * (frameWidth < 680f ? 0.50f : 0.36f), 160f, 460f);
+            const float closeWidth = 18f + 30f;
+            const float gaps = 8f + 8f;
+            float actionWidth = _style == ShellStyle.Fullscreen ? 2f * UiToolbar.DefaultFontSize + 24f : 0f;
+            float available = frameWidth - 8f - 2f * (closeWidth + gaps + actionWidth);
+            return Mathf.Min(desired, Mathf.Max(80f, available));
+        }
+
+        private RawImage CreateOrnament(string name, Texture texture)
+        {
+            var strip = new GameObject(name, typeof(RectTransform), typeof(RawImage));
+            strip.transform.SetParent(_plaque, false);
+            var image = strip.GetComponent<RawImage>();
+            image.texture = texture;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        private void ResizeHeader(float width)
+        {
+            if (_header == null) return;
+            _header.sizeDelta = new Vector2(width - 8f, _header.sizeDelta.y);
+            RectTransform close = _header.Find("cn_window_close") as RectTransform;
+            if (close != null)
+                close.anchoredPosition = new Vector2(_header.sizeDelta.x - close.sizeDelta.x - 12f, close.anchoredPosition.y);
+            if (_plaque != null)
+            {
+                float plaqueWidth = PlaqueWidth(width);
+                UiKit.TopLeft(_plaque, (width - 8f - plaqueWidth) * 0.5f, 5f, plaqueWidth, _plaque.sizeDelta.y);
+                LayoutPlaque();
+            }
+            else if (_title != null)
+                _title.rectTransform.sizeDelta = new Vector2(Mathf.Max(40f, width - 90f), _title.rectTransform.sizeDelta.y);
+            if (_style != ShellStyle.Modal && _plaque != null)
+            {
+                float plaqueRight = _plaque.anchoredPosition.x + _plaque.sizeDelta.x;
+                float closeLeft = _header.sizeDelta.x - 18f - 30f;
+                float slotPad = width < 680f ? 10f : 18f;
+                float leftWidth = Mathf.Max(0f, _plaque.anchoredPosition.x - slotPad - 8f);
+                float rightX = plaqueRight + 8f;
+                if (HeaderLeft != null)
+                {
+                    UiKit.TopLeft(HeaderLeft, slotPad, 0f, leftWidth, _header.sizeDelta.y);
+                    HeaderLeft.sizeDelta = new Vector2(leftWidth, _header.sizeDelta.y);
+                }
+                if (HeaderRight != null)
+                {
+                    float rightWidth = Mathf.Max(0f, closeLeft - 8f - rightX);
+                    UiKit.TopLeft(HeaderRight, rightX, 0f, rightWidth, _header.sizeDelta.y);
+                    HeaderRight.sizeDelta = new Vector2(rightWidth, _header.sizeDelta.y);
+                    HeaderSlotWidth = Mathf.Min(leftWidth, rightWidth);
+                }
+            }
+        }
+
+        internal static bool HasOpenWindow => Topmost() != null;
 
         internal static bool TryCloseTopmost()
         {

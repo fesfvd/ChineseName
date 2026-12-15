@@ -17,12 +17,17 @@ internal sealed class ImperialKingdomStatus
     internal int dynastyPhase = DynastyPhaseCore.Unknown;
     internal bool dynastyPhaseObserving = true;
     internal ImperialProgressEval eval = null;
+    internal ImperialContestSnapshot contest;
+    internal ImperialContender standing;
+    internal float? MandateShare => contest?.Year == eval.year ? contest.LandShare(kingdomId) : null;
+    internal string baselineName;
 }
 
 internal sealed class WorldBriefingSnapshot
 {
-    internal int currentYear = 0, worldLand = 0, worldPop = 0;
+    internal int currentYear = 0;
     internal bool worldReady = false;
+    internal ImperialContestSnapshot contest;
     internal ImperialKingdomStatus currentEmpire = null;
     internal readonly List<ImperialKingdomStatus> contenders = new List<ImperialKingdomStatus>();
     internal readonly List<BriefingAlertItem> alerts = new List<BriefingAlertItem>();
@@ -46,22 +51,22 @@ internal static class WorldBriefingReport
         return true;
     }
 
-    internal static ImperialKingdomStatus EvaluateKingdom(long pKingdomId)
-    {
-        int year = Date.getCurrentYear();
-        return Evaluate(pKingdomId, year, LineageLedger.WorldReady ? LineageLedger.WorldLand() : 0,
-            LineageLedger.WorldReady ? LineageLedger.WorldSapientPopulation() : 0);
-    }
+    internal static ImperialKingdomStatus EvaluateKingdom(long pKingdomId) => Evaluate(pKingdomId, Date.getCurrentYear());
 
-    private static ImperialKingdomStatus Evaluate(long pKingdomId, int pYear, int pWorldLand, int pWorldPop)
+    private static ImperialKingdomStatus Evaluate(long pKingdomId, int pYear)
     {
         var result = new ImperialKingdomStatus { kingdomId = pKingdomId,
-            eval = ImperialProgressCore.Evaluate(pYear, 0, pWorldLand, 0, pWorldPop, false, false, false, -1, pKingdomId: pKingdomId) };
+            eval = new ImperialProgressEval { year = pYear, kingdomId = pKingdomId,
+                lostLandRatio = LineageRules.IMPERIAL_LOST_LAND_RATIO, restoreLandRatio = LineageRules.IMPERIAL_RESTORE_LAND_RATIO } };
         if (!LineageLedger.WorldReady) return result;
         LineageLedger.TryGetCountry(pKingdomId, out CountryRecord country);
         Kingdom kingdom = World.world != null && World.world.kingdoms != null ? World.world.kingdoms.get(pKingdomId) : null;
         result.alive = kingdom != null && kingdom.data != null && !kingdom.isRekt() && kingdom.isAlive()
             && !kingdom.wild && kingdom.isCiv() && (country == null || !country.HasEnded());
+        result.contest = ImperialSystem.AnnualRanking;
+        result.standing = result.contest?.Find(pKingdomId);
+        if (result.contest?.Baseline != null && LineageLedger.TryGetCountry(result.contest.Baseline.Id, out CountryRecord baseline))
+            result.baselineName = baseline.Name();
         result.kingdomName = result.alive ? kingdom.name : country != null ? country.Name() : string.Empty;
         if (result.alive)
         {
@@ -79,13 +84,10 @@ internal static class WorldBriefingReport
             result.orthodoxWarWithId = country.imperialWarWith;
             if (LineageLedger.TryGetCountry(country.imperialWarWith, out CountryRecord other)) result.orthodoxWarWithName = other.Name();
         }
-        result.eval = ImperialProgressCore.Evaluate(pYear,
-            result.alive ? LineageLedger.RealmLand(kingdom) : 0, pWorldLand,
-            result.alive ? LineageLedger.RealmPopulation(kingdom) : 0, pWorldPop,
-            hasKing, hasKing && king.isAdult(), result.alive && PolityStateStore.Read(kingdom).IsProvisional,
-            country != null ? country.imperialCooldownUntil : -1,
-            result.alive && country != null && country.regime == ImperialClaimCore.RegimeEmpire,
-            country != null && country.lostMandate, country != null && country.imperialWarId >= 0L, pKingdomId);
+        result.eval.pop = result.alive ? LineageLedger.RealmPopulation(kingdom) : 0;
+        result.eval.isEmpire = result.alive && country?.regime == ImperialClaimCore.RegimeEmpire;
+        result.eval.lostMandate = country?.lostMandate == true;
+        result.eval.inOrthodoxWar = country?.imperialWarId >= 0L;
         if (result.alive && country?.Current()?.phaseState is DynastyPhaseRecord phase &&
             phase.evidenceVersion >= DynastyPhaseCore.EvidenceVersion)
         {
@@ -100,14 +102,13 @@ internal static class WorldBriefingReport
         var result = new WorldBriefingSnapshot { worldReady = LineageLedger.WorldReady && World.world != null && World.world.kingdoms != null };
         if (!result.worldReady) return result;
         result.currentYear = Date.getCurrentYear();
-        result.worldLand = LineageLedger.WorldLand();
-        result.worldPop = LineageLedger.WorldSapientPopulation();
+        result.contest = ImperialSystem.AnnualRanking;
         var cities = new List<BriefingCityInput>();
         if (World.world.kingdoms != null)
             foreach (Kingdom kingdom in World.world.kingdoms.list)
             {
                 if (kingdom == null || kingdom.data == null || kingdom.isRekt() || !kingdom.isAlive() || kingdom.wild || !kingdom.isCiv()) continue;
-                ImperialKingdomStatus status = Evaluate(kingdom.getID(), result.currentYear, result.worldLand, result.worldPop);
+                ImperialKingdomStatus status = Evaluate(kingdom.getID(), result.currentYear);
                 if (!status.alive) continue;
                 if (status.eval.isEmpire)
                 {
@@ -124,7 +125,7 @@ internal static class WorldBriefingReport
             }
         result.contenders.Sort((a, b) =>
         {
-            int value = ImperialProgressCore.CompareContenders(a.eval, b.eval);
+            int value = SortRank(a).CompareTo(SortRank(b));
             return value != 0 ? value : a.kingdomId.CompareTo(b.kingdomId);
         });
         Trim(result.contenders, pTopContenders);
@@ -143,6 +144,8 @@ internal static class WorldBriefingReport
         return result;
     }
 
+    private static int SortRank(ImperialKingdomStatus status) => status.standing?.Rank > 0 ? status.standing.Rank : int.MaxValue;
+
     private static void AddAlerts(WorldBriefingSnapshot pResult, Kingdom pKingdom, ImperialKingdomStatus pStatus)
     {
         if (pStatus.kingId < 0L && pKingdom.countCities() > 0)
@@ -152,7 +155,7 @@ internal static class WorldBriefingReport
                 "vacancy", since >= 0 ? Math.Max(0, pResult.currentYear - since) : 0, LineageRules.KING_VACANCY_MAX_YEARS));
         }
         if (pStatus.eval.isEmpire && (pStatus.eval.inOrthodoxWar || pStatus.eval.lostMandate
-            || pStatus.eval.landRatio < pStatus.eval.lostLandRatio + 0.03f))
+            || pStatus.MandateShare < pStatus.eval.lostLandRatio + 0.03f))
             pResult.alerts.Add(Alert(pStatus, BriefingAlertKind.ImperialCrisis,
                 pStatus.eval.inOrthodoxWar || pStatus.eval.lostMandate ? BriefingSeverity.Critical : BriefingSeverity.Warning,
                 pStatus.eval.inOrthodoxWar ? "orthodox_war" : pStatus.eval.lostMandate ? "lost_mandate" : "land_near_loss"));

@@ -101,7 +101,7 @@ namespace Chinese_Name.ui
                 Close();
             }
 
-            UiWindow window = UiWindow.OpenReader(pAnchor, Title(pKingdom), DesignWidth, DesignHeight,
+            UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.History, Title(pKingdom), DesignWidth, DesignHeight,
                 delegate { _instance = null; });
             if (window == null) return;
 
@@ -117,6 +117,7 @@ namespace Chinese_Name.ui
 
             shell.Build();
             shell.Render(true);
+            shell._window.EnableResponsive(() => shell.Reflow());
         }
 
         /// <summary>亡国/旧档本纪：只认 kingdomId，不要求 Kingdom 存活或被选中（D103/E）。</summary>
@@ -153,7 +154,7 @@ namespace Chinese_Name.ui
             string name = country == null ? string.Empty : country.Name();
             if (string.IsNullOrEmpty(name)) name = "第 " + pKingdomId + " 国";
 
-            UiWindow window = UiWindow.OpenReader(pAnchor, name + L("cn_chronicle_title", "本纪"),
+            UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.History, name + L("cn_chronicle_title", "本纪"),
                 DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;
 
@@ -170,6 +171,7 @@ namespace Chinese_Name.ui
 
             shell.Build();
             shell.Render(true);
+            shell._window.EnableResponsive(() => shell.Reflow());
         }
 
         internal static void OpenBiography(long pKingdomId, long pActorId, Transform pAnchor)
@@ -275,6 +277,14 @@ namespace Chinese_Name.ui
             _scroll = ClanScrollList.Create(_window.Content, _window.Content, scrollWidth, 0f, 6f,
                 "cn_chronicle_scroll", 16f);
             _column = _scroll.content;
+        }
+
+        internal void Reflow()
+        {
+            float position = _scroll.scroll.verticalNormalizedPosition;
+            Render(false);
+            Canvas.ForceUpdateCanvases();
+            _scroll.scroll.verticalNormalizedPosition = position;
         }
 
         private void LayoutHead()
@@ -483,7 +493,9 @@ namespace Chinese_Name.ui
                 return;
             }
 
-            WorldTip.showNowTop(L("cn_chronicle_export_done", "已导出：") + path, false);
+            if (UiMobile.Touch)
+                UiExportPreview.ShowFile(path, L("cn_chronicle_export_done", "已导出："));
+            else WorldTip.showNowTop(L("cn_chronicle_export_done", "已导出：") + path, false);
             Debug.Log("[CN_Lineage] 本纪导出：" + path);
         }
 

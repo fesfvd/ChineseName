@@ -20,6 +20,17 @@ namespace Chinese_Name.ui;
 /// </summary>
 public sealed class ModGuideEntry : IPatch
 {
+    internal const string FeedbackGroupUrl = "https://qm.qq.com/q/m912PEzJ16";
+    internal const string FeedbackGroupNumber = "1136063960";
+
+    internal static void CopyGroup()
+    {
+        string message = TryCopy(FeedbackGroupNumber)
+            ? UiKit.Localize("cn_mobile_group_copied", "已复制QQ群号 1136063960")
+            : UiKit.Localize("cn_group_copy_failed", "复制失败，请在 QQ 搜索群号 ") + FeedbackGroupNumber;
+        WorldTip.showNowTop(message, false);
+    }
+
     private const string EntryName = "cn_mod_guide_entry";
     private const string PageFolder = "介绍";
     private const string PageFile = "index.html";
@@ -112,6 +123,11 @@ public sealed class ModGuideEntry : IPatch
 
     internal static void OpenGuide(Transform anchor)
     {
+        if (UiMobile.Touch)
+        {
+            ModGuideWindow.Open(anchor);
+            return;
+        }
         string path = null;
         try
         {
@@ -143,6 +159,16 @@ public sealed class ModGuideEntry : IPatch
             if (!string.IsNullOrEmpty(path)) Debug.Log("介绍页路径：" + path);
             Debug.LogException(error);
         }
+    }
+
+    internal static bool TryCopy(string value)
+    {
+        try
+        {
+            GUIUtility.systemCopyBuffer = value ?? string.Empty;
+            return true;
+        }
+        catch { return false; }
     }
 
     /// <summary>打开失败或缺页时的 UI 3.4 紧凑石板弹层反馈（UiWindow.OpenModal）。</summary>

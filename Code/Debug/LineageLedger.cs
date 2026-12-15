@@ -13,6 +13,15 @@ using UnityEngine;
 
 namespace Chinese_Name.debug;
 
+internal sealed class ImperialHonor
+{
+    public int year = -1;
+    public long grantorId = -1L;
+    public long grantorReignId = -1L;
+    public string grantorName = string.Empty;
+    public string posthumous = string.Empty;
+}
+
 /// <summary>
 /// 一次王位交接。记的是「已经发生的事」，不参与继承决策。
 /// 关系（relation）在交接那一刻算好并保存，因为前任的 Actor 之后会被销毁，
@@ -59,12 +68,18 @@ internal sealed class ReignRecord
 
     // 同一人第二次在位
     public bool restored;
+    public int revivalYear = -1;
 
     // ── 国号：一朝一号，改朝换号（见 RealmName）。同朝继位沿用，不随人换
     public string realm = string.Empty;
 
     // v21：卸任当时该国是否已称帝（帝号随国不随朝）。只影响王号收尾用「帝」还是「王」。
     public bool imperial;
+
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public ImperialHonor imperialHonor;
+    [JsonIgnore] public bool ImperialTitle => imperial || imperialHonor != null;
+    [JsonIgnore] public string TitledPosthumous => ReignTitling.TitledPosthumous(this);
 
     // ── 名号三件套：即位定年号与庙号，卸任定谥号（见 ReignTitling）
     public string era = string.Empty;
@@ -176,6 +191,10 @@ internal sealed class ReignRecord
     // 已计入本任的战事 id（D114）：战事收场可能同时对同一国触发多次（离战时的 madePeace、
     // 逐国回调、endWar 收场钩子），按 id 去重，一场战事只在这个任上记一次。旧档没有该列表，按空表处理。
     public List<long> warIds = new List<long>();
+    public PrestigeBaseline prestigeBaseline;
+    public int? prestigePopulationPoints;
+    public int? prestigeTerritoryPoints;
+    [JsonIgnore] internal LineageLedger.PrestigeEvidence? prestigeWars;
 
     public int EndYear(int fallbackYear) { return reignEndYear > 0 ? reignEndYear : fallbackYear; }
     public int Duration(int fallbackYear)
@@ -187,7 +206,7 @@ internal sealed class ReignRecord
     /// <summary>名号：年号 · 国号+谥号+王。拼法见 KingTitles；年号与王号都空时返回空串。</summary>
     public string Title
     {
-        get { return KingTitles.Compose(EffectiveEra, realm, EffectivePosthumous, imperial); }
+        get { return KingTitles.Compose(EffectiveEra, realm, TitledPosthumous, ImperialTitle); }
     }
 
     /// <summary>「太祖昭襄王」这种读法（双谥 + 王）。年号单独成牌，不挤在正名里。</summary>
@@ -673,6 +692,7 @@ internal sealed class CountryEvent
 internal static class CountryEventKind
 {
     public const string ImperialClaimed = "ImperialClaimed";
+    public const string ImperialHonorGranted = "ImperialHonorGranted";
     public const string ImperialWarStarted = "ImperialWarStarted";
     public const string ImperialWarWon = "ImperialWarWon";
     public const string ImperialLostMandate = "ImperialLostMandate";
@@ -828,6 +848,7 @@ internal sealed class WarParticipantRecord
     public int outcome = -1;
     public bool settled;
     public bool credited;
+    public bool? capitalLost;
     public string source = string.Empty;
     // 原版只有阵营合计，不冒充本国阵亡；新事实不累计到 ReignRecord.deadOurs/deadTheirs。
     public int deadOurs = -1;
@@ -887,11 +908,13 @@ internal sealed class LedgerFileDto
     //      WarRecord 增两侧国势（attackerStart*/defenderStart*/…End*）。
     //      旧档缺这些字段时按字段初始化值读入（-1 / 空串 = 失载），不按 0 补。
     public int version = LineageLedger.FILE_VERSION;
+    public int lastOrthodoxWarEndYear = -1;
     public long nextReignId = 1L;
     public long nextCoupAttemptId = 1L;
     public List<CoupAttempt> coupAttempts = new List<CoupAttempt>();
     public long nextMilitarySuccessionId = 1;
     public List<MilitarySuccessionCase> militarySuccessions = new List<MilitarySuccessionCase>();
+    public List<LocalRevoltCrisisRecord> localRevoltCrises;
     public List<VeteranRecord> veterans = new List<VeteranRecord>();
     public List<ArmyRecord> armies;
     public List<DeathAffiliationRecord> deathAffiliations;
@@ -994,11 +1017,21 @@ internal static partial class LineageLedger
     ///      两项只决定正文用词与死因短词。旧档读入为空串，旧句不改写；新死亡才有细分。
     /// </summary>
     // v37：主动谋位案件、国家排期与稳定朝次阶段；v36及更早无证不补造。
-    public const int FILE_VERSION = 61; // v61：连续外战议和成本补入冻结人口基准与观测段哨兵。
-    internal const int PACKED_FILE_VERSION = 62;
+    // v67/68: 地方危机轮与城市倒戈事务。旧账仅给仍在途的普通地方案补封额轮。
+    public const int FILE_VERSION = 75;
+    internal const int PACKED_FILE_VERSION = 76;
     internal static bool IsPackedVersion(int version) =>
         version == 50 || version == 52 || version == 54 || version == 56 || version == 58 || version == 60 ||
-        version == PACKED_FILE_VERSION;
+        version == 62 || version == 64 || version == 66 || version == 68 || version == 70 || version == 72 || version == 74 || version == PACKED_FILE_VERSION;
+
+    internal static int LastOrthodoxWarEndYear { get; private set; } = -1;
+
+    internal static void RecordOrthodoxWarEnd(int year)
+    {
+        if (!WorldReady || ReadOnly || year <= LastOrthodoxWarEndYear) return;
+        LastOrthodoxWarEndYear = year;
+        RequestChronicleFlush();
+    }
 
     /// <summary>
     /// 每个王国最多保留多少条继位记录。2026-11-13 由 400 提到 800（D161）：玩家明确要求
@@ -1056,7 +1089,8 @@ internal static partial class LineageLedger
     private static List<ReignFact> _reignFacts = new List<ReignFact>();
     private static List<LordshipRecord> _lordships = new List<LordshipRecord>();
     // 去重键：reignId 全球唯一；城主按（城, 人, 年）——同一人复任是不同年的事实。
-    private static HashSet<string> _reignFactKeys = new HashSet<string>();
+    private static readonly Dictionary<long, long> RulerByReign = new Dictionary<long, long>();
+    private static readonly HashSet<string> LegacyReignKeys = new HashSet<string>();
     private static HashSet<string> _lordshipKeys = new HashSet<string>();
     private static readonly Dictionary<(long CityId, long ActorId, long KingdomId), LordshipRecord>
         LordshipAppointments = new Dictionary<(long, long, long), LordshipRecord>();
@@ -1218,7 +1252,8 @@ internal static partial class LineageLedger
         _clanTieKeys = new HashSet<string>();
         _reignFacts = new List<ReignFact>();
         _lordships = new List<LordshipRecord>();
-        _reignFactKeys = new HashSet<string>();
+        RulerByReign.Clear();
+        LegacyReignKeys.Clear();
         _lordshipKeys = new HashSet<string>();
         LordshipAppointments.Clear();
         _lordshipSites = new HashSet<string>();
@@ -1232,6 +1267,7 @@ internal static partial class LineageLedger
         ResetRestorationUnions();
         ResetCoupState();
         ResetMilitarySuccessions();
+        ResetLocalRevoltCrises();
         ResetVeterans();
         ResetArmyHistory();
         ResetDeathAffiliations();
@@ -1252,6 +1288,7 @@ internal static partial class LineageLedger
         _diagnostic_interval_ms = CHRONICLE_FLUSH_INTERVAL_MS;
         _lastStatusTick = 0;
         _foreign_version = 0;
+        LastOrthodoxWarEndYear = -1;
         _load_quarantined = false;
         ClanChiefArchive.Reset();
     }
@@ -1525,8 +1562,10 @@ internal static partial class LineageLedger
             MigrateLegacyMeritSnapshots(data.version);
             LoadRestorationMandates(data);
             LoadRestorationUnions(data.restorationUnions);
+            LastOrthodoxWarEndYear = data.lastOrthodoxWarEndYear;
             LoadCoupState(data);
             LoadMilitarySuccessions(data);
+            LoadLocalRevoltCrises(data);
             LoadVeterans(data.veterans);
             LoadArmyHistories(data.armies);
             LoadDeathAffiliations(data.deathAffiliations);
@@ -1660,9 +1699,13 @@ internal static partial class LineageLedger
         if (!WriteTo(folder, out pTiming, pForcePacked)) return false;
         _folder = folder;
         // 宗子表失败只记日志：账本已经写进槽位，不能因为副档把整次存档判失败。
+#if !CN_SHARE
         long chiefStart = Stopwatch.GetTimestamp();
+#endif
         ClanChiefArchive.Save(folder);
+#if !CN_SHARE
         pTiming.ChiefTicks = Stopwatch.GetTimestamp() - chiefStart;
+#endif
         return true;
     }
 
@@ -1694,8 +1737,10 @@ internal static partial class LineageLedger
     /// <summary>标脏：下一次帧边界或存档时写诊断快照。心跳照写（几十字节，主循环还活着的证据）。</summary>
     internal static void RequestChronicleFlush()
     {
+#if !CN_SHARE
         _chroniclePending = true;
         WriteStatus();
+#endif
     }
 
     /// <summary>
@@ -1876,9 +1921,13 @@ internal static partial class LineageLedger
     /// 根字段、节点与上下文字段顺序由此处定义，DTO 保留读档契约。
     /// 独立字段覆盖与旧档用例校验写入完整性，原文比较校验文件和内存载体一致性。
     /// </summary>
-    private static void WriteLedgerBody(JsonTextWriter pWriter) => WriteLedgerBody(pWriter, null);
+    private static void WriteLedgerBody(JsonTextWriter pWriter)
+    {
+        PerfProbe.SaveTiming timing = default;
+        WriteLedgerBody(pWriter, null, ref timing);
+    }
 
-    private static void WriteLedgerBody(JsonTextWriter pWriter, GenealogyNodeBlocks pBlocks)
+    private static void WriteLedgerBody(JsonTextWriter pWriter, GenealogyNodeBlocks pBlocks, ref PerfProbe.SaveTiming pTiming)
     {
         // Fixed ASCII field names need no escape scan; dynamic keys and values keep normal escaping.
         JsonSerializer serializer = JsonSerializer.CreateDefault();
@@ -1886,20 +1935,38 @@ internal static partial class LineageLedger
         pWriter.WriteStartObject();
         pWriter.WritePropertyName("version", false);
         pWriter.WriteValue(pBlocks == null ? FILE_VERSION : PACKED_FILE_VERSION);
+        pWriter.WritePropertyName(nameof(LedgerFileDto.lastOrthodoxWarEndYear), false);
+        pWriter.WriteValue(LastOrthodoxWarEndYear);
         pWriter.WritePropertyName("nextReignId", false);
         pWriter.WriteValue(_nextReignId);
         pWriter.WritePropertyName("nextCoupAttemptId", false);
         pWriter.WriteValue(_nextCoupAttemptId);
-        WriteItems(pWriter, serializer, "coupAttempts", _coupAttempts.Values);
+        WriteHistoryItems(pWriter, serializer, "coupAttempts", _coupAttempts.Values, ref pTiming);
         pWriter.WritePropertyName("nextMilitarySuccessionId", false);
         pWriter.WriteValue(_nextMilitarySuccessionId);
-        WriteItems(pWriter, serializer, "militarySuccessions", _militarySuccessions);
-        WriteItems(pWriter, serializer, "veterans", CopyVeterans());
-        WriteItems(pWriter, serializer, "armies", CopyArmyHistories());
+        WriteHistoryItems(pWriter, serializer, "militarySuccessions", _militarySuccessions, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, nameof(LedgerFileDto.localRevoltCrises), _localRevoltCrises, ref pTiming);
+#if !CN_SHARE
+        long start = Stopwatch.GetTimestamp();
+#endif
+        WriteVeterans(pWriter);
+#if !CN_SHARE
+        pTiming.VeteransTicks = Stopwatch.GetTimestamp() - start;
+#endif
+        WriteHistorySnapshot(pWriter, serializer, "armies", CopyArmyHistories, ref pTiming);
+#if !CN_SHARE
+        start = Stopwatch.GetTimestamp();
+#endif
         WriteDeathAffiliations(pWriter);
-        WriteItems(pWriter, serializer, "warLoyaltyWars", SnapshotWarLoyaltyWars());
-        WriteItems(pWriter, serializer, "warLoyaltyRounds", SnapshotWarLoyaltyRounds());
+#if !CN_SHARE
+        pTiming.DeathAffiliationsTicks = Stopwatch.GetTimestamp() - start;
+#endif
+        WriteHistorySnapshot(pWriter, serializer, "warLoyaltyWars", SnapshotWarLoyaltyWars, ref pTiming);
+        WriteHistorySnapshot(pWriter, serializer, "warLoyaltyRounds", SnapshotWarLoyaltyRounds, ref pTiming);
 
+#if !CN_SHARE
+        start = Stopwatch.GetTimestamp();
+#endif
         if (pBlocks != null)
         {
             pWriter.WritePropertyName(nameof(LedgerFileDto.nodeBlocks), false);
@@ -1919,6 +1986,10 @@ internal static partial class LineageLedger
             pWriter.WriteEndObject();
         }
 
+#if !CN_SHARE
+        pTiming.NodesTicks = Stopwatch.GetTimestamp() - start;
+        start = Stopwatch.GetTimestamp();
+#endif
         pWriter.WritePropertyName("contexts", false);
         pWriter.WriteStartObject();
         foreach (KeyValuePair<long, LineageContext> pair in _contexts)
@@ -1942,33 +2013,36 @@ internal static partial class LineageLedger
         }
         pWriter.WriteEndObject();
 
+#if !CN_SHARE
+        pTiming.ContextsTicks = Stopwatch.GetTimestamp() - start;
+#endif
         // 王任由同一个 JsonSerializer 写入并读回，各版本的字段默认值集中在 ReignRecord。
-        WriteItems(pWriter, serializer, "kingdoms", _kingdoms.Values);
-        WriteItems(pWriter, serializer, "clanEvents", _clanEvents);
-        WriteItems(pWriter, serializer, "countries", _countries.Values);
-        WriteItems(pWriter, serializer, "restorationMandates", _mandates.Values);
-        WriteItems(pWriter, serializer, "restorationMandateStages", _mandateStages.Values);
-        WriteItems(pWriter, serializer, nameof(LedgerFileDto.restorationUnions), SnapshotRestorationUnions());
-        WriteItems(pWriter, serializer, "countryEvents", _countryEvents);
-        WriteItems(pWriter, serializer, "wars", _wars);
-        WriteItems(pWriter, serializer, "clans", _clans.Values);
-        WriteItems(pWriter, serializer, "clanTies", _clanTies);
-        WriteItems(pWriter, serializer, "lordships", _lordships);
-        WriteItems(pWriter, serializer, "reignFacts", _reignFacts);
+        WriteHistoryItems(pWriter, serializer, "kingdoms", _kingdoms.Values, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "clanEvents", _clanEvents, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "countries", _countries.Values, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "restorationMandates", _mandates.Values, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "restorationMandateStages", _mandateStages.Values, ref pTiming);
+        WriteHistorySnapshot(pWriter, serializer, nameof(LedgerFileDto.restorationUnions), SnapshotRestorationUnions, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "countryEvents", _countryEvents, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "wars", _wars, ref pTiming);
+        WriteHistoryRecords(pWriter, nameof(LedgerFileDto.clans), _clans.Values, WriteClanFields, ref pTiming);
+        WriteHistoryRecords(pWriter, nameof(LedgerFileDto.clanTies), _clanTies, WriteClanTieFields, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "lordships", _lordships, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "reignFacts", _reignFacts, ref pTiming);
         pWriter.WritePropertyName("nextGeneralshipId", false);
         pWriter.WriteValue(_nextGeneralshipId);
-        WriteItems(pWriter, serializer, "generalships", _generalships);
-        WriteItems(pWriter, serializer, "officeRetirements", _officeRetirements);
+        WriteHistoryRecords(pWriter, nameof(LedgerFileDto.generalships), _generalships, WriteGeneralshipFields, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "officeRetirements", _officeRetirements, ref pTiming);
         pWriter.WritePropertyName("meritTrackingStartYear", false);
         pWriter.WriteValue(_meritTrackingStartYear);
         pWriter.WritePropertyName("nextSiegeId", false);
         pWriter.WriteValue(_nextSiegeId);
-        WriteItems(pWriter, serializer, "cityMeritStates", _cityMeritStates);
-        WriteItems(pWriter, serializer, "civilMeritEntries", _civilMeritEntries);
-        WriteItems(pWriter, serializer, "siegeCredits", _siegeCredits);
-        WriteItems(pWriter, serializer, "siegeDedupeKeys", _siegeDedupeKeys);
-        WriteItems(pWriter, serializer, "strictKillVictimIds", _strictKillVictimIds);
-        WriteItems(pWriter, serializer, "meritCollectionIssues", _meritCollectionIssues);
+        WriteHistoryItems(pWriter, serializer, "cityMeritStates", _cityMeritStates, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "civilMeritEntries", _civilMeritEntries, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "siegeCredits", _siegeCredits, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "siegeDedupeKeys", _siegeDedupeKeys, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "strictKillVictimIds", _strictKillVictimIds, ref pTiming);
+        WriteHistoryItems(pWriter, serializer, "meritCollectionIssues", _meritCollectionIssues, ref pTiming);
 
         pWriter.WriteEndObject();
     }
@@ -2014,14 +2088,166 @@ internal static partial class LineageLedger
         pWriter.WriteValue(pNode.deathYear);
     }
 
-    private static void WriteItems<T>(JsonTextWriter pWriter, JsonSerializer pSerializer, string pName,
-        IEnumerable<T> pItems)
+#if !CN_SHARE
+    private static void RecordHistoryTime(ref PerfProbe.SaveTiming pTiming, string pName, long pTicks)
     {
-        pWriter.WritePropertyName(pName);
-        pWriter.WriteStartArray();
-        foreach (T item in pItems)
+        if (pTiming.HistoryMs == null) pTiming.HistoryMs = new Dictionary<string, double>();
+        pTiming.HistoryMs[pName] = PerfProbe.Milliseconds(pTicks);
+    }
+#endif
+
+    private static void WriteHistorySnapshot<T>(JsonTextWriter pWriter, JsonSerializer pSerializer, string pName,
+        Func<IEnumerable<T>> pCapture, ref PerfProbe.SaveTiming pTiming)
+    {
+#if !CN_SHARE
+        long start = Stopwatch.GetTimestamp();
+#endif
+        IEnumerable<T> items = pCapture();
+#if !CN_SHARE
+        RecordHistoryTime(ref pTiming, pName + "-snapshot", Stopwatch.GetTimestamp() - start);
+#endif
+        WriteHistoryItems(pWriter, pSerializer, pName, items, ref pTiming);
+    }
+
+    private static void WriteHistoryItems<T>(JsonTextWriter pWriter, JsonSerializer pSerializer, string pName,
+        IEnumerable<T> pItems, ref PerfProbe.SaveTiming pTiming)
+    {
+#if !CN_SHARE
+        long start = Stopwatch.GetTimestamp();
+#endif
+        pWriter.WritePropertyName(pName, false);
+        pSerializer.Serialize(pWriter, pItems);
+#if !CN_SHARE
+        RecordHistoryTime(ref pTiming, pName, Stopwatch.GetTimestamp() - start);
+#endif
+    }
+
+    private static void WriteHistoryRecords<T>(JsonTextWriter writer, string name, IEnumerable<T> records,
+        Action<JsonTextWriter, T> writeFields, ref PerfProbe.SaveTiming timing) where T : class
+    {
+#if !CN_SHARE
+        long start = Stopwatch.GetTimestamp();
+#endif
+        writer.WritePropertyName(name, false);
+        writer.WriteStartArray();
+        foreach (T record in records)
         {
-            pSerializer.Serialize(pWriter, item);
+            if (record == null) { writer.WriteNull(); continue; }
+            writer.WriteStartObject();
+            writeFields(writer, record);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+#if !CN_SHARE
+        RecordHistoryTime(ref timing, name, Stopwatch.GetTimestamp() - start);
+#endif
+    }
+
+    private static void WriteClanTieFields(JsonTextWriter writer, ClanTie tie)
+    {
+        writer.WritePropertyName(nameof(tie.kind), false); writer.WriteValue(tie.kind);
+        writer.WritePropertyName(nameof(tie.fromClanId), false); writer.WriteValue(tie.fromClanId);
+        writer.WritePropertyName(nameof(tie.toClanId), false); writer.WriteValue(tie.toClanId);
+        writer.WritePropertyName(nameof(tie.personAId), false); writer.WriteValue(tie.personAId);
+        writer.WritePropertyName(nameof(tie.personBId), false); writer.WriteValue(tie.personBId);
+        writer.WritePropertyName(nameof(tie.year), false); writer.WriteValue(tie.year);
+    }
+
+    private static void WriteClanFields(JsonTextWriter writer, ClanRecord clan)
+    {
+        writer.WritePropertyName(nameof(clan.clanId), false); writer.WriteValue(clan.clanId);
+        writer.WritePropertyName(nameof(clan.nameHistory), false);
+        if (clan.nameHistory == null) writer.WriteNull();
+        else
+        {
+            writer.WriteStartArray();
+            foreach (string name in clan.nameHistory) writer.WriteValue(name);
+            writer.WriteEndArray();
+        }
+        writer.WritePropertyName(nameof(clan.surname), false); writer.WriteValue(clan.surname);
+        writer.WritePropertyName(nameof(clan.founderId), false); writer.WriteValue(clan.founderId);
+        writer.WritePropertyName(nameof(clan.founderName), false); writer.WriteValue(clan.founderName);
+        writer.WritePropertyName(nameof(clan.firstSeenYear), false); writer.WriteValue(clan.firstSeenYear);
+        writer.WritePropertyName(nameof(clan.foundedYear), false); writer.WriteValue(clan.foundedYear);
+        writer.WritePropertyName(nameof(clan.foundedKnown), false); writer.WriteValue(clan.foundedKnown);
+        writer.WritePropertyName(nameof(clan.foundingCause), false); writer.WriteValue(clan.foundingCause);
+        writer.WritePropertyName(nameof(clan.endedYear), false); writer.WriteValue(clan.endedYear);
+        writer.WritePropertyName(nameof(clan.ended), false); writer.WriteValue(clan.ended);
+        writer.WritePropertyName(nameof(clan.endKind), false); writer.WriteValue(clan.endKind);
+        writer.WritePropertyName(nameof(clan.peakSize), false); writer.WriteValue(clan.peakSize);
+        writer.WritePropertyName(nameof(clan.lastSize), false); writer.WriteValue(clan.lastSize);
+        writer.WritePropertyName(nameof(clan.memberIds), false); WriteHistoryIds(writer, clan.memberIds);
+        writer.WritePropertyName(nameof(clan.memberHistoryComplete), false); writer.WriteValue(clan.memberHistoryComplete);
+        writer.WritePropertyName(nameof(clan.parentClanId), false); writer.WriteValue(clan.parentClanId);
+        writer.WritePropertyName(nameof(clan.imperialReigns), false); writer.WriteValue(clan.imperialReigns);
+        writer.WritePropertyName(nameof(clan.booksAuthored), false); writer.WriteValue(clan.booksAuthored);
+        writer.WritePropertyName(nameof(clan.ethos), false); writer.WriteValue(clan.ethos);
+        writer.WritePropertyName(nameof(clan.ethosYear), false); writer.WriteValue(clan.ethosYear);
+        writer.WritePropertyName(nameof(clan.prevEthos), false); writer.WriteValue(clan.prevEthos);
+        writer.WritePropertyName(nameof(clan.ethosShiftedYear), false); writer.WriteValue(clan.ethosShiftedYear);
+    }
+
+    private static void WriteHistoryIds(JsonTextWriter writer, IEnumerable<long> ids)
+    {
+        if (ids == null) { writer.WriteNull(); return; }
+        writer.WriteStartArray();
+        foreach (long id in ids) writer.WriteValue(id);
+        writer.WriteEndArray();
+    }
+
+    private static void WriteGeneralshipFields(JsonTextWriter writer, GeneralshipRecord term)
+    {
+        writer.WritePropertyName(nameof(term.id), false); writer.WriteValue(term.id);
+        writer.WritePropertyName(nameof(term.armyId), false); writer.WriteValue(term.armyId);
+        writer.WritePropertyName(nameof(term.armyName), false); writer.WriteValue(term.armyName);
+        writer.WritePropertyName(nameof(term.cityId), false); writer.WriteValue(term.cityId);
+        writer.WritePropertyName(nameof(term.cityName), false); writer.WriteValue(term.cityName);
+        writer.WritePropertyName(nameof(term.kingdomId), false); writer.WriteValue(term.kingdomId);
+        writer.WritePropertyName(nameof(term.dynastyIndex), false); writer.WriteValue(term.dynastyIndex);
+        writer.WritePropertyName(nameof(term.actorId), false); writer.WriteValue(term.actorId);
+        writer.WritePropertyName(nameof(term.actorName), false); writer.WriteValue(term.actorName);
+        writer.WritePropertyName(nameof(term.clanId), false); writer.WriteValue(term.clanId);
+        writer.WritePropertyName(nameof(term.startYear), false); writer.WriteValue(term.startYear);
+        writer.WritePropertyName(nameof(term.appointmentReignId), false); writer.WriteValue(term.appointmentReignId);
+        writer.WritePropertyName(nameof(term.endYear), false); writer.WriteValue(term.endYear);
+        writer.WritePropertyName(nameof(term.endKind), false); writer.WriteValue(term.endKind);
+        writer.WritePropertyName(nameof(term.statsKnown), false); writer.WriteValue(term.statsKnown);
+        writer.WritePropertyName(nameof(term.kills), false); writer.WriteValue(term.kills);
+        writer.WritePropertyName(nameof(term.totalKills), false); writer.WriteValue(term.totalKills);
+        writer.WritePropertyName(nameof(term.kingsSlain), false); writer.WriteValue(term.kingsSlain);
+        writer.WritePropertyName(nameof(term.captainsSlain), false); writer.WriteValue(term.captainsSlain);
+        writer.WritePropertyName(nameof(term.leadersSlain), false); writer.WriteValue(term.leadersSlain);
+        writer.WritePropertyName(nameof(term.warIds), false); WriteHistoryIds(writer, term.warIds);
+        writer.WritePropertyName(nameof(term.meritRuleVersion), false); writer.WriteValue(term.meritRuleVersion);
+        writer.WritePropertyName(nameof(term.meritCollectionVersion), false); writer.WriteValue(term.meritCollectionVersion);
+        writer.WritePropertyName(nameof(term.strictWarriorKills), false); writer.WriteValue(term.strictWarriorKills);
+        writer.WritePropertyName(nameof(term.strictCaptainsSlain), false); writer.WriteValue(term.strictCaptainsSlain);
+    }
+
+    private static void WriteVeterans(JsonTextWriter pWriter)
+    {
+        pWriter.WritePropertyName("veterans");
+        pWriter.WriteStartArray();
+        foreach (VeteranSaveRecord record in CaptureVeteranSaveSnapshot())
+        {
+            pWriter.WriteStartObject();
+            pWriter.WritePropertyName("actorId", false);
+            pWriter.WriteValue(record.ActorId);
+            pWriter.WritePropertyName("firstObservedYear", false);
+            pWriter.WriteValue(record.FirstObservedYear);
+            pWriter.WritePropertyName("pendingYear", false);
+            pWriter.WriteValue(record.PendingYear);
+            pWriter.WritePropertyName("lastSettledYear", false);
+            pWriter.WriteValue(record.LastSettledYear);
+            pWriter.WritePropertyName("completedYears", false);
+            pWriter.WriteValue(record.CompletedYears);
+            pWriter.WritePropertyName("legacyTier", false);
+            pWriter.WriteValue(record.LegacyTier);
+            pWriter.WritePropertyName("serviceTime", false);
+            pWriter.WriteValue(record.ServiceTime);
+            pWriter.WritePropertyName("serviceSince", false);
+            pWriter.WriteValue(record.ServiceSince);
+            pWriter.WriteEndObject();
         }
         pWriter.WriteEndArray();
     }
@@ -2035,19 +2261,23 @@ internal static partial class LineageLedger
             using (PerfProbe.Measure("Ledger.Save"))
             {
                 if (!Directory.Exists(pFolder)) Directory.CreateDirectory(pFolder);
-                GenealogyNodeBlocks blocks = null;
+                PerfProbe.SaveTiming timing = default;
                 bool pack = pForcePacked || ShouldPackGenealogy;
-                int encodedNodes = 0;
+#if !CN_SHARE
                 long encodeStart = Stopwatch.GetTimestamp();
-                if (pack) blocks = _genealogyBlocks.ForSave(_graph, out encodedNodes);
-                long encodeTicks = pack ? Stopwatch.GetTimestamp() - encodeStart : 0L;
-                Action<JsonTextWriter> body = blocks == null ? WriteLedgerBody : writer => WriteLedgerBody(writer, blocks);
-                pTiming = DurableJsonFile.WriteJson(Path.Combine(pFolder, FILE_NAME), body, true, true,
-                    BACKUP_SUFFIX);
-                pTiming.GenealogyFormat = blocks != null ? "packed" : pack ? "fallback" : "plain";
-                pTiming.GenealogyPrepareTicks = _genealogyBlocks.TakeMaxPrepareTicks();
-                pTiming.GenealogyEncodeTicks = encodeTicks;
-                pTiming.GenealogyEncodedNodes = encodedNodes;
+#endif
+                GenealogyNodeBlocks blocks = pack ? _genealogyBlocks.ForSave(_graph, ref timing) : null;
+#if !CN_SHARE
+                timing.GenealogyEncodeTicks = pack ? Stopwatch.GetTimestamp() - encodeStart : 0L;
+#endif
+                timing.GenealogyFormat = blocks != null ? "packed" : pack ? "fallback" : "plain";
+                PerfProbe.SaveTiming disk = DurableJsonFile.WriteJson(Path.Combine(pFolder, FILE_NAME),
+                    writer => WriteLedgerBody(writer, blocks, ref timing), true, true, BACKUP_SUFFIX);
+                timing.BodyTicks = disk.BodyTicks;
+                timing.FlushTicks = disk.FlushTicks;
+                timing.CommitTicks = disk.CommitTicks;
+                _genealogyBlocks.FinishSave(ref timing);
+                pTiming = timing;
             }
 
             return true;
@@ -2340,6 +2570,8 @@ internal static partial class LineageLedger
         Touch(pFounder);
     }
 
+    internal static int ActorBirthYear(ActorData pData) => Date.getYear(pData.created_time) - pData.age_overgrowth;
+
     private static KinNode ToNode(Actor pActor)
     {
         long parent1 = pActor.data.parent_id_1;
@@ -2358,7 +2590,7 @@ internal static partial class LineageLedger
             lastPartner = pActor.lover != null && pActor.lover.data != null
                 ? pActor.lover.data.id : pActor.data.lover,
             female = pActor.data.sex == ActorSex.Female,
-            birth = Date.getCurrentYear() - pActor.getAge(),
+            birth = ActorBirthYear(pActor.data),
             generation = pActor.data.generation,
             name = pActor.data.name,
             alive = alive,
@@ -2655,7 +2887,7 @@ internal static partial class LineageLedger
         return true;
     }
 
-    private static void ReviseUsurpedPredecessor(ReignTitling.TitleScope scope, ReignRecord predecessor, ReignRecord usurper)
+    internal static void ReviseUsurpedPredecessor(ReignTitling.TitleScope scope, ReignRecord predecessor, ReignRecord usurper)
     {
         if (predecessor == null || usurper == null || !AccessionKinds.EndsDynastyByUsurpation(usurper.accessionKind)
             || usurper.fromId != predecessor.toId || predecessor.dynastyIndex <= 0
@@ -2817,6 +3049,7 @@ internal static partial class LineageLedger
     {
         if (record == null || record.reignEndYear >= 0 || record.endSnapshotFinalized) return;
         record.reignEndYear = year;
+        record.prestigeBaseline = null;
         record.endKind = kind ?? ReignEndKind.Unknown;
         record.endSource = source;
         if (year == Date.getCurrentYear()) CaptureEndWorldSize(record);
@@ -3017,6 +3250,13 @@ internal static partial class LineageLedger
             record.memberHistoryComplete = true;
         }
 
+        // 地图仍存的宗支是可直接核对的事实。建支、旧档观察和移除前补档共用这里，
+        // 趁 Clan 对象还在补齐父宗；对象移除后，根宗解析继续读取这条档案。
+        if (pClan.data != null)
+        {
+            pClan.data.get(DataS.parent_clan_id, out long parentId, -1L);
+            RecordClanParent(record.clanId, parentId);
+        }
         return record;
     }
 
@@ -3297,8 +3537,63 @@ internal static partial class LineageLedger
         _countryEvents.Add(item);
         IndexCountryEvent(item);
         if (pKind == CountryEventKind.ImperialClaimed)
+        {
             RecordMandateImperial(pKingdomId, pDynastyIndex > 0 ? pDynastyIndex : record?.Current()?.index ?? -1);
+            HonorFormerKings(record, item);
+        }
         return item;
+    }
+
+    private static void HonorFormerKings(CountryRecord country, CountryEvent claim)
+    {
+        DynastyRecord dynasty = country?.Current();
+        if (dynasty == null || dynasty.index != claim.dynastyIndex || claim.dynastyIndex <= 0 || claim.year < 0
+            || dynasty.phaseState?.firstImperialClaimYear != claim.year || country.regime != ImperialClaimCore.RegimeEmpire
+            || claim.imperialClaimantId <= 0L || claim.imperialClaimantReignId < 0L
+            || !TryGet(claim.kingdomId, out KingdomLedger ledger) || ledger.records.Count == 0) return;
+
+        ReignRecord grantor = ledger.records[ledger.records.Count - 1];
+        if (grantor == null || grantor.toId != claim.imperialClaimantId || grantor.reignId != claim.imperialClaimantReignId
+            || grantor.dynastyIndex != dynasty.index || grantor.reignEndYear >= 0 || grantor.year > claim.year
+            || grantor.accessionKind == AccessionKinds.Provisional || grantor.IsRebelLeader) return;
+        foreach (CountryEvent previous in CountryEvents(claim.kingdomId))
+            if (previous != claim && previous.dynastyIndex == dynasty.index && previous.kind == CountryEventKind.ImperialClaimed) return;
+
+        var excluded = new HashSet<long> { grantor.toId };
+        foreach (ReignFact fact in _reignFacts)
+            if (fact != null && fact.imperial) excluded.Add(fact.actorId);
+        foreach (ReignRecord term in ledger.records)
+            if (term != null && term.ImperialTitle) excluded.Add(term.toId);
+
+        var recipients = new List<ReignRecord>();
+        for (int index = ledger.records.Count - 2; index >= 0; index--)
+        {
+            ReignRecord term = ledger.records[index];
+            if (term == null || term.dynastyIndex != dynasty.index || term.toId <= 0L || term.reignId < 0L
+                || term.IsRebelLeader || term.accessionKind == AccessionKinds.Provisional || string.IsNullOrEmpty(term.accessionKind)
+                || term.year < 0 || term.year > claim.year || !excluded.Add(term.toId)) continue;
+            int death = term.deathYear;
+            if (death < 0 && _graph.TryGet(term.toId, out KinNode person) && !person.alive) death = person.deathYear;
+            if (death < term.year || death >= claim.year || term.deathActorId >= 0L && term.deathActorId != term.toId) continue;
+            recipients.Add(term);
+        }
+        if (recipients.Count == 0) return;
+
+        var text = new StringBuilder(grantor.toName).Append("追尊");
+        for (int index = recipients.Count - 1; index >= 0; index--)
+        {
+            ReignRecord term = recipients[index];
+            string word = term.EffectivePosthumous;
+            term.imperialHonor = new ImperialHonor { year = claim.year, grantorId = grantor.toId,
+                grantorReignId = grantor.reignId, grantorName = grantor.toName, posthumous = word };
+            if (index != recipients.Count - 1) text.Append('，');
+            text.Append(KingTitles.Compose(string.Empty, word)).Append(term.toName).Append('为')
+                .Append(ReignTitling.ImperialHonorTitle(word));
+        }
+        RecordCountryEvent(claim.kingdomId, CountryEventKind.ImperialHonorGranted, claim.year, -1L, -1L,
+            null, null, claim.newName, text.Append('。').ToString(), null, dynasty.index, grantor.toId, grantor.reignId);
+        _historyRevision++;
+        RequestChronicleFlush();
     }
 
     /// <summary>
@@ -3799,6 +4094,14 @@ internal static partial class LineageLedger
                 pLordships[clan_id] = count + 1;
             }
         }
+    }
+
+    internal static long ReignClanId(long reignId, long actorId)
+    {
+        ReignFact fact = reignId >= 0L
+            ? _reignFacts.FindLast(item => item.reignId == reignId && item.actorId == actorId)
+            : null;
+        return ResolveClanId(fact?.clanId ?? -1L, actorId);
     }
 
     private static long ResolveClanId(long pRecorded, long pActorId)
@@ -4361,10 +4664,12 @@ internal static partial class LineageLedger
     private static void LoadReignFact(ReignFact pFact)
     {
         if (pFact == null || pFact.actorId < 0L) return;
-        string key = pFact.reignId >= 0L
-            ? "r" + pFact.reignId
-            : "k" + pFact.kingdomId + "|" + pFact.actorId + "|" + pFact.year;
-        if (!_reignFactKeys.Add(key)) return;
+        if (pFact.reignId >= 0L)
+        {
+            if (RulerByReign.ContainsKey(pFact.reignId)) return;
+            RulerByReign.Add(pFact.reignId, pFact.actorId);
+        }
+        else if (!LegacyReignKeys.Add(pFact.kingdomId + "|" + pFact.actorId + "|" + pFact.year)) return;
 
         _reignFacts.Add(pFact);
         int count;
@@ -4563,8 +4868,7 @@ internal static partial class LineageLedger
     /// <summary>此人是否任过城主：只读事实层（v16 起），不再受原版 30 任窗口限制。</summary>
     internal static bool HasLordship(long pActorId)
     {
-        List<string> cities;
-        return _lordCitiesByActor.TryGetValue(pActorId, out cities) && cities != null && cities.Count > 0;
+        return _lordCitiesByActor.ContainsKey(pActorId);
     }
 
 
@@ -4603,6 +4907,7 @@ internal static partial class LineageLedger
         bool wrote = false;
         if (pFromKingdomId >= 0L)
         {
+            RemovePrestigeCity(pFromKingdomId, pCityId);
             wrote |= RecordCountryEvent(pFromKingdomId, CountryEventKind.CityLost, pYear,
                 pToKingdomId, pCityId, pCityName, null, pFromName, pNote, pToName,
                 pRemovalEvidence: pRemovalEvidence) != null;
@@ -4699,6 +5004,7 @@ internal static partial class LineageLedger
             if (last != null && last.reignEndYear < 0)
             {
                 last.reignEndYear = pYear; last.endKind = ReignEndKind.CountryEnded; last.endSource = ReignEndKind.CountryEnded;
+                last.prestigeBaseline = null;
                 last.endSnapshotFinalized = true;
                 CaptureEndWorldSize(last);
                 if (pStatsKnown)
@@ -4719,7 +5025,7 @@ internal static partial class LineageLedger
     /// 但还不知道哪年立国」的旧档也有朝可挂，不必靠派生兜底。
     /// 已经有朝时只更新本朝的终局国名——写事件会带新名进来，那是本朝改名，不是开新朝。
     /// </summary>
-    private static CountryRecord EnsureCountry(long pKingdomId, string pName, int pYear)
+    internal static CountryRecord EnsureCountry(long pKingdomId, string pName, int pYear)
     {
         if (pKingdomId < 0L) return null;
 
@@ -4897,126 +5203,6 @@ internal static partial class LineageLedger
         return builder.ToString();
     }
 
-    /// <summary>
-    /// 记一次王位交接。pPrevId 为 -1 表示这是本账本看到的第一次加冕（首任或旧档首个王）。
-    /// </summary>
-    public static void RecordAccession(Kingdom pKingdom, long pPrevId, string pPrevName,
-                                       Actor pNewKing, bool pFromLoad, bool pRestorationUprising = false,
-                                       Func<Predicate<string>, string> pRestorationOrdinaryName = null,
-                                       AccessionContext pContext = null)
-    {
-        AccessionContext context = pContext ?? AccessionContextBridge.Current;
-        if (ReadOnly || !_world_ready || pKingdom == null || pKingdom.data == null) return;
-        if (!KinUtils.IsAvailable(pNewKing)) return;
-
-        CaptureAncestry(pNewKing);
-
-        // 读档时只补谱系快照，不记流水：这个人是上一次存档时就位的，不是这次交接
-        if (pFromLoad) return;
-
-        long new_id = pNewKing.data.id;
-        if (pPrevId == new_id)
-        {
-            // removeKing 保留的前君可能就是本次复位者；已结束的同人旧任允许另开一任。
-            // 同一次任职的重复通知仍不得建账或增任。
-            KingdomLedger same_actor;
-            if (!_kingdoms.TryGetValue(pKingdom.getID(), out same_actor) || same_actor.records.Count == 0) return;
-            ReignRecord old_term = same_actor.records[same_actor.records.Count - 1];
-            if (old_term == null || old_term.toId != new_id || old_term.reignEndYear < 0) return;
-        }
-
-        KingdomLedger ledger = Get(pKingdom.getID(), pKingdom.name);
-        ReignRecord previous = ledger.records.Count > 0 ? ledger.records[ledger.records.Count - 1] : null;
-
-        if (_countries.TryGetValue(pKingdom.getID(), out CountryRecord observedCountry))
-            SettleEarlierRestorationWar(observedCountry, Date.getCurrentYear());
-
-        if (IsRepeatAccession(previous, new_id)) return;
-        FreezeAccessionPredecessor(pKingdom, previous);
-
-        int accessionYear = context.Year ?? Date.getCurrentYear();
-        _countries.TryGetValue(pKingdom.getID(), out CountryRecord existingCountry);
-        string ordinaryName = null;
-        string frozenMilitaryName = context.MilitarySuccessionId >= 0L ? context.FrozenName : null;
-        Func<Predicate<string>, string> ordinaryGenerator = !string.IsNullOrEmpty(frozenMilitaryName)
-            ? accept => accept(frozenMilitaryName) ? frozenMilitaryName
-                : throw new InvalidOperationException("地方争位冻结国号不符合现行复国撤称规则")
-            : context.CoupAttemptId >= 0L
-            ? accept => accept(context.FrozenName) ? context.FrozenName
-                : throw new InvalidOperationException("主动谋位冻结国号不符合现行复国撤称规则")
-            : pRestorationOrdinaryName;
-        bool withdrew = context.Kind != AccessionKinds.Provisional &&
-            WithdrawRestoration(pKingdom, existingCountry, pNewKing, accessionYear, ordinaryGenerator, out ordinaryName);
-        string foundingCause = context.FoundingCause;
-        if (withdrew && foundingCause != DynastyFoundingCause.CoupUsurpation)
-            foundingCause = DynastyFoundingCause.RestorationWithdrawal;
-        string newDynastyName = withdrew ? ordinaryName
-            : context.CoupAttemptId >= 0L && foundingCause == DynastyFoundingCause.CoupUsurpation ? context.FrozenName
-            : !string.IsNullOrEmpty(foundingCause) ? AccessionCoordinator.GenerateNewDynastyName(pKingdom, existingCountry, ordinaryGenerator)
-            : null;
-        KinshipResult kinship = DescribeAccessionKinship(pPrevId, new_id);
-
-        // 改朝：有前任、谱系可证、且与前任没有共同祖先。兄终弟及与旁支入继都还在宗法之内，不算改朝
-        bool usurped = previous != null && pPrevId >= 0L && kinship.known && !kinship.related;
-
-        // 内核已经判定为改朝（篡位/择贤）时，以内核为准：即便旧档谱系里恰好能
-        // 追出一点远亲关系，法统也已经换朝，世代必须从新朝重算（10.8.8）。
-        if (withdrew || AccessionKinds.StartsDynasty(context.Kind)) usurped = true;
-        // 摄政不是篡位、也不换朝：谱系再远也不按改朝记，世代照旧（宪法 5.4.2／5.5.5）。
-        if (context.Kind == AccessionKinds.Provisional || context.Kind == AccessionKinds.CoupWithinDynasty) usurped = false;
-        if (context.MilitaryWithinDynasty) usurped = false;
-
-        ReignRecord record = CreateAccessionRecord(pKingdom, ledger, previous, pPrevId, pPrevName,
-            pNewKing, accessionYear, context, kinship, usurped, newDynastyName);
-        string realm = record.realm;
-        record.accessionKind = withdrew && context.Kind != AccessionKinds.CoupFoundedDynasty
-            ? AccessionKinds.DynastyFounded
-            : !string.IsNullOrEmpty(context.Kind)
-            ? context.Kind
-            : (usurped ? AccessionKinds.DynastyFounded : AccessionKinds.LawfulAccession);
-        // 篡位与改朝都换朝（10.8.1/10.8.5），朝界与朝表切换都只认这一处判断。
-        bool is_reform = AccessionKinds.StartsDynasty(record.accessionKind);
-
-        CountryRecord country = EnsureCountry(pKingdom.getID(), pKingdom.name, record.year);
-        DynastyRecord dynasty = country.Current();
-        string house_surname = context.HouseSurname ?? string.Empty;
-        if (is_reform && (previous != null || withdrew || !string.IsNullOrEmpty(foundingCause)))
-            dynasty = OpenAccessionDynasty(country, dynasty, record, newDynastyName, house_surname, foundingCause);
-        if (dynasty != null)
-        {
-            // 摄政（Provisional）不是承统，也不是开朝（宪法 5.4.2）：进入任次但不认太祖，
-            // 否则首朝首任是摄政时，太祖会被记到临时执政头上，真太祖即位时又因 founderId 已填而不改。
-            bool provisional = record.accessionKind == AccessionKinds.Provisional;
-            AssignAccessionDynasty(record, dynasty, house_surname, is_reform,
-                recordFounder: !provisional && (is_reform || previous == null));
-            if (is_reform && newDynastyName == null) record.realm = string.Empty; // 未定名时不冒用前朝号
-            if (RestorationRealmIsProven(country, dynasty))
-                ApplyRestoredReignIdentity(record, dynasty, new GenealogyRepository(_graph));
-        }
-        record.restorationRole = RestorationRole(country, record, pRestorationUprising);
-        AppendAccessionRecord(ledger, record);
-        if (withdrew)
-        {
-            string oldName = pKingdom.name;
-            ApplyWithdrawalName(pKingdom, ordinaryName, accessionYear, resetVanillaHistory: true);
-            // 内核事务在 setKing 返回后完成改朝；其他入口须在这里完成同一名称事务。
-            if (!AccessionKinds.StartsDynasty(context.Kind))
-                RecordCountryDynastyChanged(pKingdom.getID(), null, oldName, ordinaryName, accessionYear,
-                    "故朝宗室失位，撤称改朝", CountryEndKind.DynastyFall, house_surname);
-        }
-        else if (newDynastyName != null && context.CoupAttemptId < 0L)
-            AccessionCoordinator.ApplyNewDynastyName(pKingdom, ledger, newDynastyName);
-
-        // 名号在交接这一刻补齐：年号与庙号给新君，谥号给上一任（此时它的卸任快照刚拍完）
-        ReignTitling.Grant(ledger, record, previous, record.year);
-        if (previous != null && previous.posthumousFinalized && AccessionKinds.EndsDynastyByUsurpation(record.accessionKind))
-            ReviseUsurpedPredecessor(ReignTitling.Scope(ledger), previous, record);
-        if (record.accessionKind != AccessionKinds.Provisional && country.regime == ImperialClaimCore.RegimeEmpire)
-            AccessionCoordinator.SettleImperialSuccession(pKingdom, ledger, country, previous, record, is_reform, foundingCause);
-        GrantRestorationHonor(country, ledger, record, record.year);
-        CompleteAccessionFacts(pKingdom, ledger, country, record, context, is_reform, realm);
-    }
-
     internal static bool IsRepeatAccession(ReignRecord last, long actorId) =>
         last != null && last.toId == actorId && last.reignEndYear < 0;
 
@@ -5069,7 +5255,9 @@ internal static partial class LineageLedger
         // 即位时的国力快照：读不到就标失载，不把 0 当事实（界面写「无可考」）。
         int snapCities, snapLand, snapPopulation, snapTroops;
         string snapCapital;
-        ReadRealmStats(pKingdom, out snapCities, out snapLand, out snapPopulation, out snapTroops, out snapCapital);
+        var baseline = accessionYear == Date.getCurrentYear() ? new PrestigeBaseline { lastYear = accessionYear } : null;
+        ReadRealmStats(pKingdom, out snapCities, out snapLand, out snapPopulation, out snapTroops, out snapCapital, baseline?.zoneIds);
+        if (baseline != null) CapturePrestigeCities(pKingdom, baseline, snapCities, snapLand);
         bool snapCitiesKnown = snapCities >= 0;
         bool snapPopulationKnown = snapPopulation >= 0;
 
@@ -5084,6 +5272,8 @@ internal static partial class LineageLedger
             coupAttemptId = context.CoupAttemptId,
             militarySuccessionId = context.MilitarySuccessionId,
             year = accessionYear,
+            prestigeBaseline = baseline,
+            prestigeTerritoryPoints = baseline?.zoneIds?.Count > 0 ? 0 : (int?)null,
             fromId = pPrevId,
             fromName = string.IsNullOrEmpty(pPrevName) ? "（无记录）" : pPrevName,
             toId = new_id,
@@ -5142,31 +5332,7 @@ internal static partial class LineageLedger
         return record;
     }
 
-    internal static void RecordSameDynastyAccession(KingdomLedger ledger, CountryRecord country,
-        DynastyRecord dynasty, ReignRecord record, string name, string houseSurname)
-    {
-        ObserveCountryFirstSeen(country, record.year);
-        ObserveDynastyName(dynasty, name);
-        record.accessionKind = AccessionKinds.LawfulAccession;
-        record.restorationRole = string.Empty;
-        AssignAccessionDynasty(record, dynasty, houseSurname, false);
-        AppendAccessionRecord(ledger, record);
-    }
-
-    internal static void RecordFoundedDynastyAccession(KingdomLedger ledger, CountryRecord country,
-        DynastyRecord previous, ReignRecord record, string previousName, string newName, string houseSurname,
-        string foundingCause)
-    {
-        ObserveCountryFirstSeen(country, record.year);
-        ObserveDynastyName(previous, previousName);
-        record.accessionKind = AccessionKinds.DynastyFounded;
-        record.restorationRole = string.Empty;
-        DynastyRecord dynasty = OpenAccessionDynasty(country, previous, record, newName, houseSurname, foundingCause);
-        AssignAccessionDynasty(record, dynasty, houseSurname, true, recordFounder: true);
-        AppendAccessionRecord(ledger, record);
-    }
-
-    private static DynastyRecord OpenAccessionDynasty(CountryRecord country, DynastyRecord previous,
+    internal static DynastyRecord OpenAccessionDynasty(CountryRecord country, DynastyRecord previous,
         ReignRecord record, string newName, string houseSurname, string foundingCause)
     {
         if (previous != null)
@@ -5186,7 +5352,7 @@ internal static partial class LineageLedger
         return dynasty;
     }
 
-    private static void AssignAccessionDynasty(ReignRecord record, DynastyRecord dynasty, string houseSurname,
+    internal static void AssignAccessionDynasty(ReignRecord record, DynastyRecord dynasty, string houseSurname,
         bool isReform, bool recordFounder = false)
     {
         record.dynastyIndex = dynasty.index;
@@ -5201,7 +5367,7 @@ internal static partial class LineageLedger
         }
     }
 
-    private static void AppendAccessionRecord(KingdomLedger ledger, ReignRecord record)
+    internal static void AppendAccessionRecord(KingdomLedger ledger, ReignRecord record)
     {
         ledger.records.Add(record);
         IndexReign(ledger.kingdomId, record);
@@ -5374,6 +5540,9 @@ internal static partial class LineageLedger
                 : ContainsId(war.attackerIds, pWinnerId);
             if (!winnerOpposite) continue;
 
+            WarParticipantRecord loser = war.ParticipantOf(pLoserId);
+            if (loser != null && !loser.settled) loser.capitalLost = true;
+
             if (loserAttacker)
             {
                 if (war.attackerCapitalLost.Length == 0) war.attackerCapitalLost = city;
@@ -5539,6 +5708,7 @@ internal static partial class LineageLedger
             ReignRecord current;
             if (TryGetReigningRecord(pKingdom, out current))
             {
+                current.prestigeWars = null;
                 if (pOutcome == WAR_WON) current.warWon++;
                 else if (pOutcome == WAR_LOST) current.warLost++;
                 else current.warPeace++;
@@ -5583,6 +5753,7 @@ internal static partial class LineageLedger
         WarParticipantRecord participant = new WarParticipantRecord {
             kingdomId = kingdomId, reignId = reigning == null ? -1 : reigning.reignId,
             actorId = reigning == null ? -1 : reigning.toId, joinedYear = Date.getCurrentYear(),
+            capitalLost = source == "LateUnknown" ? (bool?)null : false,
             stance = attacker ? ReignTitling.STANCE_ATTACKER : ReignTitling.STANCE_DEFENDER, source = source
         };
         war.participants.Add(participant);
@@ -5631,6 +5802,7 @@ internal static partial class LineageLedger
         ReignRecord record = ledger.records.Find(r => r != null && r.reignId == participant.reignId);
         if (record == null) return;
         if (record.warIds == null) record.warIds = new List<long>();
+        record.prestigeWars = null;
         if (record.warIds.Contains(war.id)) { participant.credited = true; return; }
         record.warIds.Add(war.id);
         if (outcome == WAR_WON) record.warWon++;
@@ -5700,10 +5872,11 @@ internal static partial class LineageLedger
     /// 不把 private 的 HistoricalReign 暴露给 UI。活王还没有谥号时 Regnal 为空，
     /// 退回「国名 + 王」，至少让人认得出是哪一国的王。
     /// </summary>
-    internal static void CollectReignTitles(long pActorId, List<string> pTitles)
+    internal static void CollectReignTitles(long pActorId, List<string> pTitles, List<string> pHonorNotes = null)
     {
         if (pTitles == null) return;
         pTitles.Clear();
+        pHonorNotes?.Clear();
         if (pActorId <= 0L) return;
 
         List<HistoricalReign> reigns;
@@ -5718,6 +5891,8 @@ internal static partial class LineageLedger
         for (int i = 0; i < ordered.Count; i++)
         {
             string title = ReignTitle(ordered[i]);
+            if (pHonorNotes != null && ordered[i].record.imperialHonor != null)
+                pHonorNotes.Add(ReignTitling.ImperialHonorText(ordered[i].record));
             if (string.IsNullOrEmpty(title)) continue;
             if (pTitles.Contains(title)) continue;
             pTitles.Add(title);
@@ -5756,7 +5931,7 @@ internal static partial class LineageLedger
         if (pReign == null || pReign.record == null) return string.Empty;
 
         // imperial 在卸任时冻结；只有运行时确认的当前任期才读现行帝号，不能追改此人的旧任期。
-        bool imperial = pReign.record.imperial;
+        bool imperial = pReign.record.ImperialTitle;
         if (pReign.record.reignEndYear < 0 && World.world != null && World.world.kingdoms != null)
         {
             Kingdom kingdom = World.world.kingdoms.get(pReign.kingdomId);
@@ -5767,8 +5942,8 @@ internal static partial class LineageLedger
                 imperial = country.regime == ImperialClaimCore.RegimeEmpire;
         }
 
-        string regnal = imperial == pReign.record.imperial ? pReign.record.Regnal
-            : KingTitles.Compose(string.Empty, pReign.record.realm, pReign.record.EffectivePosthumous, imperial);
+        string regnal = imperial == pReign.record.ImperialTitle ? pReign.record.Regnal
+            : KingTitles.Compose(string.Empty, pReign.record.realm, pReign.record.TitledPosthumous, imperial);
         if (!string.IsNullOrEmpty(regnal)) return regnal;
 
         string realm = pReign.record.realm;
@@ -5814,7 +5989,7 @@ internal static partial class LineageLedger
 
     /// <summary>疆域格数：辖区实地累加（按 zone 的 tiles_with_ground 计，水面不算）。
     /// 读不到时 pKnown=false、返回 0；调用方必须把 0 当「不可考」，不得当事实。</summary>
-    internal static int SafeLand(Kingdom pKingdom, out bool pKnown)
+    internal static int SafeLand(Kingdom pKingdom, out bool pKnown, List<int> controlledZones = null)
     {
         try
         {
@@ -5836,6 +6011,7 @@ internal static partial class LineageLedger
                 TileZone zone = zones[i];
                 if (zone == null || zone.city == null || zone.city.kingdom != pKingdom) continue;
                 total += zone.tiles_with_ground;
+                if (zone.tiles_with_ground > 0) controlledZones?.Add(zone.id);
             }
             return total;
         }
@@ -5951,7 +6127,7 @@ internal static partial class LineageLedger
     /// 即位与卸任采样、本纪窗口刷新「现任末值」都走这一处，口径不许分叉。
     /// </summary>
     internal static void ReadRealmStats(Kingdom pKingdom, out int pCities, out int pLand,
-        out int pPopulation, out int pTroops, out string pCapital)
+        out int pPopulation, out int pTroops, out string pCapital, List<int> controlledZones = null)
     {
         pCities = -1;
         pLand = -1;
@@ -5965,7 +6141,7 @@ internal static partial class LineageLedger
         if (known) pCities = cities;
         int population = SafePopulation(pKingdom, out known);
         if (known) pPopulation = population;
-        int land = SafeLand(pKingdom, out known);
+        int land = SafeLand(pKingdom, out known, controlledZones);
         if (known) pLand = land;
         int troops = SafeTroops(pKingdom, out known);
         if (known) pTroops = troops;

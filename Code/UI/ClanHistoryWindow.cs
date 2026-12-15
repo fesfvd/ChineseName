@@ -41,7 +41,7 @@ namespace Chinese_Name.ui
 
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenReader(pAnchor,
+            UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.Clan,
                 UiKit.Localize("cn_clan_history_window", "氏族宗谱"),
                 DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;

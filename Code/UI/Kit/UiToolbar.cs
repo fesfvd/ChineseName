@@ -212,6 +212,7 @@ namespace Chinese_Name.ui.kit
             button.targetGraphic = face;
             button.transition = Selectable.Transition.ColorTint;
             button.colors = UiPalette.StoneTint();
+            if (UiMobile.Touch) go.AddComponent<UiTouchTarget>();
             if (pOnClick != null) button.onClick.AddListener(pOnClick);
 
             Image lip = UiKit.Hairline(go.transform, 1f, 1f, Mathf.Max(0f, width - 2f), UiPalette.LipTop);
@@ -222,6 +223,7 @@ namespace Chinese_Name.ui.kit
             label.supportRichText = false;
             label.raycastTarget = false;
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.verticalOverflow = VerticalWrapMode.Overflow;
 
             var handle = new StoneButton
             {
@@ -315,6 +317,7 @@ namespace Chinese_Name.ui.kit
                 label.supportRichText = false;
                 label.raycastTarget = false;
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
+                label.verticalOverflow = VerticalWrapMode.Overflow;
 
                 group.items.Add(new SegmentedGroup.Item
                 {
@@ -330,6 +333,7 @@ namespace Chinese_Name.ui.kit
             group.width = cursorX + trackPad;
             UiKit.TopLeft(root, pX, pY, group.width, trackH);
             group.SetSelected(pSelected);
+            UiMobile.PrepareControls(go.transform);
             return group;
         }
 

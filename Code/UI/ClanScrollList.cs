@@ -11,10 +11,8 @@ namespace Chinese_Name.ui;
 /// 原版页签靠外层 Content 的布局组撑高，我们的页签根却不受它管：王国页的根明确
 /// ignoreLayout，氏族页的 CSF 也不被外层采纳。结果是行一路画到窗口外面、手指拖不动。
 /// 这里不赌原版布局——自己一个 ScrollRect + 矩形遮罩，高度始终贴住窗口内容区，
-/// 行多了在内部滚；右侧用一条细指示条代替原版滚动条，不抢页面空间。
 ///
 /// 层级：host(ScrollRect) > viewport(Image 接手势 + RectMask2D) > content(竖排 Column)；
-/// host 上再叠 track(淡底) / bar(手柄) / hit(整条轨道命中区)。
 /// 手势落在 viewport 上，行内按钮只处理点击，拖动照常冒泡到 ScrollRect。
 ///
 /// Q42/Q43（2026-11-07）：行内 TipButton 会往行根挂 EventTrigger，而 EventTrigger 实现了
@@ -37,7 +35,7 @@ internal sealed class ClanScrollList : MonoBehaviour
     /// 传承页页脚按钮都曾被那条 20px 带吞掉点击，表现为「点了没反应」。
     /// 命中区还只在真需要滚动时启用，见 SyncBar。
     /// </summary>
-    private const float HitWidth = 20f;
+    private const float HitWidth = 36f;
 
     private const float FallbackHeight = 220f;
 
@@ -45,6 +43,8 @@ internal sealed class ClanScrollList : MonoBehaviour
     internal RectTransform content;
 
     private RectTransform _viewport;
+    private ScrollRect _nativeScroll;
+    private bool _nativeWasEnabled;
     private Image _bar;
     private Image _track;
     private Image _hit;
@@ -64,7 +64,9 @@ internal sealed class ClanScrollList : MonoBehaviour
                                           float pReserved, float pSpacing, string pName,
                                           float pRightReserve = -1f)
     {
-        float rightReserve = pRightReserve >= 0f ? pRightReserve : BarWidth + BarEdgeGap;
+        ScrollRect nativeScroll = FindNativeScroll(pSource);
+        float rightReserve = nativeScroll != null ? 0f : pRightReserve >= 0f ? pRightReserve : BarWidth + BarEdgeGap;
+        // 预留宽度只容纳指示条；触屏从正文拖动，使用相同的内容宽度。
         GameObject host = new GameObject(pName, typeof(RectTransform), typeof(LayoutElement));
         host.transform.SetParent(pParent, false);
 
@@ -120,6 +122,16 @@ internal sealed class ClanScrollList : MonoBehaviour
         view_scroll.scrollSensitivity = 16f;
         view_scroll.elasticity = 0.1f;
 
+        ClanScrollList list = host.AddComponent<ClanScrollList>();
+        list.scroll = view_scroll;
+        list.content = content_rect;
+        list._viewport = viewport_rect;
+        list._source = pSource;
+        list._reserved = pReserved;
+        list._rightReserve = rightReserve;
+        list._nativeScroll = nativeScroll;
+        if (nativeScroll != null) return list;
+
         // 轨道淡底：先建、压在手柄下面。整条轨道可见，玩家一眼知道「条从顶到底有多长」。
         GameObject track_object = new GameObject("cn_scroll_track", typeof(RectTransform), typeof(Image));
         track_object.transform.SetParent(host.transform, false);
@@ -169,23 +181,29 @@ internal sealed class ClanScrollList : MonoBehaviour
         ClanScrollThumb thumb = hit_object.AddComponent<ClanScrollThumb>();
         thumb.Bind(view_scroll, bar);
 
-        ClanScrollList list = host.AddComponent<ClanScrollList>();
-        list.scroll = view_scroll;
-        list.content = content_rect;
-        list._viewport = viewport_rect;
         list._bar = bar;
         list._track = track;
         list._hit = hit_image;
-        list._source = pSource;
-        list._reserved = pReserved;
-        list._rightReserve = Mathf.Max(0f, rightReserve);
 
         return list;
+    }
+
+    private static ScrollRect FindNativeScroll(RectTransform source)
+    {
+        if (source == null) return null;
+        ScrollWindow owner = source.GetComponentInParent<ScrollWindow>(true);
+        if (owner == null || owner.transform_viewport != source) return null;
+        return owner.scrollRect?.verticalScrollbar != null ? owner.scrollRect : null;
     }
 
     /// <summary>重新绑定窗口视口（同一页签被另一个窗口实例复用时调用）。</summary>
     internal void SetSource(RectTransform pSource, float pReserved)
     {
+        if (_source != pSource && _bar == null)
+        {
+            ReleaseNativeBar();
+            _nativeScroll = FindNativeScroll(pSource);
+        }
         _source = pSource;
         _reserved = pReserved;
         _height = -1f;
@@ -230,8 +248,23 @@ internal sealed class ClanScrollList : MonoBehaviour
     private void LateUpdate()
     {
         SyncHeight();
+        if (_nativeScroll != null && scroll.verticalScrollbar == null)
+        {
+            _nativeWasEnabled = _nativeScroll.enabled;
+            _nativeScroll.enabled = false;
+            scroll.verticalScrollbar = _nativeScroll.verticalScrollbar;
+        }
         ApplyReset();
         SyncBar();
+    }
+
+    private void OnDisable() => ReleaseNativeBar();
+
+    private void ReleaseNativeBar()
+    {
+        if (_nativeScroll == null || scroll == null || scroll.verticalScrollbar == null) return;
+        scroll.verticalScrollbar = null;
+        _nativeScroll.enabled = _nativeWasEnabled;
     }
 
     private void SyncHeight()

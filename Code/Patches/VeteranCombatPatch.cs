@@ -16,9 +16,21 @@ public sealed class VeteranCombatPatch : IPatch
     {
         if (_initialized) return;
         var harmony = new Harmony(nameof(VeteranCombatPatch));
+        harmony.Patch(AccessTools.Method(typeof(Actor), "setProfession", new[] { typeof(UnitProfession), typeof(bool) }),
+            postfix: new HarmonyMethod(GetType(), nameof(AfterProfession)));
+        harmony.Patch(AccessTools.Method(typeof(Actor), "die", new[] { typeof(bool), typeof(AttackType), typeof(bool), typeof(bool) }),
+            postfix: new HarmonyMethod(GetType(), nameof(AfterDeath)));
         harmony.Patch(AccessTools.Method(typeof(Actor), "getHit"),
             transpiler: new HarmonyMethod(GetType(), nameof(ObserveHealthChange)));
         _initialized = true;
+    }
+
+    private static void AfterProfession(Actor __instance, UnitProfession __0) =>
+        VeteranService.ProfessionChanged(__instance, __0 == UnitProfession.Warrior);
+
+    private static void AfterDeath(Actor __instance)
+    {
+        if (!__instance.isAlive()) VeteranService.ProfessionChanged(__instance, false);
     }
 
     private static IEnumerable<CodeInstruction> ObserveHealthChange(IEnumerable<CodeInstruction> instructions)

@@ -69,13 +69,22 @@ internal static class UsurpationPlots
         double rebellionMultiplier = rebellion != null && pool.Contains(rebellion)
             ? UsurpationCore.TraitBonuses(actor.hasTrait).RebellionMultiplier : 1;
         PlotAsset foreignWar = NormalWarPolicyService.Asset;
-        double warMultiplier = foreignWar != null && pool.Contains(foreignWar)
-            ? NormalWarPolicyService.SelectionWeight(actor) : 1;
-        if (coup == null && rebellionMultiplier == 1 && warMultiplier == 1) return;
+        bool hasWar = foreignWar != null && pool.Contains(foreignWar);
+        double warMultiplier = hasWar ? NormalWarPolicyService.SelectionWeight(actor) : 1;
+        PlotAsset contest = actor.kingdom?.king == actor ? AssetManager.plots_library.get(ImperialContestPlots.AssetId) : null;
+        if (contest != null && !pool.Contains(contest)) contest = null;
+        if (contest != null && !hasWar && !ImperialContestPlots.WillConsider(actor))
+        {
+            pool.Remove(contest);
+            contest = null;
+        }
+        if (coup == null && rebellionMultiplier == 1 && warMultiplier == 1 && contest == null) return;
+        double contestWeight = contest == null ? 0 : hasWar ? warMultiplier : NormalWarPolicyCore.Weight(
+            NormalWarPolicyCore.Tier(actor.warfare), actor.hasTrait(TraitIds.RISK_TAKING), actor.hasTrait(TraitIds.HEGEMON));
         UsurpationCore.ShapeAttempt(pool, coup, coup?.pot_rate ?? 0, LineageRules.USURPATION_RESERVE_WEIGHT,
             coup != null ? UsurpationSystem.IntentMultiplier(actor) : 0,
             () => UnityEngine.Random.Range(1, int.MaxValue) / (double)int.MaxValue,
-            rebellion, rebellionMultiplier, foreignWar, warMultiplier);
+            rebellion, rebellionMultiplier, foreignWar, warMultiplier, contest, contestWeight);
     }
 
     internal static bool TryStart(Actor actor, PlotAsset asset, bool forced)
@@ -149,6 +158,7 @@ internal static class UsurpationPlots
             bool benevolent = actor.hasTrait(TraitIds.MERCIFUL);
             if (!UsurpationCore.TryKillPredecessorPercent(cruelOrBloodthirsty,benevolent,out double killPercent))
                 return Pending(attempt,"宽仁与残酷/嗜血冲突：未公开、不掷骰");
+            attempt.plotClans = LineageLedger.CapturePlotClans(actor, plot.units);
             attempt.royalKinProven = true;
             attempt.royalKinEvidence = evidence + ";firstHeir=" + heir.getID() +
                 ";bypassed=" + (heir != actor);

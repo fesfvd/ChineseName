@@ -35,3 +35,31 @@ AssetBundles/fonts
 # DrawAI 视频工程（约 900MB：成片 mp4、字体、remotion/puppeteer 缓存与 .out 产物），不进版本库。
 # 源画布 _video/mod-intro.drawai 与成片仍留在本地；交付走 导出/ 或 E:\Game\输出mod\。
 _video/
+
+# 仓库只收模组本体（打包白名单：Code、Locales、name_generators、word_libraries、
+# naming、AssetBundles、GameResources、介绍、mod.json、icon.png、default_config.json、
+# LICENSE、模组简介.txt）。工程文档、协作配置与推演产物留在本地工作区，不进版本库。
+.agents/
+.claude/
+.codex/
+.dsh/
+.idc/
+.workbuddy/
+.zcode/
+.drawai-motion/
+/docs/
+/Tools/
+/scripts/
+/templates/
+/_probe/
+/导出/
+/AGENTS.md
+/AI_ENGINEERING_PLAYBOOK.md
+/CLAUDE.md
+/IDC.md
+/SQUADS.md
+/DevFeedback.cmd
+/DevFeedbackLite.cmd
+/untitled.drawai
+/*更新说明.txt
+/*更新公告.txt

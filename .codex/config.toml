@@ -1,5 +1,0 @@
-[mcp_servers.idc_chinesename_local]
-command = "C:/Users/lz/AppData/Local/Python312/python.exe"
-args = ["-m", "idc_core", "mcp", "--project", "E:/Game/WorldBox.God.Simulator/Mods/ChineseName"]
-cwd = "E:/Game/WorldBox.God.Simulator/Mods/ChineseName"
-startup_timeout_sec = 30

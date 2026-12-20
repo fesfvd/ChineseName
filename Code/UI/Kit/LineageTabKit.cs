@@ -22,7 +22,68 @@ internal static class LineageTabKit
 {
     // ------------------------------------------------------------ 查找
 
-    /// <summary>按名字找已经注入过的本页页签。</summary>
+    private static MethodInfo _refillTabs;
+
+    internal static void RevealTab(WindowMetaTab tab)
+    {
+        if (tab == null) return;
+        FieldInfo group = AccessTools.Field(typeof(WindowMetaTab), "_canvas_group");
+        if (group == null || group.GetValue(tab) == null) return;
+        tab.toggleActive(true);
+    }
+
+    internal static void RefillTabs(WindowMetaTabButtonsContainer tabs)
+    {
+        try
+        {
+            _refillTabs ??= typeof(WindowMetaTabButtonsContainer).GetMethod("refillTabsWithContent",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            _refillTabs?.Invoke(tabs, null);
+        }
+        catch (Exception e)
+        {
+            ModClass.LogWarning("重算页签内容失败：" + e.Message);
+        }
+    }
+
+    // 一个原版窗口只占一个侧签，页内切换由内容区处理。
+    internal static WindowMetaTab CreateContentTab(ScrollWindow owner, string id, string icon)
+    {
+        var tabs = owner.tabs;
+        tabs.init();
+        WindowMetaTab template = FindTab(tabs, "Info") ?? FindTemplate(tabs, id);
+        if (template == null) return null;
+        Transform slot = null;
+        foreach (Transform child in tabs.transform)
+        {
+            if (child.gameObject.activeSelf && child.name.StartsWith("space", StringComparison.OrdinalIgnoreCase)
+                && child.GetComponent<WindowMetaTab>() == null)
+            {
+                slot = child;
+                break;
+            }
+        }
+        WindowMetaTab tab = slot == null ? TryUseHiddenTab(tabs, id, true) : null;
+        bool reused = tab != null;
+        if (!reused) tab = CloneTab(template, tabs, id, "建立氏族页签失败：");
+        if (tab == null) return null;
+        tab.name = id;
+        tab.tab_action = new WindowMetaTabEvent();
+        tab.tab_elements.Clear();
+        if (slot != null)
+        {
+            tab.transform.SetSiblingIndex(slot.GetSiblingIndex());
+            slot.gameObject.SetActive(false);
+        }
+        else if (!reused) PlaceTab(tab, template, owner);
+        tab.gameObject.SetActive(true);
+        ApplyIcon(tab.gameObject, icon, "ui/Icons/iconClanList");
+        ConfigureTooltip(tab, id + "_name", id + "_desc");
+        RevealTab(tab);
+        LayoutRebuilder.MarkLayoutForRebuild((RectTransform)tabs.transform);
+        return tab;
+    }
+
     internal static WindowMetaTab FindTab(WindowMetaTabButtonsContainer pContainer, string pTabName)
     {
         WindowMetaTab[] tabs = pContainer.GetComponentsInChildren<WindowMetaTab>(true);

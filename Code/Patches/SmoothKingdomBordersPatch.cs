@@ -52,12 +52,19 @@ public sealed class SmoothKingdomBordersPatch : IPatch
         Patch(harmony, AccessTools.Method(typeof(QuantumSpriteLibrary), "drawCapturingZones"), nameof(BeforeCapturing));
         harmony.Patch(AccessTools.Method(typeof(ZoneCalculator), "checkCursorNanoObject"),
             postfix: new HarmonyMethod(typeof(SmoothKingdomBordersPatch), nameof(AfterCursor)));
-        ImperialCeremonyEvents.OnWorldReset += DropRenderer;
+        ImperialCeremonyEvents.OnWorldReset += ResetForWorld;
         _installed = true;
     }
 
     private static void Patch(Harmony harmony, MethodInfo target, string prefix) =>
         harmony.Patch(target, prefix: new HarmonyMethod(typeof(SmoothKingdomBordersPatch), prefix));
+
+    /// <summary>换图或读档后重试平滑渲染；同一张图内的异常仍只停用本图。</summary>
+    private static void ResetForWorld()
+    {
+        _failed = false;
+        DropRenderer();
+    }
 
     private static void DropRenderer()
     {

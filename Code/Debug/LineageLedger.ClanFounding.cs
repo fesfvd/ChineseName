@@ -4,6 +4,17 @@ namespace Chinese_Name.debug;
 
 internal static partial class LineageLedger
 {
+    // 只补同一始祖、同一地点的缺项，避免把两处记录拼成一个地名。
+    private static void CaptureFoundingCity(ClanRecord record, ClanData data)
+    {
+        if (record.founderId >= 0L && data.founder_actor_id >= 0L && record.founderId != data.founder_actor_id) return;
+        if (record.founderCityId >= 0L && record.founderCityId != data.founder_city_id) return;
+        if (record.founderCityName.Length > 0 && record.founderCityName != data.founder_city_name) return;
+
+        if (data.founder_city_id >= 0L) record.founderCityId = data.founder_city_id;
+        if (!string.IsNullOrWhiteSpace(data.founder_city_name)) record.founderCityName = data.founder_city_name;
+    }
+
     /// <summary>Freeze a cause only for the actor recorded as the clan's actual founder.</summary>
     public static ClanRecord RecordClanFounding(Clan pClan, Actor pFounder, string pKnownCause = null)
     {

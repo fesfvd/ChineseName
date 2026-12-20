@@ -216,7 +216,7 @@ internal static class WorldChronicle
                 // 裂国子国同年已有 SplitFrom，不再写「子国立国」。
                 if (pSplitChildren.Contains(SplitKey(pEvent.year, pEvent.kingdomId))) return;
                 if (LineageLedger.TryGetCountry(pEvent.kingdomId, out CountryRecord faction) &&
-                    faction.restoration?.year == pEvent.year) return;
+                    (faction.restoration?.year == pEvent.year || faction.origin == CountryOrigins.CivilUprisingFounded)) return;
                 Add(pEntries, pEvent.year, RankFounded, FoundedText(pEvent), pEvent.kingdomId);
                 return;
 
@@ -234,6 +234,15 @@ internal static class WorldChronicle
 
             case CountryEventKind.CoupWithinDynasty:
                 Add(pEntries, pEvent.year, RankDynasty, PalaceCoupText(pEvent), pEvent.kingdomId);
+                return;
+
+            case CountryEventKind.CivilUprising:
+            case CountryEventKind.CivilUprisingOutcome:
+                // 双方国史各存一条。全史只采用原朝廷视角的同一事实。
+                if (!string.IsNullOrEmpty(pEvent.relatedKingdomName))
+                    Add(pEntries, pEvent.year, pEvent.kind == CountryEventKind.CivilUprising ? RankDynasty : RankWarEnd,
+                        pEvent.note, pEvent.kingdomId,
+                        pEvent.relatedKingdomId, pEvent.id);
                 return;
 
             case CountryEventKind.RestorationClaimed:
@@ -323,7 +332,7 @@ internal static class WorldChronicle
             kingdomId = pKingdomId, relatedKingdomId = pRelatedKingdomId, restorationOrder = pRestorationOrder });
     }
 
-    private static string ImperialText(CountryEvent pEvent)
+    internal static string ImperialText(CountryEvent pEvent)
     {
         if (pEvent.kind == CountryEventKind.ImperialHonorGranted)
             return string.IsNullOrWhiteSpace(pEvent.note) ? string.Empty : pEvent.note.Trim();

@@ -65,7 +65,7 @@ internal static partial class LocalMilitaryRevoltSystem
         if (!Ready || !IsRebellionOfficeholder(actor, offices) || PlotsLibrary.rebellion?.isAllowedByWorldLaws() != true)
             return false;
         Kingdom kingdom = offices.Kingdom;
-        return kingdom.countCities() > 1 && kingdom.hasCapital() &&
+        return !CivilUprisingSystem.IsMilitarySide(kingdom) && kingdom.countCities() > 1 && kingdom.hasCapital() &&
             kingdom.getAge() > SimGlobals.m.rebellions_min_age && !actor.hasTrait("pacifist") &&
             PatriarchalSystem.CanFoundKingdom(actor);
     }

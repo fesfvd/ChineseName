@@ -74,7 +74,7 @@ internal sealed class CountryHistoryReport
     public string restorationClaimantName = string.Empty;
     public string restorationOriginName = string.Empty;
     public string foundingKinshipText = string.Empty;
-    public readonly List<string> militarySuccessionTexts = new List<string>();
+    public readonly List<(int year, long reignId, string text)> militaryAccounts = new();
     public string restorationPurposeText = string.Empty;
     public string restorationIdentityText = string.Empty;
     public string restorationHistoricalName = string.Empty;
@@ -93,6 +93,7 @@ internal sealed class CountryHistoryReport
     }
     // v10 逐战事实；旧档为空时国史战事回退 ReignEvent.WAR 平铺（D107）。
     public List<WarRecord> warRecords = new List<WarRecord>();
+    internal readonly Dictionary<long, WarRecord> warsById = new Dictionary<long, WarRecord>();
 
     /// <summary>本次报告覆盖的朝次（1 起）；0 = 未指定（等于本朝）。</summary>
     public int polityIndex;
@@ -344,8 +345,9 @@ internal sealed class CountryHistoryReport
 
         // 逐战事实优先；旧档没有 wars 时为空，导出层回退旧事件平铺（D107）。
         report.warRecords.AddRange(LineageLedger.GetWarsForKingdom(pKingdomId));
+        foreach (WarRecord war in report.warRecords) report.warsById[war.id] = war;
         report.TrimToPolity();
-        report.AddMilitarySuccessions();
+        report.militaryAccounts.AddRange(MilitaryAccounts(report.kingdomId, report.polityIndex));
 
         report.events.Sort(CompareEvents);
         report.BuildRelations();
@@ -366,6 +368,7 @@ internal sealed class CountryHistoryReport
                 endedKnown = stage.polity.endedKnown,
                 polityCount = LineageLedger.PolitiesOf(stage.polity.kingdomId).Count };
             previous.reigns.AddRange(stage.reigns);
+            previous.polities.AddRange(LineageLedger.PolitiesOf(stage.polity.kingdomId));
             previous.warRecords.AddRange(LineageLedger.GetWarsForKingdom(stage.polity.kingdomId));
             previous.TrimToPolity();
             previous.Summarize();
@@ -384,22 +387,14 @@ internal sealed class CountryHistoryReport
         return report;
     }
 
-    private void AddMilitarySuccessions()
+    internal static IEnumerable<(int year, long reignId, string text)> MilitaryAccounts(long kingdomId, int polityIndex)
     {
-        List<Tuple<int, int, string>> ordered = new List<Tuple<int, int, string>>();
-        int seq = 0;
-
         foreach (CoupAttempt attempt in LineageLedger.CancelledCoups(kingdomId, polityIndex))
-        {
-            string when = attempt.startedYear >= 0 ? ChronicleEvents.YearText(attempt.startedYear) + "，" : string.Empty;
-            int sortYear = attempt.startedYear >= 0 ? attempt.startedYear : int.MaxValue;
-            ordered.Add(Tuple.Create(sortYear, seq++, when + attempt.instigatorName + "谋位，事后中止，未行废立。"));
-        }
+            yield return (attempt.startedYear, attempt.targetReignId, attempt.instigatorName + "谋位而止，未行废立。");
         foreach (MilitarySuccessionCase item in LineageLedger.MilitarySuccessions(kingdomId))
         {
             if (item.dynastyIndex != polityIndex || item.year < 0) continue;
             string lead = item.coupId >= 0 ? "宫变后" : "地方兵变";
-            string date = ChronicleEvents.YearText(item.year) + "，";
             if (item.result == "Cancelled" && item.coupId >= 0 &&
                 LineageLedger.TryGetCoupAttempt(item.coupId, out CoupAttempt blocked) &&
                 blocked.state == CoupStates.Cancelled && !blocked.oldReignEnded)
@@ -418,25 +413,14 @@ internal sealed class CountryHistoryReport
             {
                 string target = LineageLedger.Graph.TryGet(item.supportedActorId, out KinNode node) &&
                     !string.IsNullOrEmpty(node.name) ? node.name : "失名之人";
-                ordered.Add(Tuple.Create(item.year, seq++, date + lead + "，" +
-                    (armed ? "举兵奉" : "有城声援") + target + "。"));
+                yield return (item.year, item.targetReignId, lead + "，" +
+                    (armed ? "举兵奉" : "有城声援") + target + "。");
             }
 
-            ReignRecord transferred = item.resultingReignId >= 0 && item.settledYear >= 0
-                ? reigns.Find(reign => reign.reignId == item.resultingReignId && reign.toId == item.supportedActorId &&
-                    reign.year == item.settledYear) : null;
-            if (transferred != null && transferred.militarySuccessionId == item.id)
-            {
-                bool restored = item.coupId >= 0 && LineageLedger.TryGetCoupAttempt(item.coupId, out CoupAttempt coup) &&
-                    coup.targetActorId == transferred.toId;
-                ordered.Add(Tuple.Create(item.settledYear, seq++, ChronicleEvents.YearText(item.settledYear) + "，" +
-                    transferred.toName + (restored ? "复位。" : "即位。")));
-                continue;
-            }
             if (!armed || !item.closureObserved || item.settledYear < 0) continue;
             string outcome = item.result switch
             {
-                "Peace" => "以和议结案。",
+                "Peace" => "议和罢兵。",
                 "Defeat" => "举兵方败。",
                 "VictoryPendingTransfer" => "举兵方胜，待定王位。",
                 "VictoryWithoutControl" => "举兵方胜，未据朝廷。",
@@ -444,16 +428,8 @@ internal sealed class CountryHistoryReport
                 _ => string.Empty
             };
             if (outcome.Length > 0)
-                ordered.Add(Tuple.Create(item.settledYear, seq++, ChronicleEvents.YearText(item.settledYear) + "，" + lead + "，" + outcome));
+                yield return (item.settledYear, -1L, lead + "，" + outcome);
         }
-
-        ordered.Sort((a, b) =>
-        {
-            int byYear = a.Item1.CompareTo(b.Item1);
-            return byYear != 0 ? byYear : a.Item2.CompareTo(b.Item2);
-        });
-        for (int i = 0; i < ordered.Count; i++)
-            militarySuccessionTexts.Add(ordered[i].Item3);
     }
 
     private void AddRestoration(CountryRecord pCountry)
@@ -691,25 +667,66 @@ internal sealed class CountryHistoryReport
         int from = SpanStart;
         int to = SpanEnd;
         if (polityCount > 1 && from > 0 && to >= from)
-            events.RemoveAll(pEvent => pEvent == null || pEvent.year < from || pEvent.year > to);
+            events.RemoveAll(pEvent => pEvent == null || pEvent.year > to || pEvent.year < from &&
+                !(polityIndex == 1 && origin == CountryOrigins.CivilUprisingFounded &&
+                  pEvent.kind == CountryEventKind.CivilUprising && pEvent.relatedKingdomId == originKingdomId));
 
-        KingdomLedger ledger;
-        LineageLedger.TryGet(kingdomId, out ledger);
         warRecords.RemoveAll(delegate(WarRecord pWar)
         {
             if (pWar == null) return true;
-            // 有逐国现场证据时，王任身份是唯一归属；失载不能回退到当前王或年份窗口。
-            if (pWar.participants != null && pWar.participants.Count > 0)
-            {
-                WarParticipantRecord participant = pWar.ParticipantOf(kingdomId);
-                if (participant == null || participant.reignId < 0 || ledger == null || ledger.records == null) return true;
-                ReignRecord record = ledger.records.Find(r => r != null && r.reignId == participant.reignId);
-                return record == null || record.dynastyIndex <= 0 || record.dynastyIndex != polityIndex;
-            }
-            // 旧档没有 participant，维持原有只读年份回退；多朝起年不可考时不猜归属。
             if (polityCount <= 1) return false;
-            return from <= 0 || to < from || pWar.startYear < from || pWar.startYear > to;
+            WarParticipantRecord participant = pWar.ParticipantOf(kingdomId);
+            return !IncludesWarStart(pWar, participant) && !IncludesWarYear(WarExitYear(pWar, participant));
         });
+    }
+
+    internal bool IncludesWarYear(int pYear)
+    {
+        if (pYear <= 0) return false;
+        if (polityCount <= 1) return true;
+        if (pYear < SpanStart || pYear > SpanEnd) return false;
+        return !polities.Exists(polity => polity.index > polityIndex && polity.foundedYear > 0
+            && polity.foundedYear <= pYear);
+    }
+
+    internal bool IncludesWarStart(WarRecord pWar, WarParticipantRecord pParticipant)
+    {
+        int year = WarJoinYear(pWar, pParticipant);
+        if (year <= 0) return false;
+        if (pParticipant != null && pParticipant.reignId >= 0)
+            return reigns.Exists(reign => reign != null && reign.reignId == pParticipant.reignId);
+        return IncludesWarYear(year);
+    }
+
+    internal static int WarJoinYear(WarRecord pWar, WarParticipantRecord pParticipant)
+    {
+        if (pParticipant != null)
+            return pParticipant.source == "LateUnknown" ? -1 : pParticipant.joinedYear;
+        return pWar.startUnknown ? -1 : pWar.startYear;
+    }
+
+    internal static int WarExitYear(WarRecord pWar, WarParticipantRecord pParticipant)
+    {
+        if (pParticipant != null && pParticipant.endYear > 0) return pParticipant.endYear;
+        return pWar.ended ? pWar.endYear : -1;
+    }
+
+    internal static bool LeftWarEarly(WarRecord pWar, WarParticipantRecord pParticipant)
+    {
+        return pParticipant != null && pParticipant.endYear > 0
+            && (pParticipant.leftBeforeWarEnd || !pWar.ended || pWar.endYear <= 0 || pParticipant.endYear < pWar.endYear);
+    }
+
+    internal static string TransferKind(CountryEvent pEvent)
+    {
+        if (!string.IsNullOrWhiteSpace(pEvent.cityTransferKind)) return pEvent.cityTransferKind;
+        switch (pEvent.note)
+        {
+            case "城陷易主": return CityTransferKind.Capture;
+            case "叛乱易主": return CityTransferKind.Rebellion;
+            case "末城毁弃": return CityTransferKind.Destroyed;
+            default: return CityTransferKind.Transfer;
+        }
     }
 
     /// <summary>编年按 kind 计数；在位纪略只累计有快照的记录，失载不按 0 算。</summary>
@@ -770,7 +787,7 @@ internal sealed class CountryHistoryReport
         }
     }
 
-    private static int CompareEvents(CountryEvent pLeft, CountryEvent pRight)
+    internal static int CompareEvents(CountryEvent pLeft, CountryEvent pRight)
     {
         int result = pLeft.year.CompareTo(pRight.year);
         return result != 0 ? result : pLeft.id.CompareTo(pRight.id);
@@ -801,6 +818,8 @@ internal sealed class CountryHistoryReport
             case CountryEventKind.RestorationWithdrawn: return "撤复国之称";
             case CountryEventKind.RestorationPeace: return "和议结案";
             case CountryEventKind.Note: return "附记";
+            case CountryEventKind.CivilUprising: return "民变";
+            case CountryEventKind.CivilUprisingOutcome: return "民变结局";
             default: return string.IsNullOrEmpty(pKind) ? "—" : pKind;
         }
     }

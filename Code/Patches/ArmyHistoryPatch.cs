@@ -73,6 +73,7 @@ public sealed class ArmyHistoryPatch : IPatch
 
     private static void after_set_army(Actor __instance, long __state)
     {
+        if (__state >= 0 && __instance?.army == null) ClanBranchMigration.QueueReunion(__instance);
         try { ArmyHistoryService.ObserveActorArmyChanged(__instance, __state, __instance?.army); }
         catch (Exception e) { ModClass.LogWarning("军志兵员转属采集失败：" + e.Message); }
     }

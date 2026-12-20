@@ -193,7 +193,8 @@ internal static class ImperialSystem
     private static string EligibilityBlock(Kingdom kingdom, CountryRecord record, int year, bool cooldown)
     {
         if (cooldown && !ImperialClaimCore.YearReached(year)) return "too_early";
-        if (!IsLivingCountry(kingdom, record) || !kingdom.hasCities()) return "country_unavailable";
+        if (!IsLivingCountry(kingdom, record) || !kingdom.hasCities() || CivilUprisingSystem.IsMilitarySide(kingdom))
+            return "country_unavailable";
         if (!kingdom.hasKing() || kingdom.king?.data == null || kingdom.king.isRekt() ||
             !kingdom.king.isAlive() || !kingdom.king.isAdult() || !PoliticalEligibility.CanHoldOffice(kingdom.king))
             return "ruler";

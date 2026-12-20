@@ -16,6 +16,7 @@ public class KingdomWarPatch : IPatch
         public War war;
         public Kingdom kingdom;
         public int outcome;
+        public Kingdom peaceOpponent;
         public bool closed;
         public War surviving;
     }
@@ -101,7 +102,8 @@ public class KingdomWarPatch : IPatch
             || !__instance.isAlive() || __instance.hasEnded() || pKingdom == null || pKingdom.data == null
             || !IsMember(__instance, pKingdom)) return;
         __state = new Departure { war = __instance, kingdom = pKingdom,
-            outcome = pInPeace ? LineageLedger.WAR_PEACE : LineageLedger.WAR_LOST };
+            outcome = pInPeace ? LineageLedger.WAR_PEACE : LineageLedger.WAR_LOST,
+            peaceOpponent = pInPeace ? UniquePeaceOpponent(__instance, pKingdom) : null };
         if (_departures == null) _departures = new Stack<Departure>();
         _departures.Push(__state);
     }
@@ -114,7 +116,8 @@ public class KingdomWarPatch : IPatch
             // 其它 Harmony prefix 可取消原方法；只有原参战国确已离开才结算。
             if (!IsMember(__state.war, __state.kingdom))
             {
-                LineageLedger.RecordWarDeparture(__state.kingdom, __state.war, __state.outcome);
+                LineageLedger.RecordWarDeparture(__state.kingdom, __state.war, __state.outcome, __state.peaceOpponent,
+                    leftBeforeWarEnd: !__state.closed);
                 LineageLedger.ObserveKingdomWarBoundary(__state.kingdom.getID());
                 WarLoyaltySystem.Departure(__state.war, __state.kingdom);
                 try { RestorationUnionSystem.AfterWarDeparture(__state.war, __state.kingdom, __state.outcome == LineageLedger.WAR_PEACE); }
@@ -167,7 +170,7 @@ public class KingdomWarPatch : IPatch
 
     private static void RecordClosed(War war, War surviving)
     {
-        LineageLedger.RecordWarClosed(war);
+        LineageLedger.RecordWarClosed(war, surviving);
         if (surviving != null) RestorationSystem.AfterWarMerge(war, surviving);
         if (war.data.list_attackers != null)
             foreach (long id in war.data.list_attackers) ObserveClosedCountry(id);
@@ -227,6 +230,13 @@ public class KingdomWarPatch : IPatch
         long id = pKingdom.getID();
         return (pWar.data.list_attackers != null && pWar.data.list_attackers.Contains(id))
             || (pWar.data.list_defenders != null && pWar.data.list_defenders.Contains(id));
+    }
+
+    private static Kingdom UniquePeaceOpponent(War war, Kingdom kingdom)
+    {
+        List<long> opponents = war.data.list_attackers?.Contains(kingdom.getID()) == true
+            ? war.data.list_defenders : war.data.list_attackers;
+        return opponents?.Count == 1 ? World.world.kingdoms.get(opponents[0]) : null;
     }
 
     private static void after_join(War __instance, Kingdom pKingdom)

@@ -572,6 +572,7 @@ internal static class MilitaryCommandService
     internal static void MembershipChanged(Actor actor, Army previous)
     {
         if (actor == null || actor.data == null) return;
+        MilitaryOfficerService.InvalidateVacancy(actor.army);
         Invalidate(actor);
         Invalidate(previous);
         Invalidate(actor.army);
@@ -681,6 +682,7 @@ internal static class MilitaryCommandService
                 Kingdom kingdom = GetArmyCity(army)?.kingdom;
                 if (kingdom != null && checkedKingdoms.Add(kingdom) && ReconcileSovereign(kingdom))
                     changedKingdoms.Add(kingdom);
+                MilitaryOfficerService.RefreshVacancyEligibility(army);
                 MilitaryOfficerService.RepairVacancy(army);
                 if (!ReconcileArmy(army) && changedKingdoms.Contains(kingdom)) DirtyMembers(army);
             }

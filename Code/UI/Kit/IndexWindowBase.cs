@@ -60,6 +60,8 @@ namespace Chinese_Name.ui.kit
         private RectTransform _footer;
         private Text _footerText;
         private float _toolbarHeight = UiToolbar.BarHeight;
+        protected void SetToolbarHeight(float height) => _toolbarHeight = Mathf.Max(UiToolbar.BarHeight, height);
+        private bool _hasRendered;
 
         /// <summary>对象名前缀，如 <c>cn_clan_index</c>：节点名与行对象名都从这里派生。</summary>
         protected abstract string Prefix { get; }
@@ -91,6 +93,12 @@ namespace Chinese_Name.ui.kit
 
         /// <summary>性能采样收尾：只有采集了数据的窗需要覆写。</summary>
         protected virtual void NotePerf(long pStamp) { }
+
+        /// <summary>首次呈现时可恢复列表位置；默认仍从列表顶部开始。</summary>
+        protected virtual float InitialScrollPosition => 1f;
+
+        /// <summary>供需要跨档案往返的目录保存当前列表位置。</summary>
+        protected float ListScrollPosition => _scroll?.scroll == null ? 1f : _scroll.scroll.verticalNormalizedPosition;
 
         protected static string L(string pKey, string pFallback)
         {
@@ -195,7 +203,15 @@ namespace Chinese_Name.ui.kit
             UiKit.ApplyFont(Window.Frame);
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(_scroll.content);
-            _scroll.ResetToTop();
+            if (!_hasRendered)
+            {
+                _scroll.scroll.verticalNormalizedPosition = Mathf.Clamp01(InitialScrollPosition);
+                _hasRendered = true;
+            }
+            else
+            {
+                _scroll.ResetToTop();
+            }
         }
 
         private void Layout()

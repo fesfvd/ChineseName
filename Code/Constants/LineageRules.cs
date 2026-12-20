@@ -140,8 +140,13 @@ public static class LineageRules
     public const double ETHOS_STRICT_KILL_WEIGHT = 0.5;
     public const double ETHOS_FALLEN_GENERAL_WEIGHT = 15.0;
     public const double ETHOS_BOOK_WEIGHT = 15.0;
-    public const double ETHOS_LITERARY_REIGN_WEIGHT = 25.0;
-    public const double ETHOS_WISE_REIGN_WEIGHT = 15.0;
+    public const double ETHOS_BOOK_AUTHOR_WEIGHT = 10.0;
+    public const double ETHOS_BOOK_GENERATION_WEIGHT = 20.0;
+    public const int ETHOS_BOOK_READERS_PER_TIER = 5;
+    public const int ETHOS_BOOK_PROPAGATION_PER_TIER = 5;
+    public const int ETHOS_BOOK_PROPAGATION_MAX = 15;
+    public const double ETHOS_LITERARY_REIGN_WEIGHT = 15.0;
+    public const double ETHOS_WISE_REIGN_WEIGHT = 10.0;
     public const double ETHOS_LORDSHIP_WEIGHT = 10.0;
     public const double ETHOS_CIVIL_MERIT_WEIGHT = 1.5;
     public const double ETHOS_NEGATIVE_CIVIL_MERIT_WEIGHT = 2.0;
@@ -269,11 +274,6 @@ public static class LineageRules
     public static readonly bool DISABLE_SHATTERED_CROWN = true;
 
     /// <summary>
-    /// 单次收族的成员上限，防止一个巨型氏族在建国瞬间吃掉半座城。
-    /// </summary>
-    public static readonly int MAX_RECRUIT = 40;
-
-    /// <summary>
     /// 绝嗣立后。皇家氏族无人可继时，先找女系后代及其子女，再退到本国城主，
     /// 不让「没有继承人」直接变成「国家裂开」。
     /// 关闭则完全交回原版：多城王国会在国王死后诸城自立。
@@ -299,7 +299,7 @@ public static class LineageRules
 
     /// <summary>
     /// 宗族巡检节拍（游戏年）。越软水位的族每 10 年处理一次分家，
-    /// 每族每周期最多分 MAX_BRANCH_SPLIT_PER_CHIEF 支（宪法 8.5.2）。
+    /// 按整房审定，一次巡检可分多个成熟房。
     /// </summary>
     public static readonly int CLAN_SWEEP_INTERVAL_YEARS = 10;
 
@@ -340,6 +340,10 @@ public static class LineageRules
 
     /// <summary>距始祖满几世分出小宗。1 = 始祖本身，5 = 五世。</summary>
     public static readonly int BRANCH_SPLIT_GENERATION = 5;
+    public const int HOUSE_MIN_MEMBERS = 10;
+    public const int HOUSE_MIN_FAMILIES = 2;
+    public const int ADOPTION_AGE = 50;
+    public const int ADOPTION_EXTENDED_AGE = 55;
 
     /// <summary>五服别族总开关。</summary>
     public static readonly bool ENABLE_BRANCH_SPLIT = true;
@@ -364,9 +368,6 @@ public static class LineageRules
     /// 选尊长摄理，不把摄理者写成合法宗子。关闭：回退旧 `PatriarchalConstitution` 宗祧路径。
     /// </summary>
     public static readonly bool CHIEF_KERNEL_TAKEOVER = true;
-
-    /// <summary>每个巡检周期（每族）最多分出几支，防止一次炸出十几个小族。</summary>
-    public static readonly int MAX_BRANCH_SPLIT_PER_CHIEF = 1;
 
     // ── 承嗣候补保护与小宗入继（宪法 8.5.14 / 6.6，v1.41）────────
 
@@ -501,6 +502,22 @@ public static class LineageRules
     public static readonly int CONSORT_FLOOR_QUEEN = 5;
     public static readonly int CONSORT_FLOOR_MAX_AGE = 45;
 
+    // 2.9 已定声望尺度；当前仅供纯计算，年度结算和特质接线按施工案后续批次。
+    public const int RENOWN_TIER_NOTED = 25;
+    public const int RENOWN_TIER_ESTABLISHED = 50;
+    public const int RENOWN_TIER_HIGH = 100;
+    public const int RENOWN_TIER_FIRST = 200;
+    public const int RENOWN_QUIET_YEARS = 10;
+    public const int RENOWN_RETAIN_PERCENT = 85;
+    public const int RENOWN_BRANCH_PERCENT = 25;
+    public const int RENOWN_BRANCH_CAP = 100;
+
+    public const int BRANCH_STAY_PERCENT = 40;
+    public const int BRANCH_NEIGHBOUR_PERCENT = 42;
+    public const int BRANCH_HOUSEHOLD_FOLLOW_PERCENT = 30;
+    public const int CLAN_ROOT_YEARS = 20;
+    public const int CLAN_OFFICE_ROOT_YEARS = 10;
+
     // 门第分档阈值（分则 T5，批 2 使用）。累计口径含现任。
     public static readonly int PEDIGREE_LORDSHIPS_HUMBLE = 1;   // 微：累计太守 ≥1
     public static readonly int PEDIGREE_LORDSHIPS_NOTED = 3;    // 望：累计太守 ≥3
@@ -521,6 +538,12 @@ public static class LineageRules
     public static readonly float IMPERIAL_LOST_LAND_RATIO = 0.35f;   // 失鼎：跌破此线授
     public static readonly float IMPERIAL_RESTORE_LAND_RATIO = 0.45f; // 复鼎：回到此线摘
     public static readonly int IMPERIAL_RECLAIM_COOLDOWN = 20;       // 正统之战败者冷却年数
+
+    // 2.9 爵制。战功直授等级仍在试算。
+    public static readonly bool PEERAGE_ANNUAL_ENABLED = true;
+    public static readonly bool PEERAGE_DECREE_ENABLED = true;
+    public static readonly bool PEERAGE_PROMOTION_ENABLED = true;
+    public static readonly bool PEERAGE_KILL_GRANTS_ENABLED = false;
 
     // 帝制身份数值（分则 T2.10、T2.9）
     public static readonly float EMPRESS_LIFESPAN = 12f;

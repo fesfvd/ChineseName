@@ -50,6 +50,13 @@ public class WordLibraryManager : AssetLibrary<WordLibraryAsset>
     {
         return Instance.dict.TryGetValue(resourceId, out var asset) && asset.words.Exists(word => !string.IsNullOrWhiteSpace(word));
     }
+
+    internal static bool HasWord(string resourceId, string word)
+    {
+        return !string.IsNullOrEmpty(word) && Instance.dict.TryGetValue(resourceId, out var asset) &&
+            asset.words.Contains(word);
+    }
+
     public static void SubmitDirectoryToLoad(string pDirectory)
     {
         if (submitted_dir.Contains(pDirectory)) return;

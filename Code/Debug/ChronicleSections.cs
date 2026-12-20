@@ -17,6 +17,7 @@ internal static class ChronicleSections
     internal const string RestorationFailed = "复国未成";
     internal const string RestorationPeace = "复国和议";
     internal const string Timeline = "纪年";
+    internal const string Notes = "纪年附记";
     internal const string Relations = "邦国关系";
     internal const string Power = "国势";
 
@@ -33,7 +34,7 @@ internal static class ChronicleSections
     {
         if (string.IsNullOrEmpty(pLine)) return false;
         return pLine == Preamble || pLine == CountryNames || pLine == Dynasties
-            || pLine == Timeline || pLine == Relations || pLine == Power
+            || pLine == Timeline || pLine == Notes || pLine == Relations || pLine == Power
             || pLine == Restoration || pLine == RestorationClaim || pLine == RestorationFailed || pLine == RestorationPeace
             || pLine == Kings || pLine == Supplement || pLine == Genealogy;
     }

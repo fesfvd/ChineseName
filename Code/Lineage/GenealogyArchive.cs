@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using Chinese_Name.debug;
 using Chinese_Name.diagnostics;
 using Chinese_Name.utils;
@@ -131,15 +132,42 @@ namespace Chinese_Name.lineage
             LineageLedger.CaptureFounderLine(pFounder);
         }
 
-        public static void CaptureLivingActors()
+        public static void CaptureForMapSave()
         {
-            LineageLedger.CaptureLivingActors();
+            LineageLedger.CaptureForMapSave();
         }
 
         public static GenealogyProof Prove(long pRootId, long pCandidateId, DescentLaw pDescent)
         {
-            using (PerfProbe.Measure("Prove"))
+            using (var probe = PerfProbe.Measure("Prove"))
             {
+#if !CN_SHARE
+                if (probe.CaptureEpoch >= 0)
+                {
+                    int collections = System.GC.CollectionCount(0);
+                    long start = Stopwatch.GetTimestamp();
+                    var repository = Repository;
+                    var timing = new GenealogyRepository.ProofTiming { IndexReady = Stopwatch.GetTimestamp() };
+                    var proof = repository.Prove(pRootId, pCandidateId, pDescent, ref timing);
+                    long end = Stopwatch.GetTimestamp();
+                    if (end - start >= Stopwatch.Frequency / 100)
+                    {
+                        double ms = 1000.0 / Stopwatch.Frequency;
+                        RuntimePerformance.RecordSlowProof(probe.CaptureEpoch, (end - start) * ms, new {
+                            rootId = pRootId, candidateId = pCandidateId, law = pDescent.ToString(),
+                            revision = repository.Index.Revision, kind = proof.Kind.ToString(), pathLength = proof.Path.Length,
+                            indexMs = (timing.IndexReady - start) * ms,
+                            rootMs = timing.RootReady == 0 ? 0 : (timing.RootReady - timing.IndexReady) * ms,
+                            candidateMs = timing.CandidateReady == 0 ? 0 : (timing.CandidateReady - timing.RootReady) * ms,
+                            searchMs = timing.SearchDone == 0 ? 0 : (timing.SearchDone - timing.CandidateReady) * ms,
+                            finishMs = (end - System.Math.Max(timing.IndexReady, System.Math.Max(timing.SearchDone, timing.CandidateReady))) * ms,
+                            timing.RootCached, timing.CandidateCached, timing.RootCount, timing.CandidateCount,
+                            gc0 = System.GC.CollectionCount(0) - collections
+                        });
+                    }
+                    return proof;
+                }
+#endif
                 return Repository.Prove(pRootId, pCandidateId, pDescent);
             }
         }

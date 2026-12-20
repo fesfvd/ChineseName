@@ -22,7 +22,7 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
     internal const float NodeWidth = 80f;
     // 76 → 88 → 104：多挤出生卒年与身份两行。卡片仿 FamilyTree 那种信息密度
     // （姓名／生卒／身份），但只加这两行——再加就变成小作文，一屏反而看不清谁是谁。
-    internal const float NodeHeight = 104f;
+    internal const float NodeHeight = 118f;
     // 最小代沟：相邻两代卡片中心的距离下限。104 高的卡片配 172 的步长，代与代之间留 68 空档。
     // 这是下限不是定值——同代父组多到一条轨道排不下时，布局按轨道数把代沟撑开（见 ClanLineageTracks）。
     private const float LayerGap = 172f;
@@ -123,6 +123,7 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
     private long _pendingClickId = -1L;
     private float _pendingClickTime;
     private Clan _clan;
+    private long _displayClanId = -1;
     // 当前是否人物家谱预设（全血缘、同胞与配偶默认开）。同一族重开时据此决定要不要复位视图。
     private bool _personalView;
     // 身份描边与悬停提示的数据源：打开/刷新谱面时建一次，不在每帧扫城市与账本。
@@ -982,16 +983,17 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
     {
         // 视图模式相同才算「同一张谱」；从家谱切回氏族谱要复位，不能沿用全血缘与个人焦点。
         // 家谱换人重开时焦点必须跟着换，不能只挪镜头。
-        bool same = pPersonal == _personalView && _clan == pClan && _archive == LineageLedger.Graph &&
-                    (!pPersonal || pFocusId < 0L || pFocusId == _view.focus);
         LineageLedger.CaptureClanKin(pClan);
+        KinGraph archive = pPersonal ? LineageLedger.Graph : LineageLedger.HouseGraph;
+        bool same = pPersonal == _personalView && _clan == pClan && _archive == archive &&
+                    (!pPersonal || pFocusId < 0L || pFocusId == _view.focus);
         long founder = pClan == null || pClan.data == null ? -1L : pClan.data.founder_actor_id;
 
         // 原版氏族记录里的始祖可能早于账本：用氏族自带的姓名与「已故」占位，
         // 让谱仍从确定的始祖往下展开，同时把「始祖身份缺失」标出来。
         KinNode? founderOverride = null;
         bool missing = false;
-        if (founder >= 0L && !LineageLedger.Graph.TryGet(founder, out _))
+        if (founder >= 0L && !archive.TryGet(founder, out _))
         {
             founderOverride = new KinNode
             {
@@ -1002,7 +1004,7 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
             missing = true;
         }
 
-        ShowGraph(pClan, LineageLedger.Graph, founder, founderOverride, missing, pFocusId, same, pPersonal);
+        ShowGraph(pClan, archive, founder, founderOverride, missing, pFocusId, same, pPersonal);
     }
 
     /// <summary>
@@ -1023,6 +1025,7 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
     {
         ClearClickState();
         _clan = pClan;
+        _displayClanId = pClan?.getID() ?? pRoomClanId;
         _personalView = pPersonal;
         _identities = new LineageIdentityIndex(pClan);
         _identityRevision = LineageLedger.HistoryRevision;
@@ -1358,6 +1361,10 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
         if (_view.agnatic && _fullGraph != null && _fullGraph.nodes.ContainsKey(pId))
             return UiKit.Localize("cn_lineage_agnatic_hidden", "谱中有他 · 父系视图不画");
         Actor live = Live(pId);
+        HouseAdoptionRecord adoption = LineageLedger.AdoptionOf(pId);
+        if (adoption != null && adoption.fromClanId == _displayClanId)
+            return CareerHistoryText29.Dated(adoption.year,
+                CareerHistoryText29.Adoption(adoption, id => LineageLedger.PersonDisplayName(id, null)));
         if (live != null && live.clan != null && _clan != null && live.clan != _clan)
             return string.Format(UiKit.Localize("cn_lineage_other_clan", "属「{0}」· 不在本谱"), live.clan.name);
         if (live != null && _clan != null && live.clan == _clan)
@@ -1382,6 +1389,13 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
     {
         if (_missingFounder && pId == _graph.founderId)
             return UiKit.Localize("cn_lineage_missing_founder", "始祖·资料缺失");
+
+        string role = HouseRole(pId);
+        if (role.Length > 0)
+        {
+            string generation = _personalView ? string.Empty : GenerationText(pId);
+            return generation.Length > 0 ? role + " · " + generation : role;
+        }
         // 入继者（宪法 6.6）：谱上没有父母边，世次只能取入继时写下的昭穆位次，
         // 不拿布局层号或生物代深猜——那两样恰是这张图刻意不用的口径。
         if (_adoptedLayer.TryGetValue(pId, out int adopted_layer))
@@ -1421,6 +1435,20 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
         return stacked ? term + "\n" + suffix : term + " · " + suffix;
     }
 
+    private string HouseRole(long id)
+    {
+        ClanRecord record = LineageLedger.FindClan(_displayClanId);
+        if (!_personalView && record != null && record.firstChiefId > 0)
+        {
+            if (record.founderId == id) return R("cn_lineage_branch_ancestor", "房祖");
+            if (record.firstChiefId == id) return R("cn_lineage_branch_first_chief", "首任宗子");
+        }
+        HouseAdoptionRecord item = LineageLedger.AdoptionOf(id);
+        if (item == null) return string.Empty;
+        return ReferenceEquals(_archive, LineageLedger.Graph)
+            ? R("cn_lineage_out_adoption", "出继") : R("cn_lineage_in_adoption", "入嗣");
+    }
+
     /// <summary>相对焦点的称谓，唯一来源是 KinAddress（与家谱窗、索引同源）。</summary>
     private string AddressTerm(long pId)
     {
@@ -1439,7 +1467,7 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
     /// </summary>
     private string GenerationText(long pId)
     {
-        if (_clan == null) return string.Empty;
+        if (_clan == null || _personalView && LineageLedger.IsAdopted(pId)) return string.Empty;
 
         int rank;
         GenerationLookup state = ClanChiefTable.LookupGeneration(_clan, pId, out rank);
@@ -2898,7 +2926,7 @@ internal sealed partial class ClanLineageCanvas : MonoBehaviour, IInitializePote
                         string state = NodeState(id, snapshot);
                         node.Bind(id, actor, Name(id), Years(id, snapshot), state,
                             Female(id, snapshot), NodeClick, _siblingIds.Contains(id), false,
-                            _adoptedLayer.ContainsKey(id), Lifespan(id, snapshot));
+                            _adoptedLayer.ContainsKey(id) || LineageLedger.IsAdopted(id), Lifespan(id, snapshot));
                     }
                     else
                         node.Bind(id, actor, Name(id), string.Empty, string.Empty, Female(id, new KinNode()), NodeClick,
@@ -3424,6 +3452,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
     private static Font _sex_font;
     private static bool _sex_symbol;
     private Text _state;
+    private Text _awards;
     private Button _button;
     private TipButton _tip;
     private GameObject _hit;
@@ -3567,18 +3596,24 @@ internal sealed class ClanLineageNode : MonoBehaviour
         node._sex.alignment = TextAnchor.MiddleRight;
         node._sex.raycastTarget = false;
 
-        // 四段高度：头像 0–36、姓名 37–63（两行）、生卒 63–75、身份 75–101。
-        node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 10, 2f, 37f, 76f, 26f);
+        // 头像下单列勋爵，姓名和跨族关系各保留两行。
+        node._awards = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 37f, 76f, 14f);
+        node._awards.alignment = TextAnchor.MiddleCenter;
+        node._awards.color = UiPalette.SlabGold;
+        node._awards.horizontalOverflow = HorizontalWrapMode.Overflow;
+        node._awards.verticalOverflow = VerticalWrapMode.Truncate;
+        node._awards.raycastTarget = false;
+        node._name = ClanLineageCanvas.Label(go.transform, string.Empty, 10, 2f, 51f, 76f, 26f);
         node._name.alignment = TextAnchor.MiddleCenter;
         node._name.horizontalOverflow = HorizontalWrapMode.Wrap;
         node._name.verticalOverflow = VerticalWrapMode.Truncate;
         node._name.lineSpacing = ClanLineageCanvas.NameLineSpacing;
 
-        node._years = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 63f, 76f, 12f);
+        node._years = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 77f, 76f, 12f);
         node._years.alignment = TextAnchor.MiddleCenter;
         node._years.color = UiPalette.SlabInkMuted;
 
-        node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 75f, 76f, 26f);
+        node._state = ClanLineageCanvas.Label(go.transform, string.Empty, 8, 2f, 89f, 76f, 26f);
         node._state.alignment = TextAnchor.MiddleCenter;
         node._state.color = UiPalette.SlabInkMuted;
         node._state.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -3658,7 +3693,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _sibling = pSibling;
         _spouse = pSpouse;
         _adopted = pAdopted;
-        _identity = null;
+        SetIdentity(null);
         _personName = pName ?? string.Empty;
         _lifespan = pLifespan;
         _sex.gameObject.SetActive(true);
@@ -3684,6 +3719,13 @@ internal sealed class ClanLineageNode : MonoBehaviour
     internal void SetIdentity(LineageIdentity pIdentity)
     {
         _identity = pIdentity != null && pIdentity.Has ? pIdentity : null;
+        _awards.text = _identity?.awards ?? string.Empty;
+        if (_awards.text.Length == 0) return;
+        _awards.fontSize = (int)ClanLineageCanvas.StateSize;
+        float available = ClanLineageCanvas.NodeWidth - 6f;
+        float width = _awards.preferredWidth;
+        if (width > available)
+            _awards.fontSize = Mathf.Max(1, Mathf.FloorToInt(ClanLineageCanvas.StateSize * available / width));
     }
 
     /// <summary>同代过载折叠成的「…」卡片：只留一个展开提示，不画头像也不显示生卒。</summary>
@@ -3695,7 +3737,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         _sibling = false;
         _spouse = false;
         _adopted = false;
-        _identity = null;
+        SetIdentity(null);
         _personName = string.Empty;
         _lifespan = null;
         _name.fontSize = 14;
@@ -3717,7 +3759,7 @@ internal sealed class ClanLineageNode : MonoBehaviour
         Color accent;
         if (_id <= -1000000L) accent = new Color(0.55f, 0.45f, 0.2f, 0.9f);
         // 曾任身份优先于关系色与选中色：国王金 > 宗子紫 > 摄理青灰 > 领主银。
-        else if (_identity != null) accent = _identity.Accent;
+        else if (_identity != null && _identity.tier != LineageIdentityTier.None) accent = _identity.Accent;
         // 入继：确实是本族宗子，但谱上接不到任何人，颜色要说出这层区别（宪法 6.6）。
         else if (_adopted) accent = UiPalette.Adopted;
         else if (_spouse) accent = new Color(0.80f, 0.50f, 0.46f, 0.95f);

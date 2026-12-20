@@ -1,8 +1,10 @@
 using System;
 using System.Reflection;
+using Chinese_Name.debug;
 using Chinese_Name.lineage;
 using Chinese_Name.ui;
 using Chinese_Name.ui.kit;
+using Chinese_Name.utils;
 using HarmonyLib;
 using UnityEngine;
 
@@ -51,7 +53,6 @@ public class ClanWindowTabPatch : IPatch
         KeyValueField row = AddRow(window, method, HeavenlyPenModal.ClanLabel,
             UiKit.Localize("cn_settings_open", "打开"), "iconClan");
         if (row == null) return;
-        row.transform.SetAsFirstSibling();
         UiStatAction.Bind(row, () =>
         {
             if (window != null && SelectedMetas.selected_clan == clan)
@@ -60,7 +61,7 @@ public class ClanWindowTabPatch : IPatch
     }
 
     /// <summary>
-    /// 统计页直接展示宗支身份与始祖宗；点身份仍可打开宗族树。
+    /// 在族徽与人口细项之间展示本支身份；各行直达对应的族史或宗支页面。
     /// 原版每次刷新都会回收统计行，必须随当前选中氏族重新填写。
     /// </summary>
     private static void AddBranchInformation(ClanWindow pWindow)
@@ -76,11 +77,44 @@ public class ClanWindowTabPatch : IPatch
             UiKit.Localize("cn_clan_branch_status", "宗支身份"),
             origin.IsBranch ? UiKit.Localize("cn_clan_tree_branch", "小宗")
                 : UiKit.Localize("cn_clan_tree_root", "大宗"), "iconClanList");
+        int nextIndex = 0;
         if (identity != null)
         {
             identity.name = "cn_clan_branch_status";
-            identity.transform.SetSiblingIndex(0);
-            identity.on_click_value = delegate { ClanHistoryTab.OpenClanTreeWindow(pWindow); };
+            identity.transform.SetSiblingIndex(nextIndex++);
+            identity.on_click_value = delegate { ClanHistoryTab.OpenBranchTab(pWindow); };
+        }
+
+        Actor chief = clan.getChief();
+        if (chief != null && chief.isAlive())
+        {
+            KeyValueField chiefRow = AddRow(pWindow, method,
+                UiKit.Localize("cn_clan_current_chief", "当代宗子"), chief.getName(), "iconClan");
+            if (chiefRow != null)
+            {
+                chiefRow.name = "cn_clan_current_chief";
+                chiefRow.transform.SetSiblingIndex(nextIndex++);
+                chiefRow.on_click_value = delegate { ClanHistoryTab.OpenActor(chief.getID()); };
+            }
+        }
+
+        ClanRecord record = LineageLedger.FindClan(clan.getID());
+        KeyValueField tier = AddRow(pWindow, method, UiKit.Localize("cn_local_current_tier", "门第"),
+            ClanLocalityPanel.Tier(ClanRenownCore.Tier(clan.data.renown)), "iconClanList");
+        if (tier != null)
+        {
+            tier.name = "cn_clan_current_tier";
+            tier.transform.SetSiblingIndex(nextIndex++);
+            UiStatAction.Bind(tier, () => ClanChronicleTab.Open(pWindow, ClanChronicleTab.Focus.Tier));
+        }
+
+        KeyValueField renown = AddRow(pWindow, method, UiKit.Localize("cn_clan_renown", "声望"),
+            clan.data.renown.ToString("0"), "iconClan");
+        if (renown != null)
+        {
+            renown.name = "cn_clan_renown";
+            renown.transform.SetSiblingIndex(nextIndex++);
+            UiStatAction.Bind(renown, () => ClanChronicleTab.Open(pWindow, ClanChronicleTab.Focus.Tier));
         }
 
         string rootName = origin.Complete ? origin.RootName
@@ -92,7 +126,53 @@ public class ClanWindowTabPatch : IPatch
         if (root != null)
         {
             root.name = "cn_clan_origin_root";
-            root.transform.SetSiblingIndex(1);
+            root.transform.SetSiblingIndex(nextIndex++);
+            UiStatAction.Bind(root, () => ClanHistoryTab.OpenBranchTab(pWindow));
+        }
+        string standing = ClanResidenceService.Standing(record);
+        KeyValueField locality = AddRow(pWindow, method, UiKit.Localize("cn_local_standing", "郡望"),
+            standing.Length == 0 ? UiKit.Localize("cn_local_unformed", "尚未成望") : standing, "iconClanList");
+        if (locality != null)
+        {
+            locality.transform.SetSiblingIndex(nextIndex++);
+            UiStatAction.Bind(locality, () => ClanChronicleTab.Open(pWindow, ClanChronicleTab.Focus.Locality));
+        }
+        KeyValueField ethos = AddRow(pWindow, method, ClanEthosUi.LabelText(), ClanEthosUi.Name(record == null ? string.Empty : record.ethos), "iconClan");
+        if (ethos != null)
+        {
+            ethos.name = "cn_clan_ethos_summary";
+            ethos.transform.SetSiblingIndex(nextIndex++);
+            UiStatAction.Bind(ethos, () => ClanChronicleTab.Open(pWindow, ClanChronicleTab.Focus.Ethos));
+        }
+
+        KeyValueField offices = AddRow(pWindow, method, UiKit.Localize("cn_clan_current_officeholders", "在任族人"),
+            UiKit.Localize("cn_settings_open", "打开"), "iconClan");
+        if (offices != null)
+        {
+            offices.name = "cn_clan_current_officeholders";
+            offices.transform.SetSiblingIndex(nextIndex++);
+            UiStatAction.Bind(offices, () => ClanHistoryTab.OpenOfficers(pWindow));
+        }
+        if (CareerHistoryText29.ShowPeerages)
+        {
+            var current = LineageLedger.CurrentClanPeerages29(clan.getID());
+            string label = UiKit.Localize("cn_clan_peerages", "家族爵位");
+            if (current.Count > 1) label += " · " + current.Count;
+            string value = current.Count == 0 ? UiKit.Localize("cn_clan_no_current_peerage", "暂无现爵")
+                : ClanPeerageDetails.Holder(current[0]);
+            KeyValueField peerages = AddRow(pWindow, method, label, value, "iconClanList");
+            if (peerages != null)
+            {
+                peerages.name = "cn_clan_peerages";
+                peerages.transform.SetSiblingIndex(nextIndex);
+                if (current.Count > 0)
+                    peerages.setMetaForTooltip(MetaType.None, -1L, "tip", () => new TooltipData
+                    {
+                        tip_name = label,
+                        tip_description = string.Join("\n", current.ConvertAll(ClanPeerageDetails.Holder))
+                    });
+                UiStatAction.Bind(peerages, () => ClanHistoryTab.OpenPeerages(pWindow));
+            }
         }
     }
 

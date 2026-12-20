@@ -121,6 +121,10 @@ internal sealed partial class ClanLineageCanvas
                     _relationshipIndex.TryGetAllChildren(pId, out List<long> children) ? children.Count : 0;
         string text = count > 0 ? string.Format(R("cn_lineage_children_recorded", "已录子女 {0} 人"), count)
             : R("cn_lineage_children_unrecorded", "暂无子女记录");
+        HouseAdoptionRecord item = LineageLedger.AdoptionOf(pId);
+        if (item != null)
+            text += "\n" + CareerHistoryText29.Dated(item.year,
+                CareerHistoryText29.Adoption(item, id => LineageLedger.PersonDisplayName(id, null)));
         if (pId == _fullGraph.founderId && pId != _roomFounder)
             return text + "\n" + R("cn_lineage_room_founder", "始祖");
         if (!_founderRooms.TryGetValue(pId, out HashSet<long> rooms)) return text;

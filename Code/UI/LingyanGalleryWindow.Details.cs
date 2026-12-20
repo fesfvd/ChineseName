@@ -66,6 +66,7 @@ internal sealed partial class LingyanGalleryWindow
                 ModalParagraph(content, w, HonorLine(honor), UiPalette.SlabInkMuted);
                 break;
             }
+        BuildAwardHistory(content, w, pCand.actorId);
         foreach (string origin in pCand.origins)
             ModalParagraph(content, w, origin, UiPalette.SlabInkFaint);
         if (LineageLedger.TryGetOfficeRetirement(pCand.actorId, false, out var civilRetirement) &&
@@ -136,12 +137,65 @@ internal sealed partial class LingyanGalleryWindow
         // 7. 凌烟阁独立敕定区（仅开启敕定模式且非只读时显现）
         if (_editing && CanWrite())
             BuildModalDecreePanel(content, w, pCand, pRank);
+        if (HeavenlyPenModal.Available && MeritHallCore.LingyanEligibilityError(pCand.lingyanEligibility).Length == 0
+            && !pCand.isDynastyMonarch && (pCand.deceased || _report.context == LingyanContext.Current))
+            BuildDirectHonorButton(content, w, pCand);
+        bool peerageTarget = pCand.deceased
+            ? !pCand.deathAffiliationUnknown && pCand.lingyanEligibility == LingyanEligibility.Historical
+            : pCand.lingyanEligibility == LingyanEligibility.Eligible;
+        if (_report.context == LingyanContext.Current && peerageTarget &&
+            HeavenlyPenModal.PeerageCourtMatches(_kingdomId, _polityIndex))
+            BuildPeerageDecreeButton(content, w, pCand);
 
         UiKit.ApplyFont(_detailWindow.Frame);
         PlainText(_detailWindow.Frame);
         Canvas.ForceUpdateCanvases();
         LayoutRebuilder.ForceRebuildLayoutImmediate(scroll.content);
         scroll.ResetToTop();
+    }
+
+    private void BuildAwardHistory(Transform content, float width, long actorId)
+    {
+        bool hasHistory = false;
+        var peerages = CareerHistoryText29.ShowPeerages ? LineageLedger.Peerages29(actorId) : null;
+        foreach (string line in CareerHistoryText29.CareerLines(actorId, LineageLedger.Honors29(actorId),
+            peerages, (kingdom, year, dynasty) => year <= _report.currentYear && _report.honorStages29.Contains((kingdom, dynasty))))
+        {
+            if (!hasHistory) ModalSection(content, width, CareerHistoryText29.L("award_history", "授荣与封爵"));
+            hasHistory = true;
+            ModalParagraph(content, width, line, UiPalette.SlabInkMuted);
+        }
+    }
+
+    private void BuildPeerageDecreeButton(Transform content, float width, MeritCandidate candidate)
+    {
+        long kingdomId = _kingdomId;
+        int dynastyIndex = _polityIndex;
+        UiWindow details = _detailWindow;
+        ModalButtonRow(content, width, new ModalBtnSpec
+        {
+            label = HeavenlyPenModal.PeerageActionLabel,
+            tone = UiToolbar.ButtonTone.Gold,
+            action = () => HeavenlyPenModal.OpenPeerage(details.Content, kingdomId, dynastyIndex,
+                candidate.actorId, candidate.actorName, candidate.deceased,
+                () => _detailWindow == details && _kingdomId == kingdomId && _polityIndex == dynastyIndex,
+                () => { CloseDetails(); Render(false); })
+        });
+    }
+
+    private void BuildDirectHonorButton(Transform content, float width, MeritCandidate candidate)
+    {
+        long kingdomId = _kingdomId;
+        int polityIndex = _polityIndex;
+        UiWindow details = _detailWindow;
+        ModalButtonRow(content, width, new ModalBtnSpec
+        {
+            label = HeavenlyPenModal.HonorActionLabel(candidate.deceased),
+            tone = UiToolbar.ButtonTone.Gold,
+            action = () => HeavenlyPenModal.OpenHonor(details.Content, kingdomId, polityIndex, candidate,
+                () => _detailWindow == details && _kingdomId == kingdomId && _polityIndex == polityIndex,
+                () => { CloseDetails(); Render(false); })
+        });
     }
 
     private void BuildModalHero(Transform pContent, float pW, MeritCandidate pCand, Actor pLive)
@@ -152,11 +206,16 @@ internal sealed partial class LingyanGalleryWindow
 
         float rx = 4f + nicheSize + 12f;
         float rw = Mathf.Max(120f, pW - rx - 4f);
-        MakeText(row, UiTextFit.Truncate(DisplayName(pCand.actorName, pCand.actorId), rw, 17),
-            17, TextAnchor.MiddleLeft, UiPalette.SlabGold, rx, 4f, rw, 25f, UiFontRole.Title);
-        MakeText(row, UiTextFit.Truncate(RoleOrDeathText(pCand, pLive), rw, 12),
-            12, TextAnchor.MiddleLeft, pLive != null ? AliveGreen : UiPalette.SlabInkMuted,
-            rx, 31f, rw, 18f, UiFontRole.Body);
+        Text name = MakeText(row, DisplayName(pCand.actorName, pCand.actorId),
+            17, TextAnchor.UpperLeft, UiPalette.SlabGold, rx, 4f, rw, 25f, UiFontRole.Title);
+        float y = 7f + ReaderParagraph.Place(name, rx, 4f, rw);
+        string identity = NameplateText(pCand.actorId, pCand.deceased, rw);
+        DrawNameplate(row, identity, rx, y, rw, TextAnchor.UpperLeft);
+        y += NameplateTextHeight(identity, rw);
+        Text role = MakeText(row, RoleOrDeathText(pCand),
+            12, TextAnchor.UpperLeft, pLive != null ? AliveGreen : UiPalette.SlabInkMuted,
+            rx, y, rw, 18f, UiFontRole.Body);
+        y += ReaderParagraph.Place(role, rx, y, rw) + 2f;
 
         string eligibilityError = MeritHallCore.LingyanEligibilityError(pCand.lingyanEligibility);
         string status = pCand.decreed ? L("cn_lingyan_status_decreed", "敕定入阁")
@@ -167,8 +226,8 @@ internal sealed partial class LingyanGalleryWindow
                 && (pCand.civilCoverage == MeritCoverage.Complete || pCand.militaryCoverage == MeritCoverage.Complete)
                 ? L("cn_lingyan_status_rising", "当朝俊彦 · 未满 60 线")
             : L("cn_lingyan_status_pending", "未达线或历史未全");
-        MakeText(row, status, 11, TextAnchor.MiddleLeft, UiPalette.SlabInkFaint, rx, 51f, rw, 17f, UiFontRole.Body);
-        SizeRow(row, pW, nicheSize + 10f);
+        Text statusText = MakeText(row, status, 11, TextAnchor.UpperLeft, UiPalette.SlabInkFaint, rx, y, rw, 17f, UiFontRole.Body);
+        SizeRow(row, pW, Mathf.Max(nicheSize + 10f, y + ReaderParagraph.Place(statusText, rx, y, rw) + 4f));
 
         bool openActorPanel = _viewMode == RisingView;
         string navigationLabel = pLive == null ? L("cn_lingyan_btn_locate_off", "已故无活像")
@@ -198,6 +257,13 @@ internal sealed partial class LingyanGalleryWindow
                 tone = UiToolbar.ButtonTone.Stone,
                 action = delegate { if (_detailWindow != null) LineageEntry.Open(new LedgerRow { toId = pCand.actorId }, _detailWindow.Content, L("cn_lingyan_title", "凌烟阁")); }
             });
+        ModalButtonRow(pContent, pW, new ModalBtnSpec
+        {
+            label = CareerHistoryText29.L("identity_view_dynasty", "查看本朝履历"),
+            tone = UiToolbar.ButtonTone.Stone,
+            action = () => CareerDetailsModal.OpenScoped(_detailWindow.Content, pCand.actorId, _report.currentYear,
+                pCand.actorName, _report.honorStages29)
+        });
     }
 
     private static void BuildModalScoreHeader(Transform pContent, float pW, MeritCandidate pCand, MeritNarrativeProfile pProfile)
@@ -422,7 +488,7 @@ internal sealed partial class LingyanGalleryWindow
         ModalButtonRow(pContent, pW,
             new ModalBtnSpec
             {
-                label = L("cn_lingyan_btn_grant", "赐入阁 / 定序"),
+                label = CareerHistoryText29.L("seat_action", "赐入阁 / 敕排"),
                 tone = UiToolbar.ButtonTone.Gold,
                 disabled = !pCand.deceased && !pCand.decreed && MeritHallCore.LingyanEligibilityError(pCand.lingyanEligibility).Length > 0,
                 action = delegate { ApplyLingyanDecree(pCand.actorId, 1); }

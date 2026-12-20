@@ -368,7 +368,7 @@ internal sealed class ModGuideTour : MonoBehaviour
                 else Finish("cn_tour_power", "看各家领兵人数与兵权占比。点一族，再查它在朝中有哪些人。");
             }
             else if (armies) Point(court.GuideBook(true), "cn_tour_roster_tab", "点「军团名册」，查哪些人在京师和地方领兵。");
-            else Point(court.GuideBook(false), "cn_tour_power_tab", "点「氏族与兵权」，比较各族掌握的兵力。");
+            else Point(court.GuideBook(false), "cn_tour_power_tab", "点「氏族和门第」，查看本国氏族、仕宦兵权与门第分布。");
             return;
         }
         if (_entered) { Stop(); return; }

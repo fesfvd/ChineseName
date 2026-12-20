@@ -100,10 +100,12 @@ namespace Chinese_Name.lineage
             Actor chosen = World.world.units.get(pick);
             if (chosen == null || chosen.data == null || chosen.isRekt() || !PoliticalEligibility.CanHoldOffice(chosen)) return false;
 
+            City previousCity = chosen.city;
             TransferToCity(chosen, pCity);
 
             string previous_name = leader != null && leader.data != null ? leader.getName() : string.Empty;
             pCity.setLeader(chosen, true);
+            if (pCity.leader == chosen) ClanBranchMigration.FollowOffice(chosen, previousCity, pCity);
             if (leader != null && leader.data != null)
             {
                 UnityEngine.Debug.Log("[CN_Lineage] 改任太守：" + pCity.name + " · " + previous_name +
@@ -172,6 +174,7 @@ namespace Chinese_Name.lineage
                 LineageLedger.HasOfficeRetirement(pick, false)) return;
             if (SetProfession == null) throw new MissingMethodException("Actor.setProfession");
 
+            City previousCity = next.city;
             TransferToCity(next, city);
             if (!IsResident(next, city, kingdom) || city.leader != incumbent ||
                 !IsResident(incumbent, city, kingdom) || city.isGettingCaptured() ||
@@ -179,6 +182,7 @@ namespace Chinese_Name.lineage
                 LineageLedger.ReadOnly) return;
             city.setLeader(next, true);
             if (city.leader != next || !IsResident(next, city, kingdom)) return;
+            ClanBranchMigration.FollowOffice(next, previousCity, city);
 
             if (retire) LineageLedger.RecordOfficeRetirement(incumbentId, false, kingdom.data.id,
                 city.data.id, pick, year);

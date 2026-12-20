@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Chinese_Name.constants;
 using Chinese_Name.debug;
 using Chinese_Name.utils;
 
@@ -18,12 +20,83 @@ internal static class PersonIdentityService
         var profile = new PersonIdentityProfile(pActor?.data?.id ?? -1L);
         if (!IsApplicable(pActor)) return profile;
 
-        bool captain = MilitaryOfficerService.IsCurrent(pActor);
+        bool king = pActor.isKing();
+        bool captain = !king && MilitaryOfficerService.IsCurrent(pActor);
         ReadOccupation(pActor, captain, profile);
         ReadWork(pActor, profile);
-        ReadOffices(pActor, captain, profile);
+        var honors = LineageLedger.WorldReady ? LineageLedger.Honors29(profile.ActorId) : Array.Empty<HonorEvent29>();
+        if (king)
+            profile.Add(PersonIdentityAxis.Rulership, "ruler", ReadRulerTitle(pActor.kingdom), 500);
+        else
+        {
+            if (CareerHistoryText29.ShowPeerages) ReadSuccessionTitle(pActor, profile);
+            ReadOffices(pActor, captain, profile);
+            ReadHonors(pActor, captain, profile, honors);
+        }
+        ReadEstate(pActor, profile, honors);
         ReadClan(pActor, profile);
         return profile;
+    }
+
+    private static void ReadSuccessionTitle(Actor actor, PersonIdentityProfile profile)
+    {
+        if (!LineageLedger.WorldReady) return;
+        Kingdom kingdom = actor.kingdom;
+        if (kingdom?.data != null)
+        {
+            kingdom.data.get(DataS.designated_heir_id, out long designatedId, -1L);
+            if (designatedId == profile.ActorId && PatriarchalSystem.ReadCourtHeir(kingdom, out bool declared, out _) == actor && declared)
+            {
+                profile.Add(PersonIdentityAxis.Rulership, "heir", IsImperial(kingdom)
+                    ? L("cn_person_imperial_heir", "太子") : L("cn_person_royal_heir", "世子"), 500);
+                return;
+            }
+        }
+        ReignRecord former = LineageLedger.ReadFormerReignForIdentity(profile.ActorId);
+        if (former != null)
+        {
+            string title = RulerTitle(former.realm, former.EffectiveEra, former.imperial);
+            profile.Add(PersonIdentityAxis.Rulership, "former", string.Format(L("cn_person_former_ruler", "{0}（退位）"), title), 500);
+        }
+    }
+
+    private static void ReadHonors(Actor actor, bool captain, PersonIdentityProfile profile,
+        IReadOnlyList<HonorEvent29> honors)
+    {
+        if (honors.Count == 0) return;
+        HonorEvent29 civil = CareerHistoryText29.HighestLivingHonor(honors, HonorKind29.Civil);
+        HonorEvent29 military = CareerHistoryText29.HighestLivingHonor(honors, HonorKind29.Military);
+        HonorEvent29 general = CareerHistoryText29.HighestLivingHonor(honors, HonorKind29.MilitaryTitle);
+        HonorEvent29 gallery = CareerHistoryText29.HighestLivingHonor(honors, HonorKind29.Gallery);
+
+        bool civilRole = actor.isCityLeader();
+        if (!civilRole && !captain)
+        {
+            LineageLedger.TryGetOfficeRetirement(profile.ActorId, false, out OfficeRetirementRecord civilTerm);
+            LineageLedger.TryGetOfficeRetirement(profile.ActorId, true, out OfficeRetirementRecord militaryTerm);
+            civilRole = (civilTerm?.year ?? civil?.year ?? -1) >= (militaryTerm?.year ?? general?.year ?? military?.year ?? -1);
+        }
+
+        Add(civil, PersonIdentityAxis.CivilRank, civilRole ? 460 : 440);
+        if (military != null)
+        {
+            profile.Add(PersonIdentityAxis.MilitaryRank, "merit_rank", CareerHistoryText29.Title(military.name), civilRole ? 430 : 455);
+            if (general == null)
+                profile.Add(PersonIdentityAxis.MilitaryRank, "general", CareerHistoryText29.Title(military.secondaryName), civilRole ? 440 : 460);
+        }
+        Add(general, PersonIdentityAxis.MilitaryRank, civilRole ? 440 : 460);
+        bool hasOrdinaryTitle = civil != null || general != null || military != null;
+        MeritWing mainTrack = civilRole ? MeritWing.EastCivil : MeritWing.WestMilitary;
+        HonorEvent29 primaryGallery = hasOrdinaryTitle
+            ? CareerHistoryText29.HighestLivingHonor(honors, HonorKind29.Gallery, mainTrack) : gallery;
+        Add(primaryGallery, PersonIdentityAxis.Honorific, 480);
+        if (gallery != null && gallery != primaryGallery)
+            profile.Add(PersonIdentityAxis.Honorific, "other_gallery", CareerHistoryText29.HonorName(gallery));
+
+        void Add(HonorEvent29 item, PersonIdentityAxis axis, int prominence)
+        {
+            if (item != null) profile.Add(axis, item.kind.ToString(), CareerHistoryText29.HonorName(item), prominence);
+        }
     }
 
     private static void ReadOccupation(Actor pActor, bool pCaptain, PersonIdentityProfile pProfile)
@@ -69,16 +142,17 @@ internal static class PersonIdentityService
 
     private static void ReadOffices(Actor pActor, bool pCaptain, PersonIdentityProfile pProfile)
     {
-        if (pActor.isKing())
-            pProfile.Add(PersonIdentityAxis.Rulership, "ruler", ReadRulerTitle(pActor.kingdom), 500);
         if (pActor.isCityLeader() && pActor.city?.data != null)
-            pProfile.Add(PersonIdentityAxis.CivilOffice, "governor",
-                pActor.city.name + ReadGovernorTitle(pActor.city), 400);
+        {
+            string governor = ReadGovernorTitle(pActor.city);
+            pProfile.Add(PersonIdentityAxis.CivilOffice, "governor", pActor.city.name + governor, 400, governor);
+        }
         if (pCaptain)
         {
-            string armyName = pActor.army?.data?.name ?? string.Empty;
-            pProfile.Add(PersonIdentityAxis.MilitaryOffice, "captain",
-                armyName + L(MilitaryOfficerTitle.LocaleKey(pActor), MilitaryOfficerTitle.Fallback(pActor)), 300);
+            var data = pActor.army.data;
+            data.get(DataS.army_designation, out string designation);
+            string captain = L(MilitaryOfficerTitle.LocaleKey(pActor), MilitaryOfficerTitle.Fallback(pActor));
+            pProfile.AddMilitaryOffice(data.name, data.custom_name, designation, captain, L("cn_city_military_officer", "都尉"));
         }
     }
 
@@ -89,10 +163,14 @@ internal static class PersonIdentityService
         LineageLedger.TryGetReigningRecord(kingdom, out ReignRecord reign);
         string realm = country?.Current()?.realm;
         if (string.IsNullOrWhiteSpace(realm)) realm = reign?.realm;
-        bool imperial = country?.regime == ImperialClaimCore.RegimeEmpire;
+        return RulerTitle(realm, reign?.EffectiveEra, country?.regime == ImperialClaimCore.RegimeEmpire);
+    }
+
+    private static string RulerTitle(string realm, string era, bool imperial)
+    {
         if (string.IsNullOrWhiteSpace(realm))
             return imperial ? L("cn_person_emperor", "皇帝") : L("cn_person_ruler", "国君");
-        return realm + reign?.EffectiveEra + (imperial ? L("cn_wl_rank_emperor", "帝") : L("cn_wl_rank_king", "王"));
+        return realm + era + (imperial ? L("cn_wl_rank_emperor", "帝") : L("cn_wl_rank_king", "王"));
     }
 
     internal static string GovernorTitleKey(City city) =>
@@ -104,19 +182,45 @@ internal static class PersonIdentityService
     internal static string ReadGovernorTitle(City city) =>
         L(GovernorTitleKey(city), city?.isCapitalCity() == true ? "京尹" : "太守");
 
+    private static void ReadEstate(Actor actor, PersonIdentityProfile profile,
+        IReadOnlyList<HonorEvent29> honors)
+    {
+        bool showPeerages = CareerHistoryText29.ShowPeerages && LineageLedger.WorldReady;
+        PeerageEvent29 peerage = showPeerages ? LineageLedger.CurrentPeerage29(profile.ActorId) : null;
+        if (peerage != null)
+        {
+            profile.Add(PersonIdentityAxis.Peerage, "peerage", CareerHistoryText29.PeerageTitle(peerage.stem, peerage.grade), 450);
+            if (peerage.perpetual)
+                profile.Add(PersonIdentityAxis.Peerage, "perpetual", CareerHistoryText29.PerpetualPeerageLabel);
+        }
+
+        Kingdom kingdom = actor.kingdom;
+        bool royalHouse = KinUtils.IsRoyalClanOf(kingdom, actor.clan) && FertilityRanker.IsReigningKing(kingdom.king);
+        bool noble = showPeerages && LineageLedger.IsNoble29(profile.ActorId);
+        bool decorated = false;
+        if (showPeerages)
+            foreach (HonorEvent29 honor in honors)
+                if (!honor.posthumous)
+                {
+                    decorated = true;
+                    break;
+                }
+        PersonSocialEstate estate = PersonIdentityCore.SocialEstate(royalHouse, IsImperial(kingdom), noble, decorated);
+        string title = estate switch
+        {
+            PersonSocialEstate.Imperial => L("cn_person_estate_imperial", "皇室"),
+            PersonSocialEstate.Royal => L("cn_person_estate_royal", "王室"),
+            PersonSocialEstate.Noble => L("cn_person_estate_noble", "贵族"),
+            PersonSocialEstate.Meritorious => L("cn_person_estate_meritorious", "功勋"),
+            _ => string.Empty
+        };
+        profile.Add(PersonIdentityAxis.SocialEstate, estate.ToString(), title);
+    }
+
     private static void ReadClan(Actor pActor, PersonIdentityProfile pProfile)
     {
         Clan clan = pActor.clan;
         if (clan?.data == null) return;
-        if (KinUtils.IsRoyalClanOf(pActor.kingdom, clan))
-        {
-            PersonSocialEstate estate = IsImperial(pActor.kingdom)
-                ? PersonSocialEstate.Imperial : PersonSocialEstate.Royal;
-            pProfile.Add(PersonIdentityAxis.SocialEstate, estate.ToString(),
-                estate == PersonSocialEstate.Imperial
-                    ? L("cn_person_estate_imperial", "皇族")
-                    : L("cn_person_estate_royal", "王室"));
-        }
         if (clan.getChief() != pActor) return;
         bool acting = PatriarchalSystem.IsActingChief(clan, pActor);
         pProfile.Add(PersonIdentityAxis.ClanRole, acting ? "acting" : "chief",
@@ -125,7 +229,7 @@ internal static class PersonIdentityService
                 : L("cn_person_chief", "宗子")), 100);
     }
 
-    private static bool IsImperial(Kingdom pKingdom) =>
+    internal static bool IsImperial(Kingdom pKingdom) =>
         pKingdom?.data != null && LineageLedger.TryGetCountry(pKingdom.getID(), out CountryRecord country) &&
         country != null && country.regime == ImperialClaimCore.RegimeEmpire;
 

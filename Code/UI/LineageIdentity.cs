@@ -19,15 +19,16 @@ internal enum LineageIdentityTier
 }
 
 /// <summary>
-/// 一个人「担任过什么」的只读摘要：王号、宗子世次、太守与都尉官称。
+/// 个人身份摘要：王号、勋爵、宗子世次、太守与都尉官称。
 /// 只装文字与档位，不持 Actor；死者也能有身份，谱面因此不再一律涂灰。
 /// </summary>
 internal sealed class LineageIdentity
 {
     internal LineageIdentityTier tier;
+    internal string awards = string.Empty;
     internal readonly List<string> lines = new List<string>();
 
-    internal bool Has { get { return tier != LineageIdentityTier.None && lines.Count > 0; } }
+    internal bool Has { get { return lines.Count > 0; } }
 
     /// <summary>描边色。国王用 UiPalette.Gold，宗子紫、摄理灰青、太守与都尉银。</summary>
     internal Color Accent
@@ -134,8 +135,17 @@ internal sealed class LineageIdentityIndex
             CountryRecord country;
             bool imperial = LineageLedger.TryGetCountry(pActor.kingdom.getID(), out country)
                 && country != null && country.regime == ImperialClaimCore.RegimeEmpire;
-            info.lines.Add(pActor.kingdom.name + (imperial ? "帝" : "王"));
+            info.lines.Add(CivilUprisingSystem.IsMilitarySide(pActor.kingdom)
+                ? pActor.kingdom.name + "首领" : pActor.kingdom.name + (imperial ? "帝" : "王"));
             king = true;
+        }
+
+        if (LineageLedger.WorldReady && CareerHistoryText29.ShowPeerages)
+        {
+            bool deceased = pActor == null && LineageLedger.Graph.TryGet(pId, out var person) && !person.alive;
+            info.awards = CareerHistoryText29.LineageTitles(pId, deceased, LineageLedger.Honors29(pId),
+                LineageLedger.CurrentPeerage29(pId), deceased ? LineageLedger.Peerages29(pId) :
+                    System.Array.Empty<PeerageEvent29>(), info.lines);
         }
 
         // 宗子：只看合法宗祧，摄理不算（D58）。死者按氏族流水里的代际算「第 N 代」。

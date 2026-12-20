@@ -105,6 +105,9 @@ public class LineageYearlyPatch : IPatch
                 using (YearlyPerfDump.Sub(YearlyPerfDump.StepObserveClans))
                 using (PerfProbe.Measure("Yearly.ObserveClans"))
                     LineageLedger.ObserveClans();
+#if !CN_SHARE
+                RuntimeAuditBridge.ObserveEstateYear();
+#endif
             }
         }
         catch (System.Exception e)
@@ -161,6 +164,9 @@ public class LineageYearlyPatch : IPatch
         {
             UnityEngine.Debug.LogWarning("[CN_Lineage] 帝朝阶段年度观察异常：" + e);
         }
+
+        try { using (PerfProbe.Measure("Yearly.CivilUprising")) CivilUprisingSystem.Annual(); }
+        catch (System.Exception e) { UnityEngine.Debug.LogWarning("[CN_Lineage] 民变年度巡检异常：" + e); }
 
         try { using (PerfProbe.Measure("Yearly.Magistrates")) MagistrateService.ReviewAll(); }
         catch (System.Exception e)
@@ -232,6 +238,8 @@ public class LineageYearlyPatch : IPatch
         SlowWatch.Frame();
 #endif
         VeteranService.AdvanceService();
+        try { ClanBranchMigration.ProcessReunion(); }
+        catch (System.Exception e) { ModClass.LogWarning("[CN_Lineage] 宗子团聚异常：" + e.Message); }
 
 #if !CN_SHARE
         // D183：编年/账本事件只标脏，整份诊断快照改在帧边界写，避免叠在分宗、即位这些时刻上。

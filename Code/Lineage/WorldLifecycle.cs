@@ -23,6 +23,7 @@ internal static class WorldLifecycle
     private static void Begin()
     {
         GenealogyArchive.BeginWorldChange();
+        ClanBranchMigration.ResetReunions();
         ArmyOrderService.ResetWorld();
         ArmyCampaignService.ResetWorld();
         ArmyFormationService.ResetWorld();
@@ -50,11 +51,20 @@ internal static class WorldLifecycle
         try { ArmyHistoryService.RefreshAfterLoad(); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 军志读档刷新失败：" + e); }
 
+        try { ClanBranchMigration.RestoreReunions(); }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 宗子团聚读档恢复失败：" + e); }
+
+        try { Chinese_Name.utils.RealmNamer.SyncStaleArmyPrefixes(); }
+        catch (Exception e) { Debug.LogWarning("[CN_Lineage] 军团番号读档同步失败：" + e); }
+
         try { ArmyOrderService.Ready(); }
         catch (Exception e) { Debug.LogWarning("[CN_ArmyOrders] 世界就绪失败：" + e); }
 
         if (LineageLedger.WorldReady)
         {
+            try { Chinese_Name.traits.TraitLifecycle.ReconcileConsort(); }
+            catch (Exception e) { Debug.LogWarning("[CN_Lineage] 读档核对女性待遇失败：" + e); }
+
             try { DynastyPhaseSystem.Annual(); }
             catch (Exception e) { Debug.LogWarning("[CN_DynastyPhase] 世界就绪刷新失败：" + e); }
         }

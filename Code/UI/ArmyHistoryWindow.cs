@@ -544,6 +544,26 @@ internal sealed class ArmyHistoryWindow : MonoBehaviour
             y += leadH + 4f;
         }
 
+        WarRecord recordedWar = LineageLedger.ReadWar(pWar.warId);
+        if (recordedWar != null)
+        {
+            List<string> lines = ExportTables.WarParticipantLines(recordedWar);
+            List<string> cities = ExportTables.WarCityLines(recordedWar.id, out int cityCount);
+            if (cities.Count > 0)
+            {
+                lines.Add(Format("cn_army_war_city_turns", cities.Count, cityCount));
+                lines.AddRange(cities);
+            }
+            List<string> finalOwners = ExportTables.WarFinalCityLines(recordedWar);
+            if (finalOwners.Count > 0) lines.Add(Format("cn_army_war_final_owners", string.Join("、", finalOwners)));
+            if (lines.Count > 0)
+            {
+                Text record = MakeText(card, string.Join("\n", lines), 13, TextAnchor.UpperLeft,
+                    UiPalette.SlabInkMuted, bodyX, y, bodyW, 20f, UiFontRole.Body);
+                y += Mathf.Max(20f, ReaderParagraph.Place(record, bodyX, y, bodyW)) + 4f;
+            }
+        }
+
         // 亮眼战功条（仅在确有破城 / 斩王 / 斩将时展示；不再对无破城战事刷噪音）
         if (pWar.sieges.Count > 0)
         {

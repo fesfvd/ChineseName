@@ -66,6 +66,8 @@ public sealed class MeritAccumulationPatch : IPatch
             finalizer: new HarmonyMethod(GetType(), nameof(finalize_finish_capture)));
         harmony.Patch(AccessTools.Method(typeof(City), "clearCapture", Type.EmptyTypes),
             prefix: new HarmonyMethod(GetType(), nameof(before_clear_capture)));
+        harmony.Patch(AccessTools.Method(typeof(Actor), "newKillAction", new[] { typeof(Actor), typeof(Kingdom), typeof(AttackType) }),
+            postfix: new HarmonyMethod(GetType(), nameof(after_defense_kill)));
 
         _initialized = true;
         LineageLedger.NotifyMeritCollectorReady();
@@ -262,7 +264,19 @@ public sealed class MeritAccumulationPatch : IPatch
     private static void before_clear_capture(City __instance)
     {
         if (!LineageLedger.WorldReady || LineageLedger.ReadOnly || __instance == null) return;
-        try { LineageLedger.AbortCityCapture(__instance); }
+        try
+        {
+            bool inCaptureUpdate = _captureFrames.TryGetValue(__instance, out var frames) && frames.Count > 0
+                && frames.Peek().epoch == LineageLedger.MeritObservationEpoch;
+            LineageLedger.AbortCityCapture(__instance, inCaptureUpdate && (float)_fCaptureTicks.GetValue(__instance) <= 0f);
+        }
         catch (Exception e) { LineageLedger.RecordMeritCollectionFailure(__instance, MeritCollectionPhase.SiegeAbort, e); }
+    }
+
+    private static void after_defense_kill(Actor __instance, Actor __0, Kingdom __1)
+    {
+        try { LineageLedger.RecordDefenseKill29(__instance, __0, __1); }
+        catch (Exception e) { LineageLedger.RecordMeritCollectionFailure(__instance?.current_tile?.zone?.city,
+            MeritCollectionPhase.SiegePresence, e, __1, __instance); }
     }
 }

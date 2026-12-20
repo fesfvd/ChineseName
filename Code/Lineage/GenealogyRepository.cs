@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.lineage
@@ -50,13 +51,33 @@ namespace Chinese_Name.lineage
 
         public GenealogyProof Prove(long pRootId, long pCandidateId, DescentLaw pDescent)
         {
+            ProofTiming timing = default;
+            return Prove(pRootId, pCandidateId, pDescent, ref timing);
+        }
+
+        internal struct ProofTiming
+        {
+            internal long IndexReady, RootReady, CandidateReady, SearchDone;
+            internal int RootCount, CandidateCount;
+            internal bool RootCached, CandidateCached;
+        }
+
+        internal GenealogyProof Prove(long pRootId, long pCandidateId, DescentLaw pDescent, ref ProofTiming timing)
+        {
             if (_graph == null || pRootId < 0L || pCandidateId < 0L || pRootId == pCandidateId)
                 return GenealogyProof.Unknown(pRootId);
             if (!_graph.Contains(pRootId) || !_graph.Contains(pCandidateId))
                 return GenealogyProof.Unknown(pRootId);
 
-            KinIndex.UpClosure root_up = _index.Upward(pRootId, pDescent);
-            KinIndex.UpClosure candidate_up = _index.Upward(pCandidateId, pDescent);
+            KinIndex.UpClosure root_up = _index.Upward(pRootId, pDescent, out timing.RootCached);
+            if (timing.IndexReady != 0) timing.RootReady = Stopwatch.GetTimestamp();
+            KinIndex.UpClosure candidate_up = _index.Upward(pCandidateId, pDescent, out timing.CandidateCached);
+            if (timing.IndexReady != 0)
+            {
+                timing.CandidateReady = Stopwatch.GetTimestamp();
+                timing.RootCount = root_up.Steps.Count;
+                timing.CandidateCount = candidate_up.Steps.Count;
+            }
 
             // 环意味着这份谱系不可信；即使找到了看似连通的路径也不能当证明。
             if (root_up.Cycle || candidate_up.Cycle) return GenealogyProof.Unknown(pRootId);
@@ -65,6 +86,7 @@ namespace Chinese_Name.lineage
             KinIndex.UpStep direct;
             if (candidate_up.Steps.TryGetValue(pRootId, out direct))
             {
+                if (timing.IndexReady != 0) timing.SearchDone = Stopwatch.GetTimestamp();
                 return BuildProof(pRootId, pCandidateId, pDescent, root_up, candidate_up,
                     pRootId, 0, direct.Distance);
             }
@@ -72,28 +94,30 @@ namespace Chinese_Name.lineage
             // 找共同祖先。距离和最小者优先，同分取 id 较小者，保证确定性。
             long lca = -1L;
             int best_sum = int.MaxValue;
-            int root_distance = 0;
-            int candidate_distance = 0;
-
-            foreach (KeyValuePair<long, KinIndex.UpStep> pair in root_up.Steps)
+            var smaller = root_up.Steps;
+            var larger = candidate_up.Steps;
+            if (smaller.Count > larger.Count)
             {
-                KinIndex.UpStep candidate_step;
-                if (!candidate_up.Steps.TryGetValue(pair.Key, out candidate_step)) continue;
+                smaller = candidate_up.Steps;
+                larger = root_up.Steps;
+            }
+            foreach (KeyValuePair<long, KinIndex.UpStep> pair in smaller)
+            {
+                if (!larger.TryGetValue(pair.Key, out KinIndex.UpStep other)) continue;
 
-                int sum = pair.Value.Distance + candidate_step.Distance;
+                int sum = pair.Value.Distance + other.Distance;
                 if (sum < best_sum || (sum == best_sum && (lca < 0L || pair.Key < lca)))
                 {
                     best_sum = sum;
                     lca = pair.Key;
-                    root_distance = pair.Value.Distance;
-                    candidate_distance = candidate_step.Distance;
                 }
             }
 
+            if (timing.IndexReady != 0) timing.SearchDone = Stopwatch.GetTimestamp();
             if (lca >= 0L)
             {
                 return BuildProof(pRootId, pCandidateId, pDescent, root_up, candidate_up,
-                    lca, root_distance, candidate_distance);
+                    lca, root_up.Steps[lca].Distance, candidate_up.Steps[lca].Distance);
             }
 
             // 没找到共同祖先：只有两侧闭包都完整，才敢说无血缘。

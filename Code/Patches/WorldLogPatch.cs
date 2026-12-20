@@ -70,14 +70,16 @@ public class WorldLogPatch : IPatch
         return __exception;
     }
 
-    private static void before_add(WorldLogMessage __0)
+    private static bool before_add(WorldLogMessage __0)
     {
-        if (_rebellion == null || _rebellion.used || __0?.asset_id != "kingdom_new") return;
+        if ((__0?.asset_id == "kingdom_new" || __0?.asset_id == "king_new") &&
+            CivilUprisingSystem.IsMilitarySide(__0.kingdom)) return false;
+        if (_rebellion == null || _rebellion.used || __0?.asset_id != "kingdom_new") return true;
         try
         {
             Kingdom kingdom = __0.kingdom;
             Actor founder = kingdom?.king;
-            if (founder?.data == null) return;
+            if (founder?.data == null) return true;
             long founderId = founder.getID();
             ChronicleFeed.AttachRebellionFounding(__0, _rebellion.city, _rebellion.formerRealm,
                 _rebellion.era, _rebellion.initiator, founder.getName(), _rebellion.initiatorId == founderId,
@@ -85,11 +87,13 @@ public class WorldLogPatch : IPatch
             _rebellion.used = true;
         }
         catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 叛乱建国播报取证失败：" + e); }
+        return true;
     }
 
     /// <summary>播报落库之后补记一笔——此时 HistoryHud 已排好版，账本晚一步也无妨。</summary>
-    private static void after_add(WorldLogMessage __0)
+    private static void after_add(WorldLogMessage __0, bool __runOriginal)
     {
+        if (!__runOriginal) return;
         try
         {
             // 死亡播报：原版 king_dead 不带 unit（king_killed 带的还是凶手），这里在死亡作用域内

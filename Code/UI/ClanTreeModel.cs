@@ -13,6 +13,7 @@ internal sealed class ClanTreeEntry
     public long ParentId = -1L;
     public string ParentName = string.Empty;
     public string Name = string.Empty;
+    public string Standing = string.Empty;
     public string Founder = string.Empty;
     public string Chief = string.Empty;
     public string Kingdom = string.Empty;

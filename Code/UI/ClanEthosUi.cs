@@ -76,6 +76,18 @@ namespace Chinese_Name.ui
         }
 
         /// <summary>四家风克制语义色（全部取自 UiPalette 既有 3.4 净面令牌，不自造裸色）。</summary>
+        internal static string Explanation(string ethos)
+        {
+            switch (ethos)
+            {
+                case TraitIds.ETHOS_CIVIC: return L("cn_clan_ethos_civic", "家风源于历任太守的治绩。");
+                case TraitIds.ETHOS_MARTIAL: return L("cn_clan_ethos_martial", "任将、征战与守城之功传为家风。");
+                case TraitIds.ETHOS_SCHOLAR: return L("cn_clan_ethos_scholar", "著书与文治之功传为家风。");
+                case TraitIds.ETHOS_WARLORD: return L("cn_clan_ethos_warlord", "起兵、争位与开国的经历影响家风。");
+                default: return string.Empty;
+            }
+        }
+
         internal static Color Accent(string pEthosId)
         {
             switch (pEthosId)
@@ -121,13 +133,17 @@ namespace Chinese_Name.ui
         internal static string FactsDigest(ClanEthosSummary pSummary)
         {
             int books = pSummary.booksAuthored > 0 ? pSummary.booksAuthored : 0;
-            return string.Format(
+            string digest = string.Format(
                 L("cn_ethos_facts_digest", "将门 {0} · 诗礼 {1} · 循吏 {2} · 枭雄 {3} · 著书 {4} 卷"),
                 FormatScore(pSummary.martialScore),
                 FormatScore(pSummary.scholarScore),
                 FormatScore(pSummary.civicScore),
                 FormatScore(pSummary.warlordScore),
                 books);
+            if (pSummary.bookAuthors > 0 || pSummary.culturalGenerations > 0)
+                digest += "\n" + CareerHistoryText29.Format("ethos_books", "有据著者{0}人，著述{1}代，文教事迹见{2}代。",
+                    pSummary.bookAuthors, pSummary.bookGenerations, pSummary.culturalGenerations);
+            return digest;
         }
 
         /// <summary>窄栏「家风」行的悬停与触控详情文案。</summary>

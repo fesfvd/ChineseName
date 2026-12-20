@@ -11,6 +11,7 @@ internal sealed class TempleHallFactIndex
     internal readonly HashSet<long> rootClans;
     internal readonly HashSet<long> deceasedGenerals;
     private readonly Dictionary<(long kingdom, int dynasty), List<GeneralshipRecord>> _generalships = new();
+    private readonly Dictionary<(long kingdom, int dynasty), List<SiegeCreditRecord>> _sieges = new();
     private readonly Dictionary<(long kingdom, int dynasty), List<CivilMeritEntry>> _civilMerits = new();
     private readonly Dictionary<long, List<List<LordshipRecord>>> _lordshipCities = new();
     private readonly Dictionary<long, List<ClanChiefTerm>> _chiefs = new();
@@ -21,6 +22,19 @@ internal sealed class TempleHallFactIndex
         wars = IndexWars(source.wars);
         rootClans = RootClans(source.clans);
         deceasedGenerals = DeceasedGenerals(source.generalships);
+        if (source.siegeCredits != null)
+            foreach (SiegeCreditRecord siege in source.siegeCredits)
+            {
+                if (siege?.contributions == null) continue;
+                // 联军可分属多个国朝，同一国朝内多名将领共用这一条战果。
+                var stages = new HashSet<(long, int)>();
+                foreach (SiegeTermShare share in siege.contributions)
+                {
+                    if (share == null) continue;
+                    var stage = (share.kingdomId, share.dynastyIndex);
+                    if (stages.Add(stage)) Add(_sieges, stage, siege);
+                }
+            }
         if (source.generalships != null)
             foreach (GeneralshipRecord term in source.generalships)
                 if (term != null) Add(_generalships, (term.kingdomId, term.dynastyIndex), term);
@@ -42,6 +56,9 @@ internal sealed class TempleHallFactIndex
 
     internal IReadOnlyList<GeneralshipRecord> Generalships(long kingdom, int dynasty) =>
         Rows(_generalships, (kingdom, dynasty));
+
+    internal IReadOnlyList<SiegeCreditRecord> Sieges(long kingdom, int dynasty) =>
+        Rows(_sieges, (kingdom, dynasty));
 
     internal IReadOnlyList<CivilMeritEntry> CivilMerits(long kingdom, int dynasty) =>
         Rows(_civilMerits, (kingdom, dynasty));

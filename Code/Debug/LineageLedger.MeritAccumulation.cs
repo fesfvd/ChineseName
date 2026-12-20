@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.diagnostics;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
@@ -92,6 +93,7 @@ internal sealed class SiegeCreditRecord
     public long winnerKingdomId = -1L;
     public List<long> warIds = new List<long>();
     public double unattributedShare;
+    public bool observedForSuppression29;
     public List<SiegeTermShare> contributions = new List<SiegeTermShare>();
 }
 
@@ -115,6 +117,7 @@ internal static partial class LineageLedger
         public bool failed;
         public bool hasObservedProgress;
         public float lastObservedTicks;
+        public DefenseParticipation29 defense29 = new DefenseParticipation29();
         public Dictionary<long, double> termWeights = new Dictionary<long, double>();
         public Dictionary<long, SiegeTermShare> termMeta = new Dictionary<long, SiegeTermShare>();
         public double unattributedWeight;
@@ -128,6 +131,7 @@ internal static partial class LineageLedger
     private static readonly List<CivilMeritEntry> _civilMeritEntries = new List<CivilMeritEntry>();
     private static readonly Dictionary<string, CivilMeritEntry> _civilMeritByKey = new Dictionary<string, CivilMeritEntry>();
     private static readonly List<SiegeCreditRecord> _siegeCredits = new List<SiegeCreditRecord>();
+    private static readonly Dictionary<long, List<int>> _siegesByActor = new();
     private static readonly List<string> _siegeDedupeKeys = new List<string>();
     private static readonly HashSet<string> _siegeDedupeKeySet = new HashSet<string>();
     private static readonly List<long> _strictKillVictimIds = new List<long>();
@@ -153,6 +157,7 @@ internal static partial class LineageLedger
         _civilMeritEntries.Clear();
         _civilMeritByKey.Clear();
         _siegeCredits.Clear();
+        _siegesByActor.Clear();
         _siegeDedupeKeys.Clear();
         _siegeDedupeKeySet.Clear();
         _strictKillVictimIds.Clear();
@@ -205,7 +210,7 @@ internal static partial class LineageLedger
                 if (s.id >= _nextSiegeId) _nextSiegeId = checked(s.id + 1L);
                 if (s.warIds == null) s.warIds = new List<long>();
                 if (s.contributions == null) s.contributions = new List<SiegeTermShare>();
-                _siegeCredits.Add(s);
+                AddSiegeCredit(s);
             }
         }
 
@@ -331,13 +336,35 @@ internal static partial class LineageLedger
         return copy;
     }
 
+    private static void AddSiegeCredit(SiegeCreditRecord siege)
+    {
+        int row = _siegeCredits.Count;
+        _siegeCredits.Add(siege);
+        foreach (SiegeTermShare share in siege.contributions)
+        {
+            if (share == null || share.actorId < 0) continue;
+            if (!_siegesByActor.TryGetValue(share.actorId, out var rows))
+                _siegesByActor.Add(share.actorId, rows = new List<int>());
+            if (rows.Count == 0 || rows[rows.Count - 1] != row) rows.Add(row);
+        }
+    }
+
+    // 多位入围者可能同攻一城。按账本行号合并，保留原始累加顺序和整场分功记录。
+    private static IEnumerable<SiegeCreditRecord> SiegesForActors(HashSet<long> actors)
+    {
+        var rows = new SortedSet<int>();
+        foreach (long actor in actors)
+            if (_siegesByActor.TryGetValue(actor, out var matches)) rows.UnionWith(matches);
+        foreach (int row in rows) yield return _siegeCredits[row];
+    }
+
     public static List<SiegeCreditRecord> CopySiegeCredits() => CopySiegeCredits(null);
 
-    internal static List<SiegeCreditRecord> CopySiegeCredits(HashSet<long> generalshipIds)
+    internal static List<SiegeCreditRecord> CopySiegeCredits(HashSet<long> generalshipIds, HashSet<long> actors = null)
     {
-        var copy = new List<SiegeCreditRecord>(generalshipIds == null ? _siegeCredits.Count : 0);
+        var copy = new List<SiegeCreditRecord>(generalshipIds == null && actors == null ? _siegeCredits.Count : 0);
         if (generalshipIds?.Count == 0) return copy;
-        foreach (SiegeCreditRecord s in _siegeCredits)
+        foreach (SiegeCreditRecord s in actors == null ? _siegeCredits : SiegesForActors(actors))
         {
             if (generalshipIds != null &&
                 s.contributions?.Exists(share => share != null && generalshipIds.Contains(share.generalshipId)) != true)
@@ -347,7 +374,7 @@ internal static partial class LineageLedger
                 id = s.id, year = s.year, cityId = s.cityId, cityName = s.cityName ?? string.Empty,
                 defenderKingdomId = s.defenderKingdomId, winnerKingdomId = s.winnerKingdomId,
                 warIds = s.warIds != null ? new List<long>(s.warIds) : new List<long>(),
-                unattributedShare = s.unattributedShare
+                unattributedShare = s.unattributedShare, observedForSuppression29 = s.observedForSuppression29
             };
             if (s.contributions != null) foreach (SiegeTermShare sh in s.contributions)
                 if (sh != null) r.contributions.Add(new SiegeTermShare
@@ -723,12 +750,14 @@ internal static partial class LineageLedger
                     AddSiegeTermIssue(term, cityId, MeritCollectionPhase.SiegeIdentity, MeritCoverageIssue.ObservationUnknown, Date.getCurrentYear());
             ep.termWeights.Clear();
             ep.termMeta.Clear();
+            ep.defense29 = new DefenseParticipation29();
             // 采集前或敌对阵营接手前已有的进度，保留为未归属份额。
             ep.unattributedWeight = Math.Max(0f, afterTicks - deltaTicks);
         }
         ep.attackerId = attackerId;
         ep.hasObservedProgress = true;
         ep.lastObservedTicks = afterTicks;
+        ep.defense29.peakTicks = Math.Max(ep.defense29.peakTicks, afterTicks);
 
         var contributors = new List<SiegePresenceSample>();
         int unknown = 0;
@@ -899,23 +928,26 @@ internal static partial class LineageLedger
             winnerKingdomId = city.kingdom.getID(),
             warIds = new List<long>(allWarIds),
             unattributedShare = Math.Max(0.0, 1.0 - paidShare),
+            observedForSuppression29 = DefenseMerit29Enabled,
             contributions = finalShares
         };
         long nextId = checked(_nextSiegeId + 1L);
         foreach (string key in dedupeKeys)
             if (_siegeDedupeKeySet.Add(key)) _siegeDedupeKeys.Add(key);
-        _siegeCredits.Add(record);
+        AddSiegeCredit(record);
         _nextSiegeId = nextId;
         _activeSieges.Remove(cityId);
         _historyRevision++;
+        CreditRecovery29(city, record);
     }
 
-    public static void AbortCityCapture(City city)
+    public static void AbortCityCapture(City city, bool progressExhausted = false)
     {
         if (city == null || city.data == null) return;
         long cityId = city.getID();
         if (_committingSiegeCities.Contains(cityId)) return; // 每城独立，嵌套提交不能清掉外层城市。
-        _activeSieges.Remove(cityId);
+        if (_activeSieges.Remove(cityId, out ActiveSiegeEpisode episode) && WorldReady && !ReadOnly)
+            SettleRepelledSiege29(city, episode, progressExhausted);
     }
 
     private static List<long> ActiveWarIdsBetween(long kingdomA, long kingdomB)
@@ -964,6 +996,8 @@ internal static partial class LineageLedger
     {
         if (!WorldReady || ReadOnly) return;
         int year = Date.getCurrentYear();
+        long earlierHonorId = _nextHonor29Id;
+        ObserveSuppressionMerit29(year);
         bool changed = false;
         TempleHallFactIndex facts = null;
         foreach (CountryRecord country in _countries.Values)
@@ -974,9 +1008,18 @@ internal static partial class LineageLedger
             DynastyRecord dynasty = country.Current();
             if (dynasty == null || dynasty.index <= 0 || dynasty.endedYear >= 0) continue;
             // 所有国家在这次同步观察中共用一份历史事实，实时国属仍由各国评定读取。
-            facts ??= TempleHallReport.CaptureAnnualLingyanFacts();
-            LingyanGalleryReport report = LingyanGalleryReport.BuildAnnual(country.kingdomId, dynasty.index, facts);
+            if (facts == null)
+                using (RuntimePerformance.Measure("Yearly.Lingyan.Facts"))
+                    facts = TempleHallReport.CaptureAnnualLingyanFacts();
+            LingyanGalleryReport report;
+            using (RuntimePerformance.Measure("Yearly.Lingyan.Evaluate"))
+                report = LingyanGalleryReport.BuildAnnual(country.kingdomId, dynasty.index, facts);
             if (!report.available || report.context != LingyanContext.Current || report.merits == null) continue;
+            using (RuntimePerformance.Measure("Yearly.Lingyan.Honors"))
+                GrantAnnualHonors29(report, year);
+            using (RuntimePerformance.Measure("Yearly.Lingyan.Peerage"))
+                ObservePeerageGrants29(report, liveKingdom, year);
+            CaptureAnnualHonorObservation29(report);
             if (dynasty.lingyanHonors == null) dynasty.lingyanHonors = new List<LingyanHonorRecord>();
             foreach (MeritCandidate candidate in report.merits.ranking)
             {
@@ -984,11 +1027,9 @@ internal static partial class LineageLedger
                 changed |= RecordLingyanHonor(dynasty, candidate, year);
             }
         }
-        if (changed)
-        {
-            _historyRevision++;
-            RequestChronicleFlush();
-        }
+        _lastAnnualHonor29Year = year;
+        if (changed) _historyRevision++;
+        if (changed || _nextHonor29Id != earlierHonorId) RequestChronicleFlush();
     }
 
     internal static IReadOnlyList<LingyanHonorRecord> LingyanHonors(long kingdomId, int dynastyIndex)
@@ -1060,6 +1101,8 @@ internal static partial class LineageLedger
             LingyanGalleryReport updated = LingyanGalleryReport.Build(kingdomId, dynastyIndex);
             MeritCandidate honoree = updated.merits == null ? null : updated.merits.ranking.Find(p => p.actorId == actorId);
             RecordLingyanHonor(dynasty, honoree, updated.context == LingyanContext.Current ? Date.getCurrentYear() : -1);
+            (long originKingdom, int originDynasty) = HonorOrigin29(kingdomId, dynastyIndex);
+            GrantGalleryHonor29(updated, honoree, originKingdom, originDynasty, Date.getCurrentYear(), HonorSource29.GalleryDecree);
         }
         _historyRevision++;
         RequestChronicleFlush();

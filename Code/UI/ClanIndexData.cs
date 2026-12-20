@@ -14,7 +14,7 @@ namespace Chinese_Name.ui
     /// 终年只在消亡钩子确认后才有。关系边同样只读 ClanTies（婚姻双向 + 分家派生），
     /// 这里只负责把 id 翻成当前可读的名字与一句话。所有可见文案都走 Locale，简繁一致。
     /// </summary>
-    internal static class ClanIndexData
+    internal static partial class ClanIndexData
     {
         /// <summary>目录排序（窗口按钮行单选）。Catalog = 既有编目（已亡在前、存续按峰值殿后）。</summary>
         internal enum ClanIndexSort
@@ -274,6 +274,11 @@ namespace Chinese_Name.ui
                 relation.peerId = peer;
                 relation.peerName = PeerName(peer);
                 ClanRecord peerRecord = LineageLedger.FindClan(peer);
+                if (!relation.marriage)
+                {
+                    string standing = ClanResidenceService.Standing(peerRecord);
+                    if (standing.Length > 0 && standing != relation.peerName) relation.peerName += " · " + standing;
+                }
                 relation.peerEnded = peerRecord != null && peerRecord.ended;
                 relation.year = tie.year;
                 relation.text = (relation.marriage
@@ -428,11 +433,11 @@ namespace Chinese_Name.ui
         {
             switch (pTier)
             {
-                case PedigreeTierCore.Humble: return L("clan_trait_cn_tier_humble", "微族");
-                case PedigreeTierCore.Noted: return L("clan_trait_cn_tier_noted", "望族");
-                case PedigreeTierCore.Minister: return L("clan_trait_cn_tier_minister", "卿族");
-                case PedigreeTierCore.Royal: return L("clan_trait_cn_tier_royal", "天潢贵胄");
-                case PedigreeTierCore.Imperial: return L("clan_trait_cn_tier_imperial", "帝室");
+                case PedigreeTierCore.Humble: return L("cn_legacy_tier_humble", "微族");
+                case PedigreeTierCore.Noted: return L("cn_legacy_tier_noted", "望族");
+                case PedigreeTierCore.Minister: return L("cn_legacy_tier_minister", "卿族");
+                case PedigreeTierCore.Royal: return L("cn_legacy_tier_royal", "天潢贵胄");
+                case PedigreeTierCore.Imperial: return L("cn_legacy_tier_imperial", "帝室");
                 default: return L("cn_pedigree_tier_none", "无门第");
             }
         }

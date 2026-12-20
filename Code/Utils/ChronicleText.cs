@@ -15,9 +15,6 @@ public static class ChronicleText
     /// <summary>国号缺失时的卷名用字。</summary>
     public const string FallbackRealm = "未名";
 
-    /// <summary>死因失载时的年龄分界：六十以上作「病笃」，未六十作「暴崩」。只影响叙述用字，不改死因档位。</summary>
-    private const int InfirmAge = 60;
-
     private static readonly string[] Digits =
     {
         "零", "一", "二", "三", "四", "五", "六", "七", "八", "九"
@@ -599,7 +596,6 @@ public static class ChronicleText
     /// 死亡播报（Q47 / D108 / D138）：只换句法与用字，不改事实。
     ///
     /// 六体各有其句：寿终「崩」、病殁「寝疾/染疾/久病、遇疫/罹疫，按稳定种子取一」、遇弑「为某国兵所弑」、
-    /// 战殁「殁于某役」、横死「饥馑/中毒/溺/焚/爆伤/坠亡/天罚/邪祟/化异」、暴崩「病笃/暴崩/崩」。
     /// 主语是政权而非凶手：他杀一律写成「为{某国}兵（姓名）所杀/所弑」，
     /// 战殁优先写战名（「殁于某役」），凶手姓名只是限定语。
     /// 缺项整段省略：没城不写「于」，没年不写「享年」，没国名不硬凑。
@@ -660,11 +656,7 @@ public static class ChronicleText
             default:
                 // 死因失载不等于身份失载：本函数只服务在位君主（调用方全是 ReignRecord / King），
                 // 死因不明仍写「崩」，不许降格为「卒」——那是「卒」「崩」混用的根源（§四 规则 1）。
-                // 死因仍记 Unknown，不伪造具体病因；只按年龄补一句或然叙述：
-                // 六十以上作「病笃」，未六十作「暴崩」，年龄缺省只写「崩」（CHRONICLE_STYLE §四 规则 7）。
-                if (pAge >= InfirmAge) body = "病笃，崩" + place;
-                else if (pAge > 0) body = "暴崩" + place;
-                else body = "崩" + place;
+                body = "崩" + place;
                 // 凶手只属于可证的弑、战、兵害；死因失载时不能拿旧 attackedBy 补一句
                 // 「临终受某兵攻击」，那不是史书笔法，也把「不知死因」写成了「被攻击」。
                 break;

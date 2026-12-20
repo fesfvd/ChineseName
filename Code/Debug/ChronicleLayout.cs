@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.constants;
 
 namespace Chinese_Name.debug;
 
@@ -9,6 +10,7 @@ namespace Chinese_Name.debug;
 /// </summary>
 internal sealed class ChronicleEntry
 {
+    public string kind = string.Empty;
     public int year;
     public int order;
     public string text = string.Empty;
@@ -20,7 +22,6 @@ internal sealed class ChronicleEntry
 ///
 ///   一、卷一诸王只收「任内」事件——即位年到该任结束年（含）之间；
 ///   二、卷二补编只收「任外」事件——跨任战事收场、空位年、去位后的死亡；
-///   三、普通营建按十年聚合成一句，新城/迁都/神庙单列。
 ///
 /// 判定只在这一处，导出器只排版。卷一与卷二互斥，同一事件不会写两遍。
 /// </summary>
@@ -39,14 +40,89 @@ internal static class ChronicleLayout
         return record.EndYear(pFallbackYear);
     }
 
-    /// <summary>卷一：任内事件；普通营建按十年聚合，新城/迁都/神庙单列。</summary>
-    internal static List<ChronicleEntry> ReignEntries(ReignRecord pRecord, int pEndYear)
+    internal static List<ReignEvent> KingEvents(ReignRecord pRecord, int pEndYear, HashSet<ReignEvent> covered = null,
+        bool country = false)
+    {
+        List<ReignEvent> events = LineageReport.ChronicleEventsFor(pRecord, pEndYear);
+        events.RemoveAll(entry => covered?.Contains(entry) == true || !KeepInBook(pRecord, entry)
+            || country && entry.kind == ReignEvent.PLOT && !ReignTag.Has(entry.tag, ReignTag.NewReligion | ReignTag.ChangeReligion
+                | ReignTag.NewCulture | ReignTag.NewLanguage));
+        var edicts = new Dictionary<string, (int first, int count)>();
+        var edictYears = new Dictionary<int, List<string>>();
+        for (int index = 0; index < events.Count; index++)
+        {
+            ReignEvent entry = events[index];
+            if (entry.kind != ReignEvent.PLOT || entry.year <= 0 || IsOutside(entry, pRecord, pEndYear)) continue;
+            if (entry.text != "王改国俗。" && entry.text != "王改国音。" && entry.text != "王改国教。") continue;
+            if (edicts.TryGetValue(entry.text, out var prior))
+            {
+                events[index] = null;
+                edicts[entry.text] = (prior.first, prior.count + 1);
+            }
+            else
+            {
+                edicts.Add(entry.text, (index, 1));
+                if (!edictYears.TryGetValue(entry.year, out var year)) edictYears.Add(entry.year, year = new List<string>());
+                year.Add(entry.text);
+            }
+        }
+        foreach (List<string> year in edictYears.Values)
+        {
+            int position = edicts[year[0]].first;
+            ReignEvent first = events[position];
+            if (year.Count == 1 && edicts[year[0]].count == 1) continue;
+            int tags = 0;
+            var acts = new List<string>();
+            string later = string.Empty;
+            foreach (string wording in year)
+            {
+                var group = edicts[wording];
+                tags |= events[group.first].tag;
+                events[group.first] = null;
+                acts.Add(wording.Substring(1).TrimEnd('。'));
+                string subject = wording == "王改国俗。" ? "俗" : wording == "王改国教。" ? "教" : "音";
+                if (group.count > 1) later += (group.count == 2 ? "其后又更其" : "其后数更其") + subject + "。";
+            }
+            events[position] = new ReignEvent(first.year, first.kind, "王" + string.Join("，", acts) + "。" + later, tags);
+        }
+        if (edicts.Count > 0) events.RemoveAll(entry => entry == null);
+        return events;
+    }
+
+    private static bool KeepInBook(ReignRecord record, ReignEvent entry)
+    {
+        if (string.IsNullOrWhiteSpace(entry.text)) return false;
+        if (entry.year == record.year && record.fromId < 0 && !record.IsRebelLeader && !record.restored
+            && (entry.text == record.realm + "开国。" || entry.text == record.realm + "建国。")) return false;
+        if (entry.kind == ReignEvent.BUILD) return CityWork(entry);
+        if (entry.kind == ReignEvent.DIVISION && entry.text.Contains("出为小宗，别族曰")) return false;
+        if (entry.kind == ReignEvent.LAW)
+        {
+            if (entry.text == "王为宗子。") return false;
+            if (entry.year == record.year && entry.text.EndsWith("为公族。", StringComparison.Ordinal)
+                && (record.fromId < 0 || record.accessionKind == AccessionKinds.DynastyFounded)) return false;
+        }
+        if (entry.kind == ReignEvent.PLOT && (entry.text == "王合盟。" || entry.text == "王结盟。"
+            || entry.text == "王绝盟。" || entry.text == "王兴兵。" || entry.text == "王罢兵。")) return false;
+        return entry.kind != ReignEvent.TERRITORY || !entry.text.Contains("→");
+    }
+
+    internal static string BookWording(ReignEvent entry)
+    {
+        string text = entry.text ?? string.Empty;
+        if (entry.kind == ReignEvent.WAR && text.StartsWith("王帅师伐", StringComparison.Ordinal))
+            return "伐" + text.Substring("王帅师伐".Length);
+        return text;
+    }
+
+    internal static List<ChronicleEntry> ReignEntries(ReignRecord pRecord, int pEndYear, bool pAnnals = false,
+                                                     HashSet<ReignEvent> covered = null)
     {
         List<ReignEvent> kept = new List<ReignEvent>();
         List<int> orders = new List<int>();
         if (pRecord == null) return new List<ChronicleEntry>();
 
-        List<ReignEvent> events = LineageReport.ChronicleEventsFor(pRecord, pEndYear);
+        List<ReignEvent> events = pAnnals ? LineageReport.ChronicleEventsFor(pRecord, pEndYear) : KingEvents(pRecord, pEndYear, covered);
         for (int i = 0; i < events.Count; i++)
         {
             ReignEvent entry = events[i];
@@ -55,12 +131,13 @@ internal static class ChronicleLayout
             kept.Add(entry);
             orders.Add(i);
         }
-        return Arrange(kept, orders);
+        return Arrange(kept, orders, pAnnals);
     }
 
     /// <summary>卷二：所有任外事件（跨任收场 / 空位年 / 去位后死亡），按绝对年排。</summary>
     internal static List<ChronicleEntry> SupplementEntries(List<ReignRecord> pRecords,
-                                                           int pFallbackYear, bool pLegacy)
+                                                           int pFallbackYear, bool pLegacy, HashSet<ReignEvent> pTold = null,
+                                                           bool pAnnals = false)
     {
         List<ReignEvent> outside = new List<ReignEvent>();
         List<int> orders = new List<int>();
@@ -97,7 +174,8 @@ internal static class ChronicleLayout
             {
                 ReignEvent entry = bundle.events[k];
                 if (entry == null || entry.year <= 0) continue;
-                if (!IsOutside(entry, bundle.record, bundle.end)) continue;
+                if (!IsOutside(entry, bundle.record, bundle.end) || pTold?.Contains(entry) == true) continue;
+                if (!pAnnals && !KeepInBook(bundle.record, entry)) continue;
 
                 string key = EventKey(entry);
                 if (inReign.Contains(key) || !seenOutside.Add(key)) continue;
@@ -105,7 +183,7 @@ internal static class ChronicleLayout
                 orders.Add(order++);
             }
         }
-        return Arrange(outside, orders);
+        return Arrange(outside, orders, pAnnals);
     }
 
     private sealed class RecordEvents
@@ -132,32 +210,28 @@ internal static class ChronicleLayout
     private static bool IsOrdinaryBuild(ReignEvent pEvent)
     {
         if (pEvent == null || pEvent.kind != ReignEvent.BUILD) return false;
-        if (ReignTag.Has(pEvent.tag, ReignTag.NewCity)) return false;
-        if (ReignTag.Has(pEvent.tag, ReignTag.MoveCapital)) return false;
+        if (CityWork(pEvent)) return false;
         if (ReignTag.BuildTypeOf(pEvent.tag) == ReignTag.BuildTypeTemple) return false;
 
         // 旧档 build 事件没有标签（tag=0）：只按我们自己的模板前缀认新城/神庙，
         // 不做通用中文解析。新档写入时已带位标，不走这里。
         if (pEvent.tag != 0) return true;
         string text = pEvent.text ?? string.Empty;
-        if (LooksLikeNewCity(text)) return false;
         return text.IndexOf("神庙", StringComparison.Ordinal) < 0;
     }
 
     /// <summary>旧档新城句的窄识别：只认 BuildText 的三种模板，不猜别的城名句。</summary>
-    private static bool LooksLikeNewCity(string pText)
+    private static bool CityWork(ReignEvent entry)
     {
+        if (entry.tag != 0) return ReignTag.Has(entry.tag, ReignTag.NewCity | ReignTag.MoveCapital);
+        string pText = entry.text;
         if (string.IsNullOrEmpty(pText)) return false;
-        if (pText.StartsWith("筑新城", StringComparison.Ordinal)
-            || pText.StartsWith("作新城", StringComparison.Ordinal)) return true;
-        // 「筑东鄙城。」这一路：以筑起句、句中有城、且不是「于X起Y」的营建句。
-        return pText.StartsWith("筑", StringComparison.Ordinal)
-            && pText.IndexOf('城') >= 0
-            && pText.IndexOf('起') < 0;
+        return pText.Contains("迁都") || pText.Contains("徙都") || pText.Contains("筑新城") || pText.Contains("作新城")
+            || pText.Contains("筑") && pText.EndsWith("城。", StringComparison.Ordinal) && !pText.Contains("起");
     }
 
     /// <summary>把事件排成呈现条目：普通营建先抽出按十年聚合，其余原样按年排。</summary>
-    private static List<ChronicleEntry> Arrange(List<ReignEvent> pEvents, List<int> pOrders)
+    private static List<ChronicleEntry> Arrange(List<ReignEvent> pEvents, List<int> pOrders, bool pAnnals)
     {
         List<ChronicleEntry> entries = new List<ChronicleEntry>();
         List<ReignEvent> ordinary = new List<ReignEvent>();
@@ -166,7 +240,7 @@ internal static class ChronicleLayout
         for (int i = 0; i < pEvents.Count; i++)
         {
             ReignEvent entry = pEvents[i];
-            if (IsOrdinaryBuild(entry))
+            if (pAnnals && IsOrdinaryBuild(entry))
             {
                 ordinary.Add(entry);
                 ordinaryOrders.Add(pOrders[i]);
@@ -175,9 +249,10 @@ internal static class ChronicleLayout
 
             entries.Add(new ChronicleEntry
             {
+                kind = entry.kind,
                 year = entry.year,
                 order = pOrders[i],
-                text = entry.text,
+                text = pAnnals ? entry.text : BookWording(entry),
                 dated = true
             });
         }

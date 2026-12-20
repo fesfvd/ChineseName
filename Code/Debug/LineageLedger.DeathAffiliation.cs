@@ -7,12 +7,13 @@ internal sealed class DeathAffiliationRecord
 {
     public long actorId = -1;
     public long? kingdomId;
+    public int birthCount = -1;
 }
 
 internal static partial class LineageLedger
 {
     internal const long StatelessKingdomId = -1;
-    private static readonly Dictionary<long, long?> DeathAffiliations = new Dictionary<long, long?>();
+    private static readonly Dictionary<long, DeathAffiliationRecord> DeathAffiliations = new Dictionary<long, DeathAffiliationRecord>();
 
     /// <summary>仅从仍在世人物取国属。空国属与无法核实的王国引用分开保存。</summary>
     internal static long? CaptureDeathKingdomId(Actor pActor)
@@ -27,22 +28,37 @@ internal static partial class LineageLedger
     }
 
     /// <summary>调用者已确认死亡，国属实参必须来自死亡前。</summary>
-    internal static void RecordDeathAffiliation(long pActorId, long? pKingdomId)
+    internal static void RecordDeathAffiliation(long pActorId, long? pKingdomId, int pBirthCount = -1)
     {
-        if (ReadOnly || !WorldReady || !SetDeathAffiliation(pActorId, pKingdomId)) return;
+        if (ReadOnly || !WorldReady || !SetDeathAffiliation(pActorId, pKingdomId, pBirthCount)) return;
         _historyRevision++;
         _chroniclePending = true;
     }
 
-    internal static bool TryReadDeathAffiliation(long pActorId, out long? pKingdomId) =>
-        DeathAffiliations.TryGetValue(pActorId, out pKingdomId);
+    internal static bool TryReadDeathAffiliation(long pActorId, out long? pKingdomId)
+    {
+        bool recorded = DeathAffiliations.TryGetValue(pActorId, out var fact);
+        pKingdomId = fact?.kingdomId;
+        return recorded;
+    }
 
-    private static bool SetDeathAffiliation(long pActorId, long? pKingdomId)
+    private static int DeathBirthCount(long actorId) =>
+        DeathAffiliations.TryGetValue(actorId, out var fact) ? fact.birthCount : -1;
+
+    private static bool SetDeathAffiliation(long pActorId, long? pKingdomId, int pBirthCount)
     {
         if (pActorId < 0 || pKingdomId < StatelessKingdomId) return false;
-        if (DeathAffiliations.TryGetValue(pActorId, out long? prior) && (prior.HasValue || !pKingdomId.HasValue))
-            return false;
-        DeathAffiliations[pActorId] = pKingdomId;
+        if (pBirthCount < 0) pBirthCount = -1;
+        if (DeathAffiliations.TryGetValue(pActorId, out var prior))
+        {
+            pKingdomId = prior.kingdomId ?? pKingdomId;
+            if (prior.birthCount >= 0) pBirthCount = prior.birthCount;
+            if (pKingdomId == prior.kingdomId && pBirthCount == prior.birthCount) return false;
+        }
+        DeathAffiliations[pActorId] = new DeathAffiliationRecord
+        {
+            actorId = pActorId, kingdomId = pKingdomId, birthCount = pBirthCount
+        };
         return true;
     }
 
@@ -52,20 +68,25 @@ internal static partial class LineageLedger
     {
         if (pRows == null) return;
         foreach (DeathAffiliationRecord row in pRows)
-            if (row != null) SetDeathAffiliation(row.actorId, row.kingdomId);
+            if (row != null) SetDeathAffiliation(row.actorId, row.kingdomId, row.birthCount);
     }
 
     private static void WriteDeathAffiliations(JsonTextWriter pWriter)
     {
         pWriter.WritePropertyName(nameof(LedgerFileDto.deathAffiliations), false);
         pWriter.WriteStartArray();
-        foreach (KeyValuePair<long, long?> entry in DeathAffiliations)
+        foreach (DeathAffiliationRecord entry in DeathAffiliations.Values)
         {
             pWriter.WriteStartObject();
             pWriter.WritePropertyName(nameof(DeathAffiliationRecord.actorId), false);
-            pWriter.WriteValue(entry.Key);
+            pWriter.WriteValue(entry.actorId);
             pWriter.WritePropertyName(nameof(DeathAffiliationRecord.kingdomId), false);
-            pWriter.WriteValue(entry.Value);
+            pWriter.WriteValue(entry.kingdomId);
+            if (entry.birthCount >= 0)
+            {
+                pWriter.WritePropertyName(nameof(DeathAffiliationRecord.birthCount), false);
+                pWriter.WriteValue(entry.birthCount);
+            }
             pWriter.WriteEndObject();
         }
         pWriter.WriteEndArray();

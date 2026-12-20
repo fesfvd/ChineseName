@@ -98,6 +98,8 @@ internal static class HistoryHtml
             List<ReignFact> reignFacts = LineageLedger.CopyReignFacts();
             List<ReignFact> imperial = LineageLedger.CopyImperialReigns();
             List<LordshipRecord> lordships = LineageLedger.CopyLordships();
+            List<GeneralshipRecord> generalships = LineageLedger.CopyGeneralships();
+            HashSet<long> activeGeneralships = ChronicleVolumes.ReadActiveGeneralshipIds();
             List<ClanRecord> clanFacts = new List<ClanRecord>(LineageLedger.Clans());
             List<ClanChiefTerm> chiefs = new List<ClanChiefTerm>(ClanChiefArchive.All());
             foreach (CountryRecord country in ExportTables.SortedCountries())
@@ -106,7 +108,7 @@ internal static class HistoryHtml
                 try
                 {
                     CaptureCountry(book, countries, timeline, biographies, country, pYear,
-                        reignFacts, imperial, lordships, clanFacts, chiefs);
+                        reignFacts, imperial, lordships, generalships, activeGeneralships, clanFacts, chiefs);
                 }
                 catch (Exception error)
                 {
@@ -183,6 +185,7 @@ internal static class HistoryHtml
     private static void CaptureCountry(HistoryHtmlDocument pBook, HistoryHtmlSection pCountries,
         HistoryHtmlSection pTimeline, HistoryHtmlSection pBiographies, CountryRecord pCountry, int pYear,
         List<ReignFact> pReigns, List<ReignFact> pImperial, List<LordshipRecord> pLordships,
+        List<GeneralshipRecord> pGeneralships, HashSet<long> pActiveGeneralships,
         List<ClanRecord> pClans, List<ClanChiefTerm> pChiefs)
     {
         long id = pCountry.kingdomId;
@@ -191,6 +194,8 @@ internal static class HistoryHtml
         source.reignFacts = pReigns;
         source.imperialReigns = pImperial;
         source.lordships = pLordships;
+        source.generalships = pGeneralships;
+        source.activeGeneralshipIds = pActiveGeneralships;
         source.clans = pClans;
         source.chiefs = pChiefs;
         source.currentLords = LineageLedger.CurrentLordsOf(id);
@@ -305,11 +310,12 @@ internal static class HistoryHtml
             }
         }
         List<ChronicleBiography> selected = ChronicleVolumes.SelectBiographies(source, pYear);
-        foreach (ChronicleBiography person in selected)
+        foreach (var (person, chapter) in ChronicleVolumes.BuildBiographyChapters(
+            source, selected, ChronicleScale.ExportFactor, true))
         {
             HistoryHtmlItem biography = Add(pBiographies, "biography-" + Id(id) + "-" + Id(person.actorId),
                 Label(person.name, "姓名失载") + "传",
-                ChronicleVolumes.BuildChapter(source, person, ChronicleScale.ExportFactor));
+                chapter);
             biography.actorId = Id(person.actorId);
             biography.countryId = Id(id);
             LinkActorClans(biography, actorClans, person.actorId);

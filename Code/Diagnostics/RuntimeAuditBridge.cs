@@ -28,8 +28,9 @@ namespace Chinese_Name.diagnostics
         private const long SegmentBytes = 4 * 1024 * 1024;
         private const int SegmentCount = 4;
         private static readonly string Session = Guid.NewGuid().ToString("N");
+        private static readonly string AssemblyId = typeof(RuntimeAuditBridge).Assembly.ManifestModule.ModuleVersionId.ToString("N");
         private static readonly string[] Capabilities =
-            new List<string>(MilitaryAuditService.Capabilities) { "performance-v1", "magistrates-v1" }.ToArray();
+            new List<string>(MilitaryAuditService.Capabilities) { "performance-v1", "magistrates-v1", "estates-v1" }.ToArray();
         private static readonly Queue<JObject> Decisions = new Queue<JObject>();
         private static readonly Queue<string> Pending = new Queue<string>();
         private static string _root;
@@ -120,39 +121,47 @@ namespace Chinese_Name.diagnostics
                 }
                 RuntimePerformanceSampler.Frame(available);
                 MilitaryAuditService.Configure(_root, Session, _generation, _military && _ready, _military);
-                if (_military) MilitaryAuditService.Pump(now);
+                if (_military)
+                    using (RuntimePerformance.Measure("Diagnostics.Military")) MilitaryAuditService.Pump(now);
                 if (_military && _ready && now >= _nextArmySample)
                 {
                     _nextArmySample = now + 1000;
                     if (_armyTraceUntil == 0 || now < _armyTraceUntil)
                     {
-                        try { CaptureArmyOrders(now); }
+                        try { using (RuntimePerformance.Measure("Diagnostics.ArmyOrders")) CaptureArmyOrders(now); }
                         catch (Exception e) { Warn(e); }
                     }
                 }
-                if (now < _nextPoll) return;
+                if (now < _nextPoll)
+                {
+                    FlushCareer(now);
+                    return;
+                }
                 _nextPoll = now + 1000;
                 if (!File.Exists(Path.Combine(_root, "enable")))
                 {
-                    if (_enabled)
-                    {
-                        _ready = false; _reason = "disabled"; WriteReady(now);
-                        MilitaryAuditService.Invalidate();
-                        Decisions.Clear(); Pending.Clear();
-                        _magistrateLost += MagistratePending.Count;
-                        MagistratePending.Clear();
-                    }
+                    bool wasEnabled = _enabled;
                     _enabled = false;
                     _military = false;
                     _mode = null;
+                    if (wasEnabled)
+                    {
+                        _ready = false;
+                        _reason = "disabled";
+                        MilitaryAuditService.Invalidate();
+                        Decisions.Clear(); Pending.Clear();
+                        DiscardCareer();
+                    }
                     MilitaryAuditService.Configure(_root, Session, _generation, false, false);
                     RuntimePerformanceSampler.SetEnabled(false);
+                    if (wasEnabled) WriteReady(now);
                     return;
                 }
                 string modePath = Path.Combine(_root, "mode");
                 string mode = File.Exists(modePath) ? File.ReadAllText(modePath).Trim() : "full";
                 if (mode != _mode)
                 {
+                    if (_mode == "full") DiscardCareer();
                     _mode = mode;
                     _military = mode == "full" || mode == "military";
                     _nextArmySample = _armyTraceUntil = 0;
@@ -161,31 +170,91 @@ namespace Chinese_Name.diagnostics
                     MilitaryAuditService.Configure(_root, Session, _generation, _military && _ready, _military);
                 }
                 _enabled = true;
-                WriteReady(now);
-                FlushPending();
-                FlushMagistrates();
-                RuntimeAuditProtocol.ProcessNext(_root, Session, _generation, _ready, now, Query);
-                if (now >= _nextPrune) { _nextPrune = now + 60000; PruneResponses(); }
+                FlushCareer(now);
+                using (RuntimePerformance.Measure("Diagnostics.Heartbeat")) WriteReady(now);
+                using (RuntimePerformance.Measure("Diagnostics.Decisions")) FlushPending();
+                using (RuntimePerformance.Measure("Diagnostics.Query"))
+                    RuntimeAuditProtocol.ProcessNext(_root, Session, _generation, _ready, now, Query);
+                if (now >= _nextPrune)
+                {
+                    _nextPrune = now + 60000;
+                    using (RuntimePerformance.Measure("Diagnostics.Prune")) PruneResponses();
+                }
             }
             catch (Exception e) { Warn(e); }
+            finally
+            {
+                if (RuntimePerformance.Enabled) RuntimePerformance.EndAudit(RuntimePerformanceSampler.MonotonicMs);
+            }
         }
 
         private static void CaptureArmyOrders(long now)
         {
-            object sample = ArmyOrderService.ReadActiveWars();
-            if (sample == null) return;
+            var wars = ArmyOrderService.ReadActiveWars();
+            if (wars.Count == 0) return;
             if (_armyTraceUntil == 0) _armyTraceUntil = now + 120000;
-            string json = JsonConvert.SerializeObject(new
+            foreach (string json in ArmyOrderLines(wars, now))
+                AppendSample("army-orders", json, Encoding.UTF8.GetByteCount(json) + 1);
+        }
+
+        // 同帧同阵营的军团共用一次序列化。按 UTF-8 字节切分，跨页重复战事头以便单行查阅。
+        internal static IEnumerable<string> ArmyOrderLines(List<(object Header, List<object> Armies)> wars, long now)
+        {
+            var encoded = new Dictionary<object, string>();
+            var pages = new List<JArray>();
+            var page = new JArray();
+            // 留给会话、采样时间、分段序号和外层括号的空间。
+            const int capacity = RuntimeAuditProtocol.MaxResponseBytes - 256;
+            int used = 0;
+            foreach (var war in wars)
             {
-                session = Session, generation = _generation, capturedUnixMs = now, data = sample
-            });
-            long lineBytes = Encoding.UTF8.GetByteCount(json) + 1;
-            if (lineBytes > RuntimeAuditProtocol.MaxResponseBytes)
-            {
-                Warn(new InvalidDataException("army trace sample exceeded 512 KiB"));
-                return;
+                var header = JObject.FromObject(war.Header);
+                int headerBytes = Encoding.UTF8.GetByteCount(header.ToString(Formatting.None)) + 16;
+                JArray armies = null;
+                for (int i = 0; i < Math.Max(1, war.Armies.Count); i++)
+                {
+                    string row = null;
+                    if (war.Armies.Count > 0 && !encoded.TryGetValue(war.Armies[i], out row))
+                    {
+                        row = JsonConvert.SerializeObject(war.Armies[i], Formatting.None);
+                        encoded.Add(war.Armies[i], row);
+                    }
+                    int bytes = row == null ? 0 : Encoding.UTF8.GetByteCount(row) + 1;
+                    if (headerBytes + bytes > capacity)
+                        throw new InvalidDataException("single army exceeds trace line budget");
+                    if (used + bytes + (armies == null ? headerBytes : 0) > capacity)
+                    {
+                        pages.Add(page);
+                        page = new JArray();
+                        used = 0;
+                        armies = null;
+                    }
+                    if (armies == null)
+                    {
+                        var section = (JObject)header.DeepClone();
+                        section["armies"] = armies = new JArray();
+                        page.Add(section);
+                        used += headerBytes;
+                    }
+                    if (row != null) armies.Add(new JRaw(row));
+                    used += bytes;
+                }
             }
-            AppendSample("army-orders", json, lineBytes);
+            if (page.Count > 0) pages.Add(page);
+            for (int i = 0; i < pages.Count; i++)
+            {
+                var envelope = new JObject
+                {
+                    ["session"] = Session, ["generation"] = _generation, ["capturedUnixMs"] = now,
+                    ["data"] = new JObject { ["wars"] = pages[i] }
+                };
+                if (pages.Count > 1)
+                {
+                    envelope["part"] = i + 1;
+                    envelope["parts"] = pages.Count;
+                }
+                yield return envelope.ToString(Formatting.None);
+            }
         }
 
         private static void AppendSample(string stream, string json, long lineBytes)
@@ -213,7 +282,7 @@ namespace Chinese_Name.diagnostics
                 pid = Process.GetCurrentProcess().Id, ready = _ready, heartbeatUnixMs = now,
                 reason = _reason, readOnly = true, mode = _mode,
                 capabilities = Capabilities,
-                assembly = typeof(RuntimeAuditBridge).Assembly.ManifestModule.ModuleVersionId.ToString("N"),
+                assembly = AssemblyId, career = CareerStatus(),
                 decisionSource = "passive_kernel_evaluation_not_committed_transaction" });
         }
 
@@ -223,8 +292,10 @@ namespace Chinese_Name.diagnostics
                 return new { year = Date.getCurrentYear(), ledgerReady = LineageLedger.WorldReady,
                     ledgerReadOnly = LineageLedger.ReadOnly, foreignLedgerVersion = LineageLedger.ForeignVersion,
                     kingdoms = World.world.kingdoms.list.Count, clans = World.world.clans.list.Count,
-                    magistrateCaptured = _magistrateCaptured, magistrateLost = _magistrateLost,
-                    magistratePending = MagistratePending.Count,
+                    magistrateCaptured = _magistrateCaptured, magistrateSequence = _magistrateSequence,
+                    magistrateLost = MagistrateEvents.Lost, magistratePending = MagistrateEvents.Count,
+                    estateSequence = _estateSequence, estateLost = EstateEvents.Lost + EstateOfficers.Lost,
+                    estatePending = EstateEvents.Count + EstateOfficers.Count, careerLosses = CareerLosses(),
                     militaryRules = new { normalWar = LineageRules.NORMAL_WAR_POLICY_ENABLED,
                         warLoyalty = LineageRules.WAR_LOYALTY_ENABLED, veteran = LineageRules.VETERAN_ENABLED },
                     decisionObserved = _sequence, decisionCaptured = _captured, decisionThrottled = _throttled,

@@ -126,13 +126,18 @@ internal static class DynastyPhaseSystem
 
             DynastyPhaseState state = Read(record);
             var land = landByKingdom == null ? (regions: -1, tiles: -1) : landByKingdom.GetValueOrDefault(kingdom);
+            bool imperial = country.regime == ImperialClaimCore.RegimeEmpire;
+            bool? overCapacity = null, widespreadUnrest = null;
+            if (imperial)
+                ObserveLocalGovernment(kingdom, out overCapacity, out widespreadUnrest);
             long population = -1;
             try { population = kingdom.getPopulationPeople(); }
             catch (Exception e) { UnityEngine.Debug.LogWarning("[CN_DynastyPhase] 人口采样失载：" + e.Message); }
             if (DynastyPhaseCore.Observe(state, new DynastyPhaseObservationValue
                 { year = year, land = land.regions, landTiles = land.tiles, population = population,
                     worldLand = totals.Item1, worldPopulation = totals.Item2,
-                    imperial = country.regime == ImperialClaimCore.RegimeEmpire, lostMandate = country.lostMandate,
+                    imperial = imperial, lostMandate = country.lostMandate,
+                    overCapacity = overCapacity, widespreadUnrest = widespreadUnrest,
                     peaceKnown = World.world.wars != null, atWar = World.world.wars != null && kingdom.hasEnemies() }))
             {
                 if (record.phase != state.phase)
@@ -155,6 +160,25 @@ internal static class DynastyPhaseSystem
         foreach (City city in World.world.cities)
             if (city != null && !city.isRekt() && city.kingdom?.data != null && changed.Contains(city.kingdom.getID()))
                 city.getLoyalty(true);
+    }
+
+    private static void ObserveLocalGovernment(Kingdom kingdom, out bool? overCapacity, out bool? widespreadUnrest)
+    {
+        int capacity = RealmCapacityService.CapacityForPlay(kingdom);
+        overCapacity = capacity > 0 ? kingdom.countCities() > capacity : null;
+        widespreadUnrest = null;
+        if (kingdom.capital == null) return;
+
+        int cities = 0, disloyal = 0, unknown = 0;
+        foreach (City city in kingdom.getCities())
+        {
+            if (city?.data == null || city.isRekt() || city.kingdom != kingdom || city == kingdom.capital) continue;
+            cities++;
+            int? regionalLoyalty = LocalOfficeLoyaltyService.ReadRegionalWithoutDynastyPhase(city);
+            if (!regionalLoyalty.HasValue) unknown++;
+            else if (regionalLoyalty.Value < 0) disloyal++;
+        }
+        widespreadUnrest = DynastyPhaseCore.WidespreadUnrest(cities, disloyal, unknown);
     }
 
     private static Dictionary<Kingdom, (int regions, int tiles)> CountLand()
@@ -208,6 +232,7 @@ internal static class DynastyPhaseSystem
                 if (p != null) state.observations.Add(new DynastyPhaseObservationValue
                     { year = p.year, land = p.landRegions, population = p.population, landTiles = p.land,
                         worldLand = p.worldLand, worldPopulation = p.worldPopulation,
+                        overCapacity = p.overCapacity, widespreadUnrest = p.widespreadUnrest,
                         imperial = p.imperial, lostMandate = p.lostMandate, peaceKnown = p.peaceKnown, atWar = p.atWar });
         return state;
     }
@@ -233,6 +258,7 @@ internal static class DynastyPhaseSystem
             observations.Add(previous?.Find(sample => sample != null && sample.year == point.year) ??
                 new DynastyPhaseObservation { year = point.year, landRegions = point.land, population = point.population,
                     land = point.landTiles, worldLand = point.worldLand, worldPopulation = point.worldPopulation,
+                    overCapacity = point.overCapacity, widespreadUnrest = point.widespreadUnrest,
                     imperial = point.imperial, lostMandate = point.lostMandate, peaceKnown = point.peaceKnown, atWar = point.atWar });
         record.currentObservations = observations;
         int first = Math.Max(0, observations.Count - LineageRules.DYNASTY_PHASE_OBSERVATIONS);

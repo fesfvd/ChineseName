@@ -36,6 +36,8 @@ namespace Chinese_Name.diagnostics
             internal long GenealogyPrepareTicks;
             internal long GenealogyEncodeTicks;
             internal int GenealogyEncodedNodes;
+        internal int GenealogyCaptureChanges;
+        internal int GenealogyParallelNodes;
             internal string GenealogyFormat;
             internal string GenealogyFallback;
             internal int DirtyBlocks;
@@ -65,6 +67,8 @@ namespace Chinese_Name.diagnostics
                         commitMs = Milliseconds(pLedger.CommitTicks), chiefMs = Milliseconds(pLedger.ChiefTicks),
                         genealogyPrepareMaxMs = Milliseconds(pLedger.GenealogyPrepareTicks),
                         genealogyEncodeMs = Milliseconds(pLedger.GenealogyEncodeTicks),
+                        genealogyCaptureChanges = pLedger.GenealogyCaptureChanges,
+                        genealogyParallelNodes = pLedger.GenealogyParallelNodes,
                         genealogyEncodedNodes = pLedger.GenealogyEncodedNodes, genealogyFormat = pLedger.GenealogyFormat,
                         genealogyFallback = pLedger.GenealogyFallback, genealogyDirtyBlocks = pLedger.DirtyBlocks,
                         genealogyDirtyNodes = pLedger.DirtyNodes, genealogyDiscardedBlocks = pLedger.DiscardedBlocks,
@@ -105,6 +109,7 @@ namespace Chinese_Name.diagnostics
             private readonly long _start;
             private readonly int _level;
             private readonly long _captureEpoch;
+            internal long CaptureEpoch => _captureEpoch;
 
             public Scope(string pName)
             {

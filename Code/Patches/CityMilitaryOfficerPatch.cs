@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using Chinese_Name.lineage;
 using Chinese_Name.ui;
+using Chinese_Name.ui.kit;
 using HarmonyLib;
 
 namespace Chinese_Name;
@@ -27,6 +28,7 @@ public sealed class CityMilitaryOfficerPatch : IPatch
         {
             City city = __instance.getMetaObject();
             if (city == null) return;
+            ClanLocalityPanel.EnsureCityTab(__instance);
             ArmyHistoryWindowView.AddGovernorLoyaltyStat(__instance, city);
             Actor actor = MilitaryOfficerService.Current(city);
             string value = actor != null ? actor.getName() : LocalizedTextManager.getText(

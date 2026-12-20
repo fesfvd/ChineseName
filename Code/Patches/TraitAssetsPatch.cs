@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.debug;
 using Chinese_Name.traits;
 using Chinese_Name.constants;
 using HarmonyLib;
@@ -39,6 +40,15 @@ public class TraitAssetsPatch : IPatch
         harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.addTrait), new[] { typeof(ActorTrait), typeof(bool) }),
             prefix: new HarmonyMethod(GetType(), nameof(BeforeAddTrait)),
             postfix: new HarmonyMethod(GetType(), nameof(AfterAddTrait)));
+        Harmony biography = new Harmony(nameof(TraitAssetsPatch) + ".Biography");
+        var observeBefore = new HarmonyMethod(GetType(), nameof(BeforeTraitObservation));
+        var observeAfter = new HarmonyMethod(GetType(), nameof(AfterTraitObservation));
+        biography.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.addTrait), new[] { typeof(ActorTrait), typeof(bool) }),
+            prefix: observeBefore, postfix: observeAfter);
+        biography.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.removeTrait), new[] { typeof(ActorTrait) }),
+            prefix: observeBefore, postfix: observeAfter);
+        biography.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.removeTraits), new[] { typeof(ICollection<ActorTrait>) }),
+            prefix: observeBefore, postfix: observeAfter);
         harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.checkTraitMutationGrowUp)),
             prefix: new HarmonyMethod(GetType(), nameof(BeforeGrowUp)),
             finalizer: new HarmonyMethod(GetType(), nameof(AfterGrowUp)));
@@ -82,6 +92,19 @@ public class TraitAssetsPatch : IPatch
     private static void AfterAddTrait(Actor __instance, ActorTrait __0, bool __result)
     {
         if (__result && __0.id == TraitIds.HEGEMON) __instance.addTrait(TraitIds.VANILLA_FIRE_PROOF);
+    }
+
+    private static void BeforeTraitObservation(Actor __instance, out int? __state)
+    {
+        __state = null;
+        try { __state = LineageLedger.BeginBiographyTraitChange(__instance); }
+        catch (Exception error) { ModClass.LogWarning("[CN_Chronicle] 特质取证失败：" + error.Message); }
+    }
+
+    private static void AfterTraitObservation(Actor __instance, int? __state)
+    {
+        try { LineageLedger.FinishBiographyTraitChange(__instance, __state); }
+        catch (Exception error) { ModClass.LogWarning("[CN_Chronicle] 特质变动入账失败：" + error.Message); }
     }
 
     private static void AfterLoadTraits(Actor __0, List<string> __1)

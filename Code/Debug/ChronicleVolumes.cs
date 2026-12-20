@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Chinese_Name.constants;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
@@ -22,6 +23,16 @@ internal sealed class ChronicleVolumeSource
     internal List<ClanChiefTerm> chiefs = new List<ClanChiefTerm>();
     // 仅包含适配入口已核对活人、城主对象与城市归国的现任证据。
     internal Dictionary<long, long> currentLords = new Dictionary<long, long>();
+    internal Dictionary<long, IReadOnlyList<BiographyTraitObservation>> biographyTraits =
+        new Dictionary<long, IReadOnlyList<BiographyTraitObservation>>();
+    internal Func<long, IReadOnlyList<BiographyTraitObservation>> readBiographyTraits;
+    internal Func<long, bool, OfficeRetirementRecord> readOfficeRetirement;
+    internal Func<long, IReadOnlyList<BookRecord29>> readBooks;
+    internal Func<long, IReadOnlyList<HonorEvent29>> readHonors;
+    internal Func<long, IReadOnlyList<PeerageEvent29>> readPeerages;
+    internal Func<long, HouseAdoptionRecord> readAdoptionOf;
+    internal Func<long, HouseAdoptionRecord> readAdoptionBy;
+    internal Dictionary<long, List<ReignFact>> biographyRulers;
     // 谱系只读视图：父、世次、卒年与子嗣都从这里取，缺节点整段不出（宪法 10.11.6）。
     internal KinGraph graph;
     internal List<ChronicleVolumeSource> predecessors = new List<ChronicleVolumeSource>();
@@ -40,6 +51,8 @@ internal sealed class ChronicleBiography
     internal bool posthumouslyHonored;
     internal int governorYears;
     internal List<ChronicleVolumes.YearSpan> governorSpans = new List<ChronicleVolumes.YearSpan>();
+    internal List<ChronicleVolumes.GovernorTerm> governorTerms = new List<ChronicleVolumes.GovernorTerm>();
+    internal int biographyYear;
     internal List<ReignRecord> reigns = new List<ReignRecord>();
     internal List<LordshipRecord> lordships = new List<LordshipRecord>();
     internal List<GeneralshipRecord> generalships = new List<GeneralshipRecord>();
@@ -51,6 +64,8 @@ internal sealed class ChronicleBiography
 /// <summary>实录与列传的只读消费层。只认冻结身份与原文，不调用游戏对象、采集或账本写入口。</summary>
 internal static class ChronicleVolumes
 {
+    private const string BiographyNotice = "生平据实，言谈逸事间有演绎。";
+
     internal static string BuildAnnals(long pKingdomId, DynastyScope pScope, int pOnlyDynasty = 0)
     {
         return BuildAnnals(ReadSource(pKingdomId, false), pScope, Date.getCurrentYear(), pOnlyDynasty);
@@ -63,7 +78,17 @@ internal static class ChronicleVolumes
 
     internal static ChronicleVolumeSource ReadSource(long pKingdomId, bool pBiographies, bool pContinue = true)
     {
-        ChronicleVolumeSource source = new ChronicleVolumeSource { kingdomId = pKingdomId };
+        ChronicleVolumeSource source = new ChronicleVolumeSource {
+            kingdomId = pKingdomId,
+            readBiographyTraits = LineageLedger.ReadBiographyTraits,
+            readBooks = LineageLedger.GetBooksByAuthor29,
+            readHonors = LineageLedger.Honors29,
+            readPeerages = CareerHistoryText29.ShowPeerages ? LineageLedger.Peerages29 : null,
+            readAdoptionOf = LineageLedger.AdoptionOf,
+            readAdoptionBy = LineageLedger.AdoptionBy,
+            readOfficeRetirement = (actor, military) =>
+                LineageLedger.TryGetOfficeRetirement(actor, military, out OfficeRetirementRecord record) ? record : null
+        };
         KingdomLedger ledger;
         if (LineageLedger.TryGet(pKingdomId, out ledger)) source.ledger = ledger;
         CountryRecord country;
@@ -86,20 +111,27 @@ internal static class ChronicleVolumes
         source.imperialReigns = LineageLedger.CopyImperialReigns();
         source.lordships = LineageLedger.CopyLordships();
         source.generalships = LineageLedger.CopyGeneralships();
-        if (World.world != null && World.world.armies != null)
-            foreach (Army army in World.world.armies)
-            {
-                Actor captain = army == null ? null : army.getCaptain();
-                if (captain == null || captain.data == null || !captain.isAlive()) continue;
-                long activeId = LineageLedger.ActiveGeneralshipId(captain.data.id);
-                if (activeId >= 0) source.activeGeneralshipIds.Add(activeId);
-            }
+        source.activeGeneralshipIds = ReadActiveGeneralshipIds();
         source.currentLords = LineageLedger.CurrentLordsOf(pKingdomId);
         source.clans = new List<ClanRecord>(LineageLedger.Clans());
         source.chiefs = new List<ClanChiefTerm>(ClanChiefArchive.All());
         source.graph = LineageLedger.Graph;
         foreach (ChronicleVolumeSource previous in source.predecessors) ShareBiographyFacts(source, previous);
         return source;
+    }
+
+    internal static HashSet<long> ReadActiveGeneralshipIds()
+    {
+        HashSet<long> active = new HashSet<long>();
+        if (World.world != null && World.world.armies != null)
+            foreach (Army army in World.world.armies)
+            {
+                Actor captain = army == null ? null : army.getCaptain();
+                if (captain == null || captain.data == null || !captain.isAlive()) continue;
+                long activeId = LineageLedger.ActiveGeneralshipId(captain.data.id);
+                if (activeId >= 0) active.Add(activeId);
+            }
+        return active;
     }
 
     internal static void ShareBiographyFacts(ChronicleVolumeSource source, ChronicleVolumeSource previous)
@@ -183,13 +215,13 @@ internal static class ChronicleVolumes
                 text.Append("　　").Append(record.year > 0 ? ChronicleEvents.YearText(record.year) : "即位年失载")
                     .Append('，').Append(PersonName(record.toName)).Append(ChronicleExport.AccessionPhrase(record)).Append("。\n");
             }
-            ChronicleExport.AppendEvents(text, false, record, ChronicleLayout.EndYear(all, i, endYear, legacy));
+            ChronicleExport.AppendEvents(text, false, record, ChronicleLayout.EndYear(all, i, endYear, legacy), pAnnals: true);
             string imperialHonor = ReignTitling.ImperialHonorText(record);
             if (imperialHonor.Length > 0) text.Append("　　").Append(imperialHonor).Append('\n');
             text.Append('\n');
         }
         text.Append("补编\n");
-        List<ChronicleEntry> supplement = ChronicleLayout.SupplementEntries(selected, endYear, legacy);
+        List<ChronicleEntry> supplement = ChronicleLayout.SupplementEntries(selected, endYear, legacy, pAnnals: true);
         if (supplement.Count == 0) text.Append("　　尚无可考补编。\n");
         for (int i = 0; i < supplement.Count; i++)
         {
@@ -226,13 +258,20 @@ internal static class ChronicleVolumes
                 if (fact.kingdomId != pSource.kingdomId || fact.year <= 0) continue;
                 int start = fact.year;
                 int end = -1;
-                if (i + 1 < city.Count) end = city[i + 1].year;
+                LordshipRecord next = i + 1 < city.Count ? city[i + 1] : null;
+                if (next != null) end = next.year;
                 else
                 {
                     long actor;
                     if (pSource.currentLords.TryGetValue(fact.cityId, out actor) && actor == fact.actorId
                         && pCurrentYear >= fact.year && pCurrentYear < int.MaxValue) end = pCurrentYear + 1;
                 }
+                int lastYear = end > start ? Math.Min(end - 1, pCurrentYear) : start;
+                if (pSource.stage != null && pSource.stage.endedKnown && pSource.stage.endedYear > 0)
+                    lastYear = Math.Min(lastYear, pSource.stage.endedYear);
+                if (WithinStage(pSource, fact.year) && people.TryGetValue(fact.actorId, out ChronicleBiography local))
+                    local.governorTerms.Add(new GovernorTerm { office = fact, lastYear = lastYear, next = next,
+                        stage = pSource.stage });
                 if (end <= fact.year) continue;
                 if (pSource.stage != null)
                     start = Math.Max(start, pSource.stage.foundedYear > 0 ? pSource.stage.foundedYear : pSource.stage.firstSeenYear);
@@ -325,6 +364,7 @@ internal static class ChronicleVolumes
                 person.posthumouslyHonored |= earlier.posthumouslyHonored;
                 person.kingTerms = Math.Max(person.kingTerms, earlier.kingTerms);
                 person.governorSpans.AddRange(earlier.governorSpans);
+                person.governorTerms.AddRange(earlier.governorTerms);
                 person.reigns.AddRange(earlier.reigns);
                 person.lordships.AddRange(earlier.lordships);
                 foreach (GeneralshipRecord generalship in earlier.generalships)
@@ -337,9 +377,10 @@ internal static class ChronicleVolumes
             }
         }
         foreach (ChronicleBiography person in result)
+        {
             person.governorYears = person.governorSpans.Count > 0 ? UnionYears(person.governorSpans) : 0;
-        if (pQualifyingOnly) result.RemoveAll(person => !person.imperial && !person.posthumouslyHonored && person.kingTerms < 2 &&
-            person.governorYears < 20 && (person.generalships == null || person.generalships.Count == 0));
+            person.biographyYear = pCurrentYear;
+        }
         result.Sort(delegate(ChronicleBiography a, ChronicleBiography b)
         {
             int cmp = b.imperial.CompareTo(a.imperial);
@@ -347,8 +388,15 @@ internal static class ChronicleVolumes
             if (cmp == 0) cmp = b.governorYears.CompareTo(a.governorYears);
             return cmp != 0 ? cmp : a.actorId.CompareTo(b.actorId);
         });
-        if (pQualifyingOnly && result.Count > 100) result.RemoveRange(100, result.Count - 100);
+        if (pQualifyingOnly) LimitBiographyRoster(result);
         return result;
+    }
+
+    private static void LimitBiographyRoster(List<ChronicleBiography> people)
+    {
+        people.RemoveAll(person => !person.imperial && !person.posthumouslyHonored && person.kingTerms < 2 &&
+            person.governorYears < 20 && (person.generalships == null || person.generalships.Count == 0));
+        if (people.Count > 100) people.RemoveRange(100, people.Count - 100);
     }
 
     private static bool WithinStage(ChronicleVolumeSource source, int year) => source.stage == null ||
@@ -361,20 +409,29 @@ internal static class ChronicleVolumes
         return SelectBiographies(ReadSource(pKingdomId, true), Date.getCurrentYear());
     }
 
-    /// <summary>一人一传（宪法 10.11.7）：只成此篇，余人不解析；不落盘，重复调用逐字相同。</summary>
+    /// <summary>一人一传（宪法 10.11.7）：按全卷口径选素材，只成此篇。</summary>
     internal static string BuildBiography(long pKingdomId, long pActorId, int pCasualtyFactor = 1)
     {
         return BuildBiography(ReadSource(pKingdomId, true), pActorId, Date.getCurrentYear(), pCasualtyFactor);
     }
 
+    internal static string BuildBiographyFacts(long pKingdomId, long pActorId, int pCasualtyFactor = 1)
+    {
+        return BuildBiography(ReadSource(pKingdomId, true), pActorId, Date.getCurrentYear(), pCasualtyFactor, false);
+    }
+
     internal static string BuildBiography(ChronicleVolumeSource pSource, long pActorId, int pCurrentYear,
-                                          int pCasualtyFactor = 1)
+                                          int pCasualtyFactor = 1, bool pIncludeTradition = true)
     {
         if (pSource == null) return "尚无可考列传。";
         List<ChronicleBiography> people = SelectBiographies(pSource, pCurrentYear, false);
-        for (int i = 0; i < people.Count; i++)
-            if (people[i].actorId == pActorId) return BuildChapter(pSource, people[i], pCasualtyFactor);
-        return "尚无可考列传。";
+        ChronicleBiography person = people.Find(entry => entry.actorId == pActorId);
+        if (person == null) return "尚无可考列传。";
+        if (!pIncludeTradition) return BuildChapterFacts(pSource, person, pCasualtyFactor);
+        LimitBiographyRoster(people);
+        if (!people.Contains(person)) people = new List<ChronicleBiography> { person };
+        return BuildChapter(pSource, person, pCasualtyFactor,
+            AllocateBiographyScenes(pSource, people, pActorId)[pActorId], true);
     }
 
     /// <summary>名录一行的身份摘要：只列确实成立的身份，不写门第与推测。</summary>
@@ -398,35 +455,51 @@ internal static class ChronicleVolumes
                                            int pCasualtyFactor = 1)
     {
         StringBuilder text = new StringBuilder();
-        text.Append('《').Append(CountryName(pSource)).Append("》列传\n\n");
+        text.Append('《').Append(CountryName(pSource)).Append('》').Append(BiographyLocale("volume", "列传")).Append("\n\n");
         List<ChronicleBiography> people = SelectBiographies(pSource, pCurrentYear);
         if (people.Count == 0) return text.Append("尚无可考列传。\n").ToString();
-        for (int i = 0; i < people.Count; i++)
+        text.Append(BiographyLocale("notice", BiographyNotice)).Append("\n\n");
+        foreach (var chapter in BuildBiographyChapters(pSource, people, pCasualtyFactor, false))
         {
-            if (i > 0) text.Append('\n');
-            text.Append(BuildChapter(pSource, people[i], pCasualtyFactor));
+            text.Append(chapter.text.TrimEnd('\n')).Append("\n\n");
         }
-        return text.ToString();
+        return text.ToString().TrimEnd('\n') + "\n";
     }
 
-    /// <summary>
-    /// 一人一节（宪法 10.11.6）：起家、治绩、君纪、终局、后事五段，段序固定；
-    /// 某段无可证事实整段不出，不写占位句，也不为凑段补事实。
-    /// </summary>
-    internal static string BuildChapter(ChronicleVolumeSource pSource, ChronicleBiography pPerson,
-                                        int pCasualtyFactor = 1)
+    internal static IEnumerable<(ChronicleBiography person, string text)> BuildBiographyChapters(
+        ChronicleVolumeSource source, List<ChronicleBiography> people, int casualtyFactor, bool standalone)
+    {
+        var scenes = AllocateBiographyScenes(source, people);
+        foreach (ChronicleBiography person in people)
+            yield return (person, BuildChapter(source, person, casualtyFactor, scenes[person.actorId], standalone));
+    }
+
+    private static string BuildChapter(ChronicleVolumeSource pSource, ChronicleBiography pPerson,
+                                       int pCasualtyFactor, (DatedLine opening, DatedLine turning) scenes, bool standalone)
+    {
+        string facts = BuildChapterFacts(pSource, pPerson, pCasualtyFactor);
+        if (standalone)
+            facts = facts.Insert(BiographyTitle(pPerson.name).Length, BiographyLocale("notice", BiographyNotice) + "\n\n");
+        string anecdote = FormatBiographyScenes(scenes);
+        return facts + (anecdote.Length == 0 ? string.Empty : "\n" + BiographyLocale("anecdote", "演绎逸闻") + "\n" + anecdote);
+    }
+
+    internal static string BuildChapterFacts(ChronicleVolumeSource pSource, ChronicleBiography pPerson,
+                                             int pCasualtyFactor = 1)
     {
         string name = PersonName(pPerson.name);
         List<ReignRecord> reigns = SortedReigns(pPerson.reigns);
         List<string> blocks = new List<string>();
         AddBlock(blocks, OriginLine(pSource, pPerson));
+        AddBlock(blocks, AdoptionLines(pSource, pPerson.actorId));
         AddBlock(blocks, RuleLines(pPerson, name));
         AddBlock(blocks, ReignLines(pSource, pPerson, name, reigns, pCasualtyFactor > 0 ? pCasualtyFactor : 1));
+        AddBlock(blocks, CareerLines29(pSource, pPerson.actorId));
         AddBlock(blocks, EndingLines(pSource, pPerson, name, reigns));
         AddBlock(blocks, AftermathLines(pSource, pPerson));
 
         StringBuilder text = new StringBuilder();
-        text.Append(name).Append("传\n\n");
+        text.Append(BiographyTitle(name));
         for (int i = 0; i < blocks.Count; i++)
         {
             if (i > 0) text.Append('\n');
@@ -434,6 +507,311 @@ internal static class ChronicleVolumes
         }
         return text.ToString();
     }
+
+    private static string AdoptionLines(ChronicleVolumeSource source, long actorId)
+    {
+        var facts = new[] { source.readAdoptionOf?.Invoke(actorId), source.readAdoptionBy?.Invoke(actorId) };
+        if (facts[0]?.year > facts[1]?.year) (facts[0], facts[1]) = (facts[1], facts[0]);
+        var text = new StringBuilder();
+        foreach (var fact in facts)
+            if (fact != null && (WithinStage(source, fact.year) || source.predecessors.Exists(stage => WithinStage(stage, fact.year))))
+                AppendSentence(text, CareerHistoryText29.Dated(fact.year, CareerHistoryText29.Adoption(fact, NameOf)));
+        return text.ToString();
+
+        string NameOf(long id) => source.graph != null && source.graph.TryGet(id, out var person) ? person.name : null;
+    }
+
+    private static string CareerLines29(ChronicleVolumeSource source, long actorId)
+    {
+        return string.Concat(CareerHistoryText29.CareerLines(actorId, source.readHonors?.Invoke(actorId),
+            source.readPeerages?.Invoke(actorId), InScope, source.readBooks?.Invoke(actorId)));
+
+        bool InScope(long kingdom, int year, int dynasty)
+        {
+            if (Matches(source)) return true;
+            foreach (ChronicleVolumeSource previous in source.predecessors)
+                if (Matches(previous)) return true;
+            return false;
+
+            bool Matches(ChronicleVolumeSource stage) => kingdom == stage.kingdomId &&
+                (stage.stage == null || (dynasty > 0 ? dynasty == stage.stage.index : WithinStage(stage, year)));
+        }
+    }
+
+    private static string BiographyTitle(string name) => PersonName(name) + BiographyLocale("title", "传") + "\n\n";
+
+    private static string BiographyLocale(string key, string fallback)
+    {
+#if !LEDGER_SIM
+        string locale = "cn_bio_text_" + key;
+        if (LocalizedTextManager.stringExists(locale)) return LocalizedTextManager.getText(locale);
+#endif
+        return fallback;
+    }
+
+    internal sealed class GovernorTerm
+    {
+        internal LordshipRecord office;
+        internal LordshipRecord next;
+        internal PolityView stage;
+        internal int lastYear;
+    }
+
+    private static Dictionary<long, (DatedLine opening, DatedLine turning)> AllocateBiographyScenes(
+        ChronicleVolumeSource source, List<ChronicleBiography> people, long? requestedActor = null)
+    {
+        List<ChronicleBiography> ordered = new List<ChronicleBiography>(people);
+        ordered.Sort((left, right) => left.actorId.CompareTo(right.actorId));
+        HashSet<string> used = new HashSet<string>(StringComparer.Ordinal);
+        var scenes = new Dictionary<long, (DatedLine opening, DatedLine turning)>();
+        foreach (ChronicleBiography person in ordered)
+        {
+            var selected = SelectBiographyScenes(source, person, used);
+            if (selected.opening != null) used.Add(selected.opening.key);
+            if (selected.turning != null) used.Add(selected.turning.key);
+            scenes.Add(person.actorId, selected);
+            if (person.actorId == requestedActor) break;
+        }
+        return scenes;
+    }
+
+    private static (DatedLine opening, DatedLine turning) SelectBiographyScenes(
+        ChronicleVolumeSource source, ChronicleBiography person, HashSet<string> used)
+    {
+        if (!source.biographyTraits.TryGetValue(person.actorId, out IReadOnlyList<BiographyTraitObservation> traits))
+        {
+            if (source.readBiographyTraits == null) return default;
+            traits = source.readBiographyTraits(person.actorId);
+            source.biographyTraits[person.actorId] = traits;
+        }
+        if (traits == null || traits.Count == 0) return default;
+
+        int death = BiographyDeathYear(source, person, traits);
+        int horizon = death > 0 ? Math.Min(death, person.biographyYear) : person.biographyYear;
+        DatedLine opening = null;
+        DatedLine turning = null;
+        OfficeRetirementRecord retirement = person.governorTerms.Count == 0 || source.readOfficeRetirement == null
+            ? null : source.readOfficeRetirement(person.actorId, false);
+        foreach (GovernorTerm term in person.governorTerms)
+        {
+            LordshipRecord office = term.office;
+            int start = office.year;
+            if (start > horizon || start == death) continue;
+            int entrance = BiographyTraitMaskAt(traits, start, start, "Office", "Lordship", office.cityId, office.kingdomId);
+            DatedLine arrival = GovernorArrival(used, office, entrance);
+
+            int departure = GovernorDeparture(term, retirement, person.biographyYear);
+            int last = Math.Min(horizon, departure > start ? Math.Min(term.lastYear, departure - 1) : term.lastYear);
+            if (death > 0) last = Math.Min(last, death - 1);
+            if (last > start && (BiographyTraitsIn(traits, start, last) & (TraitMask.Mandate | TraitMask.Honest)) != 0)
+            {
+                foreach (int year in GovernorSuccessions(source, term, last))
+                {
+                    int mask = BiographyTraitMaskAt(traits, start, year);
+                    if (TraitMask.Has(mask, TraitMask.Mandate))
+                        OfferScene(ref turning, used, year, 0, "mandate_succession", "新王立，其人仍守旧郡。归自府，见群儿戏为朝会。一儿南面坐，见之遽起。其人敛手曰：「臣候陛下坐。」儿乃复坐。");
+                    else if (TraitMask.Has(mask, TraitMask.Honest))
+                        OfferScene(ref turning, used, year, 0, "honest_succession", "新王立，其人仍守旧郡。客问新政何如，答曰：「今日方闻诏。君且记此问，明年再来。」遂取纸记其日，交与客。");
+                }
+            }
+
+            if (departure > start && departure <= horizon && departure != death)
+            {
+                int leaving = BiographyTraitMaskAt(traits, start, departure, "Departure", "Lordship", office.cityId, office.kingdomId);
+                bool retired = retirement != null && retirement.year == departure && retirement.officeId == office.cityId &&
+                    retirement.kingdomId == office.kingdomId;
+                if (TraitMask.Has(leaving, TraitMask.Mandate))
+                    OfferScene(ref turning, used, departure, 1, "mandate_departure", "去官后，故吏来谒，犹称使君。其人将席让与故吏，道：「今日在家，只叙旧。」");
+                else if (arrival != null && retired && TraitMask.Has(leaving, TraitMask.Hegemon))
+                {
+                    if (arrival.key == "hegemon_arrival")
+                        OfferScene(ref arrival.ending, used, departure, 1, "hegemon_retire", "致仕将行，老吏复来角力。是日，吏始胜。太守笑曰：「明日吾当来。」吏默然，出为之束装。");
+                    else if (arrival.key == "hegemon_gate")
+                        OfferScene(ref arrival.ending, used, departure, 1, "hegemon_gate_retire", "太守既去，吏送至门外，还推其门。一人推之不动，乃呼同伴。");
+                }
+                else if (arrival != null && arrival.key == "thrifty_arrival" && TraitMask.Has(leaving, TraitMask.Thrifty))
+                    OfferScene(ref arrival.ending, used, departure, 1, "thrifty_departure", "及去，吏奉新绳至。其人引旧结再三，仍以旧绳束箧。");
+            }
+            if (EarlierScene(arrival, opening)) opening = arrival;
+        }
+
+        foreach (GeneralshipRecord term in person.generalships)
+        {
+            if (term.startYear <= 0 || term.startYear > horizon || term.startYear == death) continue;
+            int entrance = BiographyTraitMaskAt(traits, term.startYear, term.startYear, "Office", "Generalship", term.id, term.kingdomId);
+            if (TraitMask.Has(entrance, TraitMask.Hegemon))
+                OfferScene(ref opening, used, term.startYear, 1, "hegemon_general", "初领军，见人合力移石，乃自执其一端。石既正，众释手；其人犹以足抵之，待众退尽，乃退。");
+            if (term.endKind == GeneralshipEndKind.Disbanded && term.endYear > term.startYear &&
+                term.endYear <= horizon && term.endYear != death && TraitMask.Has(
+                    BiographyTraitMaskAt(traits, term.startYear, term.endYear, "Departure", "Generalship", term.id, term.kingdomId), TraitMask.Hegemon))
+                OfferScene(ref turning, used, term.endYear, 2, "hegemon_disbanded", "军罢，旧卒来还弓。其人接之，试引如故，因挂弓壁上，逐一问诸卒归处。");
+        }
+
+        foreach (ReignRecord reign in person.reigns)
+        {
+            if (reign.year <= 0 || reign.year > horizon || reign.year == death ||
+                reign.accessionKind == AccessionKinds.Provisional || reign.IsRebelLeader) continue;
+            long kingdom = person.reignSources.TryGetValue(reign, out ChronicleVolumeSource origin) ? origin.kingdomId : source.kingdomId;
+            int entrance = BiographyTraitMaskAt(traits, reign.year, reign.year, "Office", "Reign", reign.reignId, kingdom);
+            if (TraitMask.Has(entrance, TraitMask.Mandate))
+                OfferScene(ref opening, used, reign.year, 2, "mandate_accession", "践位之初，旧侍进简，仍循故称，言已自惊。王取简读毕，乃道：「所奏之事，且仍照旧说来。」");
+            else if (TraitMask.Has(entrance, TraitMask.SunFace))
+                OfferScene(ref opening, used, reign.year, 2, "sunface_accession", "初临朝，执笔者失其次。罢朝后，问所误何字，答曰：「方才举首，竟忘笔在手。」");
+        }
+
+        if (opening != null && EarlierScene(opening.ending, turning)) turning = opening.ending;
+        if (opening != null && turning != null && turning.year == opening.year) turning = null;
+        return (opening, turning);
+    }
+
+    private static string FormatBiographyScenes((DatedLine opening, DatedLine turning) scenes)
+    {
+        var (opening, turning) = scenes;
+        if (opening == null) return SceneText(turning);
+        if (turning == null) return SceneText(opening);
+        return turning.year > opening.year ? SceneText(opening) + "\n" + SceneText(turning)
+            : SceneText(turning) + "\n" + SceneText(opening);
+    }
+
+    private static int BiographyDeathYear(ChronicleVolumeSource source, ChronicleBiography person,
+                                          IReadOnlyList<BiographyTraitObservation> traits)
+    {
+        int year = int.MaxValue;
+        if (source.graph != null && source.graph.TryGet(person.actorId, out KinNode self) && self.deathYear > 0)
+            year = self.deathYear;
+        foreach (ReignRecord reign in person.reigns)
+            if (reign.deathYear > 0) year = Math.Min(year, reign.deathYear);
+        foreach (GeneralshipRecord term in person.generalships)
+            if (term.endYear > 0 && (term.endKind == GeneralshipEndKind.DiedInBattle ||
+                term.endKind == GeneralshipEndKind.DiedOther)) year = Math.Min(year, term.endYear);
+        foreach (BiographyTraitObservation trait in traits)
+            if (trait.source == "Death" && trait.year > 0) year = Math.Min(year, trait.year);
+        return year == int.MaxValue ? -1 : year;
+    }
+
+    private static int BiographyTraitMaskAt(IReadOnlyList<BiographyTraitObservation> traits, int start, int year,
+                                            string anchor = null, string officeKind = null, long officeId = -1L,
+                                            long kingdomId = -1L)
+    {
+        int prior = 0;
+        int atYear = 0;
+        int disagreement = 0;
+        bool anchored = false;
+        bool observed = false;
+        foreach (BiographyTraitObservation trait in traits)
+        {
+            if (trait.year < start) continue;
+            if (trait.year > year) break;
+            bool historical = trait.source == "Office" || trait.source == "Change";
+            if (trait.year < year)
+            {
+                if (historical) prior = trait.mask;
+                continue;
+            }
+            bool boundary = trait.source == anchor && (string.IsNullOrEmpty(trait.officeKind) ||
+                trait.officeKind == officeKind && trait.officeId == officeId && trait.kingdomId == kingdomId);
+            if (!boundary && (!historical || anchor != null && trait.source == "Office")) continue;
+            if (boundary) anchored = true;
+            if (observed) disagreement |= atYear ^ trait.mask;
+            if (trait.source == "Change") disagreement |= trait.changedMask;
+            atYear = trait.mask;
+            observed = true;
+        }
+        if (anchor == "Office" && !anchored) return 0;
+        if (!observed) return prior;
+        if (!anchored) atYear &= prior;
+        return atYear & ~disagreement;
+    }
+
+    private static int BiographyTraitsIn(IReadOnlyList<BiographyTraitObservation> traits, int start, int end)
+    {
+        int mask = 0;
+        foreach (BiographyTraitObservation trait in traits)
+        {
+            if (trait.year > end) break;
+            if (trait.year >= start && (trait.source == "Office" || trait.source == "Change")) mask |= trait.mask;
+        }
+        return mask;
+    }
+
+    private static int GovernorDeparture(GovernorTerm term, OfficeRetirementRecord retirement, int year)
+    {
+        LordshipRecord office = term.office;
+        int departure = retirement != null && retirement.kingdomId == office.kingdomId &&
+            retirement.officeId == office.cityId && retirement.year > office.year &&
+            (term.next == null || retirement.year <= term.next.year) ? retirement.year : -1;
+        if (departure < 0 && term.next != null && term.next.kingdomId == office.kingdomId &&
+            term.next.actorId != office.actorId) departure = term.next.year;
+        if (departure > year || term.stage != null && term.stage.endedKnown &&
+            term.stage.endedYear > 0 && departure > term.stage.endedYear) return -1;
+        return departure;
+    }
+
+    private static IEnumerable<int> GovernorSuccessions(ChronicleVolumeSource source, GovernorTerm term, int lastYear)
+    {
+        if (source.biographyRulers == null)
+        {
+            source.biographyRulers = new Dictionary<long, List<ReignFact>>();
+            foreach (ReignFact reign in source.reignFacts)
+            {
+                if (reign == null || reign.provisional || reign.actorId < 0 || reign.year <= 0) continue;
+                if (!source.biographyRulers.TryGetValue(reign.kingdomId, out List<ReignFact> entries))
+                    source.biographyRulers[reign.kingdomId] = entries = new List<ReignFact>();
+                entries.Add(reign);
+            }
+            foreach (List<ReignFact> entries in source.biographyRulers.Values)
+                entries.Sort((left, right) => left.year.CompareTo(right.year));
+        }
+        LordshipRecord office = term.office;
+        if (!source.biographyRulers.TryGetValue(office.kingdomId, out List<ReignFact> rulers)) yield break;
+        long previous = office.appointmentRulerId ?? -1L;
+        for (int index = 0; index < rulers.Count;)
+        {
+            ReignFact ruler = rulers[index++];
+            if (ruler.year > lastYear) yield break;
+            long actor = ruler.actorId;
+            while (index < rulers.Count && rulers[index].year == ruler.year)
+                if (rulers[index++].actorId != ruler.actorId) actor = -1L;
+            if (ruler.year > office.year && previous >= 0 && actor >= 0 && actor != previous &&
+                previous != office.actorId && actor != office.actorId) yield return ruler.year;
+            previous = ruler.year <= office.year && office.appointmentRulerId.HasValue
+                ? office.appointmentRulerId.Value : actor;
+        }
+    }
+
+    private static DatedLine GovernorArrival(HashSet<string> used, LordshipRecord office, int traits)
+    {
+        DatedLine arrival = null;
+        if (TraitMask.Has(traits, TraitMask.SunFace))
+        {
+            int variant = ChronicleText.StableSeed(office.kingdomId, office.actorId, office.year, "biography-arrival-v1") & 1;
+            OfferScene(ref arrival, used, office.year, variant, "sunface_mirror", "初入郡，行过市。市人争出观之。独卖镜翁不出，徐转其镜，照见之。");
+            OfferScene(ref arrival, used, office.year, 1 - variant, "sunface_guest", "初至郡，杂坐堂下。谒者未及通名，来客已收袖趋前。及问何以知之，客只指其座。");
+        }
+        if (arrival != null) { arrival.order = 0; return arrival; }
+        if (TraitMask.Has(traits, TraitMask.Hegemon))
+        {
+            if (TraitMask.Has(traits, TraitMask.Thrifty))
+                OfferScene(ref arrival, used, office.year, 0, "hegemon_thrifty", "初到郡，旧案一足不平，吏欲换之。其人独举案一角，折纸垫足，俟墨面平，乃放手。");
+            OfferScene(ref arrival, used, office.year, 0, "hegemon_arrival", "初到郡，府有老吏，喜与之角力。吏每负，束袖而去，辄曰：「明日又当来。」");
+            OfferScene(ref arrival, used, office.year, 0, "hegemon_gate", "郡门久涩，吏常二人启之。新守至，独推而入。吏循例来助，守已在门内展牍。");
+        }
+        if (arrival == null && TraitMask.Has(traits, TraitMask.Thrifty))
+            OfferScene(ref arrival, used, office.year, 0, "thrifty_arrival", "初到郡，箧绳适断。吏欲取新绳，其人已将断处接作一结，提箧入门。");
+        return arrival;
+    }
+
+    private static bool EarlierScene(DatedLine candidate, DatedLine chosen) => candidate != null &&
+        (chosen == null || candidate.year < chosen.year || candidate.year == chosen.year && candidate.order < chosen.order);
+
+    private static void OfferScene(ref DatedLine chosen, HashSet<string> used, int year, int order, string key, string text)
+    {
+        if (used.Contains(key) || chosen != null && (chosen.year < year || chosen.year == year && chosen.order <= order)) return;
+        chosen = new DatedLine { year = year, order = order, key = key, text = text };
+    }
+
+    private static string SceneText(DatedLine scene) => scene == null ? string.Empty
+        : ChronicleEvents.YearText(scene.year) + "，" + BiographyLocale(scene.key, scene.text);
 
     private static void AddBlock(List<string> pBlocks, string pBlock)
     {
@@ -834,7 +1212,7 @@ internal static class ChronicleVolumes
         pText.Append(pBody).Append("。\n");
     }
 
-    private sealed class DatedLine { internal int year; internal int order; internal string text; }
+    private sealed class DatedLine { internal int year; internal int order; internal string text; internal string key; internal DatedLine ending; }
 
     internal sealed class YearSpan { internal int start; internal int end; }
 

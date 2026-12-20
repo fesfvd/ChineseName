@@ -12,6 +12,7 @@ public static class TraitIds
     public const string GROUP_NATURE = "cn_nature";
     public const string GROUP_VIRTUE = "cn_virtue";
     public const string GROUP_PEDIGREE = "cn_pedigree";
+    public const string GROUP_HOUSE = "cn_ruling_house";
     public const string GROUP_BOUNTY = "cn_bounty";
     public const string GROUP_ETHOS = "cn_ethos";
 
@@ -26,6 +27,8 @@ public static class TraitIds
     // ── 婚姻身份（分则 T1.8 / T5.8 / T5.9，2026-11-20）：随配偶的身份授予 ──
     // 命妇两档按夫家门第分：望之妻为 cn_consort，卿/天潢之妻为 cn_consort_high；
     // 国君之妻为国夫人 cn_consort_queen。三者互斥，国夫人优先。
+    public const string NOBLE_WOMAN = "cn_noble_woman";
+    public const string PEERESS = "cn_peeress";
     public const string CONSORT = "cn_consort";
     public const string CONSORT_HIGH = "cn_consort_high";
     public const string CONSORT_QUEEN = "cn_consort_queen";
@@ -69,6 +72,9 @@ public static class TraitIds
     public const string TIER_HUMBLE = "cn_tier_humble";
     public const string TIER_NOTED = "cn_tier_noted";
     public const string TIER_MINISTER = "cn_tier_minister";
+    public const string TIER_HIGH = "cn_tier_high";
+    public const string TIER_FIRST = "cn_tier_first";
+    // 旧档沿用这两个键，皇家身份独立于五档门第。
     public const string TIER_ROYAL = "cn_tier_royal";
     public const string TIER_IMPERIAL = "cn_tier_imperial";
     public const string FRUITFUL = "cn_fruitful";
@@ -153,7 +159,7 @@ public static class TraitIds
     public static bool IsIdentity(string pId)
     {
         return pId == SOVEREIGN || pId == HEIR || pId == CLAN_HEAD || pId == GOVERNOR ||
-               pId == MILITARY_OFFICER ||
+               pId == MILITARY_OFFICER || pId == NOBLE_WOMAN || pId == PEERESS ||
                pId == CAPITAL_GUARD ||
                pId == EMPEROR || pId == EMPRESS || pId == CROWN_PRINCE ||
                pId == USURPER || pId == LOST_MANDATE;
@@ -177,10 +183,10 @@ public static class TraitIds
         pId == COVETOUS || pId == LOYAL || pId == DOMINEERING || pId == ORDERLY ||
         pId == DELIBERATE || pId == RISK_TAKING || pId == STRENGTH_ADMIRING || pId == MERCIFUL;
 
-    /// <summary>门第四档（氏族特质）。</summary>
+    /// <summary>门第五档（氏族特质）。</summary>
     public static bool IsPedigreeTier(string pId)
     {
         return pId == TIER_HUMBLE || pId == TIER_NOTED ||
-               pId == TIER_MINISTER || pId == TIER_ROYAL || pId == TIER_IMPERIAL;
+               pId == TIER_MINISTER || pId == TIER_HIGH || pId == TIER_FIRST;
     }
 }

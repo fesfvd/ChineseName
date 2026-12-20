@@ -22,8 +22,6 @@ namespace Chinese_Name.lineage
         public readonly bool EnableClanAdoption;
 
         public readonly int BranchSplitGeneration;
-        public readonly int MaxRecruit;
-        public readonly int MaxBranchSplitPerChief;
         public readonly int EvidenceVersion;
         public readonly bool NormalizeSurnameOnClanJoin;
 
@@ -68,8 +66,8 @@ namespace Chinese_Name.lineage
         public PatriarchalConfig(bool pAdultFirstWithinTier, bool pMaleOnlyFounding,
             bool pFindClanOnNewKingdom, bool pExtinctionFallback, bool pRoyalChiefIsKing,
             bool pEnableBranchSplit, bool pEnableHeirPresumptionProtection, bool pEnableClanAdoption,
-            int pBranchSplitGeneration, int pMaxRecruit,
-            int pMaxBranchSplitPerChief, int pEvidenceVersion, bool pNormalizeSurnameOnClanJoin,
+            int pBranchSplitGeneration,
+            int pEvidenceVersion, bool pNormalizeSurnameOnClanJoin,
             bool pDisableShatteredCrown, int pClanSizeSmall, int pClanSizeMedium,
             int pClanSizeLarge, int pClanSizeDefault, bool pKernelTakeover,
             bool pChiefKernelTakeover, int pClanSweepIntervalYears,
@@ -96,8 +94,6 @@ namespace Chinese_Name.lineage
             EnableHeirPresumptionProtection = pEnableHeirPresumptionProtection;
             EnableClanAdoption = pEnableClanAdoption;
             BranchSplitGeneration = pBranchSplitGeneration;
-            MaxRecruit = pMaxRecruit;
-            MaxBranchSplitPerChief = pMaxBranchSplitPerChief;
             EvidenceVersion = pEvidenceVersion;
             KernelTakeover = pKernelTakeover;
             ChiefKernelTakeover = pChiefKernelTakeover;
@@ -121,8 +117,6 @@ namespace Chinese_Name.lineage
                 LineageRules.ENABLE_HEIR_PRESUMPTION_PROTECTION,
                 LineageRules.ENABLE_CLAN_ADOPTION,
                 LineageRules.BRANCH_SPLIT_GENERATION,
-                LineageRules.MAX_RECRUIT,
-                LineageRules.MAX_BRANCH_SPLIT_PER_CHIEF,
                 LineageRules.LINE_EVIDENCE_VERSION,
                 LineageRules.NORMALIZE_SURNAME_ON_CLAN_JOIN,
                 LineageRules.DISABLE_SHATTERED_CROWN,

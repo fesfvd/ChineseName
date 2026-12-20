@@ -47,7 +47,7 @@ internal static class TraitCatalog
         TraitIds.SOVEREIGN, TraitIds.HEIR, TraitIds.CLAN_HEAD, TraitIds.GOVERNOR,
         TraitIds.MILITARY_OFFICER,
         TraitIds.CAPITAL_GUARD,
-        TraitIds.CONSORT, TraitIds.CONSORT_HIGH, TraitIds.CONSORT_QUEEN,
+        TraitIds.NOBLE_WOMAN, TraitIds.PEERESS, TraitIds.CONSORT, TraitIds.CONSORT_HIGH, TraitIds.CONSORT_QUEEN,
         TraitIds.SUN_FACE, TraitIds.PRODIGY, TraitIds.SAINT,
         TraitIds.PHOENIX, TraitIds.FIERCE, TraitIds.SUSPICIOUS,
         TraitIds.FILIAL, TraitIds.THRIFTY, TraitIds.REBEL, TraitIds.STRATEGIST,
@@ -61,7 +61,7 @@ internal static class TraitCatalog
     private static readonly string[] AllClanTraitIds =
     {
         TraitIds.TIER_HUMBLE, TraitIds.TIER_NOTED, TraitIds.TIER_MINISTER,
-        TraitIds.TIER_ROYAL, TraitIds.TIER_IMPERIAL, TraitIds.FRUITFUL,
+        TraitIds.TIER_HIGH, TraitIds.TIER_FIRST, TraitIds.TIER_ROYAL, TraitIds.TIER_IMPERIAL, TraitIds.FRUITFUL,
         TraitIds.ETHOS_MARTIAL, TraitIds.ETHOS_SCHOLAR, TraitIds.ETHOS_CIVIC, TraitIds.ETHOS_WARLORD
     };
 
@@ -72,7 +72,7 @@ internal static class TraitCatalog
 
     private static readonly string[] AllClanGroupIds =
     {
-        TraitIds.GROUP_PEDIGREE, TraitIds.GROUP_BOUNTY, TraitIds.GROUP_ETHOS
+        TraitIds.GROUP_PEDIGREE, TraitIds.GROUP_HOUSE, TraitIds.GROUP_BOUNTY, TraitIds.GROUP_ETHOS
     };
 
     private static readonly string[] AllGroupNames =
@@ -81,6 +81,7 @@ internal static class TraitCatalog
         "trait_group_" + TraitIds.GROUP_NATURE,
         "trait_group_" + TraitIds.GROUP_VIRTUE,
         "trait_group_" + TraitIds.GROUP_PEDIGREE,
+        "trait_group_" + TraitIds.GROUP_HOUSE,
         "trait_group_" + TraitIds.GROUP_BOUNTY,
         "trait_group_" + TraitIds.GROUP_ETHOS
     };
@@ -187,6 +188,7 @@ internal static class TraitCatalog
     {
         ClanTraitGroupLibrary library = AssetManager.clan_trait_groups;
         AddClanGroup(library, TraitIds.GROUP_PEDIGREE, "#A63B2A");
+        AddClanGroup(library, TraitIds.GROUP_HOUSE, "#B08D4F");
         AddClanGroup(library, TraitIds.GROUP_BOUNTY, "#7C8F4A");
         AddClanGroup(library, TraitIds.GROUP_ETHOS, "#B08D4F");
     }
@@ -290,7 +292,20 @@ internal static class TraitCatalog
         AddStat(TraitIds.CAPITAL_GUARD, StatMultiplierSpeed, LineageRules.CAPITAL_GUARD_SPEED);
         AddStat(TraitIds.CAPITAL_GUARD, StatMultiplierAttackSpeed, LineageRules.CAPITAL_GUARD_ATTACK_SPEED);
 
-        // ── 婚姻身份三条（分则 T1.8 / T5.8 / T5.9，2026-11-20）：随配偶授予 ──
+        // 本人的身份与配偶待遇只授最高一档（T2.8）。
+        if (library.get(TraitIds.NOBLE_WOMAN) == null)
+        {
+            AddActor(library, TraitIds.NOBLE_WOMAN, TraitIds.GROUP_IDENTITY, TraitIds.ICON_CONSORT,
+                Rarity.R1_Rare, TraitType.Other);
+            AddStat(TraitIds.NOBLE_WOMAN, StatLifespan, LineageRules.CONSORT_LIFESPAN);
+        }
+        if (library.get(TraitIds.PEERESS) == null)
+        {
+            AddActor(library, TraitIds.PEERESS, TraitIds.GROUP_IDENTITY, TraitIds.ICON_CONSORT,
+                Rarity.R2_Epic, TraitType.Other);
+            AddStat(TraitIds.PEERESS, StatLifespan, LineageRules.CONSORT_LIFESPAN);
+        }
+
         // 命妇两档只差子女上限保底与稀有度；寿命统一 +5（用户裁决），国夫人 +8。
         // 三者互斥、国夫人优先；授予对象是配偶（Actor.lover），不是门第成员本人。
         if (library.get(TraitIds.CONSORT) == null)
@@ -370,6 +385,15 @@ internal static class TraitCatalog
         // 皇帝压国君、皇后压国夫人、太子压储君；三条都在对账里靠授予次序决出。
         AddOpposite(TraitIds.EMPEROR, TraitIds.SOVEREIGN);
         AddOpposite(TraitIds.SOVEREIGN, TraitIds.EMPEROR);
+        AddOpposite(TraitIds.NOBLE_WOMAN, TraitIds.PEERESS);
+        AddOpposite(TraitIds.PEERESS, TraitIds.NOBLE_WOMAN);
+        foreach (string marriage in new[] { TraitIds.CONSORT, TraitIds.CONSORT_HIGH, TraitIds.CONSORT_QUEEN, TraitIds.EMPRESS })
+        {
+            AddOpposite(TraitIds.NOBLE_WOMAN, marriage);
+            AddOpposite(marriage, TraitIds.NOBLE_WOMAN);
+            AddOpposite(TraitIds.PEERESS, marriage);
+            AddOpposite(marriage, TraitIds.PEERESS);
+        }
         AddOpposite(TraitIds.EMPRESS, TraitIds.CONSORT_QUEEN);
         AddOpposite(TraitIds.CONSORT_QUEEN, TraitIds.EMPRESS);
         AddOpposite(TraitIds.CROWN_PRINCE, TraitIds.HEIR);
@@ -563,32 +587,27 @@ internal static class TraitCatalog
         AddClanStat(TraitIds.ETHOS_WARLORD, StatAggression, LineageRules.ETHOS_WARLORD_AGGRESSION);
         AddClanStat(TraitIds.ETHOS_WARLORD, StatDiplomacy, LineageRules.ETHOS_WARLORD_DIPLOMACY);
 
-        // 门第四档（分则 T5）。增益只加「身体」类：门第是荫庇（吃得饱、看得起、少劳役），
-        // 不改才具——2026-11-15 用户裁决「氏族特质尽量少给四维，给身体类」。
-        // priority 显式给：编辑器按 priority 降序排，四档因此永远是天潢 → 卿 → 望 → 微（T5.7）。
+        // 门第与皇家身份各自生效。高门、甲族暂用旧图，待遇先沿世族基准。
         AddTier(library, TraitIds.TIER_HUMBLE, TraitIds.ICON_TIER_HUMBLE, Rarity.R0_Normal, 10);
         AddTier(library, TraitIds.TIER_NOTED, TraitIds.ICON_TIER_NOTED, Rarity.R1_Rare, 20);
-        if (library.get(TraitIds.TIER_NOTED) != null)
-        {
-            AddClanStat(TraitIds.TIER_NOTED, StatLifespan, 3f);
-        }
-
+        AddClanStat(TraitIds.TIER_NOTED, StatLifespan, 3f);
         AddTier(library, TraitIds.TIER_MINISTER, TraitIds.ICON_TIER_MINISTER, Rarity.R2_Epic, 30);
-        if (library.get(TraitIds.TIER_MINISTER) != null)
+        AddTier(library, TraitIds.TIER_HIGH, TraitIds.ICON_TIER_ROYAL, Rarity.R3_Legendary, 40);
+        AddTier(library, TraitIds.TIER_FIRST, TraitIds.ICON_TIER_IMPERIAL, Rarity.R3_Legendary, 50);
+        foreach (string id in new[] { TraitIds.TIER_MINISTER, TraitIds.TIER_HIGH, TraitIds.TIER_FIRST })
         {
-            AddClanStat(TraitIds.TIER_MINISTER, StatLifespan, 5f);
-            AddClanStat(TraitIds.TIER_MINISTER, StatMultiplierHealth, 0.1f);
+            AddClanStat(id, StatLifespan, 5f);
+            AddClanStat(id, StatMultiplierHealth, 0.1f);
         }
 
-        AddTier(library, TraitIds.TIER_ROYAL, TraitIds.ICON_TIER_ROYAL, Rarity.R3_Legendary, 40);
+        AddTier(library, TraitIds.TIER_ROYAL, TraitIds.ICON_TIER_ROYAL, Rarity.R3_Legendary, 60);
         if (library.get(TraitIds.TIER_ROYAL) != null)
         {
             AddClanStat(TraitIds.TIER_ROYAL, StatLifespan, 7f);
             AddClanStat(TraitIds.TIER_ROYAL, StatMultiplierHealth, 0.2f);
         }
 
-        // 帝室（宪法 5.8.10、分则 T5.5/T5.7）：累计称帝 ≥1，压天潢；priority 50 排最上。
-        AddTier(library, TraitIds.TIER_IMPERIAL, TraitIds.ICON_TIER_IMPERIAL, Rarity.R3_Legendary, 50);
+        AddTier(library, TraitIds.TIER_IMPERIAL, TraitIds.ICON_TIER_IMPERIAL, Rarity.R3_Legendary, 70);
         if (library.get(TraitIds.TIER_IMPERIAL) != null)
         {
             AddClanStat(TraitIds.TIER_IMPERIAL, StatLifespan, 10f);
@@ -739,10 +758,9 @@ internal static class TraitCatalog
         ClanTrait trait = new ClanTrait();
         trait.id = pId;
         trait.path_icon = pIcon;
-        trait.group_id = TraitIds.GROUP_PEDIGREE;
+        trait.group_id = TraitIds.IsPedigreeTier(pId) ? TraitIds.GROUP_PEDIGREE : TraitIds.GROUP_HOUSE;
         trait.rarity = pRarity;
         // 编辑器 getOrderedAugmentationsList 先比 priority（降序）再比 id 序数，
-        // 不写 priority 的话四档按 id 字母序排（微、卿、望、天潢），档位高下看不出来。
         trait.priority = pPriority;
         trait.needs_to_be_explored = false;
         trait.show_for_unlockables_ui = false;

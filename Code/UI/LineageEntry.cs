@@ -33,7 +33,7 @@ namespace Chinese_Name.ui
                 return;
             }
 
-            KinGraph graph = LineageLedger.Graph;
+            KinGraph graph = LineageLedger.HouseGraph;
             KinNode node;
             if (graph == null || !graph.TryGet(pRow.toId, out node))
             {

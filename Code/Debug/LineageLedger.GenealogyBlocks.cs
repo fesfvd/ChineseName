@@ -43,12 +43,24 @@ internal static partial class LineageLedger
 
     private static bool ShouldPackGenealogy => LineageRules.PACK_GENEALOGY_SAVES && _graph.Count >= MinimumPackedNodes;
 
-    private static KinGraph CreateLedgerGraph() => new KinGraph(_genealogyBlocks.Changed, _genealogyBlocks.Clear);
+    private static KinGraph CreateLedgerGraph() => new KinGraph((id, isNew) =>
+    {
+        _genealogyBlocks.Changed(id, isNew);
+        if (_ritualGraph != null && _graph.TryGet(id, out var node)) ProjectNode(node);
+    }, _genealogyBlocks.Clear);
 
     internal static bool PrepareGenealogyBlocks(bool pForce = false)
     {
         if (ReadOnly || (!pForce && (!WorldReady || !ShouldPackGenealogy))) return false;
         return _genealogyBlocks.Prepare(_graph);
+    }
+
+    internal static void CaptureForMapSave()
+    {
+        int revision = _graph.Revision;
+        CaptureLivingActors();
+        if (WorldReady && !ReadOnly && ShouldPackGenealogy)
+            _genealogyBlocks.PrepareDuringMapWrite(_graph, _graph.Revision - revision);
     }
 
     internal static void ReadNodeLayout(LedgerFileDto pData, int pVersion)
@@ -174,6 +186,8 @@ internal static partial class LineageLedger
         private readonly KinNode[] _snapshot = new KinNode[GenealogyBlockWidth];
         private readonly MemoryStream _raw = new MemoryStream();
         private Task<GenealogyNodeBlock> _worker;
+        private Task<List<(int version, GenealogyNodeBlock block)>> _mapWrite;
+        private int _capturedChanges;
         private Entry _workingEntry;
         private int _workingVersion;
         private int _bytes;
@@ -217,6 +231,8 @@ internal static partial class LineageLedger
             _dirty.Clear();
             _order.Clear();
             _workingEntry = null;
+            _mapWrite = null;
+            _capturedChanges = 0;
             _bytes = 0;
             _lastKey = -1L;
             _needsOrder = false;
@@ -232,7 +248,7 @@ internal static partial class LineageLedger
                 Advance(pGraph);
         }
 
-        // Only the compression task leaves the game thread. It receives at most one copied block.
+        // 普通帧一次只复制一个块，后台只读快照。
         internal bool Prepare(KinGraph pGraph)
         {
             if (_worker != null && !_worker.IsCompleted) return false;
@@ -248,24 +264,16 @@ internal static partial class LineageLedger
             return ready;
         }
 
-        private bool Advance(KinGraph pGraph)
+        private void CollectCompletedBlock()
         {
-            if (_worker != null)
+            if (_worker != null && _worker.IsCompleted)
             {
                 try
                 {
                     GenealogyNodeBlock result = _worker.GetAwaiter().GetResult();
                     if (_workingEntry != null && _workingEntry.Version == _workingVersion)
-                    {
-                        _bytes += result.data.Length - (_workingEntry.Packed?.data.Length ?? 0);
-                        if (_bytes > MaximumGenealogyCacheBytes) Disable("cache-bytes");
-                        else
-                        {
-                            _workingEntry.Packed = result;
-                            _dirty.Remove(result.key);
-                        }
-                    }
-                    else if (_workingEntry != null)
+                        Accept(_workingEntry, result);
+                    else if (_workingEntry != null && _dirty.Contains(result.key))
                     {
                         _discardedBlocks++;
                         _pending.Enqueue(result.key);
@@ -285,7 +293,82 @@ internal static partial class LineageLedger
                     _workingEntry = null;
                 }
             }
-            if (_disabledReason != null) return false;
+        }
+
+        private void Accept(Entry entry, GenealogyNodeBlock block)
+        {
+            _bytes += block.data.Length - (entry.Packed?.data.Length ?? 0);
+            if (_bytes > MaximumGenealogyCacheBytes)
+            {
+                Disable("cache-bytes");
+                return;
+            }
+            entry.Packed = block;
+            _dirty.Remove(block.key);
+        }
+
+        // 自动保存期间帧泵停转。补录后复制有限的尾块，在原版写地图期间并行压缩。
+        internal void PrepareDuringMapWrite(KinGraph graph, int capturedChanges)
+        {
+            CollectCompletedBlock();
+            _capturedChanges = capturedChanges;
+            // 上一次地图写入失败时不会进入 ForSave，放弃那次未消费的快照。
+            _mapWrite = null;
+            if (_disabledReason != null || _dirty.Count == 0) return;
+            int remaining = MaximumLateGenealogyNodes;
+            var snapshots = new List<(long key, int version, KinNode[] nodes)>();
+            foreach (long key in _dirty)
+            {
+                Entry entry = _entries[key];
+                if (entry == _workingEntry && entry.Version == _workingVersion) continue;
+                if (entry.Ids.Count > remaining) break;
+                var nodes = new KinNode[entry.Ids.Count];
+                if (!CopyBlock(graph, entry, nodes)) return;
+                snapshots.Add((key, entry.Version, nodes));
+                remaining -= nodes.Length;
+            }
+            if (snapshots.Count == 0) return;
+            _mapWrite = Task.Run(() =>
+            {
+                var results = new List<(int, GenealogyNodeBlock)>();
+                using var raw = new MemoryStream();
+                foreach (var item in snapshots)
+                    results.Add((item.version, CompressGenealogyBlock(item.key, item.nodes, item.nodes.Length, raw)));
+                return results;
+            });
+            _mapWrite.ContinueWith(task => { _ = task.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        private void CollectMapWrite(ref PerfProbe.SaveTiming timing)
+        {
+            timing.GenealogyCaptureChanges = _capturedChanges;
+            _capturedChanges = 0;
+            var worker = _mapWrite;
+            _mapWrite = null;
+            if (worker == null || !worker.IsCompleted || _disabledReason != null) return;
+            if (worker.IsFaulted)
+            {
+                ModClass.LogWarning("地图写入期间谱系准备失败：" + worker.Exception.GetBaseException().Message);
+                return;
+            }
+            foreach (var item in worker.Result)
+            {
+                Entry entry = _entries[item.block.key];
+                if (entry.Version != item.version || !_dirty.Contains(item.block.key)) continue;
+                Accept(entry, item.block);
+                if (_disabledReason != null) return;
+                timing.GenealogyParallelNodes += item.block.count;
+            }
+            // 普通帧正在处理的块由原任务负责重新入队。
+            _pending.Clear();
+            foreach (long key in _dirty)
+                if (_entries[key] != _workingEntry) _pending.Enqueue(key);
+        }
+
+        private bool Advance(KinGraph pGraph)
+        {
+            CollectCompletedBlock();
+            if (_worker != null || _disabledReason != null) return false;
             if (_pending.Count == 0) return _dirty.Count == 0 && pGraph.Count > 0;
             long key = _pending.Dequeue();
             Entry entry = _entries[key];
@@ -325,6 +408,9 @@ internal static partial class LineageLedger
 
         internal GenealogyNodeBlocks ForSave(KinGraph pGraph, ref PerfProbe.SaveTiming pTiming)
         {
+            // 保存可能赶在两次帧泵之间。先收取已完成且版本相符的块，再计算临时编码量。
+            CollectCompletedBlock();
+            CollectMapWrite(ref pTiming);
             int count = pGraph.Count;
             pTiming.DirtyBlocks = _dirty.Count;
             foreach (long key in _dirty) pTiming.DirtyNodes += _entries[key].Ids.Count;

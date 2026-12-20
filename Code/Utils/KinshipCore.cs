@@ -26,6 +26,7 @@ public struct KinNode
     // 最后一次结成的伴侣。与 partner 一起覆盖「换过伴侣、但中间没有子女」的旧档。
     public long lastPartner;
     // 只在真实出生事件写入；旧档、普通快照与读档恢复保持未知。
+    internal bool ritualChild; // 仅在承嗣图标记，出生图不写入此值。
     public int birthEvidenceVersion;
     public long fatherPrimaryPartnerAtBirth;
     public long motherPrimaryPartnerAtBirth;
@@ -49,6 +50,7 @@ public struct KinNode
         parent2 = -1L;
         partner = -1L;
         lastPartner = -1L;
+        ritualChild = false;
         birthEvidenceVersion = 0;
         fatherPrimaryPartnerAtBirth = -1L;
         motherPrimaryPartnerAtBirth = -1L;
@@ -213,7 +215,7 @@ public sealed class KinGraph
                pLeft.alive == pRight.alive && pLeft.deathYear == pRight.deathYear &&
                pLeft.parent1 == pRight.parent1 && pLeft.parent2 == pRight.parent2 &&
                pLeft.partner == pRight.partner && pLeft.lastPartner == pRight.lastPartner &&
-               pLeft.birthEvidenceVersion == pRight.birthEvidenceVersion &&
+               pLeft.ritualChild == pRight.ritualChild && pLeft.birthEvidenceVersion == pRight.birthEvidenceVersion &&
                pLeft.fatherPrimaryPartnerAtBirth == pRight.fatherPrimaryPartnerAtBirth &&
                pLeft.motherPrimaryPartnerAtBirth == pRight.motherPrimaryPartnerAtBirth &&
                pLeft.fatherBirthOrder == pRight.fatherBirthOrder &&

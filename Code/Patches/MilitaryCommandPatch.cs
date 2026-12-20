@@ -98,17 +98,32 @@ public sealed class MilitaryCommandPatch : IPatch
 
     private static void after_new_army(Army __result) { MilitaryCommandService.Invalidate(__result); }
 
-    private static void before_city_army(City __instance, out Army __state) { __state = __instance.army; }
-
-    private static void after_city_army(City __instance, Army __state)
+    private struct CityArmyFrame
     {
-        if (__instance.kingdom?.capital == __instance && __state != __instance.army)
+        public Army army;
+        public bool wasCapital;
+    }
+
+    private static void before_city_army(City __instance, out CityArmyFrame __state)
+    {
+        __state = new CityArmyFrame
         {
-            traits.CapitalGuardIdentity.SyncMembers(__state);
-            traits.CapitalGuardIdentity.SyncMembers(__instance.army);
+            army = __instance?.army,
+            wasCapital = __instance != null && __instance.kingdom?.capital == __instance
+        };
+    }
+
+    private static void after_city_army(City __instance, CityArmyFrame __state)
+    {
+        bool capitalNow = __instance != null && __instance.kingdom?.capital == __instance;
+        if ((__state.wasCapital || capitalNow) && __state.army != __instance?.army)
+        {
+            traits.CapitalGuardIdentity.SyncMembers(__state.army);
+            traits.CapitalGuardIdentity.SyncMembers(__instance?.army);
         }
-        MilitaryCommandService.Invalidate(__state);
-        MilitaryCommandService.Invalidate(__instance.army);
+        if (__state.wasCapital || capitalNow) ArmyDesignationService.Refresh(__instance?.army);
+        MilitaryCommandService.Invalidate(__state.army);
+        MilitaryCommandService.Invalidate(__instance?.army);
     }
 
     private static void before_ruler_change(Kingdom __instance, out Actor __state) { __state = __instance.king; }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Chinese_Name.lineage;
 using Chinese_Name.utils;
 using HarmonyLib;
 using NeoModLoader.api.attributes;
@@ -18,7 +19,8 @@ public class KingdomNamePatch : IPatch
 private static void set_kingdom_name(Kingdom __instance, Actor pActor)
 {
     // 国号生成收口到 RealmNamer：建国与 P3 改朝共用同一套模板与参数（宪法 11.9.1(1)）。
-    RealmNamer.RenameKingdom(__instance, true, pActor);
+    if (!CivilUprisingSystem.TryNameOpeningSide(__instance, pActor))
+        RealmNamer.RenameKingdom(__instance, true, pActor);
 }
     private static bool set_kingdom_motto(Kingdom __instance)
     {

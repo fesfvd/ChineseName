@@ -54,6 +54,8 @@ internal sealed class DynastyPhaseObservation
     public long land = -1, population = -1, worldLand = -1, worldPopulation = -1;
     public long landRegions = -1;
     public bool imperial, lostMandate, peaceKnown, atWar;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public bool? overCapacity;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public bool? widespreadUnrest;
 }
 
 internal sealed class DynastyPhaseRecord
@@ -86,6 +88,15 @@ internal sealed class DynastyPhaseRecord
     {
         if (dynasty == null || dynasty.endedYear >= 0 || evidenceVersion >= DynastyPhaseCore.EvidenceVersion) return;
         int priorVersion = evidenceVersion;
+        if (priorVersion == 5)
+        {
+            // V5 has genuine scale and peace observations. Its unfinished candidate
+            // may use the former rule, and its local-government evidence is unknown.
+            pendingPhase = DynastyPhaseCore.Unknown;
+            confirmationYears = 0;
+            evidenceVersion = DynastyPhaseCore.EvidenceVersion;
+            return;
+        }
         if (initializationSource == "ObservedFirstImperialClaim" && initializedYear >= 0 &&
             (dynasty.foundedYear < 0 || initializedYear >= dynasty.foundedYear) &&
             (dynasty.endedYear < 0 || initializedYear <= dynasty.endedYear) &&

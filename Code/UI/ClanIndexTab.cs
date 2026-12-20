@@ -6,7 +6,7 @@ using UnityEngine.UI;
 namespace Chinese_Name.ui
 {
     /// <summary>
-    /// 「往昔氏族」纯启动页签（挂接于原版 <c>list_clans</c> 左侧未启用页签槽位）。
+    /// 「天下氏族」纯启动页签（挂接于原版 <c>list_clans</c> 左侧未启用页签槽位）。
     /// 不再在窄小原版窗内构建拥挤的嵌入式列表，点击页签直接打开独立的
     /// <see cref="ClanIndexWindow"/> 宽窗（支持关键词检索、范围/亡因筛选与卡行直达）。
     /// </summary>
@@ -30,7 +30,7 @@ namespace Chinese_Name.ui
                 if (!_logged_no_container)
                 {
                     _logged_no_container = true;
-                    Debug.LogWarning("[CN_Lineage] list_clans 找不到可用的 WindowMetaTabButtonsContainer，往昔氏族页签不可用");
+                    Debug.LogWarning("[CN_Lineage] list_clans 找不到可用的 WindowMetaTabButtonsContainer，天下氏族页签不可用");
                 }
                 return;
             }
@@ -62,7 +62,7 @@ namespace Chinese_Name.ui
                 if (!_logged_no_tab)
                 {
                     _logged_no_tab = true;
-                    Debug.LogWarning("[CN_Lineage] list_clans 没有可复用的未启用页签槽位，往昔氏族页签暂不可用");
+                    Debug.LogWarning("[CN_Lineage] list_clans 没有可复用的未启用页签槽位，天下氏族页签暂不可用");
                 }
                 return;
             }

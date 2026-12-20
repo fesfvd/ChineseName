@@ -275,6 +275,49 @@ namespace Chinese_Name.ui.kit
             return label.font == null ? estimate : Mathf.Max(estimate, label.preferredWidth);
         }
 
+        // 原生返回会重开宿主。暂藏阅读窗，保留选中行、检索与滚动位置。
+        internal void VisitClan(Clan clan)
+        {
+            if (_closing || clan?.data == null || clan.isRekt() || ScrollWindow.isAnimationActive()) return;
+            if (_owner == null || ScrollWindow.getCurrentWindow() != _owner) return;
+            int depth = WindowHistory.list.Count;
+            Clan previous = SelectedMetas.selected_clan;
+            SelectedMetas.selected_clan = clan;
+            ScrollWindow.showWindow("clan");
+            if (!ScrollWindow.isCurrentWindow("clan"))
+            {
+                SelectedMetas.selected_clan = previous;
+                return;
+            }
+            if (depth == 0 || WindowHistory.list.Count <= depth || WindowHistory.list[depth - 1].window != _owner)
+            {
+                Close();
+                return;
+            }
+            ModClass.Instance.StartCoroutine(WaitForOwner(depth));
+        }
+
+        private System.Collections.IEnumerator WaitForOwner(int depth)
+        {
+            var map = World.world.map_stats;
+            gameObject.SetActive(false);
+            while (true)
+            {
+                yield return null;
+                if (this == null || _closing) yield break;
+                if (_owner == null || !ReferenceEquals(map, World.world?.map_stats)
+                    || WindowHistory.list.Count < depth || WindowHistory.list[depth - 1].window != _owner)
+                    break;
+                if (WindowHistory.list.Count > depth) continue;
+                if (ScrollWindow.getCurrentWindow() != _owner) break;
+                if (ScrollWindow.isAnimationActive()) continue;
+                transform.SetAsLastSibling();
+                gameObject.SetActive(true);
+                yield break;
+            }
+            Close();
+        }
+
         internal void Close()
         {
             if (_closing) return;

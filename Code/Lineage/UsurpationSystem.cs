@@ -352,13 +352,48 @@ internal static class UsurpationSystem
         {
             successPercent = ReadSuccess(actor, kingdom, reign).Percent;
         }
-        return UsurpationCore.IntentMultiplier(actor.hasTrait(TraitIds.COVETOUS),
+        return RoyalLoyaltyFactor(RoyalLoyalty(actor, kingdom)) * UsurpationCore.IntentMultiplier(
+            actor.hasTrait(TraitIds.COVETOUS),
             regent && actor.hasTrait(TraitIds.DOMINEERING), actor.hasTrait(TraitIds.LOYAL), filialToRoyalKin,
             orderly, deliberate, riskTaking, actor.hasTrait(TraitIds.STRENGTH_ADMIRING), successPercent, Total(ruler));
     }
 
     private static bool Motive(Actor actor, Actor ruler) =>
         UsurpationCore.HasMotive(Total(ruler), Total(actor), ruler.warfare, actor.warfare);
+
+    /// <summary>宗室个人忠心：沿用 2.11.15 同一账本，但不计亲情与任职项；宗亲身份不自动换忠心，孝悌只按 5.10.5 意愿抑制。</summary>
+    internal static int? RoyalLoyalty(Actor actor, Kingdom kingdom)
+    {
+        Actor ruler = kingdom?.king;
+        if (actor?.stats == null || ruler?.stats == null || ruler.data == null) return null;
+        var input = new LocalOfficeLoyaltyInput(0, false, 0,
+            LocalOfficeLoyaltyCore.Favor(ruler.stats["diplomacy"], ruler.hasTrait(TraitIds.MERCIFUL),
+                ruler.hasTrait(TraitIds.FIERCE)), 0, 100, 0,
+            subjectTraits: LocalOfficeLoyaltyService.SubjectTraitsAndEthos(actor),
+            rulerTraits: LoyaltyTraitLedger.Ruler(ruler),
+            abilityGap: LoyaltyTraitLedger.AbilityGap(actor, ruler),
+            cultureRelation: RoyalCultureRelation(actor, kingdom),
+            mood: (int)actor.stats["loyalty_mood"],
+            minorRuler: ruler.getAge() < 18 ? -50 : 0);
+        return LocalOfficeLoyaltyCore.Evaluate(input).Total;
+    }
+
+    private static int RoyalCultureRelation(Actor actor, Kingdom kingdom)
+    {
+        Actor ruler = kingdom.king;
+        int relation = 0;
+        if (actor.asset != null && ruler.asset != null && actor.asset.id != ruler.asset.id)
+            relation += actor.hasXenophobic() || ruler.hasXenophobic() ? -25 : actor.hasXenophiles() ? 20 : 0;
+        Culture culture = (actor.city ?? kingdom.capital)?.culture;
+        if (culture != null && culture == kingdom.culture &&
+            (culture.hasTrait("patriarchy") && !ruler.isSexMale() ||
+             culture.hasTrait("matriarchy") && !ruler.isSexFemale())) relation -= 50;
+        return relation;
+    }
+
+    private static double RoyalLoyaltyFactor(int? loyalty) =>
+        loyalty is int value && value < LocalOfficeLoyaltyBreakdown.OppositionThreshold ? 2 :
+        loyalty is int court && court >= LocalOfficeLoyaltyBreakdown.CourtThreshold ? 0.25 : 1;
 
     internal static bool ValidatePreparing(CoupAttempt attempt, out Kingdom kingdom, out Actor actor) =>
         ValidatePreparing(attempt, out kingdom, out actor, out _);

@@ -374,11 +374,14 @@ namespace Chinese_Name.lineage
         }
 
         /// <summary>祖先闭包（带缓存）。证明层不再各自跑 BFS。</summary>
-        public UpClosure Upward(long pStartId, DescentLaw pDescent)
+        public UpClosure Upward(long pStartId, DescentLaw pDescent) => Upward(pStartId, pDescent, out _);
+
+        internal UpClosure Upward(long pStartId, DescentLaw pDescent, out bool cached)
         {
             long key = Key(pStartId, pDescent);
             UpClosure closure;
-            if (_closures.TryGetValue(key, out closure)) return closure;
+            cached = _closures.TryGetValue(key, out closure);
+            if (cached) return closure;
 
             closure = BuildUp(pStartId, pDescent);
             _closures[key] = closure;

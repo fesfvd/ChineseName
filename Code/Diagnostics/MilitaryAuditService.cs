@@ -144,7 +144,10 @@ internal static partial class MilitaryAuditService
                 transaction.Complete = false;
                 transaction.Context["worldChanged"] = true;
             }
+            var tail = transaction.Kind == "save" ? RuntimePerformance.CurrentSaveTail : null;
+            double started = tail != null ? RuntimePerformanceSampler.MonotonicMs : 0;
             JObject after = transaction.Complete ? Snapshot(transaction, true) : null;
+            if (tail != null && after != null) tail.snapshotMs = RuntimePerformanceSampler.MonotonicMs - started;
             if (transaction.City != null)
             {
                 long owner = transaction.City.kingdom?.data?.id ?? -1;
@@ -153,7 +156,9 @@ internal static partial class MilitaryAuditService
                     transaction.Context["captureCompleted"] =
                         owner != (long)transaction.Context["kingdomId"];
             }
+            if (tail != null) started = RuntimePerformanceSampler.MonotonicMs;
             WriteEvent(transaction, after, error);
+            if (tail != null) tail.eventWriteMs = RuntimePerformanceSampler.MonotonicMs - started;
         }
         catch (Exception diagnosticError) { Fault(diagnosticError); }
     }
@@ -181,11 +186,14 @@ internal static partial class MilitaryAuditService
         if (transaction == null) return;
         try
         {
+            var tail = RuntimePerformance.CurrentSaveTail;
+            double started = tail != null ? RuntimePerformanceSampler.MonotonicMs : 0;
             Stamp(transaction.FilePath, out long length, out long ticks);
             bool written = error == null && length >= 0 &&
                 (length != transaction.FileLength || ticks != transaction.FileTicks);
             transaction.Context["mapWritten"] = written;
             transaction.Context["mapSha256"] = written ? HashFile(transaction.FilePath) : null;
+            if (tail != null && written) tail.fingerprintMs = RuntimePerformanceSampler.MonotonicMs - started;
         }
         catch (Exception diagnosticError)
         {

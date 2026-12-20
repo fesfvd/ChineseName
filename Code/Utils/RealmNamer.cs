@@ -106,8 +106,9 @@ internal static class RealmNamer
     }
 
     /// <summary>
-    /// 年度巡检旧档遗留的过时军团国名前缀：仅针对已保存三段番号（army_designation）
-    /// 且非玩家手改名的在役军团，补齐为当前所属国名，不改动冻结史名。
+    /// 年度巡检与读档同步军团番号：番号来源与首都身份不符的按身份换号；
+    /// 旧档遗留的过时军团国名前缀仅针对已保存三段番号（army_designation）且非玩家
+    /// 手改名的在役军团补齐为当前所属国名，不改动冻结史名。
     /// </summary>
     internal static void SyncStaleArmyPrefixes()
     {
@@ -118,6 +119,11 @@ internal static class RealmNamer
             if (army == null || army.data == null || army.isRekt() || !army.isAlive()) continue;
             if (army.data.custom_name) continue;
             army.data.get(DataS.army_designation, out string designation);
+            if (ArmyDesignationService.IsIdentityMismatch(army, designation))
+            {
+                ArmyDesignationService.Refresh(army);
+                continue;
+            }
             if (string.IsNullOrWhiteSpace(designation)) continue;
 
             Kingdom owner = army.getCity()?.kingdom ?? army.getKingdom();

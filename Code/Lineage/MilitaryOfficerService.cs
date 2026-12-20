@@ -16,6 +16,7 @@ internal static class MilitaryOfficerService
 {
     private static readonly MethodInfo UpdateStats = AccessTools.Method(typeof(Actor), "updateStats");
     private static readonly ConditionalWeakTable<ArmyData, FallenCaptain> FallenCaptains = new();
+    private static readonly ConditionalWeakTable<ArmyData, EmptyVacancy> EmptyVacancies = new();
     private static readonly Queue<(Army Army, ArmyData Data, long Id)> PendingReviews = new();
 
     private sealed class FallenCaptain
@@ -25,19 +26,43 @@ internal static class MilitaryOfficerService
         internal object World;
     }
 
+    // 只记录地方军全军无人可选。火线附近无人、年度跨军调任和禁军均有各自的候选范围。
+    private sealed class EmptyVacancy
+    {
+        internal object World;
+        internal City Registry;
+        internal Kingdom Kingdom;
+        internal int Members;
+        internal int Year;
+    }
+
+    internal static void InvalidateVacancy(Army army)
+    {
+        if (army?.data != null) EmptyVacancies.Remove(army.data);
+    }
+
+    private static bool WaitingForCandidate(Army army, City city)
+    {
+        return EmptyVacancies.TryGetValue(army.data, out EmptyVacancy empty) &&
+            ReferenceEquals(empty.World, World.world) && empty.Registry == city && empty.Kingdom == city.kingdom &&
+            empty.Members == army.units.Count && empty.Year == Date.getCurrentYear();
+    }
+
     internal static Actor ChooseForCity(City city)
     {
         if (!ValidCity(city)) return null;
         Actor best = null;
         MilitaryOfficerCandidate bestScore = default;
+        List<object> pool = OfficerSample();
         List<Actor> units = city.units;
         for (int i = 0; i < units.Count; i++)
         {
             Actor actor = units[i];
             if (!Eligible(actor, city.kingdom) || actor.city != city || IsRetired(actor) || LocalOfficeTerm.Avoids(actor, city)) continue;
             if (actor.army != null && actor.army != city.army) continue;
-            Consider(actor, ref best, ref bestScore, MilitaryOfficerCore.None);
+            Consider(actor, ref best, ref bestScore, MilitaryOfficerCore.None, pool);
         }
+        LogOfficerSample(pool, city, null, "city", MilitaryOfficerCore.None, best);
         return best;
     }
 
@@ -69,10 +94,12 @@ internal static class MilitaryOfficerService
 
     internal static Actor ChooseVacancy(Army army)
     {
-        if (army?.data == null || World.world?.armies == null || World.world.armies.isUnitsDirty()) return null;
+        if (army?.data == null || army.isLocked() || World.world?.armies == null || World.world.armies.isUnitsDirty()) return null;
         City city = ArmyAffiliationService.ReadRegistryCity(army);
         if (!ValidArmyCity(army, city) || CurrentInArmy(army) != null) return null;
         if (CapitalGuardService.IsArmy(army)) return CapitalGuardService.Choose(army);
+        if (WaitingForCandidate(army, city)) return null;
+        InvalidateVacancy(army);
         if (army.getCaptain() is Actor outgoing && !outgoing.isAlive()) ObserveCaptainRemoval(army, outgoing);
         if (FallenCaptains.TryGetValue(army.data, out FallenCaptain fallen))
         {
@@ -84,8 +111,21 @@ internal static class MilitaryOfficerService
             }
             else FallenCaptains.Remove(army.data);
         }
-        return ChooseForArmy(army);
+        Actor selected = PickArmyCandidate(army, false);
+        if (selected == null)
+        {
+            EmptyVacancies.Add(army.data, new EmptyVacancy
+            {
+                World = World.world, Registry = city, Kingdom = city.kingdom,
+                Members = army.units.Count, Year = Date.getCurrentYear()
+            });
+        }
+        return selected;
     }
+
+    private static bool LocalCandidate(Actor actor, Army army, City city, Actor incumbent) =>
+        actor != incumbent && Eligible(actor, city.kingdom) && actor.army == army &&
+        !IsRetired(actor) && !LocalOfficeTerm.Avoids(actor, city);
 
     private static Actor PickArmyCandidate(Army army, bool excludeIncumbent, WorldTile near = null,
         bool allowTransfer = false)
@@ -102,14 +142,14 @@ internal static class MilitaryOfficerService
         Actor best = null;
         MilitaryOfficerCandidate bestScore = default;
         long bestDistance = 0;
+        List<object> pool = OfficerSample();
         // 现任可能尚未出现在待更新的成员列表；真实归属有效时也参与比较。
-        if (incumbentId > 0) Consider(incumbent, ref best, ref bestScore, incumbentId);
+        if (incumbentId > 0) Consider(incumbent, ref best, ref bestScore, incumbentId, pool);
         List<Actor> units = army.units;
         for (int i = 0; i < units.Count; i++)
         {
             Actor actor = units[i];
-            if (actor == incumbent || !Eligible(actor, kingdom) || actor.army != army ||
-                IsRetired(actor) || LocalOfficeTerm.Avoids(actor, city)) continue;
+            if (!LocalCandidate(actor, army, city, incumbent)) continue;
             long distance = 0;
             if (near != null)
             {
@@ -122,7 +162,7 @@ internal static class MilitaryOfficerService
                 distance = dx * dx + dy * dy;
                 if (distance > (long)radius * radius) continue;
             }
-            if (Consider(actor, ref best, ref bestScore, incumbentId, distance, bestDistance)) bestDistance = distance;
+            if (Consider(actor, ref best, ref bestScore, incumbentId, pool, distance, bestDistance)) bestDistance = distance;
         }
         if (allowTransfer && CapitalGuardService.HasOfficerOpening(army, city))
         {
@@ -130,10 +170,38 @@ internal static class MilitaryOfficerService
             {
                 if (actor?.data == null || actor.army == army || !LineageLedger.HasGeneralship(actor.data.id) ||
                     !CanTransfer(actor, city)) continue;
-                Consider(actor, ref best, ref bestScore, incumbentId);
+                Consider(actor, ref best, ref bestScore, incumbentId, pool, transfer: true);
             }
         }
+        LogOfficerSample(pool, city, army, near != null ? "fireline" : allowTransfer ? "annual" : "army", incumbentId, best,
+            excludeIncumbent);
         return best;
+    }
+
+    private static List<object> OfficerSample()
+    {
+#if !LEDGER_SIM
+#if !CN_SHARE
+        if (RuntimeAuditBridge.ObserveEstates) return new List<object>();
+#endif
+#endif
+        return null;
+    }
+
+    private static void LogOfficerSample(List<object> pool, City city, Army army, string path, long incumbentId, Actor best,
+        bool excludeIncumbent = false)
+    {
+#if !LEDGER_SIM
+#if !CN_SHARE
+        if (pool != null)
+            RuntimeAuditBridge.QueueEstate("officers", new
+            {
+                stage = "selection", cityId = city.data.id, armyId = army?.data?.id, kingdomId = city.kingdom.data.id,
+                path, incumbentId, previousCaptainId = army?.getCaptain()?.data?.id, excludeIncumbent,
+                pick = best?.data?.id, candidates = pool
+            });
+#endif
+#endif
     }
 
     private static bool CanTransfer(Actor actor, City city)
@@ -159,7 +227,7 @@ internal static class MilitaryOfficerService
     }
 
     private static bool Consider(Actor actor, ref Actor best, ref MilitaryOfficerCandidate bestScore,
-        long incumbentId, long distance = 0, long bestDistance = 0)
+        long incumbentId, List<object> pool, long distance = 0, long bestDistance = 0, bool transfer = false)
     {
         RefreshStats(actor);
         if (!MilitaryCommandService.TryGetUnmodifiedCombat(actor, out float health, out float damage,
@@ -176,7 +244,23 @@ internal static class MilitaryOfficerService
                 damage, attackSpeed, armor,
                 actor.stats["critical_chance"], actor.stats["critical_damage_multiplier"],
                 actor.stats["damage_range"]));
-        if (MilitaryOfficerCore.Compare(score, bestScore, incumbentId, distance, bestDistance) >= 0) return false;
+        bool better = MilitaryOfficerCore.Compare(score, bestScore, incumbentId, distance, bestDistance) < 0;
+#if !LEDGER_SIM
+#if !CN_SHARE
+        if (pool != null)
+        {
+            var clan = actor.clan?.data;
+            pool.Add(new
+            {
+                id = score.Id, clanId = clan?.id, renown = clan?.renown,
+                tier = ClanRenownCore.Tier(clan?.renown ?? 0, clan != null),
+                warfare = score.Warfare, power = score.CombatPower, distance,
+                incumbent = score.Id == incumbentId, transfer, betterThanPreviousBest = better
+            });
+        }
+#endif
+#endif
+        if (!better) return false;
         best = actor;
         bestScore = score;
         return true;
@@ -200,7 +284,25 @@ internal static class MilitaryOfficerService
         if (!MilitaryAiCompat.CanChooseOfficers) return;
         if (army == null || army.data == null || army.isRekt() || army.isLocked()) return;
         City city = ArmyAffiliationService.ReadRegistryCity(army);
-        if (ValidArmyCity(army, city) && CurrentInArmy(army) == null) Review(army);
+        if (!ValidArmyCity(army, city) || CurrentInArmy(army) != null) return;
+        if (army.getCaptain() == null && !CapitalGuardService.IsArmy(army) && WaitingForCandidate(army, city)) return;
+        Review(army);
+    }
+
+    // 职业和智慧变化可能没有换军回调。在军团定期对账时检查资格，有人可选才恢复比选。
+    internal static void RefreshVacancyEligibility(Army army)
+    {
+        if (army?.data == null || !EmptyVacancies.TryGetValue(army.data, out EmptyVacancy empty) ||
+            army.isRekt() || army.isLocked() || World.world?.armies?.isUnitsDirty() != false) return;
+        City city = ArmyAffiliationService.ReadRegistryCity(army);
+        if (!ValidArmyCity(army, city) || city != empty.Registry) return;
+        Actor incumbent = army.getCaptain();
+        foreach (Actor actor in army.units)
+        {
+            if (!LocalCandidate(actor, army, city, incumbent)) continue;
+            InvalidateVacancy(army);
+            return;
+        }
     }
 
     internal static void Review(Army army) => ReviewCore(army, false);
@@ -249,29 +351,66 @@ internal static class MilitaryOfficerService
         bool transfer = annual && !guard && !kingdom.hasEnemies() && LineageLedger.WorldReady && !LineageLedger.ReadOnly;
         Actor next = transfer ? PickArmyCandidate(army, replace, allowTransfer: true) :
             incumbent == null ? ChooseVacancy(army) : CapitalGuardService.Choose(army, excludeIncumbent: retire);
-        if (next == null && incumbent != null) return;
+        if (next == null && incumbent != null)
+        {
+            LogOfficerReview(army, city, guard, incumbent, next, "no-successor", replace);
+            return;
+        }
         if (next != army.getCaptain())
         {
             if (incumbent != null && (CurrentInArmy(army) != incumbent || kingdom.hasEnemies() ||
-                army.isLocked() || World.world.armies.isUnitsDirty() || ArmyAffiliationService.ReadRegistryCity(army) != city)) return;
+                army.isLocked() || World.world.armies.isUnitsDirty() || ArmyAffiliationService.ReadRegistryCity(army) != city))
+            {
+                LogOfficerReview(army, city, guard, incumbent, next, "conditions-changed", replace);
+                return;
+            }
             if (next != null && guard &&
                 !CapitalGuardService.PrepareAppointment(army, next, relocateIncumbent: !retire)) return;
             if (next != null && !guard && next.army != army)
             {
                 if (!transfer || !CanTransfer(next, city) || World.world.armies.isUnitsDirty() ||
-                    CurrentInArmy(army) != incumbent || !CapitalGuardService.HasOfficerOpening(army, city)) return;
+                    CurrentInArmy(army) != incumbent || !CapitalGuardService.HasOfficerOpening(army, city))
+                {
+                    LogOfficerReview(army, city, guard, incumbent, next, "transfer-blocked", replace);
+                    return;
+                }
                 CapitalGuardService.TransferOfficer(next, army, city);
             }
             army.setCaptain(next, false);
-            if (next != null && CurrentInArmy(army) != next) return;
+            if (next != null && CurrentInArmy(army) != next)
+            {
+                LogOfficerReview(army, city, guard, incumbent, next, "appointment-blocked", replace, "captain-unconfirmed");
+                return;
+            }
             if (retire) LineageLedger.RecordOfficeRetirement(incumbent.data.id, true, kingdom.data.id,
                 army.data.id, next.data.id, year);
             else if (!guard && incumbent != null) LocalOfficeTerm.Release(incumbent, city, year);
             EnsureSchedule(army);
             if (annual) RuntimePerformance.Count("Yearly.Officers.ActualHandoffs");
+            LogOfficerReview(army, city, guard, incumbent, next, "handoff", replace);
         }
         else if (incumbent != null)
+        {
             SetSchedule(army, incumbent.data.id, Date.getCurrentYear());
+            LogOfficerReview(army, city, guard, incumbent, next, "renewed", replace);
+        }
+    }
+
+    internal static void LogOfficerReview(Army army, City city, bool guard, Actor incumbent, Actor pick,
+        string outcome, bool replace, string blockedReason = null)
+    {
+#if !LEDGER_SIM
+#if !CN_SHARE
+        if (!RuntimeAuditBridge.ObserveEstates) return;
+        RuntimeAuditBridge.QueueEstate("officers", new
+        {
+            stage = "review", path = guard ? "guard" : incumbent == null ? "vacancy" : "annual",
+            cityId = city.data.id, armyId = army.data.id, kingdomId = city.kingdom.data.id,
+            incumbentId = incumbent?.data?.id, pick = pick?.data?.id,
+            actualCaptainId = CurrentInArmy(army)?.data?.id, outcome, blockedReason, excludeIncumbent = replace
+        });
+#endif
+#endif
     }
 
     internal static void ResetReviews() => PendingReviews.Clear();
@@ -290,6 +429,9 @@ internal static class MilitaryOfficerService
     internal static void OnCaptainSet(Army army, bool fromLoad)
     {
         if (army == null || army.data == null) return;
+        CapitalGuardService.ClearBlockedAppointment(army);
+        CapitalGuardService.FinishTransfer(army, fromLoad);
+        if (fromLoad || army.getCaptain() != null) InvalidateVacancy(army);
         if (fromLoad) { FallenCaptains.Remove(army.data); EnsureSchedule(army); return; }
         Actor captain = army.getCaptain();
         if (captain == null || captain.data == null || !captain.isAlive())
@@ -300,6 +442,20 @@ internal static class MilitaryOfficerService
         }
         FallenCaptains.Remove(army.data);
         SetSchedule(army, captain.data.id, Date.getCurrentYear());
+#if !LEDGER_SIM
+#if !CN_SHARE
+        if (RuntimeAuditBridge.ObserveEstates)
+        {
+            City city = ArmyAffiliationService.ReadRegistryCity(army);
+            RuntimeAuditBridge.QueueEstate("officers", new
+            {
+                stage = "appointment", cityId = city?.data?.id ?? captain.city?.data?.id, armyId = army.data.id,
+                kingdomId = captain.kingdom?.data?.id, actualCaptainId = captain.data.id,
+                officeValidated = city != null && CurrentInArmy(army) == captain
+            });
+        }
+#endif
+#endif
     }
 
     internal static void EnsureSchedule(Army army)

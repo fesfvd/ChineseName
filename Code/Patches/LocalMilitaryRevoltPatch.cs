@@ -76,6 +76,8 @@ public sealed class LocalMilitaryRevoltPatch : IPatch
         if (!__runOriginal || __state == null) return;
         try { LocalMilitaryRevoltSystem.ObserveCapture(__instance, __state, pNewSetKingdom); }
         catch (Exception error) { Debug.LogWarning("[CN_Lineage] 地方兵变攻城取证：" + error.Message); }
+        try { CivilUprisingSystem.ObserveCapture(__instance, __state, pNewSetKingdom); }
+        catch (Exception error) { Debug.LogWarning("[CN_Lineage] 民变攻城取证：" + error.Message); }
     }
 
     private static void AfterWarEnds(War pWar, bool __runOriginal)
@@ -83,6 +85,8 @@ public sealed class LocalMilitaryRevoltPatch : IPatch
         if (!__runOriginal) return;
         try { LocalMilitaryRevoltSystem.ObserveClosure(pWar); }
         catch (Exception error) { Debug.LogWarning("[CN_Lineage] 地方兵变战果取证：" + error.Message); }
+        try { CivilUprisingSystem.ObserveClosure(pWar); }
+        catch (Exception error) { Debug.LogWarning("[CN_Lineage] 民变战果取证：" + error.Message); }
     }
 
     private static void BeforeUpdate() => LocalMilitaryRevoltSystem.Pump();

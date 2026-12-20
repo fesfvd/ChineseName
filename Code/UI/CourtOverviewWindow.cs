@@ -25,6 +25,7 @@ internal sealed partial class CourtOverviewWindow : MonoBehaviour
     private readonly List<UiToolbar.StoneButton> _tabs = new();
     private RectTransform _banner, _head, _table, _sheet, _filterMenu;
     private Text _counter, _caption, _summary;
+    private Text _estateHeading;
     private InputField _search;
     private readonly Stack<(object Item, float Position)> _history = new();
     private object _focus;
@@ -73,7 +74,7 @@ internal sealed partial class CourtOverviewWindow : MonoBehaviour
         float height = _window.ContentHeight - 8f;
         const float bannerHeight = 116f;
         _banner = Block(root, "cn_court_vista", 12f, 6f, width, bannerHeight, UiPalette.SlabRecess);
-        string[] tabs = { L("cities", "京师与地方"), L("royals", "君主与宗室"), L("clans", "氏族与兵权"), L("armies", "军团名册") };
+        string[] tabs = { L("cities", "京师与地方"), L("royals", "君主与宗室"), L("clans", "氏族和门第"), L("armies", "军团名册") };
         float top = bannerHeight + 14f;
         int columns = width < 428f ? 2 : 4;
         float tabWidth = (width + 4f) / columns;
@@ -85,6 +86,8 @@ internal sealed partial class CourtOverviewWindow : MonoBehaviour
                 UiToolbar.ButtonTone.Stone, tabWidth - 4f, 35f, UiPalette.ReaderDetailSize));
         }
         top += 38f * (4 / columns) + 6f;
+        BuildClanViews(root, width, top);
+        top += 35f;
         float left = _narrow ? width : Mathf.Floor(width * 0.692f);
         float right = _narrow ? width : width - left - 10f;
         float body = height - top - 37f;
@@ -98,8 +101,10 @@ internal sealed partial class CourtOverviewWindow : MonoBehaviour
         _filter = UiToolbar.CompactButton(_table, "cn_court_filter", string.Empty, toolsLeft, toolsTop,
             ChooseFilter, UiToolbar.ButtonTone.Stone, filterWidth);
         _sort = UiToolbar.CompactButton(_table, "cn_court_order", string.Empty, toolsLeft + filterWidth + 6f, toolsTop,
-            () => { _sorted = !_sorted; RenderList(); }, UiToolbar.ButtonTone.Stone, filterWidth);
+            ChangeOrder, UiToolbar.ButtonTone.Stone, filterWidth);
         _counter = Caption(_table, string.Empty, UiPalette.SlabInkMuted, left - 72f, toolsTop, 66f, 29f);
+        _estateHeading = Caption(_table, L("estate_distribution", "门第分布") + " · " + L("registered", "国内在籍人口") + " / " + L("power", "兵权占比"),
+            UiPalette.SlabGold, 8f, toolsTop, left - 86f, 29f, UiPalette.ReaderDetailSize, TextAnchor.MiddleLeft);
         _head = Block(_table, "cn_court_head", 2f, toolsTop + 36f, left - 16f, 32f, UiPalette.SlabRaised);
         _list = Scroll(_table, toolsTop + 70f, "cn_court_list");
         _back = UiToolbar.CompactButton(_sheet, "cn_court_back", UiKit.Localize("cn_lineage_back", "返回"), 6f, 4f, Back);
@@ -144,7 +149,7 @@ internal sealed partial class CourtOverviewWindow : MonoBehaviour
         field.targetGraphic = face;
         field.textComponent = Label(string.Empty, UiPalette.SlabInk);
         field.placeholder = Label(L("search", "查城池、人物、氏族或军团"), UiPalette.SlabInkMuted);
-        field.characterLimit = 32;
+        field.characterLimit = 128;
         field.onValueChanged.AddListener(value => { _query = value.Trim(); RenderList(); });
 
         Text Label(string value, Color color)
@@ -190,6 +195,7 @@ internal sealed partial class CourtOverviewWindow : MonoBehaviour
         CourtPerson person => _court.People.Find(current => current.Id == person.Id),
         CourtClan clan => _court.Clans.Find(current => current.Id == clan.Id),
         CourtArmy army => _court.Armies.Find(current => current.Id == army.Id),
+        CourtEstate estate => _court.Estates.Find(current => current.Tier == estate.Tier),
         _ => null
     };
 
@@ -206,6 +212,12 @@ internal sealed partial class CourtOverviewWindow : MonoBehaviour
     private void ChooseFilter()
     {
         string[] choices = Filters();
+        if (_book == Book.Clans)
+        {
+            _filterIndex = (_filterIndex + 1) % choices.Length;
+            RenderList();
+            return;
+        }
         _filterMenu = Block(_table, "cn_court_options", 0f, 0f, _table.sizeDelta.x, _table.sizeDelta.y, UiPalette.Transparent);
         var surface = _filterMenu.GetComponent<Image>();
         surface.raycastTarget = true;
@@ -243,8 +255,15 @@ internal sealed partial class CourtOverviewWindow : MonoBehaviour
             _tabs[index].SetTone(index == (int)_book ? UiToolbar.ButtonTone.Gold : UiToolbar.ButtonTone.Stone);
         _filter.SetText(Filters()[_filterIndex]);
         _filter.SetTone(_filterIndex > 0 ? UiToolbar.ButtonTone.Gold : UiToolbar.ButtonTone.Stone);
-        _sort.SetText(_sorted ? L("reset_order", "恢复原序") : L("orders", "忠诚从低到高|年长在前|领兵从多到少|兵员从多到少").Split('|')[(int)_book]);
-        _sort.SetTone(_sorted ? UiToolbar.ButtonTone.Gold : UiToolbar.ButtonTone.Stone);
+        bool clans = _book == Book.Clans;
+        bool distribution = clans && _clanView == ClanView.Estates;
+        _clanViewBar.gameObject.SetActive(clans);
+        _filter.rect.gameObject.SetActive(!distribution);
+        _sort.rect.gameObject.SetActive(!distribution);
+        _search.gameObject.SetActive(!distribution);
+        _estateHeading.gameObject.SetActive(distribution);
+        _sort.SetText(_book == Book.Clans ? ClanOrderLabel : _sorted ? L("reset_order", "恢复原序") : L("orders", "忠诚从低到高|年长在前|领兵从多到少|兵员从多到少").Split('|')[(int)_book]);
+        _sort.SetTone((clans ? _clanOrder != 0 : _sorted) ? UiToolbar.ButtonTone.Gold : UiToolbar.ButtonTone.Stone);
         _table.gameObject.SetActive(true);
         var rows = Entries().ToList();
         DrawTable(rows);
@@ -348,7 +367,7 @@ internal sealed partial class CourtOverviewWindow : MonoBehaviour
         _caption.text = item switch
         {
             CourtCity => L("local", "地方文武"), CourtPerson => L("person", "人物详情"),
-            CourtClan => L("clans", "氏族与兵权"), CourtArmy => L("garrison", "驻军与统领"), _ => string.Empty
+            CourtClan => L("clans", "氏族和门第"), CourtEstate => L("estate_distribution", "门第分布"), CourtArmy => L("garrison", "驻军与统领"), _ => string.Empty
         };
         UiKit.Clear(_detail.content);
         switch (item)
@@ -369,11 +388,15 @@ internal sealed partial class CourtOverviewWindow : MonoBehaviour
                 break;
             case CourtClan clan:
                 DetailHeader(clan, clan.Name, L("power", "兵权占比") + "  " + Share(clan.Troops));
+                ClanFacts(clan);
                 Fact(Governor(false) + " / " + Officer(false), clan.Governors + " / " + clan.Commanders);
                 Fact(L("troops", "在役"), clan.Troops.ToString());
                 foreach (CourtPerson member in clan.Members) Link(member);
                 foreach (CourtArmy army in clan.Armies) Link(army);
                 foreach (string marriage in clan.Marriages) Row(_detail, marriage);
+                break;
+            case CourtEstate estate:
+                EstateDetails(estate);
                 break;
             case CourtArmy army:
                 DetailHeader(army, army.Name, L("power", "兵权占比") + "  " + Share(army.Troops));

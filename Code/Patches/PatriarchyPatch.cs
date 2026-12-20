@@ -66,6 +66,8 @@ public class PatriarchyPatch : IPatch
         Actor mother = __0 != null && __0.data.sex == ActorSex.Female ? __0
             : __1 != null && __1.data.sex == ActorSex.Female ? __1 : null;
         GenealogyArchive.RecordBirthEvidence(__result, father, mother);
+        LineageLedger.ObservePeerageBirth29(__result.data.id, __0?.data?.id ?? -1L,
+            __1?.data?.id ?? -1L, Date.getCurrentYear());
     }
 
     [Hotfixable]

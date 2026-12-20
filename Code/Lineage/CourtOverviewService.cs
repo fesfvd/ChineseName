@@ -13,13 +13,20 @@ internal sealed class CourtOverview
     internal CourtPoliticalReview Review;
     internal CourtPerson Ruler, Regent, Heir;
     internal bool HeirDeclared;
-    internal int Troops, UnassignedTroops, Year;
+    internal int Troops, UnassignedTroops, UnclannedTroops, UncommandedTroops, Year, Population, UnclannedPopulation;
+    internal long ResidentFingerprint;
     internal long DesignatedId, DesignatingKingId;
     internal readonly List<CourtPerson> Royals = new(), People = new();
     internal readonly List<CourtCity> Cities = new();
     internal readonly List<CourtClan> Clans = new();
     internal readonly List<CourtArmy> Armies = new();
+    internal readonly List<CourtEstate> Estates = new();
     internal readonly Dictionary<long, CourtCity> ByCity = new();
+}
+
+internal sealed class CourtEstate
+{
+    internal int Tier, ClanCount, Population, Governors, Commanders, Troops;
 }
 
 internal sealed class CourtCity
@@ -85,8 +92,11 @@ internal sealed class CourtClan
     internal long Id;
     internal string Name;
     internal Clan Clan;
-    internal int Governors, Commanders, Troops;
-    internal bool Royal, InLaw;
+    internal int Governors, Commanders, Troops, Population, CityCount, Renown;
+    internal int PedigreeTier;
+    internal string Standing = "";
+    internal readonly Dictionary<long, string> ResidentCities = new();
+    internal bool Royal, Imperial, InLaw;
     internal readonly List<CourtPerson> Members = new();
     internal readonly List<CourtArmy> Armies = new();
     private Dictionary<long, string> _branches;
@@ -185,6 +195,7 @@ internal sealed class CourtOverviewService
             AddCity(office);
         }
         foreach (var office in offices) ReadLoyalty(office);
+        CaptureResidents(kingdom);
         _court.Cities.Sort((left, right) => left.IsCapital == right.IsCapital ? left.Id.CompareTo(right.Id) : left.IsCapital ? -1 : 1);
         LineageLedger.TryGetCountry(kingdom.getID(), out CountryRecord country);
         long founder = country?.Current()?.founderId ?? -1;
@@ -196,9 +207,15 @@ internal sealed class CourtOverviewService
                 if (!_people.ContainsKey(candidate.Id)) Person(World.world.units.get(candidate.Id))?.AddTitle(UiKit.Localize("cn_court_royal_kin", "宗亲"));
             }
         var inLaws = MagistrateService.CollectRoyalInLaws(kingdom, _court.HeirDeclared ? _court.Heir?.Actor : null);
+        bool reigning = FertilityRanker.IsReigningKing(kingdom.king);
+        bool imperial = PersonIdentityService.IsImperial(kingdom);
         foreach (CourtClan clan in _court.Clans)
         {
-            clan.Royal = clan == _court.Ruler?.Clan;
+            clan.Renown = System.Math.Max(0, (int)clan.Clan.getRenown());
+            clan.PedigreeTier = ClanRenownCore.Tier(clan.Renown);
+            clan.Standing = ClanResidenceService.Standing(LineageLedger.FindClan(clan.Id));
+            clan.Royal = reigning && clan == _court.Ruler?.Clan;
+            clan.Imperial = clan.Royal && imperial;
             clan.InLaw = !clan.Royal && inLaws.Contains(clan.Id);
         }
         foreach (CourtPerson person in _court.People)
@@ -207,6 +224,30 @@ internal sealed class CourtOverviewService
             if (person.Royal || person == _court.Regent || person == _court.Heir ||
                 person.Clan?.InLaw == true || relatives.Contains(person.Id))
                 _court.Royals.Add(person);
+        }
+        for (int tier = 5; tier >= 0; tier--)
+        {
+            var estate = new CourtEstate { Tier = tier };
+            foreach (CourtClan clan in _court.Clans)
+            {
+                if (clan.PedigreeTier != tier) continue;
+                if (clan.Population > 0) estate.ClanCount++;
+                estate.Population += clan.Population;
+                estate.Governors += clan.Governors;
+                estate.Commanders += clan.Commanders;
+                estate.Troops += clan.Troops;
+            }
+            if (tier == 0)
+            {
+                estate.Population = _court.UnclannedPopulation;
+                estate.Troops = _court.UnclannedTroops;
+                foreach (CourtCity city in _court.Cities)
+                {
+                    if (city.Governor != null && city.Governor.Clan == null) estate.Governors++;
+                    if (city.Officer != null && city.Officer.Clan == null) estate.Commanders++;
+                }
+            }
+            _court.Estates.Add(estate);
         }
         return _court;
     }
@@ -254,6 +295,35 @@ internal sealed class CourtOverviewService
         return person;
     }
 
+    private void CaptureResidents(Kingdom kingdom)
+    {
+        if (World.world?.units?.units_only_alive == null) return;
+        var tally = new CourtResidentTally();
+        foreach (Actor actor in World.world.units.units_only_alive)
+        {
+            if (actor?.data == null || !actor.isAlive() || actor.isRekt() || actor.kingdom != kingdom) continue;
+            Clan live = actor.clan;
+            long clanId = live?.data != null && !live.isRekt() ? live.getID() : -1L;
+            long cityId = actor.city?.data != null && actor.city.kingdom == kingdom ? actor.city.getID() : -1L;
+            if (!tally.Add(actor.getID(), clanId, cityId)) continue;
+            if (clanId < 0) continue;
+            long id = live.getID();
+            if (!_clans.TryGetValue(id, out CourtClan clan))
+            {
+                clan = new CourtClan { Id = id, Name = live.name, Clan = live, Renown = (int)live.getRenown() };
+                _clans.Add(id, clan);
+                _court.Clans.Add(clan);
+            }
+            clan.Population++;
+            if (cityId >= 0) clan.ResidentCities[cityId] = actor.city.name;
+        }
+        _court.Population = tally.Population;
+        _court.UnclannedPopulation = tally.UnclannedPopulation;
+        _court.ResidentFingerprint = tally.Fingerprint;
+        foreach (var pair in tally.ClanCities)
+            if (_clans.TryGetValue(pair.Key, out CourtClan clan)) clan.CityCount = pair.Value.Count;
+    }
+
     private void AddCity(LocalOfficeSnapshot office)
     {
         City city = office.City;
@@ -276,6 +346,7 @@ internal sealed class CourtOverviewService
             row.Officer.City = row;
             row.Officer.AddTitle(UiKit.Localize(MilitaryOfficerTitle.LocaleKey(office.MilitaryOfficer),
                 MilitaryOfficerTitle.Fallback(office.MilitaryOfficer)));
+            if (row.Officer.Clan != null) row.Officer.Clan.Commanders++;
         }
         Army army = office.Army;
         if (army == null || !_armies.Add(army.getID())) return;
@@ -290,10 +361,14 @@ internal sealed class CourtOverviewService
         _court.Troops += row.Army.Troops;
         if (row.Officer != null) row.Officer.Army = row.Army;
         CourtClan clan = row.Officer?.Clan;
-        if (clan == null) _court.UnassignedTroops += row.Army.Troops;
+        if (clan == null)
+        {
+            _court.UnassignedTroops += row.Army.Troops;
+            if (row.Officer == null) _court.UncommandedTroops += row.Army.Troops;
+            else _court.UnclannedTroops += row.Army.Troops;
+        }
         else
         {
-            clan.Commanders++;
             clan.Armies.Add(row.Army);
             clan.Troops += row.Army.Troops;
         }
@@ -363,6 +438,29 @@ internal sealed class CourtOverviewService
                 row.Officer?.Actor != office.MilitaryOfficer || row.Army?.Army != office.Army) return false;
             count++;
         }
-        return count == snapshot.Cities.Count;
+        if (count != snapshot.Cities.Count) return false;
+        var tally = new CourtResidentTally();
+        if (World.world?.units?.units_only_alive != null)
+            foreach (Actor actor in World.world.units.units_only_alive)
+            {
+                if (actor?.data == null || !actor.isAlive() || actor.isRekt() || actor.kingdom != kingdom) continue;
+                long clanId = actor.clan?.data != null && !actor.clan.isRekt() ? actor.clan.getID() : -1L;
+                long cityId = actor.city?.data != null && actor.city.kingdom == kingdom ? actor.city.getID() : -1L;
+                tally.Add(actor.getID(), clanId, cityId);
+            }
+        if (tally.Population != snapshot.Population || tally.UnclannedPopulation != snapshot.UnclannedPopulation ||
+            tally.Fingerprint != snapshot.ResidentFingerprint) return false;
+        foreach (CourtClan clan in snapshot.Clans)
+            if ((tally.ClanPopulation.TryGetValue(clan.Id, out int residents) ? residents : 0) != clan.Population ||
+                clan.Clan?.data == null || clan.Clan.isRekt() || clan.Renown != System.Math.Max(0, (int)clan.Clan.getRenown())) return false;
+        foreach (CourtArmy army in snapshot.Armies)
+        {
+            var personnel = ArmyHistoryService.ReadPersonnel(army.Army);
+            int troops = personnel.veteranUnknown;
+            foreach (int tier in personnel.veteranTiers) troops += tier;
+            if (troops != army.Troops) return false;
+        }
+        return true;
     }
+
 }

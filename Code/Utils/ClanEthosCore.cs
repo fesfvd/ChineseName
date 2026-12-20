@@ -12,6 +12,10 @@ internal struct ClanEthosFacts
     internal int strictWarriorKills;
     internal int fallenGenerals;
     internal int booksAuthored;
+    internal int bookAuthors;
+    internal int bookGenerations;
+    internal int culturalGenerations;
+    internal int bookPropagationScore;
     internal int literaryReigns;
     internal int wiseReigns;
     internal int lordshipTerms;
@@ -71,7 +75,10 @@ internal static class ClanEthosCore
                 Weight(pFacts.siegeShares, LineageRules.ETHOS_SIEGE_WEIGHT)),
                 Sum(Weight(pFacts.strictWarriorKills, LineageRules.ETHOS_STRICT_KILL_WEIGHT),
                     Weight(pFacts.fallenGenerals, LineageRules.ETHOS_FALLEN_GENERAL_WEIGHT))),
-            scholar = Sum(Weight(pFacts.booksAuthored, LineageRules.ETHOS_BOOK_WEIGHT),
+            scholar = Sum(Sum(Weight(pFacts.booksAuthored, LineageRules.ETHOS_BOOK_WEIGHT),
+                Weight(Math.Max(0, pFacts.bookAuthors) - 1, LineageRules.ETHOS_BOOK_AUTHOR_WEIGHT)
+                + Weight(Math.Max(0, pFacts.bookGenerations) - 1, LineageRules.ETHOS_BOOK_GENERATION_WEIGHT)
+                + Math.Max(0, pFacts.bookPropagationScore)),
                 Sum(Weight(pFacts.literaryReigns, LineageRules.ETHOS_LITERARY_REIGN_WEIGHT),
                     Weight(pFacts.wiseReigns, LineageRules.ETHOS_WISE_REIGN_WEIGHT))),
             civic = Math.Max(0, Sum(Weight(pFacts.lordshipTerms, LineageRules.ETHOS_LORDSHIP_WEIGHT),
@@ -86,30 +93,29 @@ internal static class ClanEthosCore
         };
     }
 
+    internal static bool CanEvaluate(int span, ClanEthosState state, int year)
+    {
+        if (year < 0) return false;
+        if (!TraitIds.IsEthos(state.ethos)) return span >= LineageRules.ETHOS_MIN_YEARS;
+        // 两项历史证据任一存在即已更易。
+        return state.ethosShiftedYear < 0 && !TraitIds.IsEthos(state.prevEthos) && state.ethosYear >= 0 &&
+            (long)year - state.ethosYear >= LineageRules.ETHOS_SHIFT_MIN_YEARS;
+    }
+
     internal static ClanEthosState Evaluate(ClanEthosFacts pFacts, ClanEthosState pState, int pCurrentYear)
     {
         if (!TraitIds.IsEthos(pState.ethos)) pState = ClanEthosState.Empty;
-        if (pCurrentYear < 0) return pState;
+        if (!CanEvaluate(pFacts.clanSpanYears, pState, pCurrentYear)) return pState;
 
         bool first = pState.ethos == string.Empty;
-        if (first)
-        {
-            if (pFacts.clanSpanYears < LineageRules.ETHOS_MIN_YEARS) return pState;
-        }
-        else
-        {
-            // 两项历史证据任一存在即已更易；不因部分旧档缺字段允许再次更易。
-            if (pState.ethosShiftedYear >= 0 || TraitIds.IsEthos(pState.prevEthos)) return pState;
-            if (pState.ethosYear < 0 || (long)pCurrentYear - pState.ethosYear < LineageRules.ETHOS_SHIFT_MIN_YEARS)
-                return pState;
-        }
 
         ClanEthosScores scores = Score(pFacts);
         string topKind = string.Empty;
         double top = 0, second = 0;
         string excluded = first ? string.Empty : pState.ethos;
         Rank(TraitIds.ETHOS_MARTIAL, scores.martial, excluded, ref topKind, ref top, ref second);
-        Rank(TraitIds.ETHOS_SCHOLAR, scores.scholar, excluded, ref topKind, ref top, ref second);
+        if (pFacts.booksAuthored > 0 && pFacts.culturalGenerations >= 2)
+            Rank(TraitIds.ETHOS_SCHOLAR, scores.scholar, excluded, ref topKind, ref top, ref second);
         Rank(TraitIds.ETHOS_CIVIC, scores.civic, excluded, ref topKind, ref top, ref second);
         Rank(TraitIds.ETHOS_WARLORD, scores.warlord, excluded, ref topKind, ref top, ref second);
 
@@ -128,6 +134,10 @@ internal static class ClanEthosCore
         pState.ethos = topKind;
         return pState;
     }
+
+    internal static int PropagationScore(int readerCount) =>
+        Math.Min(LineageRules.ETHOS_BOOK_PROPAGATION_MAX,
+            Math.Max(0, readerCount) / LineageRules.ETHOS_BOOK_READERS_PER_TIER * LineageRules.ETHOS_BOOK_PROPAGATION_PER_TIER);
 
     private static void Rank(string pKind, double pScore, string pExcluded,
         ref string pTopKind, ref double pTop, ref double pSecond)

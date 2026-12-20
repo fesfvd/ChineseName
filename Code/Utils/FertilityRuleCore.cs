@@ -31,11 +31,22 @@ public static class FertilityRuleCore
     }
 
     /// <summary>夫家门第 → 妻子该得的档位（国君之妻另由 Queen 覆盖）。</summary>
-    public static int RankOfClan(bool pRoyal, bool pMinister, bool pNoted)
+    public static int RankOfClan(bool pHighOrFirst, bool pEstablished, bool pNoted)
     {
-        if (pRoyal || pMinister) return High;
+        if (pHighOrFirst || pEstablished) return High;
         if (pNoted) return Low;
         return None;
+    }
+
+    /// <summary>个人资格与婚姻待遇取高。同档优先显示本人的身份。</summary>
+    public static string Entitlement(bool noble, bool titled, bool spouseTitled, int marriageRank)
+    {
+        if (marriageRank == Empress) return TraitIds.EMPRESS;
+        if (marriageRank == Queen) return TraitIds.CONSORT_QUEEN;
+        if (titled) return TraitIds.PEERESS;
+        if (spouseTitled || marriageRank == High) return TraitIds.CONSORT_HIGH;
+        if (noble) return TraitIds.NOBLE_WOMAN;
+        return TraitIdOf(marriageRank);
     }
 
     public static string TraitIdOf(int pRank)

@@ -132,29 +132,14 @@ namespace Chinese_Name.lineage
                 return decision;
             }
 
-            // 女性可以归宗、入别支，但不得成为新氏族或小宗的始祖。
-            if (pRequest.Female)
+            if (pRequest.Female && !pRequest.HasOriginClan)
             {
-                if (pRequest.HasOriginClan && !pRequest.OriginFull)
-                {
-                    decision.Kind = ClanFoundingDecisionKind.JoinOrigin;
-                    decision.Reason = "女性归宗";
-                    return decision;
-                }
-
-                if (pRequest.HasBranchClan && !pRequest.BranchFull)
-                {
-                    decision.Kind = ClanFoundingDecisionKind.JoinBranch;
-                    decision.Reason = "女性入别支";
-                    return decision;
-                }
-
                 decision.Kind = ClanFoundingDecisionKind.Reject;
                 decision.Reason = "女性不得新立宗族";
                 return decision;
             }
 
-            // 男性路径与挂接层的「建族单入口」共用同一判定（宪法 8.3.1 / 8.3.7），
+            // 归宗与建族路径与挂接层的「建族单入口」共用同一判定（宪法 8.3.1 / 8.3.7），
             // 避免宪法与补丁各写一套顺序。太守资格独立于太祖/补立资格（8.3.7）。
             Chinese_Name.utils.ClanSweepRoute route = Chinese_Name.utils.ClanSweepCore.DecideFoundingRoute(
                 pRequest.HasOriginClan,
@@ -172,16 +157,6 @@ namespace Chinese_Name.lineage
                     decision.Reason = "归宗";
                     return decision;
 
-                case Chinese_Name.utils.ClanSweepRoute.JoinBranch:
-                    decision.Kind = ClanFoundingDecisionKind.JoinBranch;
-                    decision.Reason = "入别支";
-                    return decision;
-
-                case Chinese_Name.utils.ClanSweepRoute.FoundSubline:
-                    decision.Kind = ClanFoundingDecisionKind.FoundSubline;
-                    decision.Reason = "本宗已满，别子立小宗";
-                    return decision;
-
                 case Chinese_Name.utils.ClanSweepRoute.FoundRoot:
                     decision.Kind = ClanFoundingDecisionKind.FoundNew;
                     decision.Reason = "别子立族";
@@ -189,9 +164,7 @@ namespace Chinese_Name.lineage
 
                 default:
                     decision.Kind = ClanFoundingDecisionKind.Reject;
-                    decision.Reason = pRequest.HasOriginClan
-                        ? "本宗已满且无立族资格"
-                        : "无太祖或在任太守立根族资格，保持无族";
+                    decision.Reason = "缺少立根族资格，保持无族";
                     return decision;
             }
         }
@@ -206,9 +179,6 @@ namespace Chinese_Name.lineage
                 return decision;
             }
 
-            // 判定阶梯（8.5.15 / v1.42）：绝对禁（关系、女性、宗子线、君统）→ 操作上限（名额）
-            // → 可计算性（房祖）→ 量（房内世次）→ 承嗣线 → 放行。
-            // 「还差几世」只有房祖算得出时才有意义，所以世次必须排在房祖之后。
             if (pRequest.CandidateRelation != RelationKind.Direct &&
                 pRequest.CandidateRelation != RelationKind.Collateral)
             {
@@ -220,7 +190,7 @@ namespace Chinese_Name.lineage
             if (pRequest.CandidateFemale)
             {
                 decision.Kind = ClanSplitDecisionKind.Keep;
-                decision.Reason = "女性不得为小宗始祖";
+                decision.Reason = "首任宗子须为成年男性";
                 return decision;
             }
 
@@ -238,10 +208,10 @@ namespace Chinese_Name.lineage
                 return decision;
             }
 
-            if (pRequest.MaxSplits <= 0 || pRequest.SplitsUsed >= pRequest.MaxSplits)
+            if (!pRequest.HouseReady || !pRequest.OriginReady)
             {
                 decision.Kind = ClanSplitDecisionKind.Keep;
-                decision.Reason = "本次宗子更替分宗名额已满";
+                decision.Reason = pRequest.HouseReady ? "母宗承续不足" : "房内户口或承续不足";
                 return decision;
             }
 
@@ -261,8 +231,6 @@ namespace Chinese_Name.lineage
                 return decision;
             }
 
-            // 宪法 8.5.14（v1.42 收窄）：只护承嗣线 L(r)，不再整房保护。
-            // 整房保护让单房族全族都算承嗣候补，save4 的 101 族 273 年零分宗。
             if (pRequest.CandidateOnHeirLine)
             {
                 decision.Kind = ClanSplitDecisionKind.Keep;

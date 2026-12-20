@@ -29,6 +29,7 @@ internal sealed class TempleHallSource
     internal List<WarRecord> wars = new List<WarRecord>();
     internal List<CivilMeritEntry> civilMeritEntries = new List<CivilMeritEntry>();
     internal List<SiegeCreditRecord> siegeCredits = new List<SiegeCreditRecord>();
+    internal Func<long, int, IReadOnlyList<DefenseMerit29>> readDefenseMerits29;
     internal List<MeritCollectionIssue> collectionIssues = new List<MeritCollectionIssue>();
     internal Dictionary<long, string> liveRoles = new Dictionary<long, string>();
     internal Dictionary<int, List<TempleHallSource>> restorationSources = new Dictionary<int, List<TempleHallSource>>();
@@ -120,6 +121,7 @@ internal sealed class TempleHallReport
                     clans = source.clans, chiefs = source.chiefs, generalships = source.generalships,
                     wars = source.wars, civilMeritEntries = source.civilMeritEntries,
                     siegeCredits = source.siegeCredits, collectionIssues = source.collectionIssues,
+                    readDefenseMerits29 = source.readDefenseMerits29,
                     liveRoles = source.liveRoles, tryReadDeathAffiliation = source.tryReadDeathAffiliation,
                     factIndex = source.factIndex
                 };
@@ -181,6 +183,7 @@ internal sealed class TempleHallReport
             wars = facts != null ? facts.source.wars : LineageLedger.CopyWars(),
             civilMeritEntries = facts != null ? facts.source.civilMeritEntries : LineageLedger.CopyCivilMeritEntries(),
             siegeCredits = facts != null ? facts.source.siegeCredits : LineageLedger.CopySiegeCredits(),
+            readDefenseMerits29 = LineageLedger.DefenseMerits29,
             collectionIssues = facts != null ? facts.source.collectionIssues : LineageLedger.CopyMeritCollectionIssues(),
             liveRoles = roles, factIndex = facts
         };
@@ -306,6 +309,8 @@ internal sealed class TempleHallReport
         target.materialScoreG += source.materialScoreG;
         target.popHasNegative |= source.popHasNegative;
         target.siegeCreditsA += source.siegeCreditsA;
+        target.defensePoints29 += source.defensePoints29;
+        target.majorDefenseActions29 += source.majorDefenseActions29;
         target.civilCoverage = MergeCoverage(target.civilCoverage, source.civilCoverage);
         target.militaryCoverage = MergeCoverage(target.militaryCoverage, source.militaryCoverage);
         target.civilIssues |= source.civilIssues;
@@ -425,6 +430,13 @@ internal sealed class TempleHallReport
         AddCivilAccumulation(pSource, dynasty.index, byActor, deceased);
         AddMilitaryFacts(report, pSource, dynasty.index, from, to, byActor, localYears, deceased);
         AddSiegeCredits(pSource, dynasty.index, byActor, deceased);
+        if (pSource.readDefenseMerits29 != null)
+            foreach (DefenseMerit29 fact in pSource.readDefenseMerits29(pSource.kingdomId, dynasty.index))
+            {
+                MeritPersonFact person = Person(byActor, pSource.graph, deceased, fact.actorId, fact.actorName);
+                person.defensePoints29 += fact.points;
+                if (fact.points >= 10) person.majorDefenseActions29++;
+            }
         AddChiefEvidence(pSource, from, to, byActor, localYears);
         ApplyLegacySnapshots(dynasty, pSource.graph, deceased, byActor);
 
@@ -509,14 +521,15 @@ internal sealed class TempleHallReport
                 person.civilCoverage = MeritCoverage.Partial;
 
             // 规则版只说明计数字段语义；采集健康必须另有全任期契约，且不存在相关失败/未知范围。
-            bool hasMil = person.generalships.Count > 0 || person.siegeDetails.Count > 0;
+            bool hasMil = person.generalships.Count > 0 || person.siegeDetails.Count > 0 || person.defensePoints29 > 0;
             if (!hasMil)
             {
                 person.militaryCoverage = MeritCoverage.None;
             }
             else
             {
-                if (person.generalships.Count == 0) person.militaryIssues |= MeritCoverageIssue.StatisticsUnknown;
+                if (person.generalships.Count == 0 && person.siegeDetails.Count > 0)
+                    person.militaryIssues |= MeritCoverageIssue.StatisticsUnknown;
                 person.militaryCoverage = person.militaryIssues == MeritCoverageIssue.None ? MeritCoverage.Complete : MeritCoverage.Partial;
             }
 
@@ -642,7 +655,8 @@ internal sealed class TempleHallReport
         Dictionary<long, MeritPersonFact> people, DeathEvidence deceased)
     {
         if (source.siegeCredits == null) return;
-        foreach (SiegeCreditRecord s in source.siegeCredits)
+        foreach (SiegeCreditRecord s in source.factIndex != null
+            ? source.factIndex.Sieges(source.kingdomId, dynastyIndex) : source.siegeCredits)
         {
             if (s == null || s.contributions == null) continue;
             foreach (SiegeTermShare sh in s.contributions)

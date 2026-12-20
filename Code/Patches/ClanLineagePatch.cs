@@ -18,8 +18,6 @@ namespace Chinese_Name;
 /// </summary>
 public class ClanLineagePatch : IPatch
 {
-    private static readonly int MAX_RECRUIT = PatriarchalSystem.MaxRecruit;
-
     // 收族向下收三代：子、孙、曾孙
     private const int MAX_DESCENDANT_DEPTH = 3;
 
@@ -29,9 +27,13 @@ public class ClanLineagePatch : IPatch
 
         harmony.Patch(AccessTools.Method(typeof(ClanManager), nameof(ClanManager.newClan)),
             postfix: new HarmonyMethod(GetType(), nameof(on_clan_created)));
+        harmony.Patch(AccessTools.Method(typeof(ClanManager), "convertFamilyToClan"),
+            prefix: new HarmonyMethod(GetType(), nameof(allow_family_recruitment)));
         harmony.Patch(AccessTools.Method(typeof(Actor), nameof(Actor.setClan)),
             postfix: new HarmonyMethod(GetType(), nameof(on_set_clan)));
     }
+
+    private static bool allow_family_recruitment() => !ClanBranchEffects.CreatingHouse;
 
     [Hotfixable]
     private static void on_clan_created(Clan __result, Actor pFounder, bool pAddDefaultTraits,
@@ -65,8 +67,8 @@ public class ClanLineagePatch : IPatch
         GenderLaw line_gender;
         DescentLaw line_descent;
         PatriarchalSystem.ResolveLineLaws(pFounder, out line_gender, out line_descent);
-        IReadOnlyList<long> line = GenealogyArchive.LegalDescendants(pFounder.data.id, line_descent,
-            MAX_DESCENDANT_DEPTH);
+        IReadOnlyList<long> line = ClanBranchEffects.CreatingHouse ? System.Array.Empty<long>() :
+            LineageLedger.Houses.LegalDescendants(pFounder.data.id, line_descent, MAX_DESCENDANT_DEPTH);
 
         long line_stamp = YearlyPerfDump.Stamp();
         List<Actor> existing = CollectFounderLine(__result, pFounder, line);
@@ -104,7 +106,7 @@ public class ClanLineagePatch : IPatch
         }
 
         long recruit_stamp = YearlyPerfDump.Stamp();
-        RecruitKin(__result, pFounder, existing, line);
+        RecruitKin(__result, line);
         YearlyPerfDump.Mark(YearlyPerfDump.SegSplitRecruit, recruit_stamp);
         long capture_stamp = YearlyPerfDump.Stamp();
         LineageLedger.CaptureFounderLine(pFounder);
@@ -161,30 +163,20 @@ public class ClanLineagePatch : IPatch
     /// <summary>
     /// 收族只收始祖的直系后代（子、孙、曾孙）。
     /// 父辈与兄弟属于上一宗（父之宗），不能倒着并入子所立之宗——「别子为祖」，宗是往下算的。
-    /// 收族占用氏族规模上限：满员之后新生旁支留在族外，由 ClanFoundingPatch 在成年时
-    /// 按「归宗 → 入别支 → 别子立族」处理。
     /// </summary>
-    private static void RecruitKin(Clan pClan, Actor pFounder, List<Actor> pExisting,
-        IReadOnlyList<long> pKin)
+    private static void RecruitKin(Clan pClan, IReadOnlyList<long> pKin)
     {
-        if (pFounder == null || pFounder.data == null) return;
-
-        int max = pClan.getMaxMembers();
-        int total = pExisting.Count; // 始祖 + 原版 convertFamilyToClan 拉进来的子女，不读脏缓存
         int added = 0;
-
         for (int i = 0; i < pKin.Count; i++)
         {
-            if (added >= MAX_RECRUIT) break;
-            if (max > 0 && total >= max) break;
-
             Actor actor = World.world.units.get(pKin[i]);
             if (actor == null || actor.data == null) continue;
             if (actor.isRekt() || !actor.isAlive()) continue;
             if (actor.hasClan()) continue; // 已属他族者不夺，已在本族者不重复计数
 
+            actor.data.get(DataS.ever_clan, out int ever, 0);
+            if (ever != 0) continue;
             actor.setClan(pClan);
-            total++;
             added++;
         }
 

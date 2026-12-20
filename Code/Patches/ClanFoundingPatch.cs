@@ -9,15 +9,8 @@ using NeoModLoader.api.attributes;
 namespace Chinese_Name;
 
 /// <summary>
-/// 立族。原版只有两种人能有氏族：开国者，和没有氏族的国王/城主。
-/// 于是一个氏族满员之后，旁支永远无宗——「别子为祖」这条规则缺失。
-///
-/// 这里补上第三种：成年后仍然无族、且本宗确实已满的旁支，以自己为始祖立族。
-/// 顺序是「归宗 → 入别支 → 别子立族」，避免同一代一次开出一堆小族。
-/// 具体判定在 PatriarchalSystem.EvaluateClanFounding（宪法 DecideClanFounding），可被推演工程覆盖。
-///
-/// 宪法 8.3.7（单入口）：原版那三条 newClan 路径也不得绕过礼制。无族国王不会再被
-/// 原版直接立成根氏族（苗修贤案的根因），而是先归宗/入别支；太祖/补立资格与在任太守资格独立。
+/// 有可证本宗的无族者优先归宗；旧档暂缓入族者在年龄更新时依出生记录补办。
+/// 无可归本宗时由统一入口核实根族资格，五服分宗由宗族巡检处理。
 /// </summary>
 public class ClanFoundingPatch : IPatch
 {
@@ -141,6 +134,7 @@ public class ClanFoundingPatch : IPatch
             {
                 KinUtils.BindBranchClan(origin, __result, pFounder.data.generation);
                 KinUtils.RenameAsBranch(__result, pFounder, origin);
+                ClanBranchMigration.Settle(__result, pFounder);
             }
         }
         catch (System.Exception e)
@@ -215,7 +209,12 @@ public class ClanFoundingPatch : IPatch
         pActor.data.get(DataS.ever_clan, out int ever, 0);
         if (ever != 0) return false;
 
-        if (!ClanSweepCore.MeetsFoundingAge(pActor.isAdult(), pActor.isKing())) return false;
+        if (!ClanSweepCore.MeetsFoundingAge(pActor.isAdult(), pActor.isKing()))
+        {
+            // 旧档中因人数暂缓的孩子已保存原宗号，年龄更新时按同一证据补办归宗。
+            pActor.data.get(DataS.origin_clan, out long origin, -1L);
+            if (origin <= 0L) return false;
+        }
         // 氏族是文明建制。
         return pActor.hasKingdom() && pActor.kingdom != null && pActor.kingdom.isCiv();
     }
@@ -229,15 +228,16 @@ public class ClanFoundingPatch : IPatch
         // 廉价短路：父已亡且没有本宗记录，就没有可依附的宗。
         // 无可归本宗的在位君主与都尉仍须进入宪法判定。
         __instance.data.get(DataS.origin_clan, out long stored_origin, -1L);
-        bool may_found_root = __instance.isKing() || MilitaryOfficerService.IsCurrent(__instance);
+        bool may_found_root = __instance.isKing() || MilitaryOfficerService.IsCurrent(__instance) ||
+            ClanResidenceService.IsLocalOffice(__instance, __instance.city);
         if (stored_origin < 0L && !KinUtils.IsAvailable(father) && !may_found_root) return;
 
         Clan origin;
         Clan branch;
         ResolveFoundingEvidence(__instance, out origin, out branch);
 
-        // 「归宗 → 入别支 → 别子立族」的顺序与性别门禁都在宪法里，
-        // 这里只把「本宗」「别支」两份证据递进去，再照判下来的结果办。
+        if (!__instance.isAdult() && !__instance.isKing() && origin == null) return;
+
         ClanFoundingDecision decision = PatriarchalSystem.EvaluateClanFounding(__instance,
             origin, branch);
 
@@ -268,6 +268,13 @@ public class ClanFoundingPatch : IPatch
     {
         if (!LineageLedger.WorldReady || LineageLedger.ReadOnly ||
             !NeedsClanFoundingSettlement(actor) || !MilitaryOfficerService.IsCurrent(actor)) return;
+        SettleClanFounding(actor);
+    }
+
+    internal static void SettleGovernorClan(Actor actor)
+    {
+        if (!LineageLedger.WorldReady || LineageLedger.ReadOnly || !NeedsClanFoundingSettlement(actor) ||
+            !ClanResidenceService.IsLocalOffice(actor, actor.city)) return;
         SettleClanFounding(actor);
     }
 
@@ -341,6 +348,7 @@ public class ClanFoundingPatch : IPatch
         {
             KinUtils.BindBranchClan(pOrigin, founded, pFounder.data.generation);
             KinUtils.RenameAsBranch(founded, pFounder, pOrigin);
+            ClanBranchMigration.Settle(founded, pFounder);
         }
 
         return founded;

@@ -332,7 +332,7 @@ namespace Chinese_Name.lineage
             {
                 if (proof.UpDepth != 0) return 0;
                 if (proof.DownDepth == 1)
-                    return pCandidate.ConsortClass == ConsortPrimary ? TierPrimaryChild : TierOtherChild;
+                    return pCandidate.ConsortClass == GenealogyPathFacts.Adopted || pCandidate.ConsortClass == ConsortPrimary ? TierPrimaryChild : TierOtherChild;
                 if (proof.DownDepth >= 2) return TierDescendant;
                 return 0;
             }
@@ -416,6 +416,7 @@ namespace Chinese_Name.lineage
                 {
                     int child = i < proof.UpDepth ? i : i + 1;
                     long parent = path[i < proof.UpDepth ? i + 1 : i];
+                    if (Fact(consorts, child) == GenealogyPathFacts.Adopted) continue;
                     int mask = consorts != null && child < consorts.Length && consorts[child] > 0 ? 1 : 0;
                     if (orders != null && child < orders.Length && orders[child] > 0) mask |= 2;
                     int before;
@@ -425,6 +426,8 @@ namespace Chinese_Name.lineage
             public int Compare(long parent, long left, int lc, int lb, long right, int rc, int rb)
             {
                 int mask;
+                if (lc != rc && (lc == GenealogyPathFacts.Adopted || rc == GenealogyPathFacts.Adopted))
+                    return lc.CompareTo(rc);
                 _complete.TryGetValue(parent, out mask);
                 if ((mask & 1) != 0 && lc != rc) return lc.CompareTo(rc);
                 if ((mask & 2) != 0 && lb != rb) return lb.CompareTo(rb);
@@ -535,7 +538,7 @@ namespace Chinese_Name.lineage
             {
                 if (proof.UpDepth != 0) return 0;
                 if (proof.DownDepth == 1)
-                    return pCandidate.ConsortClass == ConsortPrimary
+                    return pCandidate.ConsortClass == GenealogyPathFacts.Adopted || pCandidate.ConsortClass == ConsortPrimary
                         ? ChiefTierPrimaryChild
                         : ChiefTierOtherChild;
                 if (proof.DownDepth >= 2) return ChiefTierDescendant;

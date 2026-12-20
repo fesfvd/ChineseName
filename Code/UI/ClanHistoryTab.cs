@@ -14,38 +14,34 @@ using UnityEngine.UI;
 
 namespace Chinese_Name.ui;
 
-/// <summary>
-/// 氏族面板的「世系」页。
-///
-/// 默认显示历代表：历任宗子、代际、在位年份，一行一人，窄页与宽窗共用 ClanChiefTable。
-///
-/// 第二个视图由 ClanLineageCanvas 显示始祖的完整后代图，拥有独立平移、缩放与定位。
-/// 历任宗子表只记录任职历史，不参与血缘构图。
-/// </summary>
-internal static class ClanHistoryTab
+/// <summary>氏族原窗共用一个侧签，就近切换宗支关系与概况详情。</summary>
+internal static partial class ClanHistoryTab
 {
     private const string TabName = "cn_clan_history_tab";
     private const string ContentName = "cn_clan_history_content";
 
     private const float PanelWidth = 268f;
-    // 世系图不再画在窗口里：这一栏只放一个入口按钮。整屏画布在 ClanLineageWindow 里。
-    // 宗谱卡片：3.4 L+1 凸起石木卡 + 古铜金线 + 一行引子，整块可点（D153 起数据挪到卡片下统计行）。
+    // 顶部宗谱入口展开整屏世系图。
     private const float CardHeight = 50f;
-    // 卡片下按原版统计页的行式排基础统计：包进 L-1 凹槽框，一行一项，标签左、值右。
+    // 沿用原双列统计，背景由原窗承托。
     // 人口与官职只读实际族籍事实，不把始祖血缘闭包当本族人数。
     private const float StatTop = 54f;
     private const float StatRowHeight = 18f;
-    private const int StatCount = 14;
+    private const int StatCount = 15;
     private const int FoundingStatIndex = 2;
     private const int EthosStatIndex = 12;
     private const int GenerationStatIndex = 13;
-    private const float StatNoteHeight = 42f;
-    private const float TreeHostHeight = StatTop + (StatRowHeight * StatCount + 4f) + StatNoteHeight + 10f;
+    private const int CityStatIndex = 14;
+    private const float TreeHostHeight = StatTop + StatRowHeight * StatCount + 8f;
 
-    // 列表区之外的固定高度：概况 18 + 切换行 18 + 三处 4px 间距 + 上下内边距 4
-    private const float ListReserved = 30f;
+    // 横签、下方间距和根布局上下内边距。
+    private const float ListReserved = UiPalette.TabRowHeight + 8f;
 
     private static WindowMetaTab _tab;
+    private static GameObject _branchPage;
+    private static Button _branchButton;
+    private static readonly Text[] _stat_values = new Text[StatCount];
+    private static GameObject _ethos_stat_row;
     private static ClanWindow _window;
     private static GameObject _content;
 
@@ -54,20 +50,17 @@ internal static class ClanHistoryTab
     private static ClanScrollList _tree_scroll;
     private static Transform _tree_column;
     private static float _tree_width = PanelWidth;
-    private static readonly Text[] _stat_values = new Text[StatCount];
-    private static GameObject _ethos_stat_row;
     private static Button _list_button;
     private static Button _tree_button;
-    private static Button _clan_tree_button;
-    private static Button _relation_button;
-
-    private static bool _show_tree;
-    // 「姻亲」视图：与历代宗子共用同一块滚动列表，只是把行换成族际关系。
-    // 谱系之外最有用的就是「这一族和谁通过婚」，原先只在往昔氏族的档案窗里能看到。
-    private static bool _show_relations;
+    private static ClanScrollList _relations;
+    private static Button _splitsButton, _marriagesButton;
+    private static Transform _mainTabs, _detailTabs;
+    private static Button _officersButton, _peeragesButton;
+    private enum Page { Chiefs, Lineage, Branch, Marriages, Officers, Peerages }
+    private static Page _page;
+    private static Clan _shownClan;
     private static bool _retrying;
     private static float _panel_width = PanelWidth;
-    private static ClanLineageCanvas _lineage_canvas;
 
     // ------------------------------------------------------------ 注入
 
@@ -83,84 +76,63 @@ internal static class ClanHistoryTab
         WindowMetaTab existing = LineageTabKit.FindTab(scroll.tabs, TabName);
         if (existing != null)
         {
-            _tab = existing;
-            BindExisting(existing);
+            if (_tab != existing || _content == null) BindExisting(existing);
+            LineageTabKit.RevealTab(existing);
             if (_list_scroll != null) _list_scroll.SetSource(scroll.transform_viewport, ListReserved);
             if (_tree_scroll != null) _tree_scroll.SetSource(scroll.transform_viewport, ListReserved);
+            if (_relations != null) _relations.SetSource(scroll.transform_viewport, ListReserved + 26f);
+            if (_content != null && _content.activeInHierarchy && _shownClan != SelectedMetas.selected_clan)
+                SetView(Page.Lineage);
             return;
         }
-
-        // 优先复用原版未启用的页签：它留在原版排好的空槽里，位置天然正确，
-        // 不会追加到图标条末端、掉到窗口外（实测踩过）。没有空槽才克隆。
         WindowMetaTab template = LineageTabKit.FindTemplate(scroll.tabs, TabName);
-        bool reused = false;
-        WindowMetaTab tab = LineageTabKit.TryUseHiddenTab(scroll.tabs, TabName, true);
-
-        if (tab != null)
+        if (template == null || !LineageTabKit.HasUsableRect(template.transform as RectTransform))
         {
-            reused = true;
+            StartRetry(pWindow);
+            return;
         }
-        else
+        _tab = LineageTabKit.CreateContentTab(scroll, TabName, "ui/Icons/iconBooks");
+        if (_tab == null) return;
+        Transform parent = template.tab_elements?.Count > 0 && template.tab_elements[0] != null
+            ? template.tab_elements[0].parent : scroll.transform_content;
+        _content = BuildContent(parent, scroll.transform_viewport);
+        _content.SetActive(false);
+        _tab.tab_elements.Add(_content.transform);
+        _tab.tab_action.AddListener(current =>
         {
-            if (template == null) return;
-
-            if (!LineageTabKit.HasUsableRect(template.transform as RectTransform))
-            {
-                StartRetry(pWindow);
-                return;
-            }
-
-            tab = LineageTabKit.CloneTab(template, scroll.tabs, TabName, "克隆氏族世系页签失败: ");
-        }
-
-        if (tab == null) return;
-
-        ConfigureTab(tab, scroll.tabs);
-
-        if (!reused) LineageTabKit.PlaceTab(tab, template, null);
-
-        Transform content_parent = template != null && template.tab_elements != null
-                                   && template.tab_elements.Count > 0
-                                   && template.tab_elements[0] != null
-            ? template.tab_elements[0].parent
-            : scroll.transform_content;
-
-        if (tab.tab_elements.Count == 0)
-        {
-            _content = BuildContent(content_parent, scroll.transform_viewport);
-            tab.tab_elements.Add(_content.transform);
-            _content.SetActive(false);
-        }
-        else
-        {
-            _content = tab.tab_elements[0].gameObject;
-        }
-
-        _tab = tab;
+            scroll.tabs.showTab(current);
+            SetView(Page.Lineage);
+        });
+        LineageTabKit.RefillTabs(scroll.tabs);
     }
 
-    private static void ConfigureTab(WindowMetaTab pTab, WindowMetaTabButtonsContainer pContainer)
+    private static void OpenPage(ClanWindow window, Page page)
     {
-        pTab.name = TabName;
+        if (window == null) return;
+        Ensure(window);
+        var scroll = window.GetComponentInParent<ScrollWindow>();
+        if (_tab == null || scroll?.tabs == null || _tab.transform.parent != scroll.tabs.transform) return;
+        scroll.tabs.showTab(_tab);
+        SetView(page);
+    }
 
-        // 复用的原版条件页签同样带着 DragOrderElement / LocalizedText，
-        // 而且从未经过 CloneTab 的清理：直接激活会在 Start 里重复挂 Canvas、
-        // 并以空 key 调 getText(null)，异常穿过 MapBox.Update 把整局卡死。
-        LineageTabKit.SanitizeTabObject(pTab.gameObject);
-        pTab.gameObject.SetActive(true);
-
-        if (pTab.tab_action == null) pTab.tab_action = new WindowMetaTabEvent();
-        pTab.tab_action.RemoveAllListeners();
-        pTab.tab_action.AddListener(delegate(WindowMetaTab current)
-        {
-            pContainer.showTab(current);
-            Refresh();
-        });
-
-        pTab.tab_elements.Clear();
-        LineageTabKit.ApplyIcon(pTab.gameObject, "ui/Icons/iconClanList");
-
-        LineageTabKit.ConfigureTooltip(pTab, "cn_clan_history_tab_name", "cn_clan_history_tab_desc");
+    private static GameObject BuildBranchPage(Transform parent, RectTransform viewport, ClanWindow window)
+    {
+        float width = _panel_width;
+        float height = Mathf.Max(150f, viewport.rect.height - ListReserved);
+        GameObject page = new GameObject("cn_clan_branch_content", typeof(RectTransform));
+        page.transform.SetParent(parent, false);
+        UiKit.TopLeft((RectTransform)page.transform, 0f, 0f, width, height);
+        float step = (width - 6f) / 3f;
+        _splitsButton = BuildSubTab(page.transform, "cn_branch_splits", UiKit.Localize("cn_clan_index_peer_branch", "分家"),
+            0, () => SetView(Page.Branch), 1f, 2f, step, UiPalette.TabHeight);
+        _marriagesButton = BuildSubTab(page.transform, "cn_branch_marriages", UiKit.Localize("cn_clan_history_relations", "姻亲"),
+            1, () => SetView(Page.Marriages), 1f, 2f, step, UiPalette.TabHeight);
+        BuildSubTab(page.transform, "cn_clan_branch_open_tree", UiKit.Localize("cn_clan_tree_tab", "大宗小宗") + " ↗",
+            2, () => OpenClanTreeWindow(window), 1f, 2f, step, UiPalette.TabHeight);
+        _relations = ClanScrollList.Create(page.transform, viewport, width, ListReserved + 26f, 2f, "cn_branch_relations");
+        ((RectTransform)_relations.transform).anchoredPosition = new Vector2(0f, -26f);
+        return page;
     }
 
     private static void StartRetry(ClanWindow pWindow)
@@ -220,7 +192,6 @@ internal static class ClanHistoryTab
         _tree_column = _tree_scroll == null ? _content.transform.Find("cn_tree_host")
             : _tree_scroll.content.Find("cn_tree_host");
         _tree_width = _tree_scroll == null ? _panel_width : Mathf.Max(60f, _tree_scroll.ListWidth - 4f);
-        // 值文本建在行节点（cn_chronicle_stat_row_i）之下，只找直接子级会全部落空 —— 必须递归。
         Transform stats = _tree_column == null ? null : _tree_column.Find("cn_chronicle_stats");
         Text[] stat_texts = stats == null ? null : stats.GetComponentsInChildren<Text>(true);
         for (int i = 0; i < StatCount; i++)
@@ -243,14 +214,17 @@ internal static class ClanHistoryTab
         if (switches != null) ApplySwitchTrack(switches.gameObject);
         Transform list_button = switches == null ? null : switches.Find("cn_history_list_button");
         Transform tree_button = switches == null ? null : switches.Find("cn_history_tree_button");
-        Transform clan_tree_button = switches == null ? null : switches.Find("cn_clan_tree_button");
-        Transform relation_button = switches == null ? null : switches.Find("cn_history_relation_button");
         _list_button = list_button == null ? null : list_button.GetComponent<Button>();
         _tree_button = tree_button == null ? null : tree_button.GetComponent<Button>();
-        _clan_tree_button = clan_tree_button == null ? null : clan_tree_button.GetComponent<Button>();
-        _relation_button = relation_button == null ? null : relation_button.GetComponent<Button>();
-        _lineage_canvas = _tree_column == null ? null
-            : _tree_column.GetComponentInChildren<ClanLineageCanvas>(true);
+        _branchPage = _content.transform.Find("cn_clan_branch_content").gameObject;
+        _relations = _branchPage.transform.Find("cn_branch_relations").GetComponent<ClanScrollList>();
+        _branchButton = switches.Find("cn_branch_button").GetComponent<Button>();
+        _splitsButton = _branchPage.transform.Find("cn_branch_splits").GetComponent<Button>();
+        _marriagesButton = _branchPage.transform.Find("cn_branch_marriages").GetComponent<Button>();
+        _mainTabs = switches;
+        _detailTabs = _content.transform.Find("cn_clan_details_switch");
+        _officersButton = _detailTabs.Find("cn_clan_officers").GetComponent<Button>();
+        _peeragesButton = _detailTabs.Find("cn_clan_peerages").GetComponent<Button>();
         RectTransform rect = _content.transform as RectTransform;
         if (rect != null && rect.rect.width > 1f) _panel_width = rect.rect.width;
     }
@@ -283,7 +257,7 @@ internal static class ClanHistoryTab
         fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-        // 四子页切换条：L-2 深凹石轨 + 选中态 L+1 凸起暖金钮；严格绝对定位，不进 HorizontalLayoutGroup（D35）。
+        // 世系切换条：L-2 深凹石轨 + 选中态 L+1 凸起暖金钮；严格绝对定位，不进 HorizontalLayoutGroup（D35）。
         RectTransform switch_row = UiTabs.CreateRow(root.transform, "cn_switch_row", _panel_width);
         ApplySwitchTrack(switch_row.gameObject);
 
@@ -291,23 +265,17 @@ internal static class ClanHistoryTab
         const float tabGap = 2f;
         float tab_width = Mathf.Floor((_panel_width - trackPad * 2f - tabGap * 3f) / 4f);
         float tab_height = Mathf.Max(18f, UiPalette.TabRowHeight - trackPad * 2f);
-        // 按钮名保留旧名：BindExisting 靠它把热重载后的旧按钮接回来。
-        _list_button = BuildSubTab(switch_row, "cn_history_list_button",
-            UiKit.Localize("cn_clan_history_chiefs", "历代宗子"), 0, delegate { SetView(ListView); },
-            trackPad, tabGap, tab_width, tab_height);
-        _tree_button = BuildSubTab(switch_row, "cn_history_tree_button",
-            UiKit.Localize("cn_clan_history_tree", "世系图"), 1, delegate { SetView(TreeView); },
-            trackPad, tabGap, tab_width, tab_height);
-        _clan_tree_button = BuildSubTab(switch_row, "cn_clan_tree_button",
-            UiKit.Localize("cn_clan_tree_tab", "大宗小宗") + " ↗", 2, delegate { OpenClanTreeWindow(); },
-            trackPad, tabGap, tab_width, tab_height);
-        UiRowTip.Attach(_clan_tree_button.gameObject,
-            UiKit.Localize("cn_clan_tree_tab", "大宗小宗"),
-            UiKit.Localize("cn_clan_tree_open_hint", "打开全屏大宗小宗树，以本宗为中心上溯父宗、下展支系"));
-        _relation_button = BuildSubTab(switch_row, "cn_history_relation_button",
-            UiKit.Localize("cn_clan_history_relations", "姻亲"), 3, delegate { SetView(RelationView); },
-            trackPad, tabGap, tab_width, tab_height);
-
+        Button Tab(string name, string key, string label, Page page) => BuildSubTab(switch_row, name,
+            UiKit.Localize(key, label), (int)page, () => SetView(page), trackPad, tabGap, tab_width, tab_height);
+        BuildSubTab(switch_row, "cn_chronicle_button", UiKit.Localize("cn_clan_chronicle_tab_name", "族史") + " ↗",
+            3, () => ClanChronicleTab.Open(_window), trackPad, tabGap, tab_width, tab_height);
+        _list_button = Tab("cn_history_list_button", "cn_clan_history_chiefs", "历代宗子", Page.Chiefs);
+        _tree_button = Tab("cn_history_tree_button", "cn_clan_history_tree", "世系图", Page.Lineage);
+        _branchButton = Tab("cn_branch_button", "cn_clan_branch_tab_name", "宗支", Page.Branch);
+        _mainTabs = switch_row;
+        BuildDetailTabs(root.transform);
+        _branchPage = BuildBranchPage(root.transform, pWindowViewport, _window);
+        _branchPage.SetActive(false);
         // 列表自己带滚动并套 L-1 内凹暗石槽：原版窗口撑不开内容区，行多了会画到窗口外面且拖不动。
         _list_scroll = ClanScrollList.Create(root.transform, pWindowViewport, _panel_width,
             ListReserved, 0f, "cn_scroll_list");
@@ -328,14 +296,152 @@ internal static class ClanHistoryTab
         tree_layout.preferredHeight = TreeHostHeight;
         tree_layout.minHeight = TreeHostHeight;
         _tree_column = tree_host.transform;
-        _lineage_canvas = null;
-
         BuildChronicleCard(tree_host.transform);
         BuildChronicleStats(tree_host.transform);
-        _list_scroll.gameObject.SetActive(!_show_tree);
-        _tree_scroll.gameObject.SetActive(_show_tree);
+        _list_scroll.gameObject.SetActive(false);
+        _tree_scroll.gameObject.SetActive(false);
 
         return root;
+    }
+
+    private static void BuildChronicleCard(Transform pParent)
+    {
+        GameObject card = new GameObject("cn_chronicle_card", typeof(RectTransform), typeof(Image), typeof(Button));
+        card.transform.SetParent(pParent, false);
+
+        Image plate = card.GetComponent<Image>();
+        plate.sprite = UiChrome.RaisedPlinth();
+        plate.type = Image.Type.Sliced;
+        plate.color = UiPalette.TabletFounder;
+
+        Button button = card.GetComponent<Button>();
+        button.targetGraphic = plate;
+        button.transition = Selectable.Transition.ColorTint;
+        button.colors = UiPalette.StoneTint();
+        button.onClick.AddListener(delegate { OpenTreeWindow(-1L); });
+
+        RectTransform rect = card.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0f, 1f);
+        rect.anchorMax = new Vector2(1f, 1f);
+        rect.pivot = new Vector2(0.5f, 1f);
+        rect.offsetMin = new Vector2(0f, -CardHeight);
+        rect.offsetMax = new Vector2(0f, -2f);
+
+        float cardHeight = CardHeight - 2f;
+        UiKit.Hairline(card.transform, 1f, 1f, Mathf.Max(4f, _tree_width - 2f), UiPalette.BronzeHi);
+        UiKit.VLine(card.transform, 0f, 1f, Mathf.Max(4f, cardHeight - 4f), UiPalette.BronzeDim);
+        UiKit.VLine(card.transform, _tree_width - 1f, 1f, Mathf.Max(4f, cardHeight - 4f), UiPalette.BronzeDim);
+
+        float inner = _tree_width - 16f;
+
+        Text title = UiKit.TextAt(card.transform,
+            UiKit.Localize("cn_lineage_chronicle", "宗谱"), UiPalette.BodySize, TextAnchor.MiddleCenter,
+            UiPalette.SlabGold, 8f, 4f, inner, 18f, UiFontRole.Title);
+        title.supportRichText = false;
+        title.raycastTarget = false;
+
+        UiKit.Hairline(card.transform, 10f, 24f, Mathf.Max(8f, inner - 4f), UiPalette.Bronze);
+
+        Text hint = UiKit.TextAt(card.transform,
+            UiKit.Localize("cn_lineage_chronicle_hint", "点此展卷 · 整屏宗谱") + " ↗", UiPalette.DetailSize,
+            TextAnchor.MiddleRight, UiPalette.Hint, 8f, 28f, inner, 14f, UiFontRole.Body);
+        hint.supportRichText = false;
+        hint.raycastTarget = false;
+    }
+
+    private static void BuildChronicleStats(Transform pParent)
+    {
+        float statsHeight = StatRowHeight * StatCount + 4f;
+        GameObject block = new GameObject("cn_chronicle_stats", typeof(RectTransform), typeof(Image));
+        block.transform.SetParent(pParent, false);
+        RectTransform rect = block.transform as RectTransform;
+        UiKit.TopLeft(rect, 0f, StatTop, _tree_width, statsHeight);
+
+        Image frame = block.GetComponent<Image>();
+        frame.sprite = UiChrome.RecessWell(false);
+        frame.type = Image.Type.Sliced;
+        frame.color = Color.white;
+        frame.raycastTarget = false;
+
+        float rowWidth = Mathf.Max(60f, _tree_width - 4f);
+        float label_width = Mathf.Clamp(rowWidth * 0.42f, 52f, 86f);
+        for (int i = 0; i < StatCount; i++)
+        {
+            int position = i == CityStatIndex ? 3 : i >= 3 ? i + 1 : i;
+            bool isGeneration = i == GenerationStatIndex;
+            bool isEthos = i == EthosStatIndex;
+            GameObject row = new GameObject("cn_chronicle_stat_row_" + i, typeof(RectTransform), typeof(Image));
+            row.transform.SetParent(block.transform, false);
+            RectTransform row_rect = row.transform as RectTransform;
+            UiKit.TopLeft(row_rect, 2f, 2f + position * StatRowHeight, rowWidth, StatRowHeight);
+
+            Image background = row.GetComponent<Image>();
+            background.color = position % 2 == 0 ? UiPalette.SlabRowOdd : UiPalette.SlabRowEven;
+            background.raycastTarget = isGeneration || isEthos;
+
+            Text keyText = UiKit.TextAt(row.transform, ChronicleStatLabel(i), UiPalette.DetailSize,
+                TextAnchor.MiddleLeft, UiPalette.SlabInkMuted, 6f, 0f, label_width, StatRowHeight, UiFontRole.Body);
+            keyText.supportRichText = false;
+            keyText.raycastTarget = false;
+
+            float value_x = 6f + label_width;
+            Text value = UiKit.TextAt(row.transform, string.Empty, UiPalette.DetailSize,
+                TextAnchor.MiddleRight, isGeneration ? UiPalette.SlabGold : UiPalette.SlabInk, value_x, 0f,
+                Mathf.Max(30f, rowWidth - value_x - 6f), StatRowHeight, UiFontRole.Title);
+            value.name = "cn_chronicle_stat_" + i;
+            value.horizontalOverflow = HorizontalWrapMode.Wrap;
+            value.verticalOverflow = VerticalWrapMode.Truncate;
+            value.supportRichText = false;
+            value.raycastTarget = false;
+            _stat_values[i] = value;
+
+            if (isEthos)
+            {
+                _ethos_stat_row = row;
+                UiHover.Attach(background, background.color, UiPalette.SlabRowHover);
+                UiRowTip.Attach(row, ClanEthosUi.LabelText(), ClanEthosUi.UnformedHintText());
+            }
+
+            // 「字辈」整行可点：暖金值 + 左侧古铜标 + 悬停说明，直达 GenerationTableWindow。
+            if (isGeneration)
+            {
+                UiKit.VLine(row.transform, 0f, 1f, StatRowHeight - 2f, UiPalette.Bronze);
+                UiKit.VLine(row.transform, 1f, 1f, StatRowHeight - 2f, UiPalette.BronzeDim);
+                UiHover.Attach(background, background.color, UiPalette.SlabRowHover);
+                UiRowTip.Attach(row, UiKit.Localize("cn_clan_stat_generation", "字辈"),
+                    UiKit.Localize("cn_clan_stat_generation_tip", "点击打开字辈表 · 查看或自定义本族字辈诗"));
+                Button button = row.AddComponent<Button>();
+                button.targetGraphic = background;
+                button.transition = Selectable.Transition.None;
+                button.onClick.AddListener(OpenGenerationTable);
+            }
+
+            if (position < StatCount - 1)
+                UiKit.Hairline(block.transform, 2f, 2f + (position + 1) * StatRowHeight - 1f,
+                    rowWidth, UiPalette.EdgeDark);
+        }
+    }
+
+    private static string ChronicleStatLabel(int pIndex)
+    {
+        switch (pIndex)
+        {
+            case 0: return UiKit.Localize("cn_clan_index_founder", "始祖");
+            case 1: return UiKit.Localize("cn_clan_stat_founded", "立族");
+            case FoundingStatIndex: return UiKit.Localize("cn_clan_stat_founding_cause", "立族缘由");
+            case CityStatIndex: return UiKit.Localize("cn_clan_stat_founding_city", "立族地");
+            case 3: return UiKit.Localize("cn_clan_stat_generations", "传世");
+            case 4: return UiKit.Localize("cn_clan_stat_total", "历史族人总计");
+            case 5: return UiKit.Localize("cn_clan_stat_living", "现存族人");
+            case 6: return UiKit.Localize("cn_clan_stat_kings", "历任国君");
+            case 7: return UiKit.Localize("cn_clan_stat_emperors", "历任皇帝");
+            case 8: return UiKit.Localize("cn_clan_stat_lords", "历任太守");
+            case 9: return UiKit.Localize("cn_clan_stat_generals", "历任都尉");
+            case 10: return UiKit.Localize("cn_clan_stat_duration", "存续时间");
+            case 11: return UiKit.Localize("cn_clan_stat_pedigree", "门第最高");
+            case EthosStatIndex: return ClanEthosUi.LabelText();
+            default: return UiKit.Localize("cn_clan_stat_generation", "字辈");
+        }
     }
 
     private static void ApplySwitchTrack(GameObject pSwitchRow)
@@ -446,217 +552,39 @@ internal static class ClanHistoryTab
         return Mathf.Clamp(width - 4f, 180f, 320f);
     }
 
-    /// <summary>
-    /// 「宗谱」卡片：3.4 L+1 凸起乌木石牌 + 顶古铜受光棱 + 细金线 + 展卷引子。整块可点。
-    /// 始祖、立族、世数、人数自 D153 起排在卡片下面的统计表里。
-    /// </summary>
-    private static void BuildChronicleCard(Transform pParent)
+    private static void SetView(Page page)
     {
-        GameObject card = new GameObject("cn_chronicle_card", typeof(RectTransform), typeof(Image), typeof(Button));
-        card.transform.SetParent(pParent, false);
-
-        Image plate = card.GetComponent<Image>();
-        plate.sprite = UiChrome.RaisedPlinth();
-        plate.type = Image.Type.Sliced;
-        plate.color = UiPalette.TabletFounder;
-
-        Button button = card.GetComponent<Button>();
-        button.targetGraphic = plate;
-        button.transition = Selectable.Transition.ColorTint;
-        button.colors = UiPalette.StoneTint();
-        button.onClick.AddListener(delegate { OpenTreeWindow(-1L); });
-
-        RectTransform rect = card.GetComponent<RectTransform>();
-        rect.anchorMin = new Vector2(0f, 1f);
-        rect.anchorMax = new Vector2(1f, 1f);
-        rect.pivot = new Vector2(0.5f, 1f);
-        rect.offsetMin = new Vector2(0f, -CardHeight);
-        rect.offsetMax = new Vector2(0f, -2f);
-
-        float cardHeight = CardHeight - 2f;
-        UiKit.Hairline(card.transform, 1f, 1f, Mathf.Max(4f, _tree_width - 2f), UiPalette.BronzeHi);
-        UiKit.VLine(card.transform, 0f, 1f, Mathf.Max(4f, cardHeight - 4f), UiPalette.BronzeDim);
-        UiKit.VLine(card.transform, _tree_width - 1f, 1f, Mathf.Max(4f, cardHeight - 4f), UiPalette.BronzeDim);
-
-        float inner = _tree_width - 16f;
-
-        Text title = UiKit.TextAt(card.transform,
-            UiKit.Localize("cn_lineage_chronicle", "宗谱"), UiPalette.BodySize, TextAnchor.MiddleCenter,
-            UiPalette.SlabGold, 8f, 4f, inner, 18f, UiFontRole.Title);
-        title.supportRichText = false;
-        title.raycastTarget = false;
-
-        UiKit.Hairline(card.transform, 10f, 24f, Mathf.Max(8f, inner - 4f), UiPalette.Bronze);
-
-        Text hint = UiKit.TextAt(card.transform,
-            UiKit.Localize("cn_lineage_chronicle_hint", "点此展卷 · 整屏宗谱") + " ↗", UiPalette.DetailSize,
-            TextAnchor.MiddleRight, UiPalette.Hint, 8f, 28f, inner, 14f, UiFontRole.Body);
-        hint.supportRichText = false;
-        hint.raycastTarget = false;
-    }
-
-    /// <summary>
-    /// 卡片下的基础统计：整体入 L-1 内凹石槽，标签宋体、值楷体；立族缘由紧随立族年，
-    /// 「家风」带悬停详情，「字辈」暖金可点开字辈表。卡片与统计共用独立滚动区。
-    /// </summary>
-    private static void BuildChronicleStats(Transform pParent)
-    {
-        float statsHeight = StatRowHeight * StatCount + 4f;
-        GameObject block = new GameObject("cn_chronicle_stats", typeof(RectTransform), typeof(Image));
-        block.transform.SetParent(pParent, false);
-        RectTransform rect = block.transform as RectTransform;
-        UiKit.TopLeft(rect, 0f, StatTop, _tree_width, statsHeight);
-
-        Image frame = block.GetComponent<Image>();
-        frame.sprite = UiChrome.RecessWell(false);
-        frame.type = Image.Type.Sliced;
-        frame.color = Color.white;
-        frame.raycastTarget = false;
-
-        float rowWidth = Mathf.Max(60f, _tree_width - 4f);
-        float label_width = Mathf.Clamp(rowWidth * 0.42f, 52f, 86f);
-        for (int i = 0; i < StatCount; i++)
-        {
-            bool isGeneration = i == GenerationStatIndex;
-            bool isEthos = i == EthosStatIndex;
-            GameObject row = new GameObject("cn_chronicle_stat_row_" + i, typeof(RectTransform), typeof(Image));
-            row.transform.SetParent(block.transform, false);
-            RectTransform row_rect = row.transform as RectTransform;
-            UiKit.TopLeft(row_rect, 2f, 2f + i * StatRowHeight, rowWidth, StatRowHeight);
-
-            Image background = row.GetComponent<Image>();
-            background.color = i % 2 == 0 ? UiPalette.SlabRowOdd : UiPalette.SlabRowEven;
-            background.raycastTarget = isGeneration || isEthos;
-
-            Text keyText = UiKit.TextAt(row.transform, ChronicleStatLabel(i), UiPalette.DetailSize,
-                TextAnchor.MiddleLeft, UiPalette.SlabInkMuted, 6f, 0f, label_width, StatRowHeight, UiFontRole.Body);
-            keyText.supportRichText = false;
-            keyText.raycastTarget = false;
-
-            float value_x = 6f + label_width;
-            Text value = UiKit.TextAt(row.transform, string.Empty, UiPalette.DetailSize,
-                TextAnchor.MiddleRight, isGeneration ? UiPalette.SlabGold : UiPalette.SlabInk, value_x, 0f,
-                Mathf.Max(30f, rowWidth - value_x - 6f), StatRowHeight, UiFontRole.Title);
-            value.name = "cn_chronicle_stat_" + i;
-            value.horizontalOverflow = HorizontalWrapMode.Wrap;
-            value.verticalOverflow = VerticalWrapMode.Truncate;
-            value.supportRichText = false;
-            value.raycastTarget = false;
-            _stat_values[i] = value;
-
-            if (isEthos)
-            {
-                _ethos_stat_row = row;
-                UiHover.Attach(background, background.color, UiPalette.SlabRowHover);
-                UiRowTip.Attach(row, ClanEthosUi.LabelText(), ClanEthosUi.UnformedHintText());
-            }
-
-            // 「字辈」整行可点：暖金值 + 左侧古铜标 + 悬停说明，直达 GenerationTableWindow。
-            if (isGeneration)
-            {
-                UiKit.VLine(row.transform, 0f, 1f, StatRowHeight - 2f, UiPalette.Bronze);
-                UiKit.VLine(row.transform, 1f, 1f, StatRowHeight - 2f, UiPalette.BronzeDim);
-                UiHover.Attach(background, background.color, UiPalette.SlabRowHover);
-                UiRowTip.Attach(row, UiKit.Localize("cn_clan_stat_generation", "字辈"),
-                    UiKit.Localize("cn_clan_stat_generation_tip", "点击打开字辈表 · 查看或自定义本族字辈诗"));
-                Button button = row.AddComponent<Button>();
-                button.targetGraphic = background;
-                button.transition = Selectable.Transition.None;
-                button.onClick.AddListener(OpenGenerationTable);
-            }
-
-            if (i < StatCount - 1)
-                UiKit.Hairline(block.transform, 2f, 2f + (i + 1) * StatRowHeight - 1f,
-                    rowWidth, UiPalette.EdgeDark);
-        }
-
-        // 口径小注放在凹槽框下方，留足两行高度避免窄宽裁切。
-        Text note = UiKit.TextAt(pParent,
-            UiKit.Localize("cn_clan_stat_reign_bound",
-                "历史按任职时族属去重，在任按实职；国君含皇帝。旧档人口标已录，失载不补猜。"),
-            UiPalette.NoteSize, TextAnchor.UpperLeft, UiPalette.SlabInkFaint,
-            4f, StatTop + statsHeight + 4f, Mathf.Max(20f, _tree_width - 8f), StatNoteHeight);
-        note.name = "cn_clan_stat_note";
-        note.horizontalOverflow = HorizontalWrapMode.Wrap;
-        note.verticalOverflow = VerticalWrapMode.Truncate;
-        note.supportRichText = false;
-        note.raycastTarget = false;
-    }
-
-    private static string ChronicleStatLabel(int pIndex)
-    {
-        switch (pIndex)
-        {
-            case 0: return UiKit.Localize("cn_clan_index_founder", "始祖");
-            case 1: return UiKit.Localize("cn_clan_stat_founded", "立族");
-            case FoundingStatIndex: return UiKit.Localize("cn_clan_stat_founding_cause", "立族缘由");
-            case 3: return UiKit.Localize("cn_clan_stat_generations", "传世");
-            case 4: return UiKit.Localize("cn_clan_stat_total", "历史族人总计");
-            case 5: return UiKit.Localize("cn_clan_stat_living", "现存族人");
-            case 6: return UiKit.Localize("cn_clan_stat_kings", "历任国君");
-            case 7: return UiKit.Localize("cn_clan_stat_emperors", "历任皇帝");
-            case 8: return UiKit.Localize("cn_clan_stat_lords", "历任太守");
-            case 9: return UiKit.Localize("cn_clan_stat_generals", "历任都尉");
-            case 10: return UiKit.Localize("cn_clan_stat_duration", "存续时间");
-            case 11: return UiKit.Localize("cn_clan_stat_pedigree", "门第最高");
-            case EthosStatIndex: return ClanEthosUi.LabelText();
-            default: return UiKit.Localize("cn_clan_stat_generation", "字辈");
-        }
-    }
-
-    private const int ListView = 0;
-    private const int TreeView = 1;
-    private const int RelationView = 2;
-
-    private static void SetView(int pView)
-    {
-        _show_tree = pView == TreeView;
-        _show_relations = pView == RelationView;
-        Refresh();
-        // 这一栏现在同时是宗谱与统计：切到「世系图」只停在本页，不再直接弹整屏窗口。
-        // 进图走宗谱卡的点击（BuildChronicleCard），把「看统计」和「开大图」分成两步。
-        // 「历代宗子」同样不另开窗：宗谱卡 + 页签 + 列表就在这一栏里排（D60）。
-    }
-
-    private static void SetTreeVisible(bool pVisible)
-    {
-        if (_tree_scroll != null) _tree_scroll.gameObject.SetActive(pVisible);
-        else if (_tree_column != null) _tree_column.gameObject.SetActive(pVisible);
-    }
-
-    // ------------------------------------------------------------ 数据
-
-    public static void Refresh()
-    {
+        _page = page;
         Clan clan = SelectedMetas.selected_clan;
-        if (clan == null || clan.data == null) return;
-        if (_content == null) return;
-
-        // 页签的字体/配色每次刷新都对一遍：面板建得早，字体可能后到。
-        ApplyTabs();
-        ApplyTabFontSize(_list_button);
-        ApplyTabFontSize(_tree_button);
-        ApplyTabFontSize(_clan_tree_button);
-        ApplyTabFontSize(_relation_button);
-
-        if (_list_scroll != null) _list_scroll.gameObject.SetActive(!_show_tree);
-        SetTreeVisible(_show_tree);
-
-        if (_show_tree) RenderTree(clan);
-        else if (_show_relations) RenderRelations(clan);
-        else RenderList(clan);
-
+        if (clan?.data == null || _content == null) return;
+        _shownClan = clan;
+        bool detail = page == Page.Officers || page == Page.Peerages;
+        bool relations = page == Page.Branch || page == Page.Marriages;
+        _mainTabs.gameObject.SetActive(!detail);
+        _detailTabs.gameObject.SetActive(detail);
+        _list_scroll.gameObject.SetActive(page == Page.Chiefs || detail);
+        _tree_scroll.gameObject.SetActive(page == Page.Lineage);
+        _branchPage.SetActive(relations);
+        ApplySubTabLook(_list_button, page == Page.Chiefs);
+        ApplySubTabLook(_tree_button, page == Page.Lineage);
+        ApplySubTabLook(_branchButton, relations);
+        ApplySubTabLook(_splitsButton, page == Page.Branch);
+        ApplySubTabLook(_marriagesButton, page == Page.Marriages);
+        ApplySubTabLook(_officersButton, page == Page.Officers);
+        ApplySubTabLook(_peeragesButton, page == Page.Peerages);
+        switch (page)
+        {
+            case Page.Chiefs: RenderList(clan); break;
+            case Page.Lineage: RenderTree(clan); break;
+            case Page.Branch:
+            case Page.Marriages: RenderRelations(clan, page == Page.Marriages); break;
+            case Page.Officers:
+            case Page.Peerages: RenderDetails(clan, page); break;
+        }
         UiKit.ApplyFont(_content.transform);
     }
 
-    /// <summary>四块页签的选中态：L-2 凹轨 + 选中态 L+1 暖金凸起。</summary>
-    private static void ApplyTabs()
-    {
-        ApplySubTabLook(_list_button, !_show_tree && !_show_relations);
-        ApplySubTabLook(_tree_button, _show_tree);
-        ApplySubTabLook(_clan_tree_button, false);
-        ApplySubTabLook(_relation_button, _show_relations);
-    }
+    public static void Refresh() => SetView(_page);
 
     private static void RenderList(Clan pClan)
     {
@@ -706,22 +634,19 @@ internal static class ClanHistoryTab
     private const float RelationKindWidth = 30f;
     private const float RelationYearWidth = 48f;
 
-    /// <summary>
-    /// 「姻亲」视图：本族的族际关系（通婚、分家），与往昔氏族的档案窗读同一份账本数据
-    /// （<see cref="ClanIndexData.Relations"/>）。此前这些记录只有族灭了、进「往昔氏族」才看得到，
-    /// 活着的族反而查不到自己跟谁结过亲。
-    /// </summary>
-    private static void RenderRelations(Clan pClan)
+    private static void RenderRelations(Clan pClan, bool marriages)
     {
-        float width = ListWidth();
-        ClanPanelUi.Clear(_list_column);
+        float width = _relations.ListWidth - 4f;
+        ClanPanelUi.Clear(_relations.content);
 
         List<ClanIndexData.Relation> relations = ClanIndexData.Relations(pClan.id);
+        relations.RemoveAll(relation => relation.marriage != marriages);
         if (relations.Count == 0)
         {
             RectTransform empty = NewRelationRow(width, 24f, UiPalette.SlabRowOdd, null).transform as RectTransform;
             Text emptyText = UiKit.TextAt(empty,
-                UiKit.Localize("cn_clan_index_no_relations", "账本里没有这一族的通婚或分家记录"),
+                marriages ? UiKit.Localize("cn_clan_no_marriages", "尚无通婚记载")
+                    : UiKit.Localize("cn_clan_no_splits", "尚无分家记载"),
                 UiPalette.DetailSize, TextAnchor.MiddleLeft, UiPalette.SlabInkMuted,
                 6f, 0f, Mathf.Max(20f, width - 12f), 24f);
             emptyText.supportRichText = false;
@@ -740,8 +665,8 @@ internal static class ClanHistoryTab
             hint.raycastTarget = false;
         }
 
-        if (_list_scroll != null) _list_scroll.ResetToTop();
-        RectTransform list_rect = _list_column as RectTransform;
+        if (_relations != null) _relations.ResetToTop();
+        RectTransform list_rect = _relations.content as RectTransform;
         if (list_rect != null)
         {
             LayoutRebuilder.ForceRebuildLayoutImmediate(list_rect);
@@ -822,16 +747,21 @@ internal static class ClanHistoryTab
             + (yearText.Length > 0 ? " · " + yearText : string.Empty)
             + "\n" + (openable
                 ? UiKit.Localize("cn_clan_history_relation_open_tip", "点击切换至该氏族面板")
-                : UiKit.Localize("cn_clan_history_relation_dead_tip", "该氏族已亡，仅留账本记录"));
+                : UiKit.Localize("cn_clan_history_relation_dead_tip", "该氏族已灭"));
         UiRowTip.Attach(rowObj, name, tipBody);
     }
 
     /// <summary>关系行的外壳：行底色 + 可选整行点击，与宗子表同一套行式（带 LayoutElement 由滚动列表排）。</summary>
     private static GameObject NewRelationRow(float pWidth, float pHeight, Color pColor, UnityAction pOnClick)
     {
+        return NewListRow(_relations.content, pWidth, pHeight, pColor, pOnClick);
+    }
+
+    private static GameObject NewListRow(Transform parent, float pWidth, float pHeight, Color pColor, UnityAction pOnClick)
+    {
         GameObject row = new GameObject("cn_relation_row", typeof(RectTransform), typeof(Image),
             typeof(LayoutElement));
-        row.transform.SetParent(_list_column, false);
+        row.transform.SetParent(parent, false);
 
         RectTransform rect = row.transform as RectTransform;
         UiKit.AnchorTopLeft(rect);
@@ -873,17 +803,6 @@ internal static class ClanHistoryTab
         Refresh();
     }
 
-    /// <summary>本页三个切换页签统一到 8 号，和宗子行正文同档。</summary>
-    private static void ApplyTabFontSize(Button pButton)
-    {
-        if (pButton == null) return;
-        Transform label = pButton.transform.Find("cn_tab_label");
-        Text text = label == null ? null : label.GetComponent<Text>();
-        if (text == null) return;
-        text.fontSize = UiPalette.DetailSize;
-        text.resizeTextForBestFit = false;
-    }
-
     internal static void OpenActor(long pId)
     {
         Actor actor = ClanLineageCanvas.Live(pId);
@@ -892,6 +811,11 @@ internal static class ClanHistoryTab
         SelectedUnit.clear();
         SelectedUnit.select(actor, true);
         ScrollWindow.showWindow("unit");
+    }
+
+    internal static void OpenBranchTab(ClanWindow window)
+    {
+        OpenPage(window, Page.Branch);
     }
 
     // ------------------------------------------------------------ 世系图
@@ -914,12 +838,16 @@ internal static class ClanHistoryTab
             ? string.Format(UiKit.Localize("cn_clan_index_years", "{0} 年"), record.foundedYear)
             : unrecorded);
         SetStat(FoundingStatIndex, ClanFoundingUi.Text(record));
+        SetStat(CityStatIndex, record == null ? unrecorded : ClanFoundingUi.CityText(record));
         SetStat(3, string.Format(UiKit.Localize("cn_clan_stat_generations_value", "传 {0} 世"),
             Mathf.Max(1, deepest)));
         SetStat(4, ClanIndexData.TotalMembersText(stats));
         SetStat(5, string.Format(UiKit.Localize("cn_clan_index_people", "{0} 人"),
             stats.living));
-        // 存续时间与门第历史最高（用户 2026-11-20）：与档案窗同一份数据层（ClanIndexData），口径一致。
+        SetStat(6, ClanIndexData.OfficePeopleText(stats.historicalKings, stats.currentKings));
+        SetStat(7, ClanIndexData.OfficePeopleText(stats.historicalEmperors, stats.currentEmperors));
+        SetStat(8, ClanIndexData.OfficePeopleText(stats.historicalLords, stats.currentLords));
+        SetStat(9, ClanIndexData.OfficePeopleText(stats.historicalGenerals, stats.currentGenerals));
         SetStat(10, ClanIndexData.Duration(record));
         SetStat(11, ClanIndexData.PedigreePeakText(pClan.id));
         // 家风（F5 / T8）：仅在刷新本族世系页时单次只读查询，悬停/触控查看定风年、更易沿革与四轨现分。
@@ -930,15 +858,11 @@ internal static class ClanHistoryTab
         SetStat(GenerationStatIndex, poem.Length > 0 ? poem : "—");
         if (_tree_scroll != null)
         {
+            _tree_scroll.scroll.StopMovement();
             LayoutRebuilder.ForceRebuildLayoutImmediate(_tree_scroll.content);
             Canvas.ForceUpdateCanvases();
             _tree_scroll.ResetToTop();
         }
-
-        SetStat(6, ClanIndexData.OfficePeopleText(stats.historicalKings, stats.currentKings));
-        SetStat(7, ClanIndexData.OfficePeopleText(stats.historicalEmperors, stats.currentEmperors));
-        SetStat(8, ClanIndexData.OfficePeopleText(stats.historicalLords, stats.currentLords));
-        SetStat(9, ClanIndexData.OfficePeopleText(stats.historicalGenerals, stats.currentGenerals));
     }
 
     private static void RenderEthosStat(Clan pClan, ClanRecord pRecord)
@@ -1032,12 +956,7 @@ internal static class ClanHistoryTab
         ScrollWindow scroll = _window.GetComponentInParent<ScrollWindow>();
         if (scroll == null || scroll.tabs == null) return false;
         scroll.tabs.showTab(_tab);
-        _show_tree = true;
-        _show_relations = false;
-        ApplyTabs();
-        if (_list_scroll != null) _list_scroll.gameObject.SetActive(false);
-        SetTreeVisible(true);
-        RenderTree(clan);
+        SetView(Page.Lineage);
 
         // 定位不再落在窗口里那一栏，而是打开整屏世系图并把人放到中心。
         OpenTreeWindow(pActorId);

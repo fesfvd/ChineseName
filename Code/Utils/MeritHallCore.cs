@@ -83,6 +83,7 @@ internal sealed class MeritPersonFact
     public MeritAffiliation deathAffiliation;
     public int deathYear = -1;
     public int militaryCurrentYear = -1;
+    internal int? closedServiceYears;
     public string currentRole = string.Empty;
     public int currentRoleKind; // 0=无 1=太守 2=队长
     public string currentRolePlace = string.Empty;
@@ -94,6 +95,8 @@ internal sealed class MeritPersonFact
     public bool popHasNegative;
     public double materialScoreG; // 固定 5*Δu 事实单位；含复国前承段，Score 统一换算。
     public double siegeCreditsA;
+    public double defensePoints29;
+    public int majorDefenseActions29;
     public bool legacySnapshot;
     public MeritWing legacyWing;
     public string legacySummary = string.Empty;
@@ -131,6 +134,7 @@ internal sealed class MeritCandidate
     public bool deathAffiliationUnknown;
     public int deathYear = -1;
     public MeritWing wing;
+    public MeritWing earnedTrack29;
     public MeritCoverage civilCoverage, militaryCoverage;
     public MeritCoverageIssue civilIssues, militaryIssues;
     public bool civilQualified, militaryQualified, militaryPartialPassed, decreed, statsKnown, fallenInBattle;
@@ -145,6 +149,8 @@ internal sealed class MeritCandidate
     public double civilBaseB, civilPopN, civilMaterialG, civilRegencyR;
     public double militarySiegeA;
     public double militaryTenureScore;
+    public double defensePoints29;
+    public int majorDefenseActions29;
     public double civilScore, militaryScore, totalScore;
     public List<MeritReason> reasons = new List<MeritReason>();
     public List<MeritServiceSpan> civilServices = new List<MeritServiceSpan>();
@@ -543,6 +549,12 @@ internal static class MeritHallCore
         return result;
     }
 
+    internal static double? LingyanMilitaryScore(MeritPersonFact person)
+    {
+        if (person.isDynastyMonarch || person.militaryCoverage == MeritCoverage.None) return null;
+        return Score(person).militaryScore;
+    }
+
     private static MeritCandidate Score(MeritPersonFact p)
     {
         var c = new MeritCandidate
@@ -703,7 +715,9 @@ internal static class MeritHallCore
         c.warFacts.Sort((a, b) => a.startYear != b.startYear ? a.startYear.CompareTo(b.startYear) : a.warId.CompareTo(b.warId));
         c.fallenInBattle = fallen;
         c.militarySiegeA = Math.Max(0.0, p.siegeCreditsA);
-        c.militaryYears = UnionGeneralshipYears(c.generalships, p.militaryCurrentYear);
+        c.defensePoints29 = p.defensePoints29;
+        c.majorDefenseActions29 = p.majorDefenseActions29;
+        c.militaryYears = p.closedServiceYears ?? UnionGeneralshipYears(c.generalships, p.militaryCurrentYear);
         c.militaryTenureScore = Math.Min(MeritHallRules.MilitaryTenureCap,
             MeritHallRules.MilitaryTenurePerYear * c.militaryYears);
         if (p.siegeDetails != null) foreach (MeritSiegeDetail s in p.siegeDetails)
@@ -717,6 +731,7 @@ internal static class MeritHallCore
         {
             c.militaryScore = c.militaryTenureScore
                 + MeritHallRules.MilitarySiegePoints * c.militarySiegeA
+                + c.defensePoints29
                 + MeritHallRules.MilitaryWarriorKillPoints * c.strictKillsK
                 + MeritHallRules.MilitaryCaptainBonusPoints * c.strictCaptainsJ
                 + MeritHallRules.MilitaryKingPoints * c.kingsSlain
@@ -746,6 +761,11 @@ internal static class MeritHallCore
         else if (c.civilQualified && !c.militaryQualified) c.wing = MeritWing.EastCivil;
         else if (c.civilQualified && c.militaryQualified)
             c.wing = c.militaryScore > c.civilScore + Eps ? MeritWing.WestMilitary : MeritWing.EastCivil;
+        // 事实主轨在敕定改写榜上列位前固定。证据缺口不能借另一轨的分数晋荣。
+        if (c.civilCoverage == MeritCoverage.Complete && completeCiv > Eps)
+            c.earnedTrack29 = MeritWing.EastCivil;
+        if (c.militaryCoverage == MeritCoverage.Complete && completeMil > completeCiv + Eps)
+            c.earnedTrack29 = MeritWing.WestMilitary;
         return c;
     }
 
@@ -779,9 +799,15 @@ internal static class MeritHallCore
         return (int)Math.Min(int.MaxValue, total + (long)end - start);
     }
 
-    private static int UnionGeneralshipYears(List<MeritGeneralFact> terms, int currentYear)
+    internal static int UnionGeneralshipYears(List<MeritGeneralFact> terms, int currentYear)
     {
         if (terms == null || terms.Count == 0) return 0;
+        if (terms.Count == 1)
+        {
+            var term = terms[0];
+            if (term == null || term.startYear <= 0) return 0;
+            return Math.Max(0, (term.endYear > 0 ? term.endYear : currentYear) - term.startYear);
+        }
         var intervals = new List<(int start, int end)>();
         foreach (MeritGeneralFact term in terms)
         {

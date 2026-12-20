@@ -52,8 +52,11 @@ internal sealed partial class SmoothKingdomBorders
         internal double At;
     }
 
+    private static bool Alive(Kingdom kingdom) =>
+        kingdom != null && kingdom.data != null && !kingdom.isRekt();
+
     private bool AtWar(Kingdom a, Kingdom b) =>
-        _wars.Contains(a.id < b.id ? (a.id, b.id) : (b.id, a.id));
+        Alive(a) && Alive(b) && _wars.Contains(a.id < b.id ? (a.id, b.id) : (b.id, a.id));
 
     private void ClearSieges()
     {
@@ -81,9 +84,9 @@ internal sealed partial class SmoothKingdomBorders
             if (war == null || war.hasEnded()) continue;
             foreach (Kingdom a in war.getAttackers())
             {
-                if (a == null || !a.isAlive()) continue;
+                if (!Alive(a)) continue;
                 foreach (Kingdom b in war.getDefenders())
-                    if (b != null && b.isAlive() && a != b)
+                    if (Alive(b) && a != b)
                         _nextWars.Add(a.id < b.id ? (a.id, b.id) : (b.id, a.id));
             }
         }
@@ -95,14 +98,16 @@ internal sealed partial class SmoothKingdomBorders
             if (!_wars.Contains((a, b))) { _warChanged.Add(a); _warChanged.Add(b); }
         (_wars, _nextWars) = (_nextWars, _wars);
         for (int slot = 1; slot < _cities.Count; slot++)
-            if (_cities[slot].Kingdom is Kingdom kingdom && _warChanged.Contains(kingdom.id)) MarkFrontier(slot);
+            if (_cities[slot].Kingdom is Kingdom kingdom && Alive(kingdom) && _warChanged.Contains(kingdom.id))
+                MarkFrontier(slot);
         foreach (Siege siege in _sieges)
-            if (siege != null && _warChanged.Contains(siege.By.id)) MarkSlot(siege.Slot);
+            if (siege != null && Alive(siege.By) && _warChanged.Contains(siege.By.id)) MarkSlot(siege.Slot);
     }
 
     private void MarkFrontier(int slot)
     {
         Kingdom kingdom = _cities[slot].Kingdom;
+        if (!Alive(kingdom)) return;
         foreach (int id in _cities[slot].PixelsIn)
             if (TouchesChanged(id, kingdom)) MarkAround(id, 1, _repaint);
     }
@@ -116,7 +121,8 @@ internal sealed partial class SmoothKingdomBorders
             int[] owners = _affectedCities[x + y * _columns];
             if (owners == null) continue;
             foreach (int owner in owners)
-                if (_cities[owner].Kingdom is Kingdom other && other != kingdom && _warChanged.Contains(other.id))
+                if (_cities[owner].Kingdom is Kingdom other && Alive(other) && other != kingdom &&
+                    _warChanged.Contains(other.id))
                     return true;
         }
         return false;
@@ -125,18 +131,21 @@ internal sealed partial class SmoothKingdomBorders
     private static bool Capturing(City city, out Kingdom by)
     {
         by = city.isRekt() ? null : CapturedBy(city);
-        return by != null && by.isAlive() && !by.isNeutral() && by != CityKingdom(city) &&
-            by.isEnemy(CityKingdom(city)) && city.last_visual_capture_ticks > 0 && CityZones(city).Count > 0;
+        Kingdom owner = city.isRekt() ? null : CityKingdom(city);
+        return Alive(by) && Alive(owner) && !by.isNeutral() && by != owner &&
+            by.isEnemy(owner) && city.last_visual_capture_ticks > 0 && CityZones(city).Count > 0;
     }
 
     private bool AdvanceSiege(Siege siege, float dt)
     {
         City city = siege.City;
-        if (city.isRekt() || !city.hasZones() || CityKingdom(city) != siege.Defender || !siege.By.isAlive()) return false;
+        if (city.isRekt() || !city.hasZones() || !Alive(siege.By)) return false;
+        Kingdom owner = CityKingdom(city);
+        if (owner != siege.Defender || !Alive(owner)) return false;
         Kingdom by = CapturedBy(city);
         if (by != null && by != siege.By) return false;
         float visual = Mathf.Clamp01(city.last_visual_capture_ticks / 100f);
-        bool enemy = siege.By.isEnemy(CityKingdom(city));
+        bool enemy = siege.By.isEnemy(owner);
         if (by != null && enemy)
         {
             // The visual counter can still contain the previous attack's retreat.
@@ -356,7 +365,7 @@ internal sealed partial class SmoothKingdomBorders
             foreach (TileZone neighbor in zone.neighbours)
             {
                 City city = neighbor?.city;
-                if (city.isRekt() || city == siege.City || CityKingdom(city) == null ||
+                if (city.isRekt() || city == siege.City || !Alive(CityKingdom(city)) ||
                     FrontCamp(CityKingdom(city)) != camp || !_contact.Add(neighbor)) continue;
                 Vector2 v = new Vector2(neighbor.centerTile.x, neighbor.centerTile.y) - center;
                 if (v.sqrMagnitude > 0.01f) sum += v.normalized;
@@ -374,7 +383,7 @@ internal sealed partial class SmoothKingdomBorders
         for (int slot = 1; slot < _cities.Count; slot++)
         {
             City city = _cities[slot].City;
-            if (city.isRekt() || city == siege.City || CityKingdom(city) == null ||
+            if (city.isRekt() || city == siege.City || !Alive(CityKingdom(city)) ||
                 FrontCamp(CityKingdom(city)) != camp || !(city.getTile() is WorldTile tile)) continue;
             Vector2 position = new Vector2(tile.x, tile.y);
             float distance = (position - center).sqrMagnitude;

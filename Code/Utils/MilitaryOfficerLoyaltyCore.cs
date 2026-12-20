@@ -8,35 +8,40 @@ internal enum LocalOfficeStance { Unknown, Compare, Court, Opposition }
 internal readonly struct LocalOfficeLoyaltyInput
 {
     internal readonly bool? AppointedUnderRuler;
-    internal readonly int? Kinship, RulerPrestige, TraitsAndEthos, ConcentratedCommand;
-    internal readonly int? Favor, Control, ReachPercent, Risk, Mood, PersonalRelations, MinorRuler;
+    internal readonly int? Kinship, RulerPrestige, SubjectTraits, RulerTraits, AbilityGap, CultureRelation;
+    internal readonly int? Favor, Control, ReachPercent, Risk, Mood, MinorRuler, ConcentratedCommand;
 
     internal LocalOfficeLoyaltyInput(int? kinship, bool? appointedUnderRuler, int? rulerPrestige,
-        int? favor, int? control, int? reachPercent, int? risk, int? traitsAndEthos = 0,
-        int? concentratedCommand = 0, int? mood = 0, int? personalRelations = 0, int? minorRuler = 0)
+        int? favor, int? control, int? reachPercent, int? risk, int? subjectTraits = 0,
+        int? rulerTraits = 0, int? abilityGap = 0, int? cultureRelation = 0,
+        int? concentratedCommand = 0, int? mood = 0, int? minorRuler = 0)
     {
         Kinship = kinship;
         AppointedUnderRuler = appointedUnderRuler;
         RulerPrestige = rulerPrestige;
-        TraitsAndEthos = traitsAndEthos;
-        ConcentratedCommand = concentratedCommand;
+        SubjectTraits = subjectTraits;
+        RulerTraits = rulerTraits;
+        AbilityGap = abilityGap;
+        CultureRelation = cultureRelation;
         Favor = favor;
         Control = control;
         ReachPercent = reachPercent;
         Risk = risk;
         Mood = mood;
-        PersonalRelations = personalRelations;
         MinorRuler = minorRuler;
+        ConcentratedCommand = concentratedCommand;
     }
 }
 
 internal readonly struct LocalOfficeLoyaltyBreakdown
 {
-    internal const int Baseline = 40;
+    internal const int Baseline = 30;
     internal const int OppositionThreshold = 25;
     internal const int CourtThreshold = 55;
-    internal readonly int? Kinship, Appointment, RulerPrestige, TraitsAndEthos, ConcentratedCommand,
-        Favor, Control, ReachPercent, Risk, Mood, PersonalRelations, MinorRuler, Total;
+    internal const int AppointmentBonus = 4;
+    internal const int FavorCap = 4;
+    internal readonly int? Kinship, Appointment, RulerPrestige, SubjectTraits, RulerTraits, AbilityGap,
+        CultureRelation, ConcentratedCommand, Favor, Control, ReachPercent, Risk, Mood, MinorRuler, Total;
     internal readonly LocalOfficeStance Stance;
     internal int? Dynasty => 0;
     internal int? Victory => 0;
@@ -45,26 +50,28 @@ internal readonly struct LocalOfficeLoyaltyBreakdown
     internal int? Governance => 0;
     internal bool Known => Total.HasValue;
     internal int KnownSubtotal => Baseline + (Kinship ?? 0) + (Appointment ?? 0) + (RulerPrestige ?? 0) +
-        (TraitsAndEthos ?? 0) + (ConcentratedCommand ?? 0) + (Favor ?? 0) + (Mood ?? 0) +
-        (PersonalRelations ?? 0) + (MinorRuler ?? 0);
+        (SubjectTraits ?? 0) + (RulerTraits ?? 0) + (AbilityGap ?? 0) + (CultureRelation ?? 0) +
+        (ConcentratedCommand ?? 0) + (Favor ?? 0) + (Mood ?? 0) + (MinorRuler ?? 0);
 
     internal LocalOfficeLoyaltyBreakdown(LocalOfficeLoyaltyInput input)
     {
         Kinship = input.Kinship;
-        Appointment = input.AppointedUnderRuler.HasValue ? input.AppointedUnderRuler.Value ? 10 : 0 : null;
+        Appointment = input.AppointedUnderRuler.HasValue ? input.AppointedUnderRuler.Value ? AppointmentBonus : 0 : null;
         ReachPercent = input.ReachPercent;
         RulerPrestige = LocalOfficeLoyaltyCore.LocalPrestige(input.RulerPrestige, ReachPercent);
-        TraitsAndEthos = input.TraitsAndEthos >= -15 && input.TraitsAndEthos <= 15 ? input.TraitsAndEthos : null;
+        SubjectTraits = input.SubjectTraits;
+        RulerTraits = input.RulerTraits;
+        AbilityGap = input.AbilityGap;
+        CultureRelation = input.CultureRelation;
         ConcentratedCommand = input.ConcentratedCommand == 0 ||
             (input.ConcentratedCommand >= -15 && input.ConcentratedCommand <= -5) ? input.ConcentratedCommand : null;
         Favor = input.Favor;
         Control = input.Control;
         Risk = input.Risk;
         Mood = input.Mood;
-        PersonalRelations = input.PersonalRelations;
         MinorRuler = input.MinorRuler;
-        Total = Baseline + Kinship + Appointment + RulerPrestige + TraitsAndEthos +
-            ConcentratedCommand + Favor + Mood + PersonalRelations + MinorRuler;
+        Total = Baseline + Kinship + Appointment + RulerPrestige + SubjectTraits + RulerTraits + AbilityGap +
+            CultureRelation + ConcentratedCommand + Favor + Mood + MinorRuler;
         Stance = !Total.HasValue ? LocalOfficeStance.Unknown :
             Total.Value < OppositionThreshold ? LocalOfficeStance.Opposition :
             Total.Value >= CourtThreshold ? LocalOfficeStance.Court : LocalOfficeStance.Compare;
@@ -91,8 +98,12 @@ internal static class LocalOfficeLoyaltyCore
     internal static int? LocalPrestige(int? prestige, int? reach) => prestige >= 0 && reach.HasValue
         ? Scale(RulerPrestigeCore.Influence(prestige.Value), reach.Value) : null;
 
-    internal static int? Favor(float diplomacy, bool merciful, bool fierce) =>
-        Policy(diplomacy, merciful == fierce ? 35 : merciful ? 50 : 20);
+    internal static int? Favor(float diplomacy, bool merciful, bool fierce)
+    {
+        if (float.IsNaN(diplomacy) || float.IsInfinity(diplomacy)) return null;
+        int percent = merciful == fierce ? 35 : merciful ? 50 : 20;
+        return Math.Min(LocalOfficeLoyaltyBreakdown.FavorCap, Scale(Math.Max(0, Math.Min(30, diplomacy)), percent));
+    }
 
     private static int? Policy(float ability, int percent) => float.IsNaN(ability) || float.IsInfinity(ability)
         ? null : Scale(Math.Max(0, Math.Min(30, ability)), percent);

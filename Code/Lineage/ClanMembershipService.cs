@@ -46,7 +46,7 @@ internal static class ClanMembershipService
     }
 
     /// <summary>精确人数：扫全图并回写缓存。只在规则边界（硬保险丝、分宗规划）用。</summary>
-    internal static int CountExact(Clan pClan)
+    internal static int CountExact(Clan pClan, List<Actor> members = null)
     {
         if (pClan == null) return 0;
 
@@ -56,7 +56,9 @@ internal static class ClanMembershipService
         {
             Actor actor = alive[i];
             if (actor == null || actor.data == null || actor.isRekt()) continue;
-            if (actor.clan == pClan) count++;
+            if (actor.clan != pClan) continue;
+            count++;
+            if (members != null && actor.isAlive() && actor.hasClan()) members.Add(actor);
         }
 
         EnsureClanMemberCounts();

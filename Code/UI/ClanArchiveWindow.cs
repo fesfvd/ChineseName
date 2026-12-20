@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Chinese_Name.debug;
+using Chinese_Name.lineage;
 using Chinese_Name.ui.kit;
 using Chinese_Name.utils;
 using UnityEngine;
@@ -15,8 +16,9 @@ namespace Chinese_Name.ui
     ///   + 显式三套人口口径注记 + 居中分节「关系 · N」（通婚/分家，含已灭对族 † 标记与空态暗龛）。
     /// 只读账本，不要求 Clan 存活；已灭氏族只开放有据始祖的世系图快照，不伪造活族宗谱入口。
     /// </summary>
-    internal sealed class ClanArchiveWindow : MonoBehaviour
+    internal sealed partial class ClanArchiveWindow : MonoBehaviour
     {
+        internal enum ReturnTarget { Directory, City, Clan, Tree }
         private const float DesignWidth = UiWindow.ReaderDesignWidth;
         private const float DesignHeight = UiWindow.ReaderDesignHeight;
         private const float PageInset = 12f;
@@ -33,6 +35,12 @@ namespace Chinese_Name.ui
         private Transform _column;
         private UiToolbar.StoneButton _lineageBtn;
         private UiToolbar.StoneButton _historyBtn;
+        private ReturnTarget _returnTarget;
+        private ClanChronicleTab.Focus _focus;
+        private RectTransform _focusParagraph;
+        private bool _showingArchive;
+        private float _readingOffset;
+        private UiToolbar.StoneButton _back;
 
         private struct StatItem
         {
@@ -43,18 +51,27 @@ namespace Chinese_Name.ui
             internal bool gold;
         }
 
-        internal static void Open(long pClanId, Transform pAnchor)
+        internal static void Open(long pClanId, Transform pAnchor, bool returnToLocality = false)
+        {
+            OpenFromSource(pClanId, pAnchor, returnToLocality ? ReturnTarget.City : ReturnTarget.Directory);
+        }
+
+        internal static void OpenFromSource(long pClanId, Transform pAnchor, ReturnTarget target,
+            ClanChronicleTab.Focus focus = ClanChronicleTab.Focus.Overview)
         {
             if (pClanId < 0L || pAnchor == null) return;
             if (_instance != null) Close();
 
-            UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.Clan, L("cn_clan_archive_title", "氏族档案"),
+            UiWindow window = UiWindow.OpenReader(pAnchor, target == ReturnTarget.Clan ? PlaqueStyle.History : PlaqueStyle.Clan,
+                L("cn_clan_archive_title", "氏族档案"),
                 DesignWidth, DesignHeight, delegate { _instance = null; });
             if (window == null) return;
 
             ClanArchiveWindow shell = window.gameObject.AddComponent<ClanArchiveWindow>();
             shell._window = window;
             shell._clanId = pClanId;
+            shell._returnTarget = target;
+            shell._focus = focus;
             _instance = shell;
 
             shell.Build();
@@ -71,6 +88,7 @@ namespace Chinese_Name.ui
         /// <summary>关本窗回往昔氏族宽窗。先开后关：锚点取自本窗内容，销毁前锚点必须还有效。</summary>
         internal static void OpenIndex()
         {
+            if (ClanIndexWindow.IsOpen || (_instance != null && _instance._returnTarget != ReturnTarget.Directory)) { Close(); return; }
             Transform anchor = _instance != null && _instance._window != null
                 ? _instance._window.Content
                 : null;
@@ -96,9 +114,9 @@ namespace Chinese_Name.ui
             float btnY = (UiWindow.SlabHeaderHeight - UiToolbar.ButtonHeight) * 0.5f;
             if (_window.HeaderLeft != null)
             {
-                UiToolbar.CompactButton(_window.HeaderLeft, "cn_clan_archive_back",
-                    L("cn_clan_index_back", "← 目录"), 0f, btnY,
-                    delegate { OpenIndex(); }, UiToolbar.ButtonTone.Stone,
+                _back = UiToolbar.CompactButton(_window.HeaderLeft, "cn_clan_archive_back",
+                    _returnTarget == ReturnTarget.Directory ? L("cn_clan_index_back", "← 目录") : L("cn_local_back", "← 返回"), 0f, btnY,
+                    BackToSource, UiToolbar.ButtonTone.Stone,
                     0f, UiToolbar.ButtonHeight, 12);
             }
 
@@ -138,6 +156,27 @@ namespace Chinese_Name.ui
             }
         }
 
+        private void BackToSource()
+        {
+            if (!_showingArchive)
+            {
+                OpenIndex();
+                return;
+            }
+            _showingArchive = false;
+            Render();
+            float range = _scroll.content.rect.height - _scroll.scroll.viewport.rect.height;
+            if (range > 0f) _scroll.scroll.verticalNormalizedPosition = 1f - Mathf.Clamp01(_readingOffset / range);
+        }
+
+        private void ShowArchive()
+        {
+            float range = _scroll.content.rect.height - _scroll.scroll.viewport.rect.height;
+            _readingOffset = Mathf.Max(0f, range * (1f - _scroll.scroll.verticalNormalizedPosition));
+            _showingArchive = true;
+            Render();
+        }
+
         private bool _penAvailable;
         internal static void RefreshPen() { if (_instance != null) _instance.Render(); }
         private void Render()
@@ -145,8 +184,13 @@ namespace Chinese_Name.ui
             if (_column == null || _window == null) return;
 
             ClanRecord record = LineageLedger.FindClan(_clanId);
-            _window.SetTitle(L("cn_clan_archive_title", "氏族档案"));
-            _window.SetSubtitle(L("cn_clan_archive_title_desc", "一族的族史与关系"));
+            _focusParagraph = null;
+            bool history = _returnTarget == ReturnTarget.Clan && !_showingArchive && record != null;
+            if (_returnTarget == ReturnTarget.Clan && _back != null)
+                _back.SetText("← " + (_showingArchive ? L("cn_clan_chronicle_tab_name", "族史") : L("cn_lineage_back", "返回")));
+            _window.SetTitle(history ? ClanIndexData.ClanName(record) + " · " + L("cn_clan_chronicle_tab_name", "族史")
+                : L("cn_clan_archive_title", "氏族档案"));
+            _window.SetSubtitle(history ? ClanIndexData.Span(record) : L("cn_clan_archive_title_desc", "一族的族史与关系"));
 
             _penAvailable = HeavenlyPenModal.Available;
             Clan liveClan = FindLiveClan(_clanId);
@@ -157,7 +201,7 @@ namespace Chinese_Name.ui
             UiKit.Clear(_column);
             float width = _scroll.ListWidth - 4f;
 
-            if (HeavenlyPenModal.CanEditClan(liveClan))
+            if (!history && HeavenlyPenModal.CanEditClan(liveClan))
             {
                 RectTransform actions = NewContainer("cn_pen_clan", width, 36f);
                 UiToolbar.CompactButton(actions, "cn_pen_clan", HeavenlyPenModal.ClanLabel, 0f, 2f,
@@ -170,10 +214,79 @@ namespace Chinese_Name.ui
                 return;
             }
 
-            BuildIdentityBanner(width, record);
-            BuildStatsWell(width, record);
-            BuildRelationsSection(width, record);
+            if (!history) BuildIdentityBanner(width, record);
+            ClanLocalityData.Row locality = ClanLocalityData.CaptureClan(record, !history || _returnTarget != ReturnTarget.Clan);
+            if (!history)
+            {
+                BuildArchiveSummary(width, record, locality);
+                bool first = true;
+                foreach (var line in ClanPeerageDetails.Lines(_clanId))
+                {
+                    if (first) UiSectionHeader.Centered(_column, width, L("cn_clan_peerages", "家族爵位"));
+                    first = false;
+                    ArchiveRow(width, line.title, line.text);
+                }
+            }
+            var rulers = ClanHistoryText.Rulers(_clanId);
+            var honors = LineageLedger.ClanHonors29(_clanId);
+            BuildLocalitySection(width, record, locality, rulers, honors);
+            if (history)
+            {
+                RectTransform actions = NewContainer("cn_history_archive", width, 36f);
+                UiToolbar.CompactButton(actions, "archive", L("cn_clan_archive_title", "氏族档案"), 12f, 2f,
+                    ShowArchive);
+            }
+            BuildHistoricPeopleSection(width, locality, rulers);
+            BuildHonorDetails(width, honors);
+            BuildRelationsSection(width);
             FinishRender();
+        }
+
+        private void BuildArchiveSummary(float width, ClanRecord record, ClanLocalityData.Row row)
+        {
+            string standing = ClanResidenceService.Standing(record);
+            if (string.IsNullOrEmpty(standing)) standing = L("cn_local_unformed", "尚未成望");
+            string tier = ClanLocalityPanel.Tier(row.Tier);
+            string ethos = ClanEthosUi.HasEthos(record.ethos) ? ClanEthosUi.Name(record.ethos) : ClanEthosUi.UnformedText();
+            string text;
+            string founder = string.IsNullOrEmpty(record.founderName)
+                ? ClanIndexData.ClanName(record) : record.founderName;
+            if (record.ended)
+            {
+                bool hasEndYear = record.endedYear >= 0;
+                bool hasPeak = record.peakSize > 0;
+                if (record.foundedKnown && hasEndYear && hasPeak)
+                    text = string.Format(L("cn_clan_archive_ended_opening", "{0}于{1}年立族，至{2}年终。最多曾有{3}人。"),
+                        founder, record.foundedYear, record.endedYear, record.peakSize);
+                else if (!record.foundedKnown && hasEndYear && hasPeak)
+                    text = string.Format(L("cn_clan_archive_ended_unknown_founding", "{0}立族年份未载，至{1}年终。最多曾有{2}人。"),
+                        founder, record.endedYear, record.peakSize);
+                else if (record.foundedKnown && hasEndYear)
+                    text = string.Format(L("cn_clan_archive_ended_unknown_peak", "{0}于{1}年立族，至{2}年终。人口峰值未载。"),
+                        founder, record.foundedYear, record.endedYear);
+                else if (hasEndYear)
+                    text = string.Format(L("cn_clan_archive_ended_unknown_founding_peak", "{0}立族年份与人口峰值未载，至{1}年终。"),
+                        founder, record.endedYear);
+                else text = L("cn_clan_archive_ended_opening_unknown_dates", "此氏族已灭，立族年份、终年与人口峰值未载。");
+            }
+            else if (record.foundedKnown)
+                text = string.Format(L("cn_clan_archive_opening", "{0}于{1}年立族。今日在世{2}人，现为{3}；郡望：{4}。家风：{5}。"),
+                    founder, record.foundedYear, row.Population, tier, standing, ethos);
+            else
+                text = string.Format(L("cn_clan_archive_opening_unknown", "{0}，在世{1}人，现为{2}；郡望：{3}。家风：{4}。"),
+                    ClanIndexData.ClanName(record), row.Population, tier, standing, ethos);
+            RectTransform box = NewContainer("cn_clan_archive_opening", width, 72f);
+            Image bg = box.gameObject.AddComponent<Image>();
+            bg.sprite = UiChrome.RaisedPlinth(); bg.type = Image.Type.Sliced; bg.color = UiPalette.SlabRaised;
+            bg.raycastTarget = false;
+            Text label = UiKit.TextAt(box, text, UiPalette.ReaderBodySize, TextAnchor.MiddleLeft, UiPalette.SlabInk,
+                12f, 8f, width - 24f, 56f, UiFontRole.Body);
+            label.supportRichText = false;
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.verticalOverflow = VerticalWrapMode.Overflow;
+            float height = Mathf.Max(72f, label.preferredHeight + 16f);
+            label.rectTransform.sizeDelta = new Vector2(width - 24f, height - 16f);
+            SizeContainer(box, width, height);
         }
 
         private void FinishRender()
@@ -181,7 +294,11 @@ namespace Chinese_Name.ui
             UiKit.ApplyFont(_window.Frame);
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(_scroll.content);
-            _scroll.ResetToTop();
+            _scroll.scroll.StopMovement();
+            _scroll.scroll.verticalNormalizedPosition = 1f;
+            if (_focusParagraph == null) return;
+            float range = _scroll.content.rect.height - _scroll.scroll.viewport.rect.height;
+            if (range > 0f) _scroll.scroll.verticalNormalizedPosition = 1f - Mathf.Clamp01(-_focusParagraph.anchoredPosition.y / range);
         }
 
         // ------------------------------------------------------------ 顶部身份牌（L+1）
@@ -201,10 +318,7 @@ namespace Chinese_Name.ui
             const float sealSize = 46f;
             RectTransform sealBox = MakeRecess(row, "cn_archive_seal", 14f, (bannerH - 2f - sealSize) * 0.5f,
                 sealSize, sealSize, true);
-            char head = string.IsNullOrEmpty(pRecord.surname) ? '族' : pRecord.surname[0];
-            MakeText(sealBox, head.ToString(), 22, TextAnchor.MiddleCenter,
-                pRecord.ended ? UiPalette.SlabInkMuted : UiPalette.SlabGold,
-                0f, (sealSize - 32f) * 0.5f, sealSize, 32f, UiFontRole.Title);
+        ClanEmblem.Draw(sealBox, pRecord.clanId, pRecord.surname, 0f, 0f, sealSize);
 
             float textX = 14f + sealSize + 14f;
             float availW = Mathf.Max(80f, pWidth - textX - 16f);
@@ -227,10 +341,7 @@ namespace Chinese_Name.ui
                 pRecord.ended ? UiPalette.MartialInk : UiPalette.SlabAlive,
                 4f, 1f, Mathf.Max(20f, statusW - 8f), 20f, UiFontRole.Body);
 
-            string sub = (pRecord.ended
-                    ? Year(pRecord.endedYear) + " · " + ClanIndexData.EndKindText(pRecord.endKind)
-                    : L("cn_clan_index_live", "存续"))
-                + "  ·  " + ClanIndexData.Span(pRecord);
+            string sub = ClanIndexData.Span(pRecord);
             MakeText(row, UiTextFit.Fit(sub, string.Empty, availW, 13), 13, TextAnchor.MiddleLeft,
                 UiPalette.SlabInkMuted, textX, 42f, availW, 20f, UiFontRole.Body);
         }
@@ -256,6 +367,9 @@ namespace Chinese_Name.ui
                 new StatItem { label = L("cn_clan_stat_founded", "立族"),
                     value = pRecord.foundedKnown ? Year(pRecord.foundedYear) : unrec,
                     unrecorded = !pRecord.foundedKnown },
+                new StatItem { label = L("cn_clan_stat_founding_city", "立族地"),
+                    value = ClanFoundingUi.CityText(pRecord),
+                    unrecorded = string.IsNullOrEmpty(pRecord.founderCityName) },
                 new StatItem { label = L("cn_clan_stat_duration", "存续时间"),
                     value = ClanIndexData.Duration(pRecord),
                     unrecorded = ClanIndexData.Duration(pRecord) == unrec },
@@ -281,7 +395,7 @@ namespace Chinese_Name.ui
                     value = ClanIndexData.OfficePeopleText(stats.historicalLords, stats.currentLords) },
                 new StatItem { label = L("cn_clan_stat_generals", "历任都尉"),
                     value = ClanIndexData.OfficePeopleText(stats.historicalGenerals, stats.currentGenerals) },
-                new StatItem { label = L("cn_clan_stat_pedigree", "门第最高"),
+                new StatItem { label = L("cn_local_legacy_peak", "旧制门第最高"),
                     value = pedigree,
                     unrecorded = pedigree == L("cn_pedigree_tier_none", "无门第"),
                     gold = highTier },
@@ -478,34 +592,51 @@ namespace Chinese_Name.ui
 
         // ------------------------------------------------------------ 关系区（通婚 / 分家）
 
-        private void BuildRelationsSection(float pWidth, ClanRecord pRecord)
+        private void BuildRelationsSection(float width)
         {
             List<ClanIndexData.Relation> relations = ClanIndexData.Relations(_clanId);
-            UiSectionHeader.Centered(_column, pWidth,
-                string.Format(L("cn_clan_index_relations", "关系 · {0}"), relations.Count));
-
-            const float pad = 9f;
-            const float gap = 6f;
-            if (relations.Count == 0)
+            var branches = relations.FindAll(r => !r.marriage);
+            if (branches.Count > 0)
             {
-                RectTransform emptyWell = NewContainer("cn_archive_rel_empty_well", pWidth, 68f);
-                Image wellImg = emptyWell.gameObject.AddComponent<Image>();
-                wellImg.sprite = UiChrome.RecessWell(false);
-                wellImg.type = Image.Type.Sliced;
-                wellImg.color = Color.white;
-                wellImg.raycastTarget = false;
-
-                RectTransform niche = MakeRecess(emptyWell, "cn_archive_rel_empty", pad, pad,
-                    Mathf.Max(80f, pWidth - pad * 2f), 50f, true);
-                MakeText(niche, L("cn_clan_index_no_relations", "账本里没有这一族的通婚或分家记录"),
-                    13, TextAnchor.MiddleCenter, UiPalette.SlabInkFaint,
-                    12f, 14f, Mathf.Max(40f, pWidth - pad * 2f - 24f), 22f, UiFontRole.Body);
-                return;
+                UiSectionHeader.Centered(_column, width,
+                    string.Format(L("cn_clan_archive_branches", "分宗记录 · {0}条"), branches.Count));
+                BuildRelationRows(_column, width, branches);
             }
 
+            var marriages = relations.FindAll(r => r.marriage);
+            if (marriages.Count == 0) return;
+            string label = string.Format(L("cn_clan_archive_marriages", "通婚记录 · {0}条"), marriages.Count);
+            BuildFoldout(width, "cn_archive_marriages", label, parent => BuildRelationRows(parent, width, marriages));
+        }
+
+        private void BuildFoldout(float width, string name, string label, System.Action<Transform> build)
+        {
+            RectTransform section = NewContainer(name, width, 40f);
+            RectTransform details = null;
+            UiToolbar.StoneButton toggle = null;
+            toggle = UiToolbar.CompactButton(section, name + "_toggle", "▸ " + label, 12f, 4f, delegate
+            {
+                if (details == null)
+                {
+                    details = (RectTransform)UiKit.Column(_column, width, SectionGap).transform;
+                    details.SetSiblingIndex(section.GetSiblingIndex() + 1);
+                    build(details);
+                    UiKit.ApplyFont(details);
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(details);
+                }
+                else details.gameObject.SetActive(!details.gameObject.activeSelf);
+                toggle.SetText((details.gameObject.activeSelf ? "▾ " : "▸ ") + label);
+                LayoutRebuilder.MarkLayoutForRebuild(_scroll.content);
+            }, UiToolbar.ButtonTone.Stone, Mathf.Min(224f, width - 24f), 30f, UiPalette.ReaderNoteSize);
+        }
+
+        private void BuildRelationRows(Transform parent, float pWidth, List<ClanIndexData.Relation> relations)
+        {
+            const float pad = 9f;
+            const float gap = 6f;
             float innerW = Mathf.Max(100f, pWidth - pad * 2f);
             float totalH = pad * 2f + relations.Count * RelationRowHeight + (relations.Count - 1) * gap;
-            RectTransform well = NewContainer("cn_archive_rel_well", pWidth, totalH);
+            RectTransform well = NewContainer("cn_archive_rel_well", pWidth, totalH, parent);
             Image bg = well.gameObject.AddComponent<Image>();
             bg.sprite = UiChrome.RecessWell(false);
             bg.type = Image.Type.Sliced;
@@ -608,14 +739,15 @@ namespace Chinese_Name.ui
             }
 
             ClanRecord record = LineageLedger.FindClan(_clanId);
-            KinGraph graph = LineageLedger.Graph;
+            KinGraph graph = LineageLedger.HouseGraph;
             if (record == null || record.founderId < 0L || graph == null || !graph.TryGet(record.founderId, out _))
             {
                 WorldTip.showNowTop(L("cn_chronicle_no_founder", "始祖身份缺失，无法展开宗谱"), false);
                 return;
             }
 
-            ClanLineageWindow.OpenSnapshot(graph, record.founderId, null, record.founderId, _window.Content, ShowActor);
+            ClanLineageWindow.OpenSnapshot(graph, record.founderId, null, record.founderId, _window.Content, ShowActor,
+                pRoomClanId: record.clanId);
         }
 
         private void OpenHistory()
@@ -660,10 +792,10 @@ namespace Chinese_Name.ui
 
         // ------------------------------------------------------------ 原语
 
-        private RectTransform NewContainer(string pName, float pWidth, float pHeight)
+        private RectTransform NewContainer(string pName, float pWidth, float pHeight, Transform parent = null)
         {
             GameObject go = new GameObject(pName, typeof(RectTransform), typeof(LayoutElement));
-            go.transform.SetParent(_column, false);
+            go.transform.SetParent(parent ?? _column, false);
             RectTransform rect = go.transform as RectTransform;
             SizeContainer(rect, pWidth, pHeight);
             return rect;

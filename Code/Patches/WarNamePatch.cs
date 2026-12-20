@@ -20,6 +20,7 @@ public class WarNamePatch : IPatch
     private static void set_war_name(War __result, Kingdom pAttacker, Kingdom pDefender, WarTypeAsset pType)
     {
         if (__result == null || pType == null) return;
+        if (CivilUprisingSystem.TryNameWar(__result, pAttacker, pDefender, pType)) return;
         if (RestorationUnionSystem.TryNameNewWar(__result, pAttacker, pDefender, pType)) return;
         if (ImperialSystem.TryNameNewWar(__result, pAttacker, pDefender, pType)) return;
         if (RestorationSystem.TryNameNewWar(__result, pAttacker, pDefender, pType)) return;

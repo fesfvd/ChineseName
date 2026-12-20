@@ -20,6 +20,21 @@ namespace Chinese_Name.traits;
 /// </summary>
 internal static class TraitLifecycle
 {
+    [System.Flags]
+    private enum AnnualRole
+    {
+        None = 0,
+        Sovereign = 1 << 0,
+        Heir = 1 << 1,
+        Chief = 1 << 2,
+        Governor = 1 << 3,
+        Emperor = 1 << 4,
+        Empress = 1 << 5,
+        CrownPrince = 1 << 6,
+        Usurper = 1 << 7,
+        LostMandate = 1 << 8
+    }
+
     // ── 出生禀性 ────────────────────────────────────────────────
 
     /// <summary>
@@ -201,21 +216,42 @@ internal static class TraitLifecycle
         YearlyPerfDump.Mark(YearlyPerfDump.SegSetup, setup);
         if (!ready) return;
 
-        HashSet<long> sovereigns = new HashSet<long>();
-        HashSet<long> heirs = new HashSet<long>();
-        HashSet<long> chiefs = new HashSet<long>();
-        HashSet<long> governors = new HashSet<long>();
-        // 帝制身份（宪法 5.8）：与国君/储君同源，只是称号不同；帝号在账本，后妃看配偶。
-        HashSet<long> emperors = new HashSet<long>();
-        HashSet<long> empresses = new HashSet<long>();
-        HashSet<long> crown_princes = new HashSet<long>();
-        HashSet<long> usurpers = new HashSet<long>();
-        HashSet<long> lost_mandates = new HashSet<long>();
+        var royalHouses = new HashSet<long>();
+        var imperialHouses = new HashSet<long>();
+        var roles = new Dictionary<long, AnnualRole>();
+        void MarkRole(long id, AnnualRole role)
+        {
+            roles.TryGetValue(id, out var existing);
+            roles[id] = existing | role;
+        }
 
         long collect = YearlyPerfDump.Stamp();
         using (RuntimePerformance.Measure("Yearly.Traits.IdentityCollect"))
         {
             List<Kingdom> kingdoms = World.world.kingdoms.list;
+            // 只在本轮首次预览未命中时分组。各国的候选顺序沿用世界存活名单。
+            Dictionary<Kingdom, List<Actor>> byKingdom = null;
+            List<Actor> AnnualRoster(Kingdom owner)
+            {
+                if (byKingdom == null)
+                {
+                    byKingdom = new Dictionary<Kingdom, List<Actor>>();
+                    var population = World.world.units.units_only_alive;
+                    RuntimePerformance.Count("Yearly.Heir.WorldRows", population.Count);
+                    foreach (Actor person in population)
+                    {
+                        Kingdom realm = person?.data == null ? null : person.kingdom;
+                        if (realm == null) continue;
+                        if (!byKingdom.TryGetValue(realm, out var members))
+                            byKingdom.Add(realm, members = new List<Actor>());
+                        members.Add(person);
+                    }
+                }
+                if (!byKingdom.TryGetValue(owner, out var roster)) return new List<Actor>();
+                RuntimePerformance.Count("Yearly.Heir.RealmRows", roster.Count);
+                return roster;
+            }
+            System.Func<Kingdom, List<Actor>> rosterFor = AnnualRoster;
             for (int i = 0; i < kingdoms.Count; i++)
             {
                 Kingdom kingdom = kingdoms[i];
@@ -229,33 +265,35 @@ internal static class TraitLifecycle
                 // 帝制身份（5.8）：帝号读账本；后妃读配偶；太子沿用同一份继承预览。
                 // 先判帝号再入集合：帝不兼国君、太子不兼储君（互斥对，先得者胜会让后来者被静默丢弃）。
                 bool imperial = IsImperial(kingdom, out CountryRecord country);
-                if (!imperial) sovereigns.Add(king_id);
+                if (kingdom.king.clan?.data != null)
+                    (imperial ? imperialHouses : royalHouses).Add(kingdom.king.clan.getID());
+                if (!imperial) MarkRole(king_id, AnnualRole.Sovereign);
 
                 // 储君与真实继承同源（分则 T2.3）：内核预览，口径不会与即位分叉。
                 Actor next;
                 long preview = YearlyPerfDump.Stamp();
-                bool has_next = PatriarchalSystem.TryPreviewKing(kingdom, null, out next);
+                bool has_next = PatriarchalSystem.TryPreviewKing(kingdom, null, out next, rosterFor);
                 YearlyPerfDump.Mark(YearlyPerfDump.SegHeirPreview, preview);
                 if (!imperial && has_next && next != null && next.data != null && next.data.id != king_id)
                 {
-                    heirs.Add(next.data.id);
+                    MarkRole(next.data.id, AnnualRole.Heir);
                 }
 
                 if (imperial)
                 {
-                    emperors.Add(king_id);
+                    MarkRole(king_id, AnnualRole.Emperor);
                     if (kingdom.king.lover != null && kingdom.king.lover.data != null)
-                        empresses.Add(kingdom.king.lover.data.id);
+                        MarkRole(kingdom.king.lover.data.id, AnnualRole.Empress);
                     if (has_next && next != null && next.data != null && next.data.id != king_id)
-                        crown_princes.Add(next.data.id);
-                    if (country.lostMandate) lost_mandates.Add(king_id);
+                        MarkRole(next.data.id, AnnualRole.CrownPrince);
+                    if (country.lostMandate) MarkRole(king_id, AnnualRole.LostMandate);
                 }
 
                 // 僭主（T2.12）：看现任来路，不要求已经称帝。
                 ReignRecord reign;
                 if (LineageLedger.TryGetReigningRecord(kingdom, out reign) && reign != null
                     && AccessionKinds.IsUsurpation(reign.accessionKind))
-                    usurpers.Add(king_id);
+                    MarkRole(king_id, AnnualRole.Usurper);
             }
 
             List<Clan> clans = World.world.clans.list;
@@ -264,7 +302,7 @@ internal static class TraitLifecycle
                 Clan clan = clans[i];
                 if (clan == null || clan.data == null || clan.isRekt()) continue;
                 clan.data.get(DataS.last_chief_id, out long chief_id, -1L);
-                if (chief_id > 0L) chiefs.Add(chief_id);
+                if (chief_id > 0L) MarkRole(chief_id, AnnualRole.Chief);
             }
 
             List<City> cities = World.world.cities.list;
@@ -276,7 +314,7 @@ internal static class TraitLifecycle
                 if (leader == null || leader.data == null) continue;
                 // 国君兼城主只认国君（T2.5）：不给太守档，下一年也不会被补回来。
                 if (IsReigningKing(leader)) continue;
-                governors.Add(leader.data.id);
+                MarkRole(leader.data.id, AnnualRole.Governor);
             }
 
             YearlyPerfDump.Mark(YearlyPerfDump.SegIdentCollect, collect);
@@ -286,6 +324,8 @@ internal static class TraitLifecycle
         // 一趟里先授后摘会让「储君 → 国君」这类换位的人当年两边都没有（T2.6）。
         List<Actor> alive = World.world.units.units_only_alive;
         if (RuntimePerformance.Enabled) RuntimePerformance.Count("Yearly.Traits.AliveActors", alive.Count);
+        // 撤销时按世界顺序记下待授者，确保所有人先撤后授。
+        var pending = new List<(Actor actor, AnnualRole role)>(roles.Count);
         long revoke = YearlyPerfDump.Stamp();
         using (RuntimePerformance.Measure("Yearly.Traits.IdentityRevoke"))
         {
@@ -293,23 +333,23 @@ internal static class TraitLifecycle
             {
                 Actor actor = alive[i];
                 if (actor == null || actor.data == null) continue;
-                long id = actor.data.id;
+                if (roles.TryGetValue(actor.data.id, out var role)) pending.Add((actor, role));
                 bool canReconcile = !actor.isRekt() && actor.isAlive();
                 if (canReconcile)
                 {
-                    if (!sovereigns.Contains(id)) RevokeAlive(actor, TraitIds.SOVEREIGN, true);
-                    if (!heirs.Contains(id)) RevokeAlive(actor, TraitIds.HEIR, true);
-                    if (!chiefs.Contains(id)) RevokeAlive(actor, TraitIds.CLAN_HEAD, true);
-                    if (!governors.Contains(id)) RevokeAlive(actor, TraitIds.GOVERNOR, true);
+                    if ((role & AnnualRole.Sovereign) == AnnualRole.None) RevokeAlive(actor, TraitIds.SOVEREIGN, true);
+                    if ((role & AnnualRole.Heir) == AnnualRole.None) RevokeAlive(actor, TraitIds.HEIR, true);
+                    if ((role & AnnualRole.Chief) == AnnualRole.None) RevokeAlive(actor, TraitIds.CLAN_HEAD, true);
+                    if ((role & AnnualRole.Governor) == AnnualRole.None) RevokeAlive(actor, TraitIds.GOVERNOR, true);
                 }
                 MilitaryOfficerIdentity.Sync(actor);
                 SyncCapitalGuard(actor);
                 if (!canReconcile) continue;
-                if (!emperors.Contains(id)) RevokeAlive(actor, TraitIds.EMPEROR, true);
-                if (!empresses.Contains(id)) RevokeAlive(actor, TraitIds.EMPRESS, true);
-                if (!crown_princes.Contains(id)) RevokeAlive(actor, TraitIds.CROWN_PRINCE, true);
-                if (!usurpers.Contains(id)) RevokeAlive(actor, TraitIds.USURPER, true);
-                if (!lost_mandates.Contains(id)) RevokeAlive(actor, TraitIds.LOST_MANDATE, true);
+                if ((role & AnnualRole.Emperor) == AnnualRole.None) RevokeAlive(actor, TraitIds.EMPEROR, true);
+                if ((role & AnnualRole.Empress) == AnnualRole.None) RevokeAlive(actor, TraitIds.EMPRESS, true);
+                if ((role & AnnualRole.CrownPrince) == AnnualRole.None) RevokeAlive(actor, TraitIds.CROWN_PRINCE, true);
+                if ((role & AnnualRole.Usurper) == AnnualRole.None) RevokeAlive(actor, TraitIds.USURPER, true);
+                if ((role & AnnualRole.LostMandate) == AnnualRole.None) RevokeAlive(actor, TraitIds.LOST_MANDATE, true);
             }
 
             YearlyPerfDump.Mark(YearlyPerfDump.SegIdentRevoke, revoke);
@@ -318,37 +358,38 @@ internal static class TraitLifecycle
         long grant = YearlyPerfDump.Stamp();
         using (RuntimePerformance.Measure("Yearly.Traits.IdentityGrant"))
         {
-            for (int i = 0; i < alive.Count; i++)
+            RuntimePerformance.Count("Yearly.Traits.RoleActors", pending.Count);
+            foreach (var (actor, role) in pending)
             {
-                Actor actor = alive[i];
                 if (actor == null || actor.data == null || actor.isRekt() || !actor.isAlive()) continue;
-                long id = actor.data.id;
                 // 国君先于储君：同一个人两国一身时，让位高者先落地（先得者胜，T1.4）。
-                if (sovereigns.Contains(id)) GrantAlive(actor, TraitIds.SOVEREIGN, true);
-                if (heirs.Contains(id)) GrantAlive(actor, TraitIds.HEIR, true);
-                if (chiefs.Contains(id)) GrantAlive(actor, TraitIds.CLAN_HEAD, true);
-                if (governors.Contains(id)) GrantAlive(actor, TraitIds.GOVERNOR, true);
+                if ((role & AnnualRole.Sovereign) != AnnualRole.None) GrantAlive(actor, TraitIds.SOVEREIGN, true);
+                if ((role & AnnualRole.Heir) != AnnualRole.None) GrantAlive(actor, TraitIds.HEIR, true);
+                if ((role & AnnualRole.Chief) != AnnualRole.None) GrantAlive(actor, TraitIds.CLAN_HEAD, true);
+                if ((role & AnnualRole.Governor) != AnnualRole.None) GrantAlive(actor, TraitIds.GOVERNOR, true);
                 // 帝号压国君、太子压储君、皇后压国夫人：互为相反特质，必须显式先摘后授——
                 // addTrait 遇相反特质是「先得者胜」，后授的会被静默丢弃（T1.4）。
-                if (emperors.Contains(id))
+                if ((role & AnnualRole.Emperor) != AnnualRole.None)
                 {
                     RevokeAlive(actor, TraitIds.SOVEREIGN, true);
                     GrantAlive(actor, TraitIds.EMPEROR, true);
                 }
-                if (empresses.Contains(id))
+                if ((role & AnnualRole.Empress) != AnnualRole.None)
                 {
+                    RevokeAlive(actor, TraitIds.NOBLE_WOMAN, true);
+                    RevokeAlive(actor, TraitIds.PEERESS, true);
                     RevokeAlive(actor, TraitIds.CONSORT_QUEEN, true);
                     RevokeAlive(actor, TraitIds.CONSORT_HIGH, true);
                     RevokeAlive(actor, TraitIds.CONSORT, true);
                     GrantAlive(actor, TraitIds.EMPRESS, true);
                 }
-                if (crown_princes.Contains(id))
+                if ((role & AnnualRole.CrownPrince) != AnnualRole.None)
                 {
                     RevokeAlive(actor, TraitIds.HEIR, true);
                     GrantAlive(actor, TraitIds.CROWN_PRINCE, true);
                 }
-                if (usurpers.Contains(id)) GrantAlive(actor, TraitIds.USURPER, true);
-                if (lost_mandates.Contains(id)) GrantAlive(actor, TraitIds.LOST_MANDATE, true);
+                if ((role & AnnualRole.Usurper) != AnnualRole.None) GrantAlive(actor, TraitIds.USURPER, true);
+                if ((role & AnnualRole.LostMandate) != AnnualRole.None) GrantAlive(actor, TraitIds.LOST_MANDATE, true);
             }
 
             YearlyPerfDump.Mark(YearlyPerfDump.SegIdentGrant, grant);
@@ -356,7 +397,7 @@ internal static class TraitLifecycle
 
         long pedigree = YearlyPerfDump.Stamp();
         using (RuntimePerformance.Measure("Yearly.Traits.Pedigree"))
-            ReconcilePedigree();
+            ReconcilePedigree(royalHouses, imperialHouses);
         YearlyPerfDump.Mark(YearlyPerfDump.SegPedigree, pedigree);
         using (RuntimePerformance.Measure("Yearly.Traits.Ethos"))
             ReconcileEthos();
@@ -368,97 +409,42 @@ internal static class TraitLifecycle
 
     // ── 门第分档（分则 T5）────────────────────────────────────
 
-    /// <summary>
-    /// 门第年度对账：把账本事实层按氏族聚合成「累计人王 / 累计太守」，加上此刻的
-    /// 皇家与太守旗标，现算档位后摘旧授新。失位次年的降档就是这条路径的自然结果，
-    /// 不另存历史最高档（分则 T5.4）。账本读不到时整段跳过，维持现状。
-    /// </summary>
-    internal static void ReconcilePedigree()
+    private static readonly string[] PedigreeTraits =
     {
-        if (!TraitCatalog.IsReady) return;
-        if (World.world == null || World.world.clans == null) return;
+        TraitIds.TIER_HUMBLE, TraitIds.TIER_NOTED, TraitIds.TIER_MINISTER,
+        TraitIds.TIER_HIGH, TraitIds.TIER_FIRST
+    };
 
-        Dictionary<long, int> reigns = new Dictionary<long, int>();
-        Dictionary<long, int> lordships = new Dictionary<long, int>();
-        long facts = YearlyPerfDump.Stamp();
-        LineageLedger.CountClanFacts(reigns, lordships);
-        YearlyPerfDump.Mark(YearlyPerfDump.SegPedigreeFacts, facts);
+    private static readonly string[] HouseTraits = { TraitIds.TIER_ROYAL, TraitIds.TIER_IMPERIAL };
 
-        long scan = YearlyPerfDump.Stamp();
-
-        HashSet<long> royal_clans = new HashSet<long>();
-        List<Kingdom> kingdoms = World.world.kingdoms.list;
-        for (int i = 0; i < kingdoms.Count; i++)
-        {
-            Kingdom kingdom = kingdoms[i];
-            if (kingdom == null || kingdom.data == null || kingdom.isRekt()) continue;
-            if (!kingdom.hasKing() || kingdom.king == null || kingdom.king.clan == null) continue;
-            royal_clans.Add(kingdom.king.clan.getID());
-        }
-
-        HashSet<long> governor_clans = new HashSet<long>();
-        List<City> cities = World.world.cities.list;
-        for (int i = 0; i < cities.Count; i++)
-        {
-            City city = cities[i];
-            if (city == null || city.data == null || city.isRekt()) continue;
-            Actor leader = city.leader;
-            if (leader == null || leader.clan == null) continue;
-            // 与 T2.5 同口径：国君兼城主不算太守，别让一个王把族抬进太守档。
-            if (IsReigningKing(leader)) continue;
-            governor_clans.Add(leader.clan.getID());
-        }
-
-        YearlyPerfDump.Mark(YearlyPerfDump.SegPedigreeScan, scan);
-
+    private static void ReconcilePedigree(HashSet<long> royalHouses, HashSet<long> imperialHouses)
+    {
+        if (!LineageLedger.WorldReady || LineageLedger.ReadOnly || World.world.clans == null) return;
         long apply = YearlyPerfDump.Stamp();
-        List<Clan> clans = World.world.clans.list;
-        for (int i = 0; i < clans.Count; i++)
+        foreach (Clan clan in World.world.clans.list)
         {
-            Clan clan = clans[i];
-            if (clan == null || clan.data == null || clan.isRekt()) continue;
-            long clan_id = clan.getID();
-            if (clan_id < 0L) continue;
-
-            int reign_count;
-            int lordship_count;
-            reigns.TryGetValue(clan_id, out reign_count);
-            lordships.TryGetValue(clan_id, out lordship_count);
-
-            // 帝室（T5.5/T5.7）：氏族累计出过称帝之君，只增不减；去帝号不降档。
-            int imperial_count = 0;
-            ClanRecord clan_record;
-            if (LineageLedger.TryGetClan(clan_id, out clan_record) && clan_record != null)
-                imperial_count = clan_record.imperialReigns;
-
-            int tier = PedigreeTierCore.Compute(reign_count, lordship_count,
-                royal_clans.Contains(clan_id), governor_clans.Contains(clan_id), imperial_count);
-            SyncPedigree(clan, tier);
+            if (clan?.data == null || clan.isRekt() || clan.getID() < 0) continue;
+            SyncClanGroup(clan, PedigreeTraits, ClanRenownCore.TierTrait(clan.data.renown));
+            string house = imperialHouses.Contains(clan.getID()) ? TraitIds.TIER_IMPERIAL
+                : royalHouses.Contains(clan.getID()) ? TraitIds.TIER_ROYAL : null;
+            SyncClanGroup(clan, HouseTraits, house);
         }
-
         YearlyPerfDump.Mark(YearlyPerfDump.SegPedigreeApply, apply);
     }
 
-    /// <summary>
-    /// 门第特质对齐：四档里只该有当前那一档，其余摘掉（升降都走这一条）。
-    /// 幂等；氏族已亡或资产缺失时什么都不做。
-    /// </summary>
-    private static void SyncPedigree(Clan pClan, int pTier)
+    private static void SyncClanGroup(Clan clan, string[] group, string wanted)
     {
-        for (int tier = PedigreeTierCore.Humble; tier <= PedigreeTierCore.Imperial; tier++)
+        // 稳定门第只核对实际特质。缺失时才查资产，仍能修复外部更改和旧档残留。
+        bool grant = wanted != null && !clan.hasTrait(wanted);
+        ClanTrait target = grant ? TraitCatalog.GetClan(wanted) : null;
+        if (grant && target == null) return;
+        foreach (string id in group)
         {
-            string trait_id = PedigreeTierCore.TraitIdOf(tier);
-            if (trait_id == null) continue;
-
-            bool want = tier == pTier;
-            bool has = pClan.hasTrait(trait_id);
-            if (want == has) continue;
-
-            ClanTrait trait = TraitCatalog.GetClan(trait_id);
-            if (trait == null) continue;
-            if (want) pClan.addTrait(trait, false);
-            else pClan.removeTrait(trait);
+            if (id == wanted || !clan.hasTrait(id)) continue;
+            ClanTrait old = TraitCatalog.GetClan(id);
+            if (old != null) clan.removeTrait(old);
         }
+        if (target != null) clan.addTrait(target, false);
     }
 
     /// <summary>家风只读已对账的持久决定；先摘其余三条，再授目标，不触碰门第。</summary>
@@ -512,37 +498,27 @@ internal static class TraitLifecycle
         SyncConsort(pB);
     }
 
-    /// <summary>
-    /// 婚姻身份年度对账：配偶是唯一真相，逐人重算应得档位。
-    /// 丧偶、失位、门第降档时次年即摘；与门第同一口径（T5.4：不留历史最高档）。
-    /// </summary>
+    /// <summary>爵位、婚姻和终身贵族资格统一核对，读档和年度共用。</summary>
     internal static void ReconcileConsort()
     {
-        if (!TraitCatalog.IsReady) return;
-        if (World.world == null || World.world.units == null) return;
+        if (!TraitCatalog.IsReady || World.world?.units == null) return;
         List<Actor> alive = World.world.units.units_only_alive;
-        for (int i = 0; i < alive.Count; i++)
-        {
-            SyncConsort(alive[i]);
-        }
+        for (int i = 0; i < alive.Count; i++) SyncConsort(alive[i]);
     }
 
-    /// <summary>把一个人的婚姻身份对齐到应得档位：多余的先摘，缺的补上（幂等）。</summary>
-    private static void SyncConsort(Actor pActor)
+    internal static void SyncConsort(Actor actor)
     {
-        if (pActor == null || pActor.data == null) return;
-        if (pActor.isRekt() || !pActor.isAlive()) return;
-
-        // 皇后压国夫人（T2.10）：帝制身份由身份对账授予，这里不再发国夫人档。
-        if (pActor.hasTrait(TraitIds.EMPRESS)) return;
-
-        int want = FertilityRanker.RankForSpouse(pActor);
-        // 先摘后授：下档升上档时不会一时持有两条（互斥对会静默丢弃后授的那条）。
-        if (want != FertilityRuleCore.Low) Revoke(pActor, TraitIds.CONSORT);
-        if (want != FertilityRuleCore.High) Revoke(pActor, TraitIds.CONSORT_HIGH);
-        if (want != FertilityRuleCore.Queen) Revoke(pActor, TraitIds.CONSORT_QUEEN);
-        string id = FertilityRuleCore.TraitIdOf(want);
-        if (id != null) Grant(pActor, id);
+        if (!TraitCatalog.IsReady || actor?.data == null || actor.isRekt() || !actor.isAlive()) return;
+        if (actor.data.sex != ActorSex.Female) return;
+        string wanted = FertilityRanker.Entitlement(actor);
+        // 先撤旧待遇，再授新待遇，防止相反特质拦住降档或升档。
+        if (wanted != TraitIds.NOBLE_WOMAN) RevokeAlive(actor, TraitIds.NOBLE_WOMAN, false);
+        if (wanted != TraitIds.PEERESS) RevokeAlive(actor, TraitIds.PEERESS, false);
+        if (wanted != TraitIds.CONSORT) RevokeAlive(actor, TraitIds.CONSORT, false);
+        if (wanted != TraitIds.CONSORT_HIGH) RevokeAlive(actor, TraitIds.CONSORT_HIGH, false);
+        if (wanted != TraitIds.CONSORT_QUEEN) RevokeAlive(actor, TraitIds.CONSORT_QUEEN, false);
+        if (wanted != TraitIds.EMPRESS) RevokeAlive(actor, TraitIds.EMPRESS, false);
+        if (wanted != null) GrantAlive(actor, wanted, false);
     }
 
     // ── 原子操作 ────────────────────────────────────────────────

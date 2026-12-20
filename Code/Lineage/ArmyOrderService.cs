@@ -1021,9 +1021,10 @@ internal static class ArmyOrderService
         return new { entries, count, truncated = count > 64 };
     }
 
-    internal static object ReadActiveWars()
+    internal static List<(object Header, List<object> Armies)> ReadActiveWars()
     {
-        var entries = new List<object>();
+        var entries = new List<(object, List<object>)>();
+        var snapshots = new Dictionary<(Army, string), object>();
         foreach (War war in World.world.wars)
         {
             if (war == null || war.data == null || war.hasEnded()) continue;
@@ -1039,11 +1040,16 @@ internal static class ArmyOrderService
                 if (army?.data == null || army.getKingdom()?.data == null ||
                     !sides.TryGetValue(army.getKingdom().data.id, out string side)) continue;
                 if (armyCount++ == 16) break;
+                if (snapshots.TryGetValue((army, side), out object cached))
+                {
+                    armies.Add(cached);
+                    continue;
+                }
                 City city = army.getCity();
                 Orders.TryGetValue(army, out Order order);
                 string unmanagedReason = null;
                 Exclusions.TryGetValue(army, out unmanagedReason);
-                armies.Add(new
+                var snapshot = new
                 {
                     armyId = army.data.id,
                     side,
@@ -1062,9 +1068,11 @@ internal static class ArmyOrderService
                             _time - order.AssemblyStarted),
                     formation = ArmyFormationService.Read(army),
                     members = ReadMembers(army, order)
-                });
+                };
+                snapshots.Add((army, side), snapshot);
+                armies.Add(snapshot);
             }
-            entries.Add(new
+            entries.Add((new
             {
                 warId = war.data.id,
                 warType = war.data.war_type,
@@ -1073,10 +1081,9 @@ internal static class ArmyOrderService
                 mainDefender = war.data.main_defender,
                 year = Date.getCurrentYear(),
                 sampledFrame = UnityEngine.Time.frameCount,
-                sides,
-                armies
-            });
+                sides
+            }, armies));
         }
-        return entries.Count == 0 ? null : new { wars = entries };
+        return entries;
     }
 }

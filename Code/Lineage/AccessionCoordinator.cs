@@ -32,7 +32,7 @@ internal static class AccessionCoordinator
 
         LineageLedger.CaptureAncestry(successor);
         // 读档时只补谱系快照；不把已存在的在位君主再记成一次交接。
-        if (fromLoad) return;
+        if (fromLoad || CivilUprisingSystem.IsMilitarySide(kingdom, successor)) return;
 
         long successorId = successor.data.id;
         if (previousId == successorId)

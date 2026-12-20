@@ -20,6 +20,73 @@ namespace Chinese_Name.diagnostics
         internal enum Context { Playing, Paused, Background, Loading, Saving, Transition }
         private static readonly string[] ContextNames = { "playing", "paused", "background", "loading", "saving", "transition" };
         private static readonly object Gate = new object();
+        internal enum Phase
+        {
+            Simulation, Actors, Armies, Path, MapLayers, Cities, Buildings, Tiles, Visibility, Render,
+            Chronicle, ChronicleSave, GodTools, Toolkit, Overhaul, Companion, Unlock
+        }
+        private static readonly string[] PhaseNames = Enum.GetNames(typeof(Phase));
+        private static readonly Timing[] FramePhases = new Timing[PhaseNames.Length];
+        private static readonly Timing[] PlayingPhases = new Timing[PhaseNames.Length];
+        private static readonly Timing[] AllPhases = new Timing[PhaseNames.Length];
+        private static long _phaseChildren;
+        private static int _mainThread;
+
+        // 同一线程同步嵌套。子调用已计入其自身项目，父调用只取剩余时间。
+        internal readonly struct PhaseTimer
+        {
+            private readonly long _start, _children, _epoch;
+            private readonly Phase _phase;
+
+            internal PhaseTimer(Phase phase, long start)
+            {
+                _phase = phase;
+                _start = start;
+                _children = _phaseChildren;
+                _epoch = _captureEpoch;
+            }
+
+            internal void Finish(long end)
+            {
+                if (_start == 0 || !_enabled || _epoch != _captureEpoch || end < _start) return;
+                long elapsed = end - _start;
+                long own = elapsed - (_phaseChildren - _children);
+                if (own < 0) return;
+                _phaseChildren += own;
+                ref Timing row = ref FramePhases[(int)_phase];
+                double ms = PerfProbe.Milliseconds(own);
+                row.Total += ms;
+                row.Max = Math.Max(row.Max, ms);
+                row.Count++;
+            }
+        }
+
+        internal static PhaseTimer StartPhase(Phase phase) =>
+            _enabled && Environment.CurrentManagedThreadId == _mainThread
+                ? new PhaseTimer(phase, System.Diagnostics.Stopwatch.GetTimestamp()) : default;
+
+        private static void AccumulatePhases(Timing[] totals)
+        {
+            for (int i = 0; i < totals.Length; i++)
+            {
+                ref Timing total = ref totals[i];
+                total.Count += FramePhases[i].Count;
+                total.Total += FramePhases[i].Total;
+                total.Max = Math.Max(total.Max, FramePhases[i].Max);
+            }
+        }
+
+        private static object ReadPhases(Timing[] totals)
+        {
+            var result = new Dictionary<string, object>();
+            for (int i = 0; i < totals.Length; i++)
+            {
+                Timing t = totals[i];
+                if (t.Count > 0) result.Add(PhaseNames[i], new { calls = t.Count,
+                    totalMs = Math.Round(t.Total, 3), maxMs = Math.Round(t.Max, 3) });
+            }
+            return result;
+        }
         private static readonly Queue<object> History = new Queue<object>();
         private static readonly Distribution All = new Distribution();
         private static readonly Distribution[] ByContext = {
@@ -42,9 +109,14 @@ namespace Chinese_Name.diagnostics
         private static double _frameStartMs;
         private static int _frameScopeOverflow;
         private static bool _frameOpen;
+        private static double? _auditEndMs, _saveStartMs, _saveEndMs;
+        private static int _frameSaveAttempts;
+        private static SaveTail _saveTail;
         private static MemorySample _memoryStart, _memoryLast;
         private static long? _heapMin, _heapMax, _privateMax, _workingMax;
         private static object _lastSave;
+        private static double _slowestProofMs;
+        private static object _slowestProof;
         private static string _fault;
 
         // Resources unavailable on this runtime remain null, never zero substitutes.
@@ -71,8 +143,40 @@ namespace Chinese_Name.diagnostics
             public string context;
             public long frameSequence;
             public double? updateMs;
+            public double? previousAuditMs, otherBetweenUpdatesMs;
+            public double? beforeSaveMs, afterSaveMs;
+            public object saveTail;
             public object[] scopes;
             public int scopeOverflow;
+        }
+
+        // 仅成功落账的单次保存建表。后续回调持有本帧的对象，换图后无法写入下一帧。
+        internal sealed class SaveTail
+        {
+            internal double? fingerprintMs, snapshotMs, eventWriteMs, cleanupMs;
+            internal double? autoReturned, simulationStart, simulationEnd;
+
+            internal object Read(double start, double end)
+            {
+                double? returned = autoReturned >= start && autoReturned <= end ? autoReturned : null;
+                bool simulated = simulationStart >= returned && simulationEnd >= simulationStart && simulationEnd <= end;
+                double? simulationMs = simulated ? simulationEnd - simulationStart : null;
+                return new {
+                    fingerprintMs, snapshotMs, eventWriteMs, cleanupMs,
+                    autoOtherMs = returned - start - fingerprintMs.GetValueOrDefault() - snapshotMs.GetValueOrDefault()
+                        - eventWriteMs.GetValueOrDefault() - cleanupMs.GetValueOrDefault(),
+                    simulationMs, updateOtherMs = end - returned - simulationMs.GetValueOrDefault()
+                };
+            }
+        }
+
+        internal static SaveTail CurrentSaveTail => _enabled && _frameOpen && _frameSaveAttempts == 1 ? _saveTail : null;
+
+        internal static void EndAutoSave(double started, double ended)
+        {
+            var tail = CurrentSaveTail;
+            if (tail != null && started >= _frameStartMs && started <= _saveStartMs && ended >= _saveEndMs)
+                tail.autoReturned = ended;
         }
 
         static partial void ReadEnabled(ref bool enabled) => enabled = _enabled;
@@ -103,8 +207,13 @@ namespace Chinese_Name.diagnostics
                 History.Clear();
                 _sequence = 0;
                 _captureEpoch++;
+                _phaseChildren = 0;
+                Array.Clear(FramePhases, 0, FramePhases.Length);
                 _frameSequence = 0;
                 _baseline = _saving = _interrupted = false;
+                _auditEndMs = _saveStartMs = _saveEndMs = null;
+                _frameSaveAttempts = 0;
+                _saveTail = null;
                 _lastSave = null;
                 _fault = null;
                 _memoryStart = _memoryLast = null;
@@ -121,10 +230,24 @@ namespace Chinese_Name.diagnostics
             lock (Gate) { _enabled = false; _fault = error.GetType().Name; _baseline = false; }
         }
 
-        static partial void RecordSaveAttempt()
+        static partial void RecordSaveAttempt(double nowMs) => BeginSave(nowMs);
+
+        internal static void BeginSave(double nowMs)
         {
             if (!_enabled) return;
-            lock (Gate) { _saving = true; _saveAttempts++; }
+            lock (Gate)
+            {
+                _saving = true;
+                _saveAttempts++;
+                if (_frameOpen && ++_frameSaveAttempts == 1) _saveStartMs = nowMs;
+            }
+        }
+
+        internal static void EndAudit(double nowMs)
+        {
+            if (!_enabled) return;
+            lock (Gate)
+                if (_baseline && !_frameOpen && nowMs >= _previousMs) _auditEndMs = nowMs;
         }
 
         internal static void ContextChanged()
@@ -146,11 +269,29 @@ namespace Chinese_Name.diagnostics
             lock (Gate)
             {
                 if (!_enabled) return;
+                // 帧尾的采集已占用下一个时间间隔，保留其明细直到下次 Frame。
+                if (_frameOpen)
+                {
+                    _frameScopeOverflow = 0;
+                    FrameScopes.Clear();
+                }
                 _frameOpen = true;
+                _mainThread = Environment.CurrentManagedThreadId;
+                _frameSaveAttempts = 0;
+                _saveTail = null;
+                _saveStartMs = _saveEndMs = null;
                 _frameStartMs = monotonicMs;
                 _frameSequence++;
-                _frameScopeOverflow = 0;
-                FrameScopes.Clear();
+            }
+        }
+
+        internal static void RecordSlowProof(long captureEpoch, double elapsedMs, object details)
+        {
+            lock (Gate)
+            {
+                if (!_enabled || captureEpoch != _captureEpoch || elapsedMs <= _slowestProofMs) return;
+                _slowestProofMs = elapsedMs;
+                _slowestProof = new { frameSequence = _frameSequence, elapsedMs, details };
             }
         }
 
@@ -176,6 +317,11 @@ namespace Chinese_Name.diagnostics
             lock (Gate)
             {
                 if (captureEpoch >= 0 && captureEpoch != _captureEpoch) return;
+                if (_frameOpen && name == "Save.Total" && _frameSaveAttempts == 1)
+                {
+                    _saveEndMs = _saveStartMs + milliseconds;
+                    _saveTail = new SaveTail();
+                }
                 if (!Scopes.TryGetValue(name, out Timing timing) && Scopes.Count >= MaxScopes)
                 { _scopeOverflow++; return; }
                 timing.Count++;
@@ -184,7 +330,7 @@ namespace Chinese_Name.diagnostics
                 timing.Last = milliseconds;
                 Scopes[name] = timing;
 
-                if (_frameOpen)
+                if (_frameOpen || (_baseline && name.StartsWith("Diagnostics.", StringComparison.Ordinal)))
                 {
                     if (!FrameScopes.TryGetValue(name, out Timing frameTiming) &&
                         FrameScopes.Count >= MaxFrameScopes)
@@ -229,7 +375,7 @@ namespace Chinese_Name.diagnostics
                 long frameSequence = _frameSequence;
                 int frameScopeOverflow = _frameScopeOverflow;
                 object[] frameScopes = null;
-                if (updateMs.HasValue && updateMs.Value >= FrameScopeThresholdMs)
+                if (updateMs >= FrameScopeThresholdMs || (_baseline && monotonicMs - _previousMs >= FrameScopeThresholdMs))
                     frameScopes = ReadFrameScopes();
                 _frameOpen = false;
                 FrameScopes.Clear();
@@ -251,6 +397,8 @@ namespace Chinese_Name.diagnostics
                         Context interval = _interrupted ? Context.Transition : _saving ? Context.Saving :
                             context == _previousContext ? context : Context.Transition;
                         All.Add(ms);
+                        AccumulatePhases(AllPhases);
+                        if (interval == Context.Playing) AccumulatePhases(PlayingPhases);
                         ByContext[(int)interval].Add(ms);
                         if (ms >= 50 || (updateMs.HasValue && updateMs.Value >= SlowFrameThresholdMs))
                         {
@@ -267,6 +415,8 @@ namespace Chinese_Name.diagnostics
                         updateMs, frameScopes, frameScopeOverflow);
                 }
                 _previousContext = context;
+                Array.Clear(FramePhases, 0, FramePhases.Length);
+                _auditEndMs = null;
                 _saving = false;
                 _interrupted = false;
                 _endYear = year;
@@ -337,7 +487,9 @@ namespace Chinese_Name.diagnostics
                 sequence = _sequence + 1, partial, startedUnixMs = _startUnixMs, endedUnixMs = unixMs,
                 wallMs = Math.Max(0, nowMs - _startMs), startYear = _startYear, endYear = _endYear,
                 all = All.Read(), contexts, worstFrames = worst, scopes = timings, scopeOverflow = _scopeOverflow,
+                phases = ReadPhases(AllPhases), playingPhases = ReadPhases(PlayingPhases),
                 counters = new Dictionary<string, long>(Counters), counterOverflow = _counterOverflow,
+                slowestProof = _slowestProof,
                 saveAttempts = _saveAttempts, completedSaves = _saveCompleted,
                 memory = new { first = _memoryStart, last = _memoryLast,
                     managedHeapMinBytes = _heapMin, managedHeapMaxBytes = _heapMax,
@@ -351,9 +503,13 @@ namespace Chinese_Name.diagnostics
         private static void ClearWindow()
         {
             All.Clear();
+            Array.Clear(AllPhases, 0, AllPhases.Length);
+            Array.Clear(PlayingPhases, 0, PlayingPhases.Length);
             foreach (var stats in ByContext) stats.Clear();
             Scopes.Clear();
             Counters.Clear();
+            _slowestProof = null;
+            _slowestProofMs = 0;
             _counterOverflow = 0;
             FrameScopes.Clear();
             _frameOpen = false;
@@ -374,8 +530,16 @@ namespace Chinese_Name.diagnostics
             if (insert >= Worst.Length) return;
             int last = Math.Min(_worstCount, Worst.Length - 1);
             for (int i = last; i > insert; i--) Worst[i] = Worst[i - 1];
+            bool auditKnown = updateMs.HasValue && _auditEndMs >= _previousMs && _auditEndMs <= _frameStartMs;
+            bool saveKnown = _frameSaveAttempts == 1 && _saveStartMs >= _frameStartMs &&
+                _saveEndMs <= _frameStartMs + updateMs;
             Worst[insert] = new SlowFrame {
                 durationMs = ms, endedUnixMs = unixMs, year = year,
+                previousAuditMs = auditKnown ? _auditEndMs - _previousMs : null,
+                otherBetweenUpdatesMs = auditKnown ? _frameStartMs - _auditEndMs : null,
+                beforeSaveMs = saveKnown ? _saveStartMs - _frameStartMs : null,
+                afterSaveMs = saveKnown ? _frameStartMs + updateMs - _saveEndMs : null,
+                saveTail = saveKnown ? _saveTail?.Read(_saveEndMs.Value, _frameStartMs + updateMs.Value) : null,
                 context = ContextNames[(int)context], frameSequence = frameSequence,
                 updateMs = updateMs, scopes = frameScopes, scopeOverflow = frameScopeOverflow
             };

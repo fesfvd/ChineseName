@@ -422,7 +422,7 @@ internal static class ChronicleEvents
         string other = Clean(pOther, "邻国");
         return ChronicleText.Pick(pSeed,
             "王兴兵伐" + other + "。",
-            "王帅师伐" + other + "。",
+            "王发兵伐" + other + "。",
             "王加兵于" + other + "。");
     }
 

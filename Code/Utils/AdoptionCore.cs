@@ -235,14 +235,5 @@ public static class AdoptionCore
         return false;
     }
 
-    /// <summary>
-    /// 保护是否生效（宪法 8.5.14）：关掉开关即整体失效；族到硬保险丝时也整体失效，
-    /// 否则一个上千人的大宗永远分不出小宗，五服别族被保护条款饿死。
-    /// </summary>
-    public static bool ProtectionActive(bool pEnabled, int pMemberCount, int pHardLimit)
-    {
-        if (!pEnabled) return false;
-        if (pHardLimit <= 0) return true;
-        return pMemberCount < pHardLimit;
-    }
+
 }

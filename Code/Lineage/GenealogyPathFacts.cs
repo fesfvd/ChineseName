@@ -5,6 +5,7 @@ namespace Chinese_Name.lineage
     /// <summary>从可核验路径和出生事件提取秩。数组按路径节点放置，上行边仍记在子节点上。</summary>
     public sealed class GenealogyPathFacts
     {
+        internal const int Adopted = -1;
         public int[] Consorts;
         public int[] Orders;
         public int ConsortClass;
@@ -41,7 +42,13 @@ namespace Chinese_Name.lineage
                 long childId = proof.Path[childIndex];
                 long parentId = proof.Path[i < proof.UpDepth ? i + 1 : i];
                 KinNode child;
-                if (!pRepository.Graph.TryGet(childId, out child) || child.birthEvidenceVersion <= 0) continue;
+                if (!pRepository.Graph.TryGet(childId, out child)) continue;
+                if (child.ritualChild)
+                {
+                    result.Consorts[childIndex] = Adopted;
+                    continue;
+                }
+                if (child.birthEvidenceVersion <= 0) continue;
                 // 嫡庶口径只在 KinshipRules.ConsortClass 一处实现，世系秩与 UI 称谓共用。
                 result.Consorts[childIndex] = KinshipRules.ConsortClass(child, parentId);
                 int order;

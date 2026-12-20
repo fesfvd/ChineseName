@@ -14,6 +14,10 @@ internal struct ClanEthosSummary
     internal string prevEthos;
     internal int ethosShiftedYear;
     internal int booksAuthored;
+    internal int bookAuthors;
+    internal int bookGenerations;
+    internal int culturalGenerations;
+    internal int bookPropagationScore;
     internal double martialScore;
     internal double scholarScore;
     internal double civicScore;
@@ -55,6 +59,8 @@ internal static partial class LineageLedger
                 record = EnsureClan(clan, GetClanFounderId(clan), GetClanFounderName(clan), false);
         }
         if (record == null) return;
+        if (pBook.data.id >= 0 && !RecordClanCareerFact("Book", pBook.data.id, 0,
+            pBook.data.author_id, id)) return;
         // 事件在书入库之后。新书已包含于 live，不可先 max(live) 再 +1 重算本书。
         int live = 0;
         if (World.world != null && World.world.books != null)
@@ -73,10 +79,17 @@ internal static partial class LineageLedger
         foreach (Book book in World.world.books)
         {
             if (book == null || book.data == null || book.isRekt() || book.data.author_clan_id < 0L) continue;
+            if (book.data.id >= 0 && _books29.ContainsKey(book.data.id)) continue;
             int count;
             result.TryGetValue(book.data.author_clan_id, out count);
             result[book.data.author_clan_id] = EthosCount(count, 1);
         }
+        foreach (BookRecord29 book in _books29.Values)
+            if (book.clanId >= 0)
+            {
+                result.TryGetValue(book.clanId, out int count);
+                result[book.clanId] = EthosCount(count, 1);
+            }
         return result;
     }
 
@@ -86,8 +99,12 @@ internal static partial class LineageLedger
         return CollectClanEthosFacts(pYear, CountEthosLiveBooks());
     }
 
+    private static ClanEthosState EthosStateOf(ClanRecord record) => new ClanEthosState {
+        ethos = record.ethos, ethosYear = record.ethosYear, prevEthos = record.prevEthos,
+        ethosShiftedYear = record.ethosShiftedYear };
+
     private static Dictionary<long, ClanEthosFacts> CollectClanEthosFacts(int pYear,
-        Dictionary<long, int> liveBooks)
+        Dictionary<long, int> liveBooks, bool annual = false)
     {
         var result = new Dictionary<long, ClanEthosFacts>(_clans.Count);
         foreach (ClanRecord clan in _clans.Values)
@@ -97,8 +114,28 @@ internal static partial class LineageLedger
             liveBooks.TryGetValue(clan.clanId, out live);
             int start = clan.foundedKnown ? clan.foundedYear : clan.firstSeenYear;
             long span = (long)pYear - start;
-            result[clan.clanId] = new ClanEthosFacts { clanSpanYears = start < 0 || span < 0 ? -1
-                : (int)Math.Min(int.MaxValue, span), booksAuthored = Math.Max(Math.Max(0, clan.booksAuthored), live) };
+            int years = start < 0 || span < 0 ? -1 : (int)Math.Min(int.MaxValue, span);
+            if (annual && (clan.ended || !ClanEthosCore.CanEvaluate(years, EthosStateOf(clan), pYear))) continue;
+            result[clan.clanId] = new ClanEthosFacts { clanSpanYears = years,
+                booksAuthored = Math.Max(Math.Max(0, clan.booksAuthored), live) };
+        }
+        if (result.Count == 0) return result;
+
+        var authors = new Dictionary<long, HashSet<long>>();
+        var bookGenerations = new Dictionary<long, HashSet<int>>();
+        var culturalGenerations = new Dictionary<long, HashSet<int>>();
+        foreach (BookRecord29 book in _books29.Values)
+        {
+            if (!result.TryGetValue(book.clanId, out ClanEthosFacts f)) continue;
+            if (!book.legacy && book.authorId >= 0) NoteEthosEvidence(authors, book.clanId, book.authorId);
+            if (book.authorGeneration > 0)
+            {
+                NoteEthosEvidence(bookGenerations, book.clanId, book.authorGeneration);
+                NoteEthosEvidence(culturalGenerations, book.clanId, book.authorGeneration);
+            }
+            int readers = book.readerIds.Count;
+            f.bookPropagationScore = EthosCount(f.bookPropagationScore, ClanEthosCore.PropagationScore(readers));
+            result[book.clanId] = f;
         }
 
         var reignClans = new Dictionary<long, long>();
@@ -112,7 +149,7 @@ internal static partial class LineageLedger
             NoteEthosClan(oldReignClans, (fact.kingdomId, fact.actorId, fact.year), clan);
             NoteEthosClan(actorClans, fact.actorId, clan);
         }
-        // 文治按同人、同国、同城的冻结太守任期归属；相互冲突时保留未知，不猜今属。
+        // 文治按同人、同国、同城的太守任期归属；缺号沿旧制读时推定，冲突保持未知。
         var governorClans = new Dictionary<(long, long, long), long>();
         foreach (LordshipRecord term in _lordships)
         {
@@ -181,9 +218,13 @@ internal static partial class LineageLedger
                     (reign.coupAttemptId < 0 || !_coupAttempts.ContainsKey(reign.coupAttemptId)))
                     f.usurpedReigns = EthosCount(f.usurpedReigns, 1);
                 if (TraitMask.Has(reign.traitMask, TraitMask.Hegemon)) f.hegemonReigns = EthosCount(f.hegemonReigns, 1);
-                if ((reign.traitMask & (TraitMask.Wise | TraitMask.Genius | TraitMask.Prodigy | TraitMask.Saint)) != 0)
-                    f.wiseReigns = EthosCount(f.wiseReigns, 1);
-                if (reign.posthumousFinalized && IsEthosLiteraryReign(reign)) f.literaryReigns = EthosCount(f.literaryReigns, 1);
+                bool wise = (reign.traitMask & (TraitMask.Wise | TraitMask.Genius | TraitMask.Prodigy | TraitMask.Saint)) != 0;
+                bool literary = reign.posthumousFinalized && IsEthosLiteraryReign(reign);
+                if (wise) f.wiseReigns = EthosCount(f.wiseReigns, 1);
+                if (literary) f.literaryReigns = EthosCount(f.literaryReigns, 1);
+                if ((wise || literary) && reignClans.TryGetValue(reign.reignId, out long frozenClan)
+                    && frozenClan == clan && _graph.TryGet(reign.toId, out KinNode node) && node.generation > 0)
+                    NoteEthosEvidence(culturalGenerations, clan, node.generation);
                 result[clan] = f;
             }
             CollectEthosRebellions(ledger.ledgerEvents, rebelCountries);
@@ -204,7 +245,22 @@ internal static partial class LineageLedger
             f.rebellionFoundings = EthosCount(f.rebellionFoundings, 1);
             result[clan] = f;
         }
+        foreach (long clan in new List<long>(result.Keys))
+        {
+            ClanEthosFacts facts = result[clan];
+            if (authors.TryGetValue(clan, out var people)) facts.bookAuthors = people.Count;
+            if (bookGenerations.TryGetValue(clan, out var writers)) facts.bookGenerations = writers.Count;
+            if (culturalGenerations.TryGetValue(clan, out var generations)) facts.culturalGenerations = generations.Count;
+            result[clan] = facts;
+        }
         return result;
+    }
+
+    private static void NoteEthosEvidence<T>(Dictionary<long, HashSet<T>> index, long clanId, T value)
+    {
+        if (!index.TryGetValue(clanId, out HashSet<T> facts))
+            index.Add(clanId, facts = new HashSet<T>());
+        facts.Add(value);
     }
 
     internal static Dictionary<long, long> CapturePlotClans(Actor leader, IEnumerable<Actor> participants)
@@ -325,14 +381,17 @@ internal static partial class LineageLedger
     {
         if (ReadOnly || !WorldReady || World.world == null || World.world.clans == null) return false;
         int year = Date.getCurrentYear();
+        RefreshLegacyBooks29();
         Dictionary<long, int> books = CountEthosLiveBooks();
-        Dictionary<long, ClanEthosFacts> facts = CollectClanEthosFacts(year, books);
+        Dictionary<long, ClanEthosFacts> facts = CollectClanEthosFacts(year, books, annual: true);
         bool changed = false;
         foreach (ClanRecord record in _clans.Values)
         {
-            ClanEthosFacts f;
-            if (record == null || !facts.TryGetValue(record.clanId, out f)) continue;
-            if (record.booksAuthored != f.booksAuthored) { record.booksAuthored = f.booksAuthored; changed = true; }
+            if (record == null) continue;
+            books.TryGetValue(record.clanId, out int live);
+            if (record.booksAuthored >= live) continue;
+            record.booksAuthored = live;
+            changed = true;
         }
         foreach (Clan clan in World.world.clans.list)
         {
@@ -340,10 +399,16 @@ internal static partial class LineageLedger
             ClanEthosFacts f;
             if (clan == null || clan.data == null || clan.isRekt() || !_clans.TryGetValue(clan.getID(), out record)
                 || record == null || record.ended || !facts.TryGetValue(record.clanId, out f)) continue;
-            ClanEthosState state = ClanEthosCore.Evaluate(f, new ClanEthosState { ethos = record.ethos,
-                ethosYear = record.ethosYear, prevEthos = record.prevEthos, ethosShiftedYear = record.ethosShiftedYear }, year);
+            ClanEthosState state = ClanEthosCore.Evaluate(f, EthosStateOf(record), year);
             if (record.ethos == state.ethos && record.ethosYear == state.ethosYear
                 && record.prevEthos == state.prevEthos && record.ethosShiftedYear == state.ethosShiftedYear) continue;
+#if !LEDGER_SIM
+#if !CN_SHARE
+            if (Chinese_Name.diagnostics.RuntimeAuditBridge.ObserveEstates && TraitIds.IsEthos(state.ethos)
+                && (!TraitIds.IsEthos(record.ethos) || state.ethos == TraitIds.ETHOS_SCHOLAR && record.ethos != state.ethos))
+                AuditClanEthosChange29(record, state, f, year);
+#endif
+#endif
             record.ethos = state.ethos; record.ethosYear = state.ethosYear;
             record.prevEthos = state.prevEthos; record.ethosShiftedYear = state.ethosShiftedYear;
             changed = true;
@@ -351,6 +416,37 @@ internal static partial class LineageLedger
         if (changed) _historyRevision++;
         return true;
     }
+
+#if !LEDGER_SIM
+#if !CN_SHARE
+    private static void AuditClanEthosChange29(ClanRecord record, ClanEthosState state, ClanEthosFacts facts, int year)
+    {
+        bool formation = !TraitIds.IsEthos(record.ethos);
+        ClanEthosScores scores = ClanEthosCore.Score(facts);
+        Chinese_Name.diagnostics.RuntimeAuditBridge.QueueEstate("ethos29-change", new
+        {
+            record.clanId,
+            before = formation ? string.Empty : record.ethos,
+            after = state.ethos,
+            reason = formation ? "formation" : "scholar-shift",
+            previousSinceYear = record.ethosYear,
+            changeYear = year,
+            evidence = new
+            {
+                facts.clanSpanYears, facts.booksAuthored, facts.bookAuthors, facts.bookGenerations,
+                facts.culturalGenerations, facts.bookPropagationScore, facts.literaryReigns, facts.wiseReigns,
+                facts.generalshipTerms, facts.siegeShares, facts.strictWarriorKills, facts.fallenGenerals,
+                facts.lordshipTerms, facts.netCivilMerit, facts.usurpedReigns, facts.failedCoups,
+                facts.rebellionFoundings, facts.rebelDynasties, facts.hegemonReigns, facts.plotSupporters,
+                scores.martial, scores.scholar, scores.civic, scores.warlord,
+                minimumYears = formation ? LineageRules.ETHOS_MIN_YEARS : LineageRules.ETHOS_SHIFT_MIN_YEARS,
+                minimumScore = LineageRules.ETHOS_THRESHOLD, leadRatio = LineageRules.ETHOS_LEAD_RATIO,
+                shiftRatio = LineageRules.ETHOS_SHIFT_RATIO
+            }
+        });
+    }
+#endif
+#endif
 
     /// <summary>值快照；不改累计、状态、修订号或磁盘，不创建缺失氏族。</summary>
     internal static bool TryGetClanEthosSummary(long pClanId, out ClanEthosSummary pSummary)
@@ -363,7 +459,9 @@ internal static partial class LineageLedger
         ClanEthosScores score = ClanEthosCore.Score(f);
         pSummary = new ClanEthosSummary { ethos = record.ethos ?? string.Empty, ethosYear = record.ethosYear,
             prevEthos = record.prevEthos ?? string.Empty, ethosShiftedYear = record.ethosShiftedYear,
-            booksAuthored = f.booksAuthored, martialScore = score.martial, scholarScore = score.scholar,
+            booksAuthored = f.booksAuthored, bookAuthors = f.bookAuthors, bookGenerations = f.bookGenerations,
+            culturalGenerations = f.culturalGenerations, bookPropagationScore = f.bookPropagationScore,
+            martialScore = score.martial, scholarScore = score.scholar,
             civicScore = score.civic, warlordScore = score.warlord };
         return true;
     }

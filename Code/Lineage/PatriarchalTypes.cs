@@ -286,14 +286,14 @@ namespace Chinese_Name.lineage
         public long CandidateRootId;
         public int GenerationFromFounder;
         public int Threshold;
-        public int SplitsUsed;
-        public int MaxSplits;
+        public bool HouseReady;
+        public bool OriginReady;
         public bool CandidateOnChiefLine;
 
         /// <summary>
         /// 是否落在承嗣线 L(r) 上（宪法 8.5.14，v1.42）：r 为宗祧第一顺位，
         /// L(r) = Prove(宗子→r).Path ∪ {r} ∪ LegalDescendants(r)。
-        /// 命中者随宗子留在原族；族到硬保险丝或开关关闭时由调用方直接置 false。
+        /// 命中者随宗子留在原族；开关关闭时由调用方直接置 false。
         /// </summary>
         public bool CandidateOnHeirLine;
 
@@ -303,7 +303,7 @@ namespace Chinese_Name.lineage
         /// <summary>房内世次（1 基，房祖为第一世）；HouseKnown 为假时无意义。</summary>
         public int HouseGeneration;
 
-        /// <summary>房祖 id，仅供日志；不参与判定（8.5.15 明禁落键）。</summary>
+        /// <summary>房祖 id，立族后记入始祖。</summary>
         public long HouseAncestorId;
 
         /// <summary>

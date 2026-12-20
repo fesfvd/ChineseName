@@ -129,7 +129,7 @@ namespace Chinese_Name.ui
                 _window.SetTitle(Title(pClan));
                 _window.SetSubtitle(UiKit.Localize(
                     _personal ? "cn_kin_personal_sub" : "cn_lineage_window_sub",
-                    _personal ? "家谱 · 以本人为焦点，共用世系图" : "以始祖为根 · 法理世次与真实血缘图谱"));
+                    _personal ? "家谱 · 以本人为焦点，按血缘展开" : "从始祖展开 · 按承嗣关系排房支"));
             }
             _canvas.Show(pClan, pFocusId, _personal);
             if (pFocusId >= 0L) _canvas.Locate(pFocusId);

@@ -30,7 +30,6 @@ internal static class ArmyHistoryWindowView
     internal enum RosterSortMode { Default = 0, Veteran = 1, Kills = 2 }
 
     private static MethodInfo _showStatRow;
-    private static MethodInfo _refillTabs;
     private static MethodInfo _unitShow;
     private static FieldInfo _peopleTemplate;
 
@@ -60,7 +59,7 @@ internal static class ArmyHistoryWindowView
                     owner.tabs.showTab(current);
                     hook.Refresh(true);
                 });
-                RefillTabs(owner.tabs);
+                LineageTabKit.RefillTabs(owner.tabs);
             }
         }
 
@@ -80,7 +79,7 @@ internal static class ArmyHistoryWindowView
         tab.tab_action = new WindowMetaTabEvent();
         LineageTabKit.ApplyIcon(tab.gameObject, icon, "ui/Icons/iconArmy");
         LineageTabKit.ConfigureTooltip(tab, titleKey ?? id + "_name", descriptionKey ?? id + "_desc");
-        RevealTab(tab);
+        LineageTabKit.RevealTab(tab);
         return tab;
     }
 
@@ -505,9 +504,11 @@ internal static class ArmyHistoryWindowView
         yield return (L("cn_army_loyalty_appointment"), score.Appointment);
         yield return (L("cn_office_loyalty_favor"), score.Favor);
         yield return (Format("cn_army_loyalty_prestige", score.ReachPercent is int reach ? reach + "%" : L("cn_army_loyalty_unknown")), score.RulerPrestige);
-        yield return (L("cn_army_loyalty_ethos"), score.TraitsAndEthos);
+        yield return (L("cn_army_loyalty_ethos"), score.SubjectTraits);
+        yield return (L("cn_office_loyalty_ruler_traits"), score.RulerTraits);
+        yield return (L("cn_office_loyalty_ability_gap"), score.AbilityGap);
+        yield return (L("cn_office_loyalty_culture"), score.CultureRelation);
         yield return (L("cn_office_loyalty_mood"), score.Mood);
-        yield return (L("cn_office_loyalty_relations"), score.PersonalRelations);
         yield return (L("cn_office_loyalty_minor_ruler"), score.MinorRuler);
         yield return (L("cn_army_loyalty_command"), score.ConcentratedCommand);
     }
@@ -572,28 +573,6 @@ internal static class ArmyHistoryWindowView
     /// 原版条件页签是用 toggleActive(false) 藏起来的：只把对象打开，CanvasGroup 的 alpha 仍是 0、
     /// 不可点。复用时必须连状态位一起打开。_canvas_group 是私有序列化字段，没接线的模板直接跳过。
     /// </summary>
-    private static void RevealTab(WindowMetaTab tab)
-    {
-        if (tab == null) return;
-        FieldInfo group = AccessTools.Field(typeof(WindowMetaTab), "_canvas_group");
-        if (group == null || group.GetValue(tab) == null) return;
-        tab.toggleActive(true);
-    }
-
-    internal static void RefillTabs(WindowMetaTabButtonsContainer tabs)
-    {
-        try
-        {
-            _refillTabs ??= typeof(WindowMetaTabButtonsContainer).GetMethod("refillTabsWithContent",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            _refillTabs?.Invoke(tabs, null);
-        }
-        catch (Exception e)
-        {
-            ModClass.LogWarning("重算页签内容失败：" + e.Message);
-        }
-    }
-
     private static void WarnOnce(string key, string message)
     {
         if (WarnedOnce.Add(key)) ModClass.LogWarning(message);

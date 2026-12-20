@@ -1,32 +1,69 @@
 using System;
+using System.Collections.Generic;
 using Chinese_Name.lineage;
 
 namespace Chinese_Name.utils
 {
-    /// <summary>入族判定结果（宪法 8.1.5 / 8.4.4）。</summary>
-    public enum ClanAdmissionOutcome
+    /// <summary>按入队顺序推进，宗祧空缺另行提早安排。每帧取一族，跨年先续上批。</summary>
+    internal sealed class ClanSweepQueue
     {
-        /// <summary>正常入族，不触发巡检。</summary>
-        Join = 0,
+        private readonly HashSet<long> scheduled = new HashSet<long>();
+        private readonly Queue<long> waiting = new Queue<long>();
+        private readonly Queue<long> pending = new Queue<long>();
 
-        /// <summary>入族，但该族已到软水位或直系例外越过硬保险丝，需要标记待分家。</summary>
-        JoinAndQueue = 1,
+        public void Enqueue(long id)
+        {
+            if (scheduled.Add(id)) waiting.Enqueue(id);
+        }
 
-        /// <summary>硬保险丝以上且不是直系：暂不入族，只记 origin_clan，成年后再走立族判定。</summary>
-        Refuse = 2
+        public void Clear()
+        {
+            scheduled.Clear();
+            waiting.Clear();
+            pending.Clear();
+        }
+
+        public void BeginYear(int clanCount, int interval, Func<long, bool> vacant)
+        {
+            if (waiting.Count == 0) return;
+            // 按全世界规模定额，避免队列变短时每年仅消化剩余的十分之一。
+            // 最老的一批保留名额，空位从队尾另提一批，避免反复空悬挤掉普通族。
+            int count = Math.Max(clanCount, scheduled.Count);
+            int budget = 1 + (count - 1) / Math.Max(1, interval);
+            if (pending.Count >= budget) return;
+            int oldest = Math.Min(waiting.Count, budget - pending.Count);
+            int priority = budget;
+            var regular = new List<long>(oldest);
+            int queued = waiting.Count;
+            for (int i = 0; i < queued; i++)
+            {
+                long id = waiting.Dequeue();
+                if (priority > 0 && vacant(id))
+                {
+                    pending.Enqueue(id);
+                    priority--;
+                }
+                else if (i < oldest) regular.Add(id);
+                else waiting.Enqueue(id);
+            }
+            foreach (long id in regular) pending.Enqueue(id);
+        }
+
+        public bool TryTake(out long id)
+        {
+            id = -1;
+            if (pending.Count == 0) return false;
+            id = pending.Dequeue();
+            scheduled.Remove(id);
+            return true;
+        }
     }
 
     /// <summary>建族分流结果（宪法 8.3.1 / 8.3.7）。</summary>
     public enum ClanSweepRoute
     {
-        /// <summary>有本宗且未满：归宗。</summary>
+        /// <summary>有本宗即归宗。</summary>
         JoinOrigin = 0,
-
-        /// <summary>本宗已满、有可用别支且未满：入别支。</summary>
-        JoinBranch = 1,
-
-        /// <summary>本宗已满、无可用别支、有立族资格：别子立小宗（tier 2）。</summary>
-        FoundSubline = 2,
 
         /// <summary>无本宗、有立族资格且具太祖/补立资格或实际在任太守：立根族（tier 1）。</summary>
         FoundRoot = 3,
@@ -35,14 +72,7 @@ namespace Chinese_Name.utils
         Cancel = 4
     }
 
-    /// <summary>
-    /// 宗族巡检与入族的纯逻辑：软水位 / 硬保险丝、巡检节拍、建族分流。
-    ///
-    /// 只做判定，不碰 Actor / Clan / Kingdom，也不落盘。
-    /// 生产代码负责把世界事实折算成参数并执行结果；Tools/sim 直接链本文件推演。
-    /// 宪法条文：8.1.5（软水位与硬保险丝）、8.3.1 / 8.3.7（建族分流与单入口）、
-    /// 8.4.4（出生入族与直系例外）、8.5.2（巡检节拍）。
-    /// </summary>
+    /// <summary>宗族巡检与建族分流。人数影响巡检和分宗，族属依谱系确定。</summary>
     public static class ClanSweepCore
     {
         /// <summary>硬保险丝的相对倍数：软水位 × 3 / 2。</summary>
@@ -64,29 +94,6 @@ namespace Chinese_Name.utils
         }
 
         /// <summary>
-        /// 出生/收族入族判定。
-        /// 活人数低于软水位：正常入族；软水位到硬保险丝之间：入族并标脏（待分家）；
-        /// 硬保险丝以上：只有直系例外可以入族，其余暂不入族。
-        /// </summary>
-        public static ClanAdmissionOutcome DecideAdmission(int pLivingMembers, int pSoftLimit,
-            bool pProtectedLine)
-        {
-            if (pSoftLimit <= 0) return ClanAdmissionOutcome.Join;
-
-            int count = pLivingMembers < 0 ? 0 : pLivingMembers;
-            if (count < pSoftLimit) return ClanAdmissionOutcome.Join;
-
-            int hard = HardLimit(pSoftLimit);
-            // 软水位过小（1）时硬线可能等于软水位，退化为「越过软水位就标脏、不拒收」，
-            // 不制造一条永远拒收的死线。
-            if (hard <= pSoftLimit) return ClanAdmissionOutcome.JoinAndQueue;
-
-            if (count < hard) return ClanAdmissionOutcome.JoinAndQueue;
-
-            return pProtectedLine ? ClanAdmissionOutcome.JoinAndQueue : ClanAdmissionOutcome.Refuse;
-        }
-
-        /// <summary>
         /// 立族年龄门（宪法 8.3.3）：在位国王优先于年龄，其余人须成年。
         /// </summary>
         public static bool MeetsFoundingAge(bool pAdult, bool pIsKing)
@@ -94,19 +101,13 @@ namespace Chinese_Name.utils
             return pAdult || pIsKing;
         }
 
-        /// <summary>
-        /// 建族分流（宪法 8.3.1 顺序 + 8.3.7 单入口）。
-        /// 太祖/补立资格或实际在任太守可立根族；有本宗而本宗已满的人只能立小宗。
-        /// </summary>
+        /// <summary>本宗优先，根族另核资格。保留旧调用方传入的容量参数。</summary>
         public static ClanSweepRoute DecideFoundingRoute(bool pHasOrigin, bool pOriginFull,
             bool pHasBranch, bool pBranchFull, bool pEligibleAsFounder, bool pIsLegitFounder,
             bool pIsCityLeader = false)
         {
-            if (pHasOrigin && !pOriginFull) return ClanSweepRoute.JoinOrigin;
-            if (pHasOrigin && pOriginFull && pHasBranch && !pBranchFull) return ClanSweepRoute.JoinBranch;
-            if (pHasOrigin && pOriginFull && pEligibleAsFounder) return ClanSweepRoute.FoundSubline;
-            if (!pHasOrigin && pEligibleAsFounder && (pIsLegitFounder || pIsCityLeader))
-                return ClanSweepRoute.FoundRoot;
+            if (pHasOrigin) return ClanSweepRoute.JoinOrigin;
+            if (pEligibleAsFounder && (pIsLegitFounder || pIsCityLeader)) return ClanSweepRoute.FoundRoot;
             return ClanSweepRoute.Cancel;
         }
 
@@ -163,12 +164,6 @@ namespace Chinese_Name.utils
             return pLastPeriod < 0 || PeriodIndex(pYear, pIntervalYears) != pLastPeriod;
         }
 
-        /// <summary>本周期该族是否还有分宗名额（每族每周期最多 MAX_BRANCH_SPLIT_PER_CHIEF 支）。</summary>
-        public static bool SplitAllowedInPeriod(int pPeriod, int pLastSplitPeriod)
-        {
-            return pLastSplitPeriod != pPeriod;
-        }
-
         /// <summary>是否该做全量复算（每 60 游戏年一次；&lt; 0 视为从未做过）。</summary>
         public static bool FullRecalcDue(int pYear, int pIntervalYears, int pLastRecalcYear)
         {
@@ -178,10 +173,5 @@ namespace Chinese_Name.utils
             return pYear - pLastRecalcYear >= pIntervalYears;
         }
 
-        /// <summary>配额取非负；配置写错（负数）时按 0 支处理，不当作无限制。</summary>
-        public static int SplitQuota(int pConfigured)
-        {
-            return pConfigured < 0 ? 0 : pConfigured;
-        }
     }
 }

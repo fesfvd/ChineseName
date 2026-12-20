@@ -14,6 +14,8 @@ public static class DataS
     public const string alliance_last_renewal_year = "chinese_alliance_last_renewal_year";
     public const string alliance_review_pending = "chinese_alliance_review_pending";
     public const string military_revolt_case = "chinese_military_revolt_case";
+    public const string civil_uprising_distress = "chinese_civil_uprising_distress";
+    public const string civil_uprising = "chinese_civil_uprising";
     // 宪法5.8.7：随原版 WarData 保存，定鼎与终战分开；旧账本 DTO 不变。
     public const string orthodox_war = "chinese_orthodox_war";
     public const string orthodox_war_settled = "chinese_orthodox_war_settled";

@@ -288,6 +288,11 @@ namespace Chinese_Name.ui
                 0f, 0f, FitOverview, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 12);
             var btnNow = _nowButton = UiToolbar.CompactButton(_toolbar, "cn_tl_zoom_now", L("now", "今岁"),
                 0f, 0f, FocusNow, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 12);
+            var annals = UiToolbar.CompactButton(_toolbar, "cn_tl_imperial_annals",
+                UiKit.Localize("cn_imperial_annals_title", "帝系年表"), 0f, 0f,
+                delegate { ImperialAnnalsWindow.Open(_window.Content, _selectedLane?.kingdomId ?? -1,
+                    _selectedLane == null ? -1 : SelectedPolityIndex()); },
+                UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 12);
             RectTransform sepRight = UiToolbar.Separator(_toolbar, 0f, 0f, 18f);
 
             const float padX = 12f;
@@ -295,7 +300,7 @@ namespace Chinese_Name.ui
             float leftTotal = _filterGroup.width + gap + 2f + gap + _sortGroup.width;
             float zoomTotal = btnOut.width + 4f + btnIn.width + 6f + btnFit.width + 6f + btnNow.width;
             float statsMin = 120f;
-            bool singleRow = leftTotal + 16f + statsMin + gap + 2f + gap + zoomTotal <= pWidth - padX * 2f;
+            bool singleRow = leftTotal + gap + annals.width + 16f + statsMin + gap + 2f + gap + zoomTotal <= pWidth - padX * 2f;
 
             float barH;
             if (singleRow)
@@ -308,6 +313,8 @@ namespace Chinese_Name.ui
                 UiKit.TopLeft(sepLeft, x, (barH - 18f) * 0.5f, 2f, 18f);
                 x += 2f + gap;
                 _sortGroup.SetPosition(x, rowY);
+                x += _sortGroup.width + gap;
+                annals.SetPosition(x, rowY);
 
                 float rx = pWidth - padX - btnNow.width;
                 btnNow.SetPosition(rx, rowY);
@@ -320,7 +327,7 @@ namespace Chinese_Name.ui
                 rx -= gap + 2f;
                 UiKit.TopLeft(sepRight, rx, (barH - 18f) * 0.5f, 2f, 18f);
 
-                float statsLeft = x + _sortGroup.width + 10f;
+                float statsLeft = x + annals.width + 10f;
                 float statsW = Mathf.Max(60f, rx - gap - statsLeft);
                 _summary = MakeText(_toolbar, string.Empty, 12, TextAnchor.MiddleRight,
                     UiPalette.SlabInkMuted, statsLeft, (barH - 20f) * 0.5f, statsW, 20f, UiFontRole.Body);
@@ -356,10 +363,14 @@ namespace Chinese_Name.ui
                 btnOut.SetPosition(rx, r2Y);
                 sepRight.gameObject.SetActive(false);
 
-                float statsW = Mathf.Max(60f, rx - padX - 8f);
+                bool fitAnnals = rx >= padX + annals.width + gap + statsMin;
+                float annalsY = fitAnnals ? r2Y : r2Y + UiToolbar.ButtonHeight + 5f;
+                annals.SetPosition(padX, annalsY);
+                float statsX = padX + (fitAnnals ? annals.width + gap : 0f);
+                float statsW = Mathf.Max(40f, rx - statsX - 8f);
                 _summary = MakeText(_toolbar, string.Empty, 12, TextAnchor.MiddleLeft,
-                    UiPalette.SlabInkMuted, padX, r2Y + 4f, statsW, 20f, UiFontRole.Body);
-                barH = r2Y + UiToolbar.ButtonHeight + 7f;
+                    UiPalette.SlabInkMuted, statsX, r2Y + 4f, statsW, 20f, UiFontRole.Body);
+                barH = annalsY + UiToolbar.ButtonHeight + 7f;
             }
 
             if (_summary != null) _summary.raycastTarget = true;

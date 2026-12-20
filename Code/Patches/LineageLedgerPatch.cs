@@ -196,7 +196,7 @@ public class LineageLedgerPatch : IPatch
         __state.Start = Stopwatch.GetTimestamp();
         RuntimePerformance.MarkSave();
 #endif
-        try { GenealogyArchive.CaptureLivingActors(); }
+        try { GenealogyArchive.CaptureForMapSave(); }
         catch (Exception e) { Debug.LogWarning("[CN_Lineage] 存档前补录失败：" + e); }
 #if !CN_SHARE
         __state.CaptureTicks = Stopwatch.GetTimestamp() - __state.Start;

@@ -36,9 +36,7 @@ internal sealed partial class CourtOverviewWindow
                     (Match(person.Name, person.Title, person.Relation, person.Clan?.Name, person.City?.Name) || Match(person.Branch)));
                 return _sorted ? people.OrderByDescending(person => person.Age) : people;
             case Book.Clans:
-                var clans = _court.Clans.Where(clan => (_filterIndex == 0 || (clan.Royal || clan.InLaw) == (_filterIndex == 1)) &&
-                    (Match(clan.Name, Affiliation(clan)) || clan.Members.Any(member => Match(member.Name, member.City?.Name, member.Army?.Name))));
-                return _sorted ? clans.OrderByDescending(clan => clan.Troops) : clans;
+                return ClanEntries();
             default:
                 var armies = _court.Armies.Where(army => (_filterIndex == 0 || army.IsGuard == (_filterIndex == 1)) &&
                     Match(army.Name, army.Commander?.Name, army.Commander?.Clan?.Name, army.City?.Name));
@@ -60,7 +58,8 @@ internal sealed partial class CourtOverviewWindow
         };
     }
 
-    private static string Affiliation(CourtClan clan) => clan.Royal ? L("royal_house", "王室") :
+    private static string Affiliation(CourtClan clan) => clan.Imperial ? L("imperial_house", "皇室") :
+        clan.Royal ? L("royal_house", "王室") :
         clan.InLaw ? L("in_law", "外戚") : string.Empty;
 
     private string Share(int troops) => _court.Troops == 0 ? "—" : (100d * troops / _court.Troops).ToString("0.#") + "%";
@@ -104,7 +103,7 @@ internal sealed partial class CourtOverviewWindow
         {
             Book.Cities => (L("city_cols", "城池|忠诚|太守|都尉|兵员"), new[] { 22, 12, 27, 27, 12 }),
             Book.Royals => (L("kin_cols", "人物|身份|年龄|与君主的关系"), new[] { 34, 27, 12, 27 }),
-            Book.Clans => (L("clan_cols", "氏族|太守|都尉|领兵|兵权占比"), new[] { 29, 13, 13, 15, 30 }),
+            Book.Clans => ClanColumns(),
             _ => (L("army_cols", "军团|驻城|统领|老兵|兵员"), new[] { 30, 18, 28, 12, 12 })
         };
         string[] labels = titles.Split('|');
@@ -117,8 +116,8 @@ internal sealed partial class CourtOverviewWindow
         {
             float space = width * weights[index] / 100f;
             offsets[index + 1] = offsets[index] + space;
-            bool illustrated = index == 0 || (_book == Book.Cities && (index == 2 || index == 3)) ||
-                (_book == Book.Armies && index == 2);
+            bool illustrated = index == 0 && !(_book == Book.Clans && _clanView == ClanView.Estates) ||
+                (_book == Book.Cities && (index == 2 || index == 3)) || (_book == Book.Armies && index == 2);
             bool showIcon = illustrated && space >= 120f;
             float inset = showIcon ? 45f : 3f;
             float available = space - inset - 3f;
@@ -154,14 +153,32 @@ internal sealed partial class CourtOverviewWindow
                     Cell(3, person, person.Relation ?? Unknown);
                     break;
                 case CourtClan clan:
-                    Cell(0, clan, clan.Name, Affiliation(clan), UiPalette.SlabGold, art: clan);
-                    Cell(1, clan, clan.Governors.ToString());
-                    Cell(2, clan, clan.Commanders.ToString());
-                    Cell(3, clan, clan.Troops.ToString());
-                    RectTransform meter = Cell(4, clan, Share(clan.Troops));
-                    float span = meter.sizeDelta.x - 20f;
-                    Block(meter, "track", 10f, height - 13f, span, 4f, UiPalette.SlabDeep);
-                    if (clan.Troops > 0) Block(meter, "share", 10f, height - 13f, span * clan.Troops / _court.Troops, 4f, UiPalette.SlabGold);
+                    Cell(0, clan, clan.Name, EstateName(clan.PedigreeTier) + " " +
+                        (_clanView == ClanView.Power ? L("renown", "本支声望") + " " + clan.Renown : Affiliation(clan)), UiPalette.SlabGold, art: clan);
+                    if (_clanView == ClanView.Residents)
+                    {
+                        Cell(1, clan, clan.Population.ToString());
+                        Cell(2, clan, clan.CityCount.ToString());
+                        Cell(3, clan, clan.Governors + " / " + clan.Commanders);
+                        Cell(4, clan, clan.Renown.ToString());
+                    }
+                    else
+                    {
+                        Cell(1, clan, clan.Governors.ToString(), Ratio(clan.Governors, GovernorSeats));
+                        Cell(2, clan, clan.Commanders.ToString(), Ratio(clan.Commanders, CommanderSeats));
+                        Cell(3, clan, clan.Troops.ToString());
+                        Cell(4, clan, Share(clan.Troops));
+                    }
+                    break;
+                case CourtEstate estate:
+                    Cell(0, estate, EstateName(estate.Tier));
+                    Cell(1, estate, estate.Tier > 0 ? estate.ClanCount.ToString() : "—");
+                    var population = Cell(2, estate, estate.Population.ToString(), Ratio(estate.Population, _court.Population));
+                    Meter(population, estate.Population, _court.Population, UiPalette.SlabAlive);
+                    Cell(3, estate, estate.Governors.ToString());
+                    Cell(4, estate, estate.Commanders.ToString());
+                    var power = Cell(5, estate, Share(estate.Troops), estate.Troops.ToString());
+                    Meter(power, estate.Troops, _court.Troops, UiPalette.SlabGold);
                     break;
                 case CourtArmy army:
                     Cell(0, army, army.Name, army.IsGuard ? UiKit.Localize("trait_cn_capital_guard", "禁军") : null,
@@ -171,6 +188,14 @@ internal sealed partial class CourtOverviewWindow
                     Cell(3, army, Count(army.Veterans));
                     Cell(4, army, army.Troops.ToString());
                     break;
+            }
+
+            void Meter(RectTransform cell, int value, int total, Color color)
+            {
+                if (total <= 0) return;
+                float length = cell.sizeDelta.x - 12f;
+                var track = Block(cell, "share", 6f, height - 5f, length, 3f, UiPalette.SlabDeep);
+                if (value > 0) Block(track, "fill", 0f, 0f, length * Mathf.Clamp01((float)value / total), 3f, color);
             }
 
             void Official(int column, CourtPerson holder, LocalOfficeLoyaltyBreakdown? score)
@@ -198,7 +223,10 @@ internal sealed partial class CourtOverviewWindow
                 var (inset, available, showIcon) = columns[column];
                 var align = showIcon ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
                 if (art != null && showIcon)
-                    Emblem(cell, art, 7f, (height - 32f) / 2f, 32f);
+                {
+                    float iconSize = art is CourtClan ? 38f : 32f;
+                    Emblem(cell, art, (inset - iconSize) / 2f, (height - iconSize) / 2f, iconSize);
+                }
                 bool two = !string.IsNullOrEmpty(subtitle);
                 int size = compact ? UiPalette.ReaderNoteSize : UiPalette.ReaderDetailSize;
                 float subHeight = compact ? 42f : 24f;
@@ -216,17 +244,7 @@ internal sealed partial class CourtOverviewWindow
         if (item is CourtPerson person) { Portrait(parent, person, left, top, size); return; }
         if (item is CourtClan clan)
         {
-            Clan live = clan.Clan;
-            if (live?.data == null || live.isRekt() || live.getID() != clan.Id) return;
-            var asset = AssetManager.meta_customization_library.get(live.getType());
-            if (asset?.get_banner?.Invoke(asset, live, parent) is not ClanBanner banner) return;
-            var rect = (RectTransform)banner.transform;
-            rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
-            rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = new Vector2(left + size * 0.5f, -top - size * 0.5f);
-            float scale = Mathf.Min(size / Mathf.Max(1f, rect.rect.width), (size + 12f) / Mathf.Max(1f, rect.rect.height));
-            rect.localScale = Vector3.one * scale;
-            foreach (Graphic graphic in banner.GetComponentsInChildren<Graphic>(true)) graphic.raycastTarget = false;
+            ClanEmblem.Draw(parent, clan.Id, null, left, top, size);
             return;
         }
         var image = Block(parent, "icon", left, top, size, size, Color.white).GetComponent<Image>();

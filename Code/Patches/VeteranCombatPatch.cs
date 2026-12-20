@@ -25,8 +25,11 @@ public sealed class VeteranCombatPatch : IPatch
         _initialized = true;
     }
 
-    private static void AfterProfession(Actor __instance, UnitProfession __0) =>
+    private static void AfterProfession(Actor __instance, UnitProfession __0)
+    {
         VeteranService.ProfessionChanged(__instance, __0 == UnitProfession.Warrior);
+        if (__0 != UnitProfession.Warrior) ClanBranchMigration.QueueReunion(__instance);
+    }
 
     private static void AfterDeath(Actor __instance)
     {

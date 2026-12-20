@@ -261,6 +261,7 @@ namespace Chinese_Name.map
 
         void WriteFace(int pZone, Color32[] pFace, bool pShade)
         {
+            _uniformGroups[pZone] = false;
             Color32[] pixels = _pixels;
             int x0 = pZone % _columns * BorderGeometry.ZoneSize, y0 = pZone / _columns * BorderGeometry.ZoneSize;
             for (int ly = 0; ly < BorderGeometry.ZoneSize; ly++)

@@ -22,6 +22,7 @@ public class ChronicleSourcePatch : IPatch
 {
     private static bool _initialized;
     private static int _failedHooks;
+    [ThreadStatic] private static (City city, Kingdom attacker) _capture;
 
     private static readonly HashSet<string> NotableBuildings = new HashSet<string>
     {
@@ -60,8 +61,14 @@ public class ChronicleSourcePatch : IPatch
 
         if (!Patch(harmony, typeof(City), "joinAnotherKingdom",
             new[] { typeof(Kingdom), typeof(bool), typeof(bool) },
-            prefix: nameof(before_join_another_kingdom),
+            prefix: nameof(before_city_transfer),
             postfix: nameof(after_join_another_kingdom))) _failedHooks++;
+
+        var capture = AccessTools.Method(typeof(City), "finishCapture", new[] { typeof(Kingdom) });
+        if (capture != null)
+            harmony.Patch(capture, prefix: new HarmonyMethod(typeof(ChronicleSourcePatch), nameof(before_finish_capture)),
+                finalizer: new HarmonyMethod(typeof(ChronicleSourcePatch), nameof(after_finish_capture)));
+        else _failedHooks++;
 
         if (!Patch(harmony, typeof(City), "makeOwnKingdom",
             new[] { typeof(Actor), typeof(bool), typeof(bool) },
@@ -291,6 +298,10 @@ public class ChronicleSourcePatch : IPatch
         public LocalIdentityState identity;
         // 易主前是不是旧国都城：换主之后 kingdom.capital 已经指向别处，只能提前记。
         public bool wasCapital;
+        public string fromName;
+        public string cityName;
+        public long warId;
+        public Kingdom attacker;
     }
 
     private static void before_join_another_kingdom(City __instance, out CityTransferState __state)
@@ -299,22 +310,55 @@ public class ChronicleSourcePatch : IPatch
         __state = new CityTransferState
         {
             oldKingdom = old,
-            wasCapital = old != null && __instance != null && old.capital == __instance
+            wasCapital = old != null && __instance != null && old.capital == __instance,
+            fromName = old?.name,
+            cityName = __instance?.name,
+            warId = -1L
         };
         try { __state.identity = LocalIdentityService.Capture(__instance); }
         catch (Exception error) { Debug.LogWarning("[CN_Chronicle] 地方认同取证失败：" + error.Message); }
     }
 
-    private static void after_make_own_kingdom(City __instance, Kingdom __result, bool __runOriginal, CityTransferState __state)
+    private static void before_finish_capture(City __instance, Kingdom __0, out (City city, Kingdom attacker) __state)
     {
-        if (__runOriginal && __result != null && __state.oldKingdom != __result && __instance.kingdom == __result)
+        __state = _capture;
+        _capture = (__instance, __0);
+    }
+
+    private static void after_finish_capture((City city, Kingdom attacker) __state) => _capture = __state;
+
+    private static void before_city_transfer(City __instance, Kingdom __0, bool __1, bool __2, out CityTransferState __state)
+    {
+        before_join_another_kingdom(__instance, out __state);
+        if (!LineageLedger.WorldReady || !__1 || __2 || _capture.city != __instance) return;
+        try
+        {
+            __state.attacker = _capture.attacker;
+            __state.warId = LineageLedger.FindCityCaptureWar(__state.oldKingdom, __state.attacker, __0);
+        }
+        catch (Exception error) { Debug.LogWarning("[CN_Chronicle] 攻城战役取证失败：" + error.Message); }
+    }
+
+    private static void after_make_own_kingdom(City __instance, bool __1, Kingdom __result, bool __runOriginal, CityTransferState __state)
+    {
+        try
+        {
+            if (!__runOriginal || __result == null || __state.oldKingdom == __result || __instance.kingdom != __result) return;
             RecordLocalTransfer(__instance, __state, __result, false);
+            if (!LineageLedger.WorldReady || !IsRealKingdom(__state.oldKingdom) || !IsRealKingdom(__result)) return;
+            LineageLedger.RecordCountryCityTransfer(__instance.getID(), __state.cityName,
+                __state.oldKingdom.getID(), __state.fromName, __result.getID(), __result.name, Date.getCurrentYear(),
+                __1 ? "叛乱易主" : "自立转属", pTransferKind: __1 ? CityTransferKind.Rebellion : CityTransferKind.Transfer,
+                pWasCapital: __state.wasCapital);
+        }
+        catch (Exception error) { Debug.LogWarning("[CN_Chronicle] 自立转属入账失败：" + error.Message); }
     }
 
     private static void RecordLocalTransfer(City city, CityTransferState before, Kingdom recipient, bool conquered)
     {
         try
         {
+            CivilUprisingSystem.ResetDistress(city);
             DynastyLoyaltyPatch.RecordTransfer(city, conquered);
             LocalIdentityService.Transfer(city, before.identity, recipient);
         }
@@ -338,18 +382,19 @@ public class ChronicleSourcePatch : IPatch
             if (!LineageLedger.WorldReady) return;
 
             int year = Date.getCurrentYear();
-            string city = __instance.name;
+            string city = __state.cityName;
 
             // 国家史的城池归属是结构事实，与编年播报分开记：叛乱也要记双侧转属。
             LineageLedger.RecordCountryCityTransfer(__instance.getID(), city,
-                oldKingdom.getID(), oldKingdom.name, newKingdom.getID(), newKingdom.name,
+                oldKingdom.getID(), __state.fromName, newKingdom.getID(), newKingdom.name,
                 year, pRebellion ? "叛乱易主" : pCaptured ? "城陷易主" : "城池易主",
-                pCaptured && !pRebellion && oldKingdom.countCities() == 0 ? CountryRemovalCause.Conquered : null);
+                pCaptured && !pRebellion && oldKingdom.countCities() == 0 ? CountryRemovalCause.Conquered : null,
+                pRebellion ? CityTransferKind.Rebellion : pCaptured ? CityTransferKind.Capture : CityTransferKind.Transfer,
+                __state.wasCapital, __state.warId, __state.attacker?.getID() ?? -1L, __state.attacker?.name);
 
             Chinese_Name.lineage.WarLoyaltySystem.RecordCityTransfer(
                 __instance, oldKingdom, newKingdom, pCaptured, pRebellion);
 
-            // 陷都并入本役收场句（宪法 10.8.17）；叛乱不是外敌陷都，不挂。
             if (__state.wasCapital && pCaptured && !pRebellion)
                 LineageLedger.NoteCapitalFall(oldKingdom.getID(), newKingdom.getID(), city);
 
@@ -396,7 +441,7 @@ public class ChronicleSourcePatch : IPatch
             if (__state.kingdom == null || __state.kingdom.countCities() != 0) return;
             LineageLedger.RecordCountryCityTransfer(__state.cityId, __state.cityName,
                 __state.kingdom.getID(), __state.kingdom.name, -1L, null, Date.getCurrentYear(), "末城毁弃",
-                CountryRemovalCause.Disaster);
+                CountryRemovalCause.Disaster, CityTransferKind.Destroyed);
         }
         catch (Exception e) { Debug.LogWarning("[CN_Chronicle] 末城销毁入账失败：" + e.Message); }
     }
@@ -414,6 +459,8 @@ public class ChronicleSourcePatch : IPatch
         {
             traits.TraitLifecycle.SyncCapitalGuardMembers(__state?.army);
             traits.TraitLifecycle.SyncCapitalGuardMembers(__instance?.capital?.army);
+            ArmyDesignationService.Refresh(__state?.army);
+            ArmyDesignationService.Refresh(__instance?.capital?.army);
         }
         try
         {

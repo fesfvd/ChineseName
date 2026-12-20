@@ -42,6 +42,11 @@ public class LordshipPatch : IPatch
 
     private static void after_set_leader(City __instance, Actor __0, (Kingdom Kingdom, long RulerId) __state)
     {
+        if (__instance.leader == __0 && __0 != null)
+        {
+            try { ClanFoundingPatch.SettleGovernorClan(__0); }
+            catch (System.Exception e) { ModClass.LogWarning("[CN_Lineage] 太守立族结算失败：" + e.Message); }
+        }
         if (__state.Kingdom == null) return;
         try { LineageLedger.ConfirmLordshipAppointment(__instance, __0, __state.Kingdom, __state.RulerId); }
         catch (System.Exception e) { ModClass.LogWarning("[CN_Lineage] 城主任命取证失败：" + e.Message); }

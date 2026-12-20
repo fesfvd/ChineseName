@@ -225,6 +225,7 @@ public class KingdomFoundingPatch : IPatch
     private static void after_new_civ_kingdom(Kingdom __result)
     {
         if (__result == null || __result.data == null) return;
+        if (CivilUprisingSystem.IsMilitarySide(__result)) return;
 
         // 建国事实与开国礼制分开：无王的国家也可以先有档案（D103/g 源头钩子）。
         // 首朝姓氏在这里一并写入：建国瞬间国王已立，族姓可能还没写成，故取「族姓→本人姓」。

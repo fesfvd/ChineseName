@@ -1049,8 +1049,6 @@ internal static class ReignTitling
     {
         if (pRecord == null) return;
 
-        string name = string.IsNullOrEmpty(pOpponent) ? "邻国" : pOpponent;
-
         // 结算落在本任结束年之后（身后结案）：王已崩或已去位，句面不能再写「王伐 X」——
         // 那是把死人的名义安在战果上。起句先交代时点，主语退成「我师」，机器区分另挂
         // ReignTag.AfterDeath，渲染层与统计都不必解析中文。
@@ -1059,34 +1057,23 @@ internal static class ReignTitling
             ? (pRecord.IsRebelLeader ? pRecord.restorationRole + (DiedInOffice(pRecord) ? "卒后，" : "卸领后，")
                 : DiedInOffice(pRecord) ? "王崩后，" : "王去位后，")
             : string.Empty;
-        string text;
-        if (pOutcome == LineageLedger.WAR_PEACE)
-        {
-            text = prefix + "与" + name + "罢兵。";
-        }
-        else
-        {
-            bool won = pOutcome == LineageLedger.WAR_WON;
-            switch (pStance)
-            {
-                case STANCE_ATTACKER:
-                    text = prefix + (afterEnd ? "我师伐" : "王伐") + name + (won ? "，克之。" : "，败绩。");
-                    break;
-                case STANCE_DEFENDER:
-                    text = prefix + name + "来伐，" + (afterEnd ? "我师御之" : "王御之")
-                        + (won ? "，克。" : "，我师败绩。");
-                    break;
-                case STANCE_ALLY:
-                default:
-                    text = prefix + (afterEnd ? "与" : "王与") + name + "战，" + (won ? "克之。" : "败绩。");
-                    break;
-            }
-        }
+        string text = prefix + WarEventText(pOpponent, pStance, pOutcome, afterEnd);
 
         if (pOurs > 0 || pTheirs > 0) text += "我折 " + pOurs + "，彼折 " + pTheirs + "。";
 
         pRecord.events.Add(new ReignEvent(pYear, ReignEvent.WAR, text,
             afterEnd ? ReignTag.AfterDeath : ReignTag.None));
+    }
+
+    internal static string WarEventText(string opponent, int stance, int outcome, bool afterEnd)
+    {
+        string name = string.IsNullOrEmpty(opponent) ? "邻国" : opponent;
+        if (outcome == LineageLedger.WAR_PEACE) return "与" + name + "罢兵。";
+        bool won = outcome == LineageLedger.WAR_WON;
+        if (stance == STANCE_ATTACKER) return (afterEnd ? "我师伐" : "王伐") + name + (won ? "，克之。" : "，败绩。");
+        if (stance == STANCE_DEFENDER) return name + "来伐，" + (afterEnd ? "我师御之" : "王御之")
+            + (won ? "，克。" : "，我师败绩。");
+        return (afterEnd ? "与" : "王与") + name + "战，" + (won ? "克之。" : "败绩。");
     }
 
     internal static string ImperialHonorTitle(string posthumous)

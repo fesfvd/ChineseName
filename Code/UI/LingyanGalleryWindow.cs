@@ -61,6 +61,7 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
     private UiToolbar.StoneButton _prev, _next, _templeBtn, _refresh, _edit;
     private UiToolbar.SegmentedGroup _viewSeg, _trackSeg, _lifeSeg, _sortSeg;
     private LingyanGalleryReport _report;
+    private readonly Dictionary<long, CareerIdentityReport.Identity> _careerIdentities = new();
 
     private int _viewMode;   // 0=正榜 1=当朝俊彦 2=待证与旧录
     private int _trackMode;  // 0=全部 1=文治 2=武功
@@ -234,6 +235,7 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
     {
         if (_window == null || _scroll == null) return;
         _report = LingyanGalleryReport.Build(_kingdomId, _polityIndex);
+        _careerIdentities.Clear();
         _polityIndex = _report.polityIndex;
         if (!CanWrite()) _editing = false;
 
@@ -365,29 +367,31 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
             float baseX = padX + (innerW - totalW) * 0.5f;
 
             // 左：第二席
-            PlaceHonorSlot(well, second, 2, baseX, stageY + HonorLiftPx, cardW, HonorCardHeight, false);
+            float cardH = HonorCardHeight + Mathf.Max(PortraitNameplateHeight(first, cardW),
+                Mathf.Max(PortraitNameplateHeight(second, cardW), PortraitNameplateHeight(third, cardW)));
+            PlaceHonorSlot(well, second, 2, baseX, stageY + HonorLiftPx, cardW, cardH, false, 78f);
             // 中：第一席（抬高 1/3 + 两级石座）
-            PlaceHonorSlot(well, first, 1, baseX + cardW + HonorGap, stageY, cardW, HonorCardHeight, true);
-            BuildFirstSeatDais(well, baseX + cardW + HonorGap, stageY + HonorCardHeight + 5f, cardW);
+            PlaceHonorSlot(well, first, 1, baseX + cardW + HonorGap, stageY, cardW, cardH, true, 78f);
+            BuildFirstSeatDais(well, baseX + cardW + HonorGap, stageY + cardH + 5f, cardW);
             // 右：第三席
-            PlaceHonorSlot(well, third, 3, baseX + (cardW + HonorGap) * 2f, stageY + HonorLiftPx, cardW, HonorCardHeight, false);
+            PlaceHonorSlot(well, third, 3, baseX + (cardW + HonorGap) * 2f, stageY + HonorLiftPx, cardW, cardH, false, 78f);
 
-            usedH = HonorLiftPx + HonorCardHeight + 6f;
+            usedH = HonorLiftPx + cardH + 6f;
         }
         else
         {
             // 竖屏 720×1280：第一席居中置顶 + 第二/三席左右对称并列其下
             float firstW = Mathf.Min(HonorCardWidth, innerW);
             float firstX = padX + (innerW - firstW) * 0.5f;
-            const float firstH = 178f;
-            PlaceHonorSlot(well, first, 1, firstX, stageY, firstW, firstH, true);
+            float firstH = 178f + PortraitNameplateHeight(first, firstW);
+            PlaceHonorSlot(well, first, 1, firstX, stageY, firstW, firstH, true, 70f);
             BuildFirstSeatDais(well, firstX, stageY + firstH + 4f, firstW);
 
             float pairY = stageY + firstH + 30f;
             float sideW = Mathf.Floor((innerW - 10f) * 0.5f);
-            const float sideH = 172f;
-            PlaceHonorSlot(well, second, 2, padX, pairY, sideW, sideH, false);
-            PlaceHonorSlot(well, third, 3, padX + sideW + 10f, pairY, sideW, sideH, false);
+            float sideH = 172f + Mathf.Max(PortraitNameplateHeight(second, sideW), PortraitNameplateHeight(third, sideW));
+            PlaceHonorSlot(well, second, 2, padX, pairY, sideW, sideH, false, 70f);
+            PlaceHonorSlot(well, third, 3, padX + sideW + 10f, pairY, sideW, sideH, false, 70f);
             usedH = (pairY - stageY) + sideH + 6f;
         }
 
@@ -397,11 +401,11 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
     }
 
     private void PlaceHonorSlot(Transform pParent, MeritCandidate pCand, int pRank,
-        float pX, float pY, float pW, float pH, bool pIsFirst)
+        float pX, float pY, float pW, float pH, bool pIsFirst, float pNicheSize)
     {
         if (pCand != null)
         {
-            BuildPortraitCard(pParent, pCand, pRank, pX, pY, pW, pH, true, pIsFirst);
+            BuildPortraitCard(pParent, pCand, pRank, pX, pY, pW, pH, true, pIsFirst, pNicheSize);
             return;
         }
         RectTransform niche = MakeRecessWell(pParent, "cn_lingyan_empty_honor_" + pRank, pX, pY, pW, pH, true);
@@ -471,8 +475,6 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
         int cols = narrow ? 2 : Mathf.Clamp(Mathf.FloorToInt((pAvailW + GridGap) / (GridCardWidth + GridGap)), 2, 6);
         float gap = narrow ? 10f : GridGap;
         float cardW = narrow ? Mathf.Floor((pAvailW - gap) * 0.5f) : GridCardWidth;
-        float cardH = GridCardHeight;
-
         float y = pStartY;
         int offset = 0;
         while (offset < count)
@@ -480,6 +482,10 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
             int take = Math.Min(cols, count - offset);
             float rowW = take * cardW + (take - 1) * gap;
             float rowX = pLeftX + Mathf.Max(0f, (pAvailW - rowW) * 0.5f);
+            float extra = 0f;
+            for (int c = 0; c < take; c++)
+                extra = Mathf.Max(extra, PortraitNameplateHeight(pItems[pStartIndex + offset + c], cardW));
+            float cardH = GridCardHeight + extra;
             for (int c = 0; c < take; c++)
             {
                 MeritCandidate cand = pItems[pStartIndex + offset + c];
@@ -492,7 +498,7 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
     }
 
     private void BuildPortraitCard(Transform pParent, MeritCandidate pCand, int pRank,
-        float pX, float pY, float pW, float pH, bool pHonor, bool pIsFirst)
+        float pX, float pY, float pW, float pH, bool pHonor, bool pIsFirst, float pNicheSize = 60f)
     {
         var go = new GameObject("cn_lingyan_card_" + pCand.actorId, typeof(RectTransform), typeof(Image), typeof(Button));
         go.transform.SetParent(pParent, false);
@@ -525,7 +531,7 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
             PlaceHollowSeal(rect, sealRight - 40f, topY, L("cn_temple_seal_decree", "敕"), UiPalette.SlabGold);
 
         // 中央主角：L-2 深凹画象龛（活人挂原版 UiUnitAvatarElement）
-        float nicheSize = pHonor ? (pH < 180f ? 70f : 78f) : 60f;
+        float nicheSize = pNicheSize;
         float nicheX = (pW - nicheSize) * 0.5f;
         float nicheY = topY + 20f;
         Actor liveActor = !pCand.deceased ? ClanLineageCanvas.Live(pCand.actorId) : null;
@@ -541,9 +547,10 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
 
         float roleY = nameY + nameH;
         bool alive = liveActor != null || !pCand.deceased;
-        string roleTxt = RoleOrDeathText(pCand, liveActor);
+        string roleTxt = LifeText(pCand);
         MakeText(rect, UiTextFit.Truncate(roleTxt, pW - padX * 2f, 10), 10, TextAnchor.MiddleCenter,
             alive ? AliveGreen : UiPalette.SlabInkFaint, padX, roleY, pW - padX * 2f, 15f, UiFontRole.Body);
+        PlaceNameplate(rect, pCand, padX, roleY + 16f, pW - padX * 2f, TextAnchor.UpperCenter);
 
         // 底栏分隔线 + 极简勋评 + 暖金主分
         float footLineY = pH - 25f;
@@ -584,7 +591,6 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
             bool twoCol = innerW >= WideBreakpoint;
             float gap = 10f;
             float cardW = twoCol ? Mathf.Floor((Mathf.Min(innerW, 960f) - gap) * 0.5f) : innerW;
-            const float cardH = 66f;
             int cols = twoCol ? 2 : 1;
             int idx = 0;
             while (idx < items.Count)
@@ -592,6 +598,10 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
                 int take = Math.Min(cols, items.Count - idx);
                 float rowW = take * cardW + (take - 1) * gap;
                 float rx = padX + Mathf.Max(0f, (innerW - rowW) * 0.5f);
+                float extra = 0f;
+                for (int c = 0; c < take; c++)
+                    extra = Mathf.Max(extra, NameplateHeight(items[idx + c], cardW - 100f));
+                float cardH = 66f + extra;
                 for (int c = 0; c < take; c++)
                     BuildRisingRowCard(well, items[idx + c], rx + c * (cardW + gap), y, cardW, cardH);
                 idx += take;
@@ -637,11 +647,12 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
         MakeText(rect, scoreTxt, 13, TextAnchor.MiddleRight, UiPalette.SlabGold,
             bodyX + bodyW - scoreW, 7f, scoreW, 19f, UiFontRole.Title);
 
-        string roleLine = RoleOrDeathText(pCand, liveActor);
+        string roleLine = LifeText(pCand);
         string highlight = ShortEpigram(pCand);
         string subLine = !string.IsNullOrEmpty(highlight) ? roleLine + " · " + highlight : roleLine;
         MakeText(rect, UiTextFit.Truncate(subLine, bodyW, 11), 11, TextAnchor.MiddleLeft,
             AliveGreen, bodyX, 27f, bodyW, 16f, UiFontRole.Body);
+        PlaceNameplate(rect, pCand, bodyX, 44f, bodyW, TextAnchor.UpperLeft);
 
         // 硬边像素进度槽（零渐变）
         float pct = Mathf.Clamp01((float)(score / MeritHallRules.QualifyThreshold));
@@ -650,10 +661,10 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
             : string.Format(L("cn_lingyan_gap_fmt", "尚差 {0}"), FormatScore(Math.Max(0.0, MeritHallRules.QualifyThreshold - score)));
         float gapW = Mathf.Clamp(UiTextFit.Estimate(gapTxt, 10) + 6f, 54f, 96f);
         float barW = Mathf.Max(40f, bodyW - gapW - 8f);
-        BuildProgressBar(rect, bodyX, 49f, barW, 7f, pct, trackColor);
+        BuildProgressBar(rect, bodyX, pH - 17f, barW, 7f, pct, trackColor);
         MakeText(rect, gapTxt, 10, TextAnchor.MiddleRight,
             pCand.popHasNegative && track == MeritWing.EastCivil ? UiPalette.MartialInk : UiPalette.SlabInkFaint,
-            bodyX + barW + 6f, 44f, gapW, 16f, UiFontRole.Body);
+            bodyX + barW + 6f, pH - 22f, gapW, 16f, UiFontRole.Body);
         UiRowTip.Attach(go, DisplayName(pCand.actorName, pCand.actorId), subLine + " · " + scoreTxt);
 
         if (liveActor != null)
@@ -669,18 +680,33 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
 
     private void RenderSpecialView(float pListW, float pSideX, float pHallW)
     {
+        var grants = LineageLedger.DynastyHonors29(_kingdomId, _polityIndex);
         var honors = LineageLedger.LingyanHonors(_kingdomId, _polityIndex);
+        var subjects = new Dictionary<long, MeritCandidate>();
+        if (grants.Count > 0 || honors.Count > 0)
+            foreach (MeritCandidate subject in _report.merits.candidates) subjects.TryAdd(subject.actorId, subject);
+        if (grants.Count > 0)
+        {
+            BuildDividerRow(pListW, pSideX, pHallW, CareerHistoryText29.L("honor_history", "授荣履历"));
+            var series = new CareerHistoryText29.AwardSeries();
+            foreach (HonorEvent29 grant in grants)
+            {
+                string line = CareerHistoryText29.Dated(grant.year, CareerHistoryText29.Honor(grant, false, series: series));
+                if (line.Length == 0) continue;
+                string name = DisplayName(grant.actorName, grant.actorId);
+                subjects.TryGetValue(grant.actorId, out var subject);
+                BuildHistoricalRow(pListW, pSideX, pHallW, grant.actorId, name, line, grant.posthumous, subject);
+            }
+        }
         if (honors.Count > 0)
         {
             BuildDividerRow(pListW, pSideX, pHallW, L("cn_lingyan_honors", "历届入阁记录"));
             foreach (var honor in honors)
             {
-                RectTransform row = Row(_scroll.content, pListW);
                 string name = DisplayName(honor.actorName, honor.actorId);
                 string line = HonorLine(honor);
-                UiCompactRow.Create(row, pHallW, SurnameChar(name), UiCompactRow.SealStyle.Gold, name,
-                    string.Empty, line, false, null, pSideX, 0f, UiCompactRow.DefaultHeight, name, line);
-                SizeRow(row, pListW, UiCompactRow.DefaultHeight);
+                subjects.TryGetValue(honor.actorId, out var subject);
+                BuildHistoricalRow(pListW, pSideX, pHallW, honor.actorId, name, line, false, subject);
             }
         }
         if (_report.merits.affiliationPending.Count > 0)
@@ -693,6 +719,26 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
         BuildDividerRow(pListW, pSideX, pHallW, L("cn_lingyan_sec_legacy", "旧 规 自 动 结 果 · 待 重 评"));
         BuildSpecialListWell(pListW, pSideX, pHallW, string.Empty,
             _report.merits.legacySnapshots, true, L("cn_lingyan_empty_legacy", "无旧规迁移快照"));
+    }
+
+    private void BuildHistoricalRow(float listW, float sideX, float hallW, long actorId, string name, string line,
+        bool deceased, MeritCandidate subject)
+    {
+        RectTransform row = Row(_scroll.content, listW);
+        const float bodyX = 46f;
+        float bodyW = hallW - bodyX - 11f;
+        var titles = ReadIdentity(actorId, deceased || subject?.deceased == true).Titles;
+        string title = titles.Count == 0 ? string.Empty
+            : CareerHistoryText29.L("identity_dynasty_final", "本朝终衔") + "\n" + CareerDetailsModal.FormatTitles(titles, bodyW, 11f);
+        string office = subject == null ? string.Empty : OfficeText(subject);
+        float titleHeight = NameplateTextHeight(title, bodyW);
+        float height = UiCompactRow.DefaultHeight + titleHeight + NameplateTextHeight(office, bodyW);
+        Button card = UiCompactRow.Create(row, hallW, SurnameChar(name), UiCompactRow.SealStyle.Gold, name,
+            string.Empty, line, false, actorId < 0 ? null : () => CareerDetailsModal.OpenScoped(_window.Content,
+                actorId, _report.currentYear, name, _report.honorStages29), sideX, 0f, height, name, line);
+        DrawNameplate(card.transform, title, bodyX, 51f, bodyW, TextAnchor.UpperLeft);
+        DrawNameplate(card.transform, office, bodyX, 51f + titleHeight, bodyW, TextAnchor.UpperLeft, false);
+        SizeRow(row, listW, height);
     }
 
     private static string HonorLine(LingyanHonorRecord honor)
@@ -725,9 +771,10 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
         {
             float listW = Mathf.Min(innerW, 920f);
             float startX = padX + (innerW - listW) * 0.5f;
-            const float cardH = 62f;
             for (int i = 0; i < pItems.Count; i++)
             {
+                MeritCandidate item = pItems[i];
+                float cardH = 62f + NameplateHeight(item, listW - 104f);
                 BuildSpecialRowCard(well, pItems[i], pLegacy, startX, y, listW, cardH);
                 y += cardH + (i + 1 < pItems.Count ? 8f : 10f);
             }
@@ -778,9 +825,10 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
 
         string desc = eligibilityUnknown ? LingyanError("lingyan_affiliation_unknown") : pLegacy
             ? (!string.IsNullOrEmpty(pCand.legacySummary) ? pCand.legacySummary : L("cn_lingyan_legacy_desc", "升级前旧规自动结果，不参与现行 60 分排名"))
-            : RoleOrDeathText(pCand, liveActor) + " · " + CandidateCoverageSummary(pCand);
+            : LifeText(pCand) + " · " + CandidateCoverageSummary(pCand);
         MakeText(rect, UiTextFit.Truncate(desc, bodyW, 11), 11, TextAnchor.MiddleLeft,
             UiPalette.SlabInkFaint, bodyX, 34f, bodyW, 18f, UiFontRole.Body);
+        PlaceNameplate(rect, pCand, bodyX, 54f, bodyW, TextAnchor.UpperLeft);
 
         if (liveActor != null)
         {
@@ -818,7 +866,7 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
                     : PrimaryScoreBadge(c);
                 string eligibilityError = MeritHallCore.LingyanEligibilityError(c.lingyanEligibility);
                 string desc = eligibilityError.Length > 0 ? LingyanError(eligibilityError)
-                    : RoleOrDeathText(c, !c.deceased ? ClanLineageCanvas.Live(c.actorId) : null) + " · " + ShortEpigram(c);
+                    : RoleOrDeathText(c) + " · " + ShortEpigram(c);
                 UiCompactRow.Create(well, innerW, seal, st, name, meta, desc, i % 2 == 1,
                     delegate { OpenPersonModal(c, c.decreedRank); }, padX, y, UiCompactRow.DefaultHeight, name, desc);
                 y += UiCompactRow.DefaultHeight + (i + 1 < _report.merits.candidates.Count ? 6f : 10f);
@@ -1042,16 +1090,83 @@ internal sealed partial class LingyanGalleryWindow : MonoBehaviour
         return L("cn_temple_seal_civil", "文") + " " + FormatScore(pCand.civilScore);
     }
 
-    private static string RoleOrDeathText(MeritCandidate pCand, Actor pLive)
+    private static string RoleOrDeathText(MeritCandidate pCand)
     {
-        if (pLive != null || !pCand.deceased)
-        {
-            if (!string.IsNullOrEmpty(pCand.currentRole)) return pCand.currentRole;
-            return L("cn_lingyan_alive", "在世");
-        }
+        string office = OfficeText(pCand);
+        return office.Length == 0 ? LifeText(pCand) : LifeText(pCand) + " · " + office;
+    }
+
+    private static string LifeText(MeritCandidate pCand)
+    {
+        if (!pCand.deceased) return L("cn_lingyan_alive", "在世");
         return pCand.deathYear > 0
             ? string.Format(L("cn_temple_death_year", "卒于 {0} 年"), pCand.deathYear)
             : L("cn_lingyan_deceased", "已故");
+    }
+
+    private static string OfficeText(MeritCandidate candidate)
+    {
+        if (!candidate.deceased && !string.IsNullOrWhiteSpace(candidate.currentRole)) return candidate.currentRole;
+        MeritServiceSpan civil = null;
+        foreach (MeritServiceSpan term in candidate.civilServices)
+            if (civil == null || term.startYear > civil.startYear) civil = term;
+        MeritGeneralFact military = null;
+        foreach (MeritGeneralFact term in candidate.generalships)
+            if (military == null || (term.startYear, term.id).CompareTo((military.startYear, military.id)) > 0) military = term;
+        if (military != null && (civil == null || military.startYear > civil.startYear))
+            return string.IsNullOrWhiteSpace(military.armyName)
+                ? CareerHistoryText29.L("identity_former_commander_unknown", "曾任都尉")
+                : CareerHistoryText29.Format("identity_former_commander", "曾任{0}都尉", military.armyName);
+        if (civil == null) return string.Empty;
+        return string.IsNullOrWhiteSpace(civil.cityName)
+            ? CareerHistoryText29.L("identity_former_governor_unknown", "曾任太守")
+            : CareerHistoryText29.Format("identity_former_governor", "曾任{0}太守", civil.cityName);
+    }
+
+    private CareerIdentityReport.Identity ReadIdentity(long actorId, bool knownDeceased)
+    {
+        if (!_careerIdentities.TryGetValue(actorId, out var identity))
+        {
+            identity = CareerIdentityReport.Summary(actorId, _report.currentYear, _report.honorStages29, knownDeceased);
+            _careerIdentities.Add(actorId, identity);
+        }
+        return identity;
+    }
+
+    private string NameplateText(long actorId, bool knownDeceased, float width)
+        => CareerDetailsModal.FormatTitles(ReadIdentity(actorId, knownDeceased).Titles, width, 11f);
+
+    private float PortraitNameplateHeight(MeritCandidate candidate, float width)
+        => candidate == null ? 0f : NameplateHeight(candidate, width - 18f);
+
+    private float NameplateHeight(MeritCandidate candidate, float width)
+        => NameplateTextHeight(NameplateText(candidate.actorId, candidate.deceased, width), width)
+            + NameplateTextHeight(OfficeText(candidate), width);
+
+    private static float NameplateTextHeight(string text, float width)
+    {
+        if (text.Length == 0) return 0f;
+        float lines = 0f;
+        foreach (string line in text.Split('\n'))
+            lines += Mathf.Max(1f, Mathf.Ceil(UiTextFit.Estimate(line, 11f) / Mathf.Max(1f, width)));
+        return 17f * lines + 3f;
+    }
+
+    private void PlaceNameplate(Transform parent, MeritCandidate candidate, float x, float y,
+        float width, TextAnchor anchor)
+    {
+        string titles = NameplateText(candidate.actorId, candidate.deceased, width);
+        DrawNameplate(parent, titles, x, y, width, anchor);
+        DrawNameplate(parent, OfficeText(candidate), x, y + NameplateTextHeight(titles, width), width, anchor, false);
+    }
+
+    private static void DrawNameplate(Transform parent, string value, float x, float y, float width, TextAnchor anchor,
+        bool honor = true)
+    {
+        if (value.Length == 0) return;
+        Text label = MakeText(parent, value, 11, anchor, honor ? UiPalette.SlabGold : UiPalette.SlabInkMuted, x, y, width,
+            NameplateTextHeight(value, width), honor ? UiFontRole.Title : UiFontRole.Body);
+        label.horizontalOverflow = HorizontalWrapMode.Wrap;
     }
 
     private static string ShortEpigram(MeritCandidate pCand)

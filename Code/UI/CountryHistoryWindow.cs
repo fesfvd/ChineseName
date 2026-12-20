@@ -164,10 +164,10 @@ namespace Chinese_Name.ui
 
             int[] details;
             Dictionary<int, int> polityJumps;
-            string sourceText = ChronicleExport.BuildCountryHistory(_kingdomId, false, _polityIndex,
+            CountryHistoryReport report = CountryHistoryReport.Build(_kingdomId, Date.getCurrentYear(), _polityIndex);
+            string sourceText = ChronicleExport.BuildCountryHistory(report, false,
                 out details, out polityJumps);
             string[] lines = sourceText.Split('\n');
-            CountryHistoryReport report = CountryHistoryReport.Build(_kingdomId, Date.getCurrentYear(), _polityIndex);
             bool hasMergedEvolution = report != null && report.polities.Count > 0;
             string evolutionTitle = UiKit.Localize("cn_country_sec_evolution", "历朝沿革");
 

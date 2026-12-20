@@ -26,7 +26,7 @@ namespace Chinese_Name.ui
         private const float WellPad = 6f;
         private const float Gap = 8f;
         private const float SectionHeight = 34f;
-        private const float EventYearWidth = 94f;
+        private readonly Dictionary<long, ChronicleExport.KingBook> _kingBooks = new Dictionary<long, ChronicleExport.KingBook>();
         private const float VolumeWidth = 68f;
         private const float ColumnGap = 12f;
         private const float ParagraphGap = 7f;
@@ -35,6 +35,8 @@ namespace Chinese_Name.ui
         private static ChronicleWindow _instance;
 
         private enum ReaderMode { Chronicle, Annals, Biographies }
+        private bool _biographyFacts;
+        private UiToolbar.StoneButton _biographyFactsBtn;
         private enum BioFilter { All, Imperial, Governor, Chief, Generalship }
 
         private ReaderMode _mode;
@@ -181,6 +183,7 @@ namespace Chinese_Name.ui
             if (_instance == null || _instance._kingdomId != pKingdomId) return;
             _instance._mode = ReaderMode.Biographies;
             _instance._biographyActor = pActorId;
+            _instance._biographyFacts = false;
             _instance._modeSeg?.SetSelected(2);
             _instance._window.SetTitle(_instance._titleName + L("cn_chronicle_biographies", "列传"));
             _instance.Render(true);
@@ -238,6 +241,9 @@ namespace Chinese_Name.ui
                 0f, 0f, ToggleData, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 13);
             _annotateBtn = UiToolbar.CompactButton(_toolbarBar, "cn_chronicle_annotate", L("cn_chronicle_annotate", "标注"),
                 0f, 0f, ToggleAnnotate, UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 13);
+            _biographyFactsBtn = UiToolbar.CompactButton(_toolbarBar, "cn_chronicle_biography_record",
+                L("cn_chronicle_biography_record", "纪事"), 0f, 0f, ToggleBiographyFacts,
+                UiToolbar.ButtonTone.Stone, 0f, UiToolbar.ButtonHeight, 13);
             _exportBtn = UiToolbar.CompactButton(_toolbarBar, "cn_chronicle_export", L("cn_chronicle_export", "导出本纪"),
                 0f, 0f, Export, UiToolbar.ButtonTone.Gold, 0f, UiToolbar.ButtonHeight, 13);
 
@@ -305,6 +311,9 @@ namespace Chinese_Name.ui
             _collapseBtn.rect.gameObject.SetActive(isChr);
             _dataBtn.rect.gameObject.SetActive(isChr);
             _annotateBtn.rect.gameObject.SetActive(isChr);
+            _biographyFactsBtn.rect.gameObject.SetActive(isBio && _biographyActor >= 0);
+            _biographyFactsBtn.SetText(_biographyFacts ? L("cn_chronicle_biographies", "列传")
+                : L("cn_chronicle_biography_record", "纪事"));
             _dataBtn.SetTone(_showData ? UiToolbar.ButtonTone.Gold : UiToolbar.ButtonTone.Stone);
             _annotateBtn.SetTone(_annotate ? UiToolbar.ButtonTone.Gold : UiToolbar.ButtonTone.Stone);
             _exportBtn.SetText(isChr ? L("cn_chronicle_export", "导出本纪") : L("cn_chronicle_export_volume", "导出"));
@@ -347,6 +356,7 @@ namespace Chinese_Name.ui
                 actions.Add(_dataBtn);
                 actions.Add(_annotateBtn);
             }
+            if (isBio && _biographyActor >= 0) actions.Add(_biographyFactsBtn);
             actions.Add(_exportBtn);
 
             float actionsTotal = 0f;
@@ -484,6 +494,10 @@ namespace Chinese_Name.ui
             {
                 if (!ChronicleExport.TryWrite(_kingdomId, false, out path)) path = null;
             }
+            else if (_mode == ReaderMode.Biographies && _biographyActor >= 0)
+            {
+                if (!ExportRun.TryWriteBiography(_kingdomId, _biographyActor, _biographyFacts, out path)) path = null;
+            }
             else if (!ExportRun.TryWriteVolume(_kingdomId, _mode == ReaderMode.Biographies,
                 _scope, out path)) path = null;
 
@@ -541,6 +555,7 @@ namespace Chinese_Name.ui
 
             LayoutHead();
             UiKit.Clear(_column);
+            _kingBooks.Clear();
             _volumeSlots.Clear();
 
             if (rows.Count == 0)
@@ -629,7 +644,8 @@ namespace Chinese_Name.ui
             else if (biography)
             {
                 AddBackRow();
-                AddBook(ChronicleVolumes.BuildBiography(_kingdomId, _biographyActor), true);
+                AddBook(_biographyFacts ? ChronicleVolumes.BuildBiographyFacts(_kingdomId, _biographyActor)
+                    : ChronicleVolumes.BuildBiography(_kingdomId, _biographyActor), true);
             }
             else AddBook(ChronicleVolumes.BuildAnnals(_kingdomId, _scope, _scope == DynastyScope.Current ? _polityIndex : 0), false);
 
@@ -637,6 +653,12 @@ namespace Chinese_Name.ui
             RectTransform content = _column as RectTransform;
             if (content != null) LayoutRebuilder.ForceRebuildLayoutImmediate(content);
             if (pResetScroll) _scroll.ResetToTop();
+        }
+
+        private void ToggleBiographyFacts()
+        {
+            _biographyFacts = !_biographyFacts;
+            Render(true);
         }
 
         /// <summary>整本书按行铺开：标题行用文楷暖金与阴刻石线分层，正文用米白净面排版。</summary>
@@ -727,6 +749,7 @@ namespace Chinese_Name.ui
                 RectTransform row = RaisedRow(_column, ListWidth, shown % 2 == 1, delegate
                 {
                     _biographyActor = actorId;
+                    _biographyFacts = false;
                     Render(true);
                 });
                 float height = Paragraph(row, "cn_chronicle_roster_line", line,
@@ -876,7 +899,15 @@ namespace Chinese_Name.ui
                 chapterHeight += Paragraph(row, "cn_chronicle_generation", ChronicleText.Volume(pRow.generation),
                     UiPalette.ReaderNoteSize, UiPalette.Hint, 10f, y + chapterHeight, VolumeWidth - 6f);
 
-            float titleHeight = Paragraph(row, "cn_chronicle_king", KingCell(pRow),
+            ChronicleExport.KingBook book = null;
+            if (open && pRow.recordIndex >= 0 && !_kingBooks.TryGetValue(pRow.kingdomId, out book)
+                && LineageLedger.TryGet(pRow.kingdomId, out KingdomLedger ledger))
+            {
+                book = new ChronicleExport.KingBook(ledger, Date.getCurrentYear());
+                _kingBooks.Add(pRow.kingdomId, book);
+            }
+            string heading = book == null ? KingCell(pRow) : book.Heading(pRow.recordIndex, pRow.temple);
+            float titleHeight = Paragraph(row, "cn_chronicle_king", heading,
                 UiPalette.ReaderBodySize, UiPalette.SlabInk, kingX, y, titleWidth, true);
             if (pRow.recorded)
             {
@@ -892,9 +923,18 @@ namespace Chinese_Name.ui
             AddKingHit(row, kingX, y, bodyWidth, titleHeight, single, delegate { OpenLineageFor(pRow); });
             y += titleHeight + 2f;
 
-            string metadata = pRow.RelationText + "　·　" + pRow.ReignText;
-            y += Paragraph(row, "cn_chronicle_metadata", metadata, UiPalette.ReaderDetailSize,
-                RelationColor(pRow), kingX, y, bodyWidth) + ParagraphGap;
+            if (book != null)
+            {
+                foreach (string paragraph in book.Body(pRow.recordIndex, pRow.temple).Split('\n'))
+                    y += Paragraph(row, "cn_chronicle_event", paragraph, UiPalette.ReaderBodySize,
+                        UiPalette.SlabInk, kingX, y, bodyWidth) + ParagraphGap;
+            }
+            if (book == null || _showData)
+            {
+                string metadata = pRow.RelationText + "　·　" + pRow.ReignText;
+                y += Paragraph(row, "cn_chronicle_metadata", metadata, UiPalette.ReaderDetailSize,
+                    RelationColor(pRow), kingX, y, bodyWidth) + ParagraphGap;
+            }
             y = Mathf.Max(y, 10f + chapterHeight);
 
             if (pRow.recorded && _showData)
@@ -930,33 +970,14 @@ namespace Chinese_Name.ui
                 y += by + ParagraphGap;
             }
 
-            foreach (string note in DetailLines(pRow))
+            if (_annotate || book == null)
             {
-                float nh = Paragraph(row, "cn_chronicle_note", note, UiPalette.ReaderNoteSize,
-                    UiPalette.SlabInkMuted, kingX + 8f, y, Mathf.Max(60f, bodyWidth - 8f));
-                UiKit.VLine(row, kingX, y + 2f, Mathf.Max(10f, nh - 4f), UiPalette.BronzeDim);
-                y += nh + ParagraphGap;
-            }
-
-            if (open && pRow.events != null && pRow.events.Count > 0)
-            {
-                UiKit.Hairline(row, kingX, y, bodyWidth, UiPalette.RuleDim);
-                y += 6f;
-                bool stacked = bodyWidth < 340f;
-                bool eraShown = false;
-                foreach (ReignEvent entry in pRow.events)
+                foreach (string note in DetailLines(pRow))
                 {
-                    int eraYear = pRow.EventEraYear(entry.year);
-                    bool annotate = !eraShown && eraYear > 0 && entry.year >= eraYear && entry.year <= pRow.reignUntil;
-                    string year = ChronicleText.DatedYear(pRow.era, entry.year, eraYear, pRow.reignUntil, annotate);
-                    if (annotate) eraShown = true;
-                    float yearHeight = Paragraph(row, "cn_chronicle_year", year, UiPalette.ReaderNoteSize,
-                        UiPalette.Hint, kingX, y, stacked ? bodyWidth : EventYearWidth);
-                    float textX = stacked ? kingX : kingX + EventYearWidth + ColumnGap;
-                    if (stacked) y += yearHeight;
-                    float textHeight = Paragraph(row, "cn_chronicle_event", entry.text, UiPalette.ReaderBodySize,
-                        UiPalette.SlabInk, textX, y, stacked ? bodyWidth : Mathf.Max(60f, bodyWidth - EventYearWidth - ColumnGap));
-                    y += (stacked ? textHeight : Mathf.Max(yearHeight, textHeight)) + ParagraphGap;
+                    float nh = Paragraph(row, "cn_chronicle_note", note, UiPalette.ReaderNoteSize,
+                        UiPalette.SlabInkMuted, kingX + 8f, y, Mathf.Max(60f, bodyWidth - 8f));
+                    UiKit.VLine(row, kingX, y + 2f, Mathf.Max(10f, nh - 4f), UiPalette.BronzeDim);
+                    y += nh + ParagraphGap;
                 }
             }
 

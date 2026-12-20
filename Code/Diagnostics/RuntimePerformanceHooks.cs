@@ -26,7 +26,7 @@ internal static partial class RuntimePerformance
         }
     }
 
-    internal static void MarkSave() => RecordSaveAttempt();
+    internal static void MarkSave() => RecordSaveAttempt(Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency);
     internal static void Save(object details) => RecordSave(details);
     internal static void Fault(Exception error) => ReportFault(error);
     internal static void Count(string name, int amount = 1) => RecordCount(name, amount);
@@ -58,7 +58,7 @@ internal static partial class RuntimePerformance
 
     static partial void ReadEnabled(ref bool enabled);
     static partial void ReadEpoch(ref long epoch);
-    static partial void RecordSaveAttempt();
+    static partial void RecordSaveAttempt(double nowMs);
     static partial void RecordSave(object details);
     static partial void ReportFault(Exception error);
     static partial void RecordCount(string name, int amount);

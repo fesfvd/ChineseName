@@ -15,22 +15,25 @@ internal static class FertilityRanker
     {
         if (pActor == null || pActor.data == null) return FertilityRuleCore.None;
         return FertilityRuleCore.RankOf(
-            pActor.hasTrait(TraitIds.CONSORT),
-            pActor.hasTrait(TraitIds.CONSORT_HIGH),
+            pActor.hasTrait(TraitIds.CONSORT) || pActor.hasTrait(TraitIds.NOBLE_WOMAN),
+            pActor.hasTrait(TraitIds.CONSORT_HIGH) || pActor.hasTrait(TraitIds.PEERESS),
             pActor.hasTrait(TraitIds.CONSORT_QUEEN),
             pActor.hasTrait(TraitIds.EMPRESS));
     }
 
-    /// <summary>这个女人按配偶身份应得的档位；未婚、寡居、配偶已死一律 0（丧偶即摘）。</summary>
-    internal static int RankForSpouse(Actor pWife)
+    internal static string Entitlement(Actor actor)
     {
-        if (pWife == null || pWife.data == null) return FertilityRuleCore.None;
-        if (pWife.data.sex != ActorSex.Female) return FertilityRuleCore.None;
-        if (pWife.isRekt() || !pWife.isAlive()) return FertilityRuleCore.None;
+        if (actor.data.sex != ActorSex.Female) return null;
+        Actor spouse = actor.lover;
+        bool hasSpouse = spouse?.data != null && !spouse.isRekt() && spouse.isAlive();
+        return FertilityRuleCore.Entitlement(LineageLedger.IsNoble29(actor.data.id),
+            LineageLedger.HasCurrentPeerage29(actor.data.id),
+            hasSpouse && LineageLedger.HasCurrentPeerage29(spouse.data.id),
+            hasSpouse ? MarriageRank(spouse) : FertilityRuleCore.None);
+    }
 
-        Actor husband = pWife.lover;
-        if (husband == null || husband.data == null) return FertilityRuleCore.None;
-        if (husband.isRekt() || !husband.isAlive()) return FertilityRuleCore.None;
+    private static int MarriageRank(Actor husband)
+    {
 
         // 国君之妻先于门第：国君可能出身寒门，国夫人不以夫族门第为条件；皇帝之妻为皇后。
         if (IsReigningKing(husband))
@@ -45,7 +48,7 @@ internal static class FertilityRanker
         Clan clan = husband.clan;
         if (clan == null || clan.data == null || clan.isRekt()) return FertilityRuleCore.None;
         return FertilityRuleCore.RankOfClan(
-            clan.hasTrait(TraitIds.TIER_ROYAL),
+            clan.hasTrait(TraitIds.TIER_HIGH) || clan.hasTrait(TraitIds.TIER_FIRST),
             clan.hasTrait(TraitIds.TIER_MINISTER),
             clan.hasTrait(TraitIds.TIER_NOTED));
     }

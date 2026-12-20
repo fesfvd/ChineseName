@@ -11,9 +11,9 @@ using UnityEngine.UI;
 
 namespace Chinese_Name.ui;
 
-internal sealed class HeavenlyPenModal : MonoBehaviour
+internal sealed partial class HeavenlyPenModal : MonoBehaviour
 {
-    private enum Kind { Era, Posthumous, Realm, Surname, Heir }
+    private enum Kind { Era, Posthumous, Realm, Surname, Heir, Peerage }
 
     private UiWindow _window;
     private Transform _anchor;
@@ -459,6 +459,7 @@ internal sealed class HeavenlyPenModal : MonoBehaviour
 
     private void Update()
     {
+        if (_kind == Kind.Peerage) return;
         if (!Available || _anchor == null || !_anchor.gameObject.activeInHierarchy
             || (_kind == Kind.Heir && !CanEditHeir(_kingdom)))
             _window.Close();

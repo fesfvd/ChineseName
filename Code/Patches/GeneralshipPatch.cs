@@ -71,7 +71,10 @@ public sealed class GeneralshipPatch : IPatch
 
     private static void after_kill(Actor __instance, Actor __0, Kingdom __1)
     {
-        if (!LineageLedger.WorldReady || LineageLedger.ReadOnly || __instance == null || !__instance.is_army_captain) return;
+        if (!LineageLedger.WorldReady || LineageLedger.ReadOnly || __instance == null) return;
+        try { LineageLedger.ObservePeerageKill29(__instance, __0, __1); }
+        catch (Exception e) { LineageLedger.RecordGeneralshipCollectionFailure(MeritCollectionPhase.GeneralshipKill, e, actor: __instance); }
+        if (!__instance.is_army_captain) return;
         long termId = LineageLedger.GetGeneralshipCollectionId(actor: __instance);
         try { LineageLedger.RecordGeneralshipKill(__instance, __0, __1); }
         catch (Exception e) { LineageLedger.RecordGeneralshipCollectionFailure(MeritCollectionPhase.GeneralshipKill, e, termId, actor: __instance); }

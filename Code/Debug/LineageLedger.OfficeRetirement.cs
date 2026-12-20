@@ -126,6 +126,9 @@ internal static partial class LineageLedger
         };
         _officeRetirements.Add(record);
         _officeRetirementsByKey.Add(key, record);
+        if (year == Date.getCurrentYear())
+            RecordBiographyTraitBoundary(World.world?.units?.get(actorId), year, "Departure",
+                military ? "MilitaryOffice" : "Lordship", officeId, kingdomId);
         _historyRevision++;
         RequestChronicleFlush();
         return true;

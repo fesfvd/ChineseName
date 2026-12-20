@@ -110,6 +110,10 @@ internal static class ModWelcomeWindow
                     () => TutorialWorld.Confirm(window, leaveGuide), UiToolbar.ButtonTone.Stone, actionWidth, UiPalette.TouchActionHeight);
                 lead.preferredHeight += UiPalette.TouchActionHeight + Gap;
             }
+            var compatibility = Row(list.content, rowWidth);
+            compatibility.preferredHeight = ModGuideWindow.PlaceParagraph((RectTransform)compatibility.transform,
+                UiKit.Localize("cn_welcome_compatibility", "兼容提醒：本模组深度改写姓名生成、战争、王朝更替等原版逻辑。请勿与外交大修、帝国盒子、春秋等改动同类机制的模组同时开启。功能重叠或改写同一处原版逻辑，就会互相冲突；冲突不一定表现为闪退，也可能造成规则互相打架、数值异常或存档损坏。"),
+                UiPalette.ReaderNoteSize, UiPalette.SlabGold, Inset, Gap, rowWidth - 2f * Inset) + Gap;
             int columns = rowWidth >= 700f ? 2 : 1;
             float bookWidth = (rowWidth - (columns - 1) * Gap) / columns;
             for (int start = 0; start < chapters.Length; start += columns)

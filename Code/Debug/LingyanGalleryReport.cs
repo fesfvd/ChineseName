@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Chinese_Name.diagnostics;
 using Chinese_Name.utils;
 
 namespace Chinese_Name.debug;
@@ -13,6 +14,44 @@ internal sealed class LingyanGalleryReport
 {
     // 长局 A/B 前保留编译期回退入口；不改变存档或玩家设置。
     internal static readonly bool AnnualFactsEnabled = true;
+    // 以朝代对象隔离读档和换图。复国合并后核对每段起止年，战果与死因沿当次事实计分。
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DynastyRecord,
+        Dictionary<long, ServiceSummary>> ServiceByDynasty = new();
+
+    private sealed class ServiceSummary
+    {
+        internal (int start, int end)[] periods;
+        internal int years;
+
+        internal bool Matches(List<MeritGeneralFact> terms)
+        {
+            if (terms.Count != periods.Length) return false;
+            for (int i = 0; i < terms.Count; i++)
+                if (terms[i].startYear != periods[i].start || terms[i].endYear != periods[i].end) return false;
+            return true;
+        }
+    }
+
+    private static void SummarizeService(DynastyRecord dynasty, List<MeritPersonFact> people)
+    {
+        var summaries = ServiceByDynasty.GetOrCreateValue(dynasty);
+        foreach (var person in people)
+        {
+            var terms = person.generalships;
+            if (terms.Count < 2 || terms.Exists(t => t.endYear <= 0)) continue;
+            if (!summaries.TryGetValue(person.actorId, out var summary) || !summary.Matches(terms))
+            {
+                summary = new ServiceSummary {
+                    periods = new (int, int)[terms.Count],
+                    years = MeritHallCore.UnionGeneralshipYears(terms, person.militaryCurrentYear)
+                };
+                for (int i = 0; i < terms.Count; i++)
+                    summary.periods[i] = (terms[i].startYear, terms[i].endYear);
+                summaries[person.actorId] = summary;
+            }
+            person.closedServiceYears = summary.years;
+        }
+    }
     internal long kingdomId = -1L;
     internal int polityIndex;
     internal int currentYear;
@@ -28,6 +67,7 @@ internal sealed class LingyanGalleryReport
     internal List<MeritPersonFact> people = new List<MeritPersonFact>();
     internal List<MeritDecreeFact> decrees = new List<MeritDecreeFact>();
     internal List<GeneralshipRecord> generalships = new List<GeneralshipRecord>();
+    internal HashSet<(long kingdom, int dynasty)> honorStages29 = new HashSet<(long, int)>();
     internal MeritHallResult merits = new MeritHallResult();
 
     internal static LingyanGalleryReport Build(long pKingdomId, int pPolityIndex = 0)
@@ -55,6 +95,31 @@ internal sealed class LingyanGalleryReport
             Date.getCurrentYear(), actorId => ReadRuntimeAffiliation(actorId, kingdomId), false);
     }
 
+    // 京卫终选只需可比的军功。任期、攻城份额和守城功按原朝代链合并，战名及胜负只供展示。
+    internal static Dictionary<long, double> MilitaryScores(long kingdomId, int dynastyIndex, HashSet<long> actors)
+    {
+        var scores = new Dictionary<long, double>();
+        TempleHallFactIndex facts;
+        using (RuntimePerformance.Measure("Officers.CapitalGuardFacts"))
+        {
+            var selected = new TempleHallSource {
+                generalships = LineageLedger.CopyGeneralshipsForActors(actors),
+                siegeCredits = LineageLedger.CopySiegeCredits(null, actors)
+            };
+            facts = new TempleHallFactIndex(selected);
+            RuntimePerformance.Count("Officers.CapitalGuardFinalists", actors.Count);
+            RuntimePerformance.Count("Officers.CapitalGuardTerms", selected.generalships.Count);
+        }
+        var source = TempleHallReport.ReadAnnualLingyanSource(kingdomId, dynastyIndex, facts);
+        int year = Date.getCurrentYear();
+        var shared = new TempleHallReport { currentYear = year };
+        if (!TempleHallReport.AssembleShared(source, dynastyIndex, year, shared, out _, false)) return scores;
+        foreach (MeritPersonFact person in shared.people)
+            if (actors.Contains(person.actorId) && MeritHallCore.LingyanMilitaryScore(person) is double score)
+                scores.Add(person.actorId, score);
+        return scores;
+    }
+
     internal static LingyanGalleryReport BuildAnnual(TempleHallSource source, int dynastyIndex, int year)
     {
         if (!AnnualFactsEnabled) return Build(source, dynastyIndex, year);
@@ -79,6 +144,10 @@ internal sealed class LingyanGalleryReport
         report.polities.AddRange(shared.polities);
         report.people.AddRange(shared.people);
         report.generalships.AddRange(shared.generalships);
+        report.honorStages29.Add((pSource.kingdomId, dynasty.index));
+        if (pSource.restorationSources != null && pSource.restorationSources.TryGetValue(dynasty.index, out var ancestors))
+            foreach (TempleHallSource stage in ancestors)
+                report.honorStages29.Add((stage.kingdomId, stage.currentDynastyIndex));
 
         bool ended = dynasty.endedYear > 0 || !string.IsNullOrEmpty(dynasty.endKind);
         bool previous = pSource.country.dynasties[pSource.country.dynasties.Count - 1] != dynasty;
@@ -138,6 +207,7 @@ internal sealed class LingyanGalleryReport
             }
         }
 
+        if (!includePresentation) SummarizeService(dynasty, report.people);
         report.merits = MeritHallCore.Evaluate(report.people, report.decrees, MeritMode.LingyanGallery, report.context);
         int alive = 0;
         foreach (MeritCandidate c in report.merits.candidates)

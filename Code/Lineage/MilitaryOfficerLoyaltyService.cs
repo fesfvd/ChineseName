@@ -10,7 +10,7 @@ internal static class LocalOfficeLoyaltyService
 {
     internal sealed class CityReading
     {
-        internal int Regional, Capacity;
+        internal int Regional, Capacity, DynastyPhase;
         internal bool Combined;
         internal LocalOfficeLoyaltyBreakdown? Governor, Officer;
         internal int Total => LocalAreaLoyaltyCore.Total(Regional, Governor, Officer, Combined);
@@ -20,6 +20,14 @@ internal static class LocalOfficeLoyaltyService
 
     internal static CityReading LastReading(City city) =>
         city != null && CityReadings.TryGetValue(city, out CityReading reading) ? reading : null;
+
+    internal static int? ReadRegionalWithoutDynastyPhase(City city)
+    {
+        if (city?.kingdom == null || city.isRekt() || city.isCapitalCity()) return null;
+        city.getLoyalty(true);
+        CityReading reading = LastReading(city);
+        return reading == null ? null : reading.Regional - reading.DynastyPhase;
+    }
 
     internal static CityReading EvaluateCity(City city, int regional)
     {
@@ -39,6 +47,7 @@ internal static class LocalOfficeLoyaltyService
     {
         reading.Capacity = RealmCapacityService.OverCapacityLoyalty(offices.City);
         reading.Regional = regional + reading.Capacity;
+        reading.DynastyPhase = DynastyPhaseSystem.LoyaltyFor(offices.Kingdom);
         reading.Combined = offices.MilitaryOfficer != null && offices.DistinctMilitaryOfficer == null;
         reading.Governor = Read(offices, military: false);
         reading.Officer = Read(offices, true, nationalTroops, reading.Regional);
@@ -86,8 +95,10 @@ internal static class LocalOfficeLoyaltyService
             prestige.HasValue ? Kinship(holder, ruler) : null,
             prestige.HasValue ? appointment ?? (appointer.HasValue ? appointer == ruler.getID() : null) : null,
             prestige, personal.Favor, prestige.HasValue ? Control(ruler, reach) : null, reach, Risk(holder),
-            TraitsAndEthos(holder), military ? Concentration(office, nationalTroops, regional) : 0,
-            personal.Mood, personal.Relations, personal.MinorRuler));
+            subjectTraits: personal.SubjectTraits, rulerTraits: personal.RulerTraits,
+            abilityGap: personal.AbilityGap, cultureRelation: personal.CultureRelation,
+            concentratedCommand: military ? Concentration(office, nationalTroops, regional) : 0,
+            mood: personal.Mood, minorRuler: personal.MinorRuler));
     }
 
     internal static int? Reach(LocalOfficeSnapshot office)
@@ -122,22 +133,24 @@ internal static class LocalOfficeLoyaltyService
             : LineageLedger.ReadLordshipAppointmentRuler(office.City.getID(), holder.getID(), kingdomId);
     }
 
-    private static (int? Favor, int? Mood, int? Relations, int? MinorRuler) ReadPersonalFactors(
-        LocalOfficeSnapshot office, Actor holder, Actor ruler)
+    private static (int? Favor, int? Mood, int? SubjectTraits, int? RulerTraits, int? AbilityGap,
+        int? CultureRelation, int? MinorRuler) ReadPersonalFactors(LocalOfficeSnapshot office, Actor holder, Actor ruler)
     {
         if (holder?.stats == null) return default;
         int mood = (int)holder.stats["loyalty_mood"];
-        if (ruler?.stats == null || AssetManager.traits == null) return (null, mood, null, null);
+        int? subjectTraits = SubjectTraitsAndEthos(holder);
+        if (ruler?.stats == null) return (null, mood, subjectTraits, null, null, null, null);
         int? favor = LocalOfficeLoyaltyCore.Favor(ruler.stats["diplomacy"], ruler.hasTrait(TraitIds.MERCIFUL),
             ruler.hasTrait(TraitIds.FIERCE));
-        int relations = (int)holder.stats["loyalty_traits"] + AssetManager.traits.checkTraitsMod(holder, ruler);
+        int cultureRelation = 0;
         if (holder.asset != null && ruler.asset != null && holder.asset.id != ruler.asset.id)
-            relations += holder.hasXenophobic() || ruler.hasXenophobic() ? -25 : holder.hasXenophiles() ? 20 : 0;
+            cultureRelation += holder.hasXenophobic() || ruler.hasXenophobic() ? -25 : holder.hasXenophiles() ? 20 : 0;
         Culture culture = office.City.culture;
         if (culture != null && culture == office.Kingdom.culture &&
             (culture.hasTrait("patriarchy") && !ruler.isSexMale() ||
-             culture.hasTrait("matriarchy") && !ruler.isSexFemale())) relations -= 50;
-        return (favor, mood, relations, ruler.getAge() < 18 ? -50 : 0);
+             culture.hasTrait("matriarchy") && !ruler.isSexFemale())) cultureRelation -= 50;
+        return (favor, mood, subjectTraits, LoyaltyTraitLedger.Ruler(ruler),
+            LoyaltyTraitLedger.AbilityGap(holder, ruler), cultureRelation, ruler.getAge() < 18 ? -50 : 0);
     }
 
     internal static LoyalistResponsePlanner.SupportEvidence ReadSupportEvidence(LocalOfficeSnapshot office,
@@ -149,19 +162,21 @@ internal static class LocalOfficeLoyaltyService
         int? action = challenger ? LocalOfficeLoyaltyCore.ActionModifier(Risk(holder), Control(office.Kingdom.king, reach),
             holder == contender && holder.hasTrait(TraitIds.COVETOUS), protectsDynasty) : 0;
         return new LoyalistResponsePlanner.SupportEvidence(Kinship(holder, contender), appointer == contender.getID(),
-            personal.Favor + personal.Mood + personal.Relations + personal.MinorRuler, reach, action);
+            personal.Favor + personal.Mood + personal.SubjectTraits + personal.RulerTraits +
+            personal.AbilityGap + personal.CultureRelation + personal.MinorRuler, reach, action);
     }
 
-    private static int? TraitsAndEthos(Actor officer)
+    internal static int? SubjectTraitsAndEthos(Actor officer)
     {
+        if (officer?.data == null) return null;
         int ethos = 0;
         if (officer.clan != null)
         {
             if (officer.clan.data == null ||
                 !LineageLedger.TryGetClan(officer.clan.getID(), out ClanRecord clan)) return null;
-            ethos = clan.ethos == TraitIds.ETHOS_CIVIC ? 10 : clan.ethos == TraitIds.ETHOS_WARLORD ? -10 : 0;
+            ethos = clan.ethos == TraitIds.ETHOS_CIVIC ? -5 : clan.ethos == TraitIds.ETHOS_WARLORD ? -10 : 0;
         }
-        return Math.Min(15, (officer.hasTrait(TraitIds.LOYAL) ? 10 : 0) + ethos);
+        return Math.Min(LoyaltyTraitCore.SubjectPositiveCap, LoyaltyTraitLedger.Subject(officer) + ethos);
     }
 
     internal static int? Concentration(LocalOfficeSnapshot office, int? nationalTroops, int? regional)

@@ -9,6 +9,7 @@ namespace Chinese_Name.debug;
 /// <summary>一行可显示、可导出的传承记录。UI 与导出共用同一份数据，避免两处判定不一致。</summary>
 internal sealed class LedgerRow
 {
+    internal int recordIndex = -1;
     public long kingdomId = -1L;
     public string sourceStage = string.Empty;
     public int index;
@@ -513,6 +514,7 @@ internal static class LineageReport
                     kingdomId = pKingdomId,
                     index = rows.Count + 1,
                     // 帝系任数按朝代段从 1 重计（宪法 10.8.2/10.8.3「每朝重置卷次与任数」）。
+                    recordIndex = i,
                     // epoch.start 即该朝首任在 records 里的下标；朝界推不出（旧档）视作一朝，
                     // 保留全局 seq 作为任数，与 10.8.5「不猜旧档」一致。
                     volume = epoch != null && i >= epoch.start
@@ -553,7 +555,7 @@ internal static class LineageReport
                     imperialHonorText = ReignTitling.ImperialHonorText(record),
                     temple = record.EffectiveTemple,
                     posthumousReason = PosthumousReason(record),
-                    events = ChronicleEventsFor(record, pCurrentYear),
+                    events = ChronicleLayout.KingEvents(record, record.EndYear(pCurrentYear)),
                     toId = record.toId,
                     hasReignStats = record.statsKnown,
                     startCities = record.reignCities,
@@ -832,7 +834,7 @@ internal static class LineageReport
         return builder.ToString();
     }
 
-    private static bool TryCorrectLegacyKinship(ReignRecord pRecord, out KinshipResult pKinship)
+    internal static bool TryCorrectLegacyKinship(ReignRecord pRecord, out KinshipResult pKinship)
     {
         pKinship = new KinshipResult();
         if (pRecord == null || pRecord.fromId < 0L || pRecord.toId < 0L

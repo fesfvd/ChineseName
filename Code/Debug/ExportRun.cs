@@ -99,6 +99,27 @@ internal static class ExportRun
         }
     }
 
+    internal static bool TryWriteBiography(long kingdomId, long actorId, bool factsOnly, out string path)
+    {
+        path = null;
+        if (!LineageLedger.TryGetCountry(kingdomId, out CountryRecord country) || country == null) return false;
+        try
+        {
+            string text = BuildNarrative(() => factsOnly
+                ? ChronicleVolumes.BuildBiographyFacts(kingdomId, actorId, ChronicleScale.ExportFactor)
+                : ChronicleVolumes.BuildBiography(kingdomId, actorId, ChronicleScale.ExportFactor));
+            string person = text.Split('\n')[0];
+            string title = (factsOnly ? "纪事_" : "列传_") + CountryLabel(country) + "_" + person;
+            return ExportCenter.Write(ExportCenter.Kind.Biographies,
+                ExportCenter.FileName(title, Date.getCurrentYear(), "txt"), text, out path) != null;
+        }
+        catch (Exception error)
+        {
+            ModClass.LogWarning("列传导出失败：" + error.Message);
+            return false;
+        }
+    }
+
     private static int ExportCountries(int pYear)
     {
         List<CountryRecord> countries = ExportTables.SortedCountries();

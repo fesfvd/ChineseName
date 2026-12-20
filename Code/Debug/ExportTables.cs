@@ -268,7 +268,7 @@ internal static class ExportTables
     internal static string WarsCsv()
     {
         StringBuilder text = new StringBuilder(1024);
-        text.Append("战id,战名,类型,攻方,守方,起年,终年,胜负,攻方阵亡,守方阵亡\n");
+        text.Append("战id,战名,类型,攻方,守方,起年,终年,胜负,攻方阵亡,守方阵亡,逐国参战与结局,易手次数,涉及城数,逐城记事,并入战id,并入战名,战末有据归属\n");
 
         IReadOnlyList<WarRecord> wars = LineageLedger.Wars();
         List<WarRecord> rows = new List<WarRecord>();
@@ -283,20 +283,84 @@ internal static class ExportTables
                 .Append(Csv(war.warType)).Append(',')
                 .Append(Csv(war.attackerName)).Append(',')
                 .Append(Csv(war.defenderName)).Append(',')
-                .Append(war.startYear > 0 ? war.startYear.ToString() : string.Empty).Append(',')
-                .Append(war.endYear > 0 ? war.endYear.ToString() : string.Empty).Append(',')
+                .Append(!war.startUnknown && war.startYear > 0 ? war.startYear.ToString() : string.Empty).Append(',')
+                .Append(war.ended && war.endYear > 0 ? war.endYear.ToString() : string.Empty).Append(',')
                 .Append(Csv(WinnerText(war))).Append(',')
                 .Append(war.deadAttackers).Append(',')
-                .Append(war.deadDefenders).Append('\n');
+                .Append(war.deadDefenders).Append(',')
+                .Append(Csv(string.Join("；", WarParticipantLines(war, true)))).Append(',');
+            List<string> cityLines = WarCityLines(war.id, out int cityCount);
+            if (cityLines.Count == 0) text.Append(",,");
+            else text.Append(cityLines.Count).Append(',').Append(cityCount).Append(',').Append(Csv(string.Join("；", cityLines)));
+            text.Append(',').Append(war.mergedIntoWarId >= 0 ? war.mergedIntoWarId.ToString() : string.Empty)
+                .Append(',').Append(Csv(war.mergedIntoWarName))
+                .Append(',').Append(Csv(string.Join("；", WarFinalCityLines(war)))).Append('\n');
         }
         return text.ToString();
+    }
+
+    internal static List<string> WarParticipantLines(WarRecord pWar, bool includeIds = false)
+    {
+        var entries = new List<string>();
+        foreach (WarParticipantRecord participant in pWar.participants)
+        {
+            if (participant == null) continue;
+            string joined = ChronicleExport.WarCountryName(pWar, participant, participant.kingdomId, false);
+            string departed = ChronicleExport.WarCountryName(pWar, participant, participant.kingdomId, true);
+            string identity = joined == departed ? joined : joined + "，后称" + departed;
+            int joinYear = CountryHistoryReport.WarJoinYear(pWar, participant);
+            string join = joinYear > 0 ? ChronicleEvents.YearText(joinYear) + "参战" : "入战年失载";
+            int exitYear = CountryHistoryReport.WarExitYear(pWar, participant);
+            string result = ChronicleExport.WarParticipantResult(participant, departed);
+            if (!ChronicleExport.HasIndividualWarOutcome(pWar, participant))
+                result = participant.outcomeFromWarWinner ? "按全役胜负结算" : null;
+            string exit = exitYear > 0 ? ChronicleEvents.YearText(exitYear) + "离战，" + (result ?? "结局失载")
+                : pWar.ended ? "离战年失载" : "战未已";
+            string side = participant.stance == ReignTitling.STANCE_ATTACKER ? "攻方"
+                : participant.stance == ReignTitling.STANCE_DEFENDER ? "守方" : "阵营失载";
+            entries.Add(identity + "（" + side + (includeIds ? "，国" + participant.kingdomId : "") + "）" + join + "，" + exit);
+        }
+        return entries;
+    }
+
+    internal static List<string> WarCityLines(long warId, out int cityCount)
+    {
+        var transfers = new List<CountryEvent>(LineageLedger.GetWarCityTransfers(warId));
+        transfers.Sort((left, right) => left.cityTransferId.CompareTo(right.cityTransferId));
+        var entries = new List<string>();
+        var cities = new HashSet<long>();
+        var ownership = new Dictionary<(long, long), CountryEvent>();
+        foreach (CountryEvent change in transfers)
+        {
+            cities.Add(change.cityId);
+            ownership.TryGetValue((change.cityId, change.relatedKingdomId), out CountryEvent loss);
+            ownership.Remove((change.cityId, change.relatedKingdomId));
+            ownership[(change.cityId, change.kingdomId)] = change;
+            entries.Add(ChronicleEvents.YearText(change.year) + "，" + ChronicleExport.CityTransferText(change,
+                ChronicleExport.CityName(change), change.recoveredByKingdomId >= 0 || loss != null,
+                change.recoveredFormerCapital ?? loss?.cityWasCapital == true));
+        }
+        cityCount = cities.Count;
+        return entries;
+    }
+
+    internal static List<string> WarFinalCityLines(WarRecord war)
+    {
+        var entries = new List<string>();
+        if (war.finalCityOwners == null) return entries;
+        foreach (WarCityFinalOwner owner in war.finalCityOwners)
+        {
+            if (owner == null || string.IsNullOrWhiteSpace(owner.cityName) || string.IsNullOrWhiteSpace(owner.kingdomName)) continue;
+            entries.Add(owner.cityName + "属" + owner.kingdomName);
+        }
+        return entries;
     }
 
     /// <summary>国家事件表：建国、改名、改朝、裂国、城转属、亡国，一条一行。</summary>
     internal static string CountryEventsCsv()
     {
         StringBuilder text = new StringBuilder(1024);
-        text.Append("国id,年,类型,旧名,新名,相关国id,城id,城名,附记,相关国名,复国接统者\n");
+        text.Append("国id,年,类型,旧名,新名,相关国id,城id,城名,附记,相关国名,复国接统者,转属id,战id,原为都城,转属性质,攻城国id,攻城国名\n");
 
         List<CountryRecord> countries = SortedCountries();
         for (int i = 0; i < countries.Count; i++)
@@ -328,7 +392,13 @@ internal static class ExportTables
                     .Append(Csv(item.cityName)).Append(',')
                     .Append(Csv(item.note)).Append(',')
                     .Append(Csv(item.relatedKingdomName)).Append(',')
-                    .Append(Csv(restoration == null ? string.Empty : Name(restoration.successorName))).Append('\n');
+                    .Append(Csv(restoration == null ? string.Empty : Name(restoration.successorName))).Append(',')
+                    .Append(item.cityTransferId > 0 ? item.cityTransferId.ToString() : string.Empty).Append(',')
+                    .Append(item.warId >= 0 ? item.warId.ToString() : string.Empty).Append(',')
+                    .Append(item.cityWasCapital.HasValue ? (item.cityWasCapital.Value ? "是" : "否") : string.Empty).Append(',')
+                    .Append(Csv(item.cityTransferKind)).Append(',')
+                    .Append(item.capturingKingdomId >= 0 ? item.capturingKingdomId.ToString() : string.Empty).Append(',')
+                    .Append(Csv(item.capturingKingdomName)).Append('\n');
             }
         }
         return text.ToString();

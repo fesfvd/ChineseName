@@ -10,6 +10,7 @@ internal sealed class DynastyPhaseObservationValue
     internal long land = -1, population = -1;
     internal long landTiles = -1, worldLand = -1, worldPopulation = -1;
     internal bool imperial, lostMandate, peaceKnown, atWar;
+    internal bool? overCapacity, widespreadUnrest;
 }
 
 internal sealed class DynastyPhaseState
@@ -24,7 +25,7 @@ internal sealed class DynastyPhaseState
 
 internal static class DynastyPhaseCore
 {
-    internal const int EvidenceVersion = 5;
+    internal const int EvidenceVersion = 6;
     internal const int Unknown = 0, Pacification = 1, Prosperity = 2, Consolidation = 3,
         Decline = 4, Revival = 5, Crisis = 6, Inherited = 7,
         Flourishing = 8, Peace = 9, Reduced = 10;
@@ -49,6 +50,13 @@ internal static class DynastyPhaseCore
             ? LineageRules.DYNASTY_PHASE_LOYALTY_PACIFICATION : 0;
 
     internal static bool IsDistressed(int phase) => phase == Decline || phase == Crisis;
+
+    internal static bool? WidespreadUnrest(int cities, int disloyal, int unknown)
+    {
+        int threshold = Math.Max(2, (cities + 2) / 3);
+        if (disloyal >= threshold) return true;
+        return disloyal + unknown < threshold ? false : null;
+    }
 
     internal static bool InPacification(int firstClaimYear, int year) =>
         firstClaimYear >= 0 && year >= firstClaimYear &&
@@ -89,7 +97,8 @@ internal static class DynastyPhaseCore
         if (land < LineageRules.DYNASTY_PHASE_CRISIS_LAND || pop < LineageRules.DYNASTY_PHASE_CRISIS_POPULATION)
             return Crisis;
         if (land < LineageRules.DYNASTY_PHASE_DECLINE_LAND || pop < LineageRules.DYNASTY_PHASE_DECLINE_POPULATION ||
-            lastLand <= LineageRules.DYNASTY_PHASE_DECLINE_LAND_CHANGE || lastPop <= LineageRules.DYNASTY_PHASE_DECLINE_POPULATION_CHANGE)
+            lastLand <= LineageRules.DYNASTY_PHASE_DECLINE_LAND_CHANGE || lastPop <= LineageRules.DYNASTY_PHASE_DECLINE_POPULATION_CHANGE ||
+            point.imperial && point.overCapacity == true && point.widespreadUnrest == true)
             return Decline;
 
         bool pacification = point.imperial && InPacification(state.firstImperialClaimYear, point.year);
@@ -106,6 +115,10 @@ internal static class DynastyPhaseCore
                 AtLeastTrough(point.land, state.troughLand)))
             return Revival;
         if (pacification) return Pacification;
+        bool growth = (lastLand >= LineageRules.DYNASTY_PHASE_PROSPERITY_CHANGE &&
+                       lastPop >= -LineageRules.DYNASTY_PHASE_STABLE_CHANGE) ||
+                      (lastPop >= LineageRules.DYNASTY_PHASE_PROSPERITY_CHANGE &&
+                       lastLand >= -LineageRules.DYNASTY_PHASE_STABLE_CHANGE);
         if (point.imperial)
         {
             if (point.lostMandate) return Reduced;
@@ -113,17 +126,26 @@ internal static class DynastyPhaseCore
                 point.landTiles >= point.worldLand * LineageRules.DYNASTY_PHASE_EMPIRE_LAND &&
                 (decimal)point.population * LineageRules.DYNASTY_PHASE_EMPIRE_POP_DENOMINATOR >=
                     (decimal)point.worldPopulation * LineageRules.DYNASTY_PHASE_EMPIRE_POP_NUMERATOR &&
-                lastLand >= -LineageRules.DYNASTY_PHASE_STABLE_CHANGE &&
-                lastPop >= -LineageRules.DYNASTY_PHASE_STABLE_CHANGE)
+                growth)
                 return Prosperity;
-            if (state.peaceYears >= LineageRules.DYNASTY_PHASE_PEACE_YEARS) return Peace;
+            if (state.peaceYears >= LineageRules.DYNASTY_PHASE_PEACE_YEARS &&
+                lastLand >= -LineageRules.DYNASTY_PHASE_STABLE_CHANGE &&
+                lastPop >= -LineageRules.DYNASTY_PHASE_STABLE_CHANGE && HasBreakInRegionalUnrest(state))
+                return Peace;
         }
-        else if ((lastLand >= LineageRules.DYNASTY_PHASE_PROSPERITY_CHANGE &&
-                      lastPop >= -LineageRules.DYNASTY_PHASE_STABLE_CHANGE) ||
-                 (lastPop >= LineageRules.DYNASTY_PHASE_PROSPERITY_CHANGE &&
-                      lastLand >= -LineageRules.DYNASTY_PHASE_STABLE_CHANGE))
+        else if (growth)
             return Flourishing;
         return Consolidation;
+    }
+
+    private static bool HasBreakInRegionalUnrest(DynastyPhaseState state)
+    {
+        int first = Math.Max(0, state.observations.Count - LineageRules.DYNASTY_PHASE_CONFIRMATION_YEARS);
+        for (int i = state.observations.Count - 1; i >= first; i--)
+        {
+            if (state.observations[i].widespreadUnrest == false) return true;
+        }
+        return false;
     }
 
     internal static bool Observe(DynastyPhaseState state, DynastyPhaseObservationValue point)

@@ -293,12 +293,11 @@ internal static class ClanChiefTable
     }
 
     /// <summary>
-    /// 本族始祖闭包的谱系图（按族缓存，随账本版本失效）。世系图画布、宗子表与
-    /// 血缘展示共用同一份节点集；实际族籍统计不使用这个闭包计数。
+    /// 本族始祖的承嗣谱（按族缓存，随账本版本失效）。世次与宗子表沿嗣房计算。
     /// </summary>
     internal static ClanLineageGraph CachedClanGraph(Clan pClan)
     {
-        KinGraph archive = LineageLedger.Graph;
+        KinGraph archive = LineageLedger.HouseGraph;
         if (pClan == null || pClan.data == null || archive == null) return null;
 
         long founder = pClan.data.founder_actor_id;

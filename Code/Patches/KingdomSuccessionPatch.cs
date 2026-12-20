@@ -159,7 +159,7 @@ public class KingdomSuccessionPatch : IPatch
     {
         try
         {
-            return !SuccessionEffects.RoyalClanSuppressed(__instance);
+            return !CivilUprisingSystem.IsMilitarySide(__instance) && !SuccessionEffects.RoyalClanSuppressed(__instance);
         }
         catch (System.Exception e)
         {

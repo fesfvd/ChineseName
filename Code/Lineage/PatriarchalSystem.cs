@@ -28,13 +28,12 @@ namespace Chinese_Name.lineage
     ///   PolityStateStore 只负责把状态读写到 DataS；
     ///   本类负责把游戏对象翻译成纯数据、再把决定写回游戏。
     /// </summary>
-    internal static class PatriarchalSystem
+    internal static partial class PatriarchalSystem
     {
         private static readonly PatriarchalConfig Config = PatriarchalConfig.FromRules();
 
         // 补丁层不许直接读 LineageRules（守门脚本会拦）。需要开关时问门面，
         // 这样配置只有一处来源，将来加难度选项也只改这里。
-        internal static int MaxRecruit { get { return Config.MaxRecruit; } }
         internal static bool RoyalChiefIsKing { get { return Config.RoyalChiefIsKing; } }
         internal static bool FindClanOnNewKingdom { get { return Config.FindClanOnNewKingdom; } }
         internal static bool NormalizeSurnameOnClanJoin { get { return Config.NormalizeSurnameOnClanJoin; } }
@@ -729,6 +728,12 @@ namespace Chinese_Name.lineage
         /// </summary>
         public static bool TryPreviewKing(Kingdom pKingdom, Actor pExcludeActor, out Actor pResult)
         {
+            return TryPreviewKing(pKingdom, pExcludeActor, out pResult, null);
+        }
+
+        internal static bool TryPreviewKing(Kingdom pKingdom, Actor pExcludeActor, out Actor pResult,
+            Func<Kingdom, List<Actor>> annualRoster)
+        {
             pResult = null;
             if (pKingdom == null || pKingdom.data == null) return false;
 
@@ -746,7 +751,7 @@ namespace Chinese_Name.lineage
             long preview_stamp = YearlyPerfDump.Stamp();
             try
             {
-                return PreviewKingUncached(pKingdom, pExcludeActor, out pResult);
+                return PreviewKingUncached(pKingdom, pExcludeActor, out pResult, annualRoster);
             }
             finally
             {
@@ -754,12 +759,14 @@ namespace Chinese_Name.lineage
             }
         }
 
-        private static bool PreviewKingUncached(Kingdom pKingdom, Actor pExcludeActor, out Actor pResult)
+        private static bool PreviewKingUncached(Kingdom pKingdom, Actor pExcludeActor, out Actor pResult,
+            Func<Kingdom, List<Actor>> annualRoster)
         {
             pResult = null;
             KingdomSuccessionRequest request;
             long previous_id;
-            if (!TryBuildKingdomRequest(pKingdom, pExcludeActor, true, out request, out previous_id))
+            if (!TryBuildKingdomRequest(pKingdom, pExcludeActor, true, out request, out previous_id,
+                annualRoster: annualRoster))
             {
                 return false;
             }
@@ -839,6 +846,8 @@ namespace Chinese_Name.lineage
             if (request.DesignatedHeirId == pActorId) return true;
             pKingdom.data.set(DataS.designated_heir_king_id, request.PreviousId);
             pKingdom.data.set(DataS.designated_heir_id, pActorId);
+            LineageLedger.ObservePeerageCrown29(pKingdom.getID(), request.DesignatedHeirId, false);
+            LineageLedger.ObservePeerageCrown29(pKingdom.getID(), pActorId, true);
             FinishHeirDecree(pKingdom, "HeirDesignated", request.PreviousId, pActorId, "敕立储君");
             return true;
         }
@@ -856,7 +865,10 @@ namespace Chinese_Name.lineage
             if (!CheckHeirDecreeTarget(pKingdom, out pError)) return false;
             long heirId = ReadLong(pKingdom, DataS.designated_heir_id);
             if (ClearHeirDesignation(pKingdom))
+            {
+                LineageLedger.ObservePeerageCrown29(pKingdom.getID(), heirId, false);
                 FinishHeirDecree(pKingdom, "HeirRevoked", pKingdom.king.data.id, heirId, "废除敕储");
+            }
             return true;
         }
 
@@ -924,6 +936,7 @@ namespace Chinese_Name.lineage
                 }
 
                 ClearHeirDesignation(kingdom);
+                LineageLedger.ObservePeerageCrown29(kingdom.getID(), heirId, false);
                 LineageLedger.RecordLedgerEvent(kingdom, "HeirRevoked", boundKingId, heirId, "敕储失效");
                 LineageLedger.RequestChronicleFlush();
             }
@@ -1041,7 +1054,8 @@ namespace Chinese_Name.lineage
         /// pPreview 时不查群雄逐鹿门、不落标记。
         /// </summary>
         private static bool TryBuildKingdomRequest(Kingdom pKingdom, Actor pExcludeActor, bool pPreview,
-            out KingdomSuccessionRequest pRequest, out long pPreviousId, bool pSeedPrevious = true)
+            out KingdomSuccessionRequest pRequest, out long pPreviousId, bool pSeedPrevious = true,
+            Func<Kingdom, List<Actor>> annualRoster = null)
         {
             pRequest = null;
             pPreviousId = -1L;
@@ -1097,7 +1111,8 @@ namespace Chinese_Name.lineage
                 request.DesignatedHeirId = SuccessionKernel.ResolveDesignatedHeirId(request.Polity, previous_id,
                     ReadLong(pKingdom, DataS.designated_heir_king_id), ReadLong(pKingdom, DataS.designated_heir_id));
             request.Candidates = previous_id > 0L
-                ? CollectKingdomCandidates(pKingdom, previous_id, descent, gender)
+                ? CollectKingdomCandidates(pKingdom, previous_id, descent, gender,
+                    annualRoster == null ? World.world.units.units_only_alive : annualRoster(pKingdom))
                 : new List<KingdomCandidate>();
 
             if (!pPreview)
@@ -1121,12 +1136,11 @@ namespace Chinese_Name.lineage
         /// 本来就在「本国活人」里，叠加只会多跑一遍证明。
         /// </summary>
         private static List<KingdomCandidate> CollectKingdomCandidates(Kingdom pKingdom,
-            long pPreviousId, DescentLaw pDescent, GenderLaw pGender)
+            long pPreviousId, DescentLaw pDescent, GenderLaw pGender, List<Actor> alive)
         {
             List<KingdomCandidate> result = new List<KingdomCandidate>();
             HashSet<long> seen = new HashSet<long>();
 
-            List<Actor> alive = World.world.units.units_only_alive;
             for (int i = 0; i < alive.Count; i++)
             {
                 KingdomCandidate candidate = BuildKingdomCandidate(alive[i], pKingdom, pPreviousId, pDescent, pGender);
@@ -1250,9 +1264,10 @@ namespace Chinese_Name.lineage
         /// 宗祧只认「相对前任的纵向关系」，房秩由路径数组给内核。
         /// </summary>
         private static void CollectClanPools(Clan pClan, long pPreviousId, GenderLaw pGender,
-            DescentLaw pDescent, List<ChiefCandidate> pChiefs, List<ActingPick> pActing)
+            DescentLaw pDescent, List<ChiefCandidate> pChiefs, List<ActingPick> pActing,
+            List<Actor> members = null)
         {
-            List<Actor> members = ClanMembershipService.CollectMembers(pClan);
+            members ??= ClanMembershipService.CollectMembers(pClan);
 
             for (int i = 0; i < members.Count; i++)
             {
@@ -1264,12 +1279,12 @@ namespace Chinese_Name.lineage
                 if (!SuccessionKernel.SexAllowed(member.data.sex == ActorSex.Female, pGender))
                     continue;
 
-                GenealogyProof proof = GenealogyArchive.Prove(pPreviousId, member.data.id, pDescent);
+                GenealogyProof proof = LineageLedger.Houses.Prove(pPreviousId, member.data.id, pDescent);
                 if (proof.Kind != RelationKind.Direct && proof.Kind != RelationKind.Collateral)
                     continue;
 
                 GenealogyPathFacts facts = GenealogyPathFacts.BuildVerified(
-                    GenealogyArchive.Repository, proof);
+                    LineageLedger.Houses, proof);
 
                 ChiefCandidate candidate = new ChiefCandidate();
                 candidate.Id = member.data.id;
@@ -1359,15 +1374,7 @@ namespace Chinese_Name.lineage
         // P4 宗祧与分宗调度（事件脏集 + 每 10 游戏年巡检 + 每 60 年/读档全量复算）
         // ------------------------------------------------------------------
 
-        // 队列入、集合去重：每年只处理前 MAX 支，剩下的留到下一游戏年，
-        // 不因为 HashSet 的固定桶序让同一批大族年年饿死后面的族。
-        private static readonly Queue<long> DirtyClanQueue = new Queue<long>();
-        private static readonly HashSet<long> DirtyClanSet = new HashSet<long>();
-
-        // 年度批内待办：年度 tick 只从脏队列里挑出这一年要巡检的族（上限见下），
-        // 逐族的重活（宗子刷新 + 分宗判定，单族约 10–15 ms）交给帧泵在随后几帧里做完。
-        // 旧做法在 tick 里连着跑完 24 族，实测 438–472 ms 主线程停顿（2026-11-21 巡检）。
-        private static readonly Queue<long> PendingClanSweeps = new Queue<long>();
+        private static readonly ClanSweepQueue ClanSweeps = new ClanSweepQueue();
 
         private static readonly HashSet<long> PendingKingdoms = new HashSet<long>();
 
@@ -1389,16 +1396,11 @@ namespace Chinese_Name.lineage
         // 处理脏族时抛过异常的族：只报一次日志，避免同一条失败每年刷屏。
         private static readonly HashSet<long> DirtyFaultLogged = new HashSet<long>();
 
-        // 族 id → 最近一次分宗所在的巡检周期（宪法 8.5.2：每族每周期最多 1 支）。
-        private static readonly Dictionary<long, int> LastSplitPeriod = new Dictionary<long, int>();
-
         // 巡检节拍（宪法 8.5.2）：周期号去重，不用累计计数，读档重放也不会重复分宗。
         // _loadRecalcPending 在换图/读档后置真，让第一年补一次全量复算（旧档脏状态不可知）。
         private static int _lastSweepPeriod = -1;
         private static int _lastFullRecalcYear = -1;
         private static bool _loadRecalcPending = true;
-
-        private const int MAX_DIRTY_CLANS_PER_YEAR = 24;
 
         /// <summary>事件只把氏族放进脏集；真正的分宗在每游戏年统一处理。</summary>
         public static void MarkClanDirty(Clan pClan)
@@ -1406,7 +1408,7 @@ namespace Chinese_Name.lineage
             if (pClan == null || pClan.data == null || pClan.isRekt()) return;
 
             long id = pClan.getID();
-            if (DirtyClanSet.Add(id)) DirtyClanQueue.Enqueue(id);
+            ClanSweeps.Enqueue(id);
 
             // 族里有人出生/入族/成年/死亡：可能出现了合法宗子或合法摄理人，
             // 解除「无宗子」封锁重新算——但每族每年只解一次：事件在一年里会有很多次
@@ -1424,9 +1426,7 @@ namespace Chinese_Name.lineage
         /// <summary>换图/读档：清掉跨世界的调度缓存，避免旧 clan/kingdom id 撞上新的。</summary>
         public static void ResetWorldState()
         {
-            DirtyClanQueue.Clear();
-            DirtyClanSet.Clear();
-            PendingClanSweeps.Clear();
+            ClanSweeps.Clear();
             PendingKingdoms.Clear();
             KingdomUnblockedThisYear.Clear();
             MagistrateService.ResetYear();
@@ -1435,7 +1435,6 @@ namespace Chinese_Name.lineage
             ChiefBlocked.Clear();
             ChiefUnblockedThisYear.Clear();
             DirtyFaultLogged.Clear();
-            LastSplitPeriod.Clear();
             ChiefTransfers.Clear();
             NoChiefReason.Clear();
             NoChiefLogged.Clear();
@@ -1586,62 +1585,22 @@ namespace Chinese_Name.lineage
             }
         }
 
-        /// <summary>
-        /// 年度挑选：只把这一年要巡检的族从脏队列搬进待办（上限 MAX_DIRTY_CLANS_PER_YEAR），
-        /// 不在这里算证明。逐族的宗子刷新与分宗判定由 <see cref="PumpPendingClanSweep"/>
-        /// 在随后的帧里每帧一族做完——单族 10–15 ms，一次跑满 24 族就是 0.4 s 的主线程停顿
-        /// （2026-11-21 巡检实测 seg.kernel_dirty max 548 ms）。
-        /// 分宗年号取自当前游戏年，批跨的是帧不是年，分宗仍落在同一年。
-        /// </summary>
         private static void SelectDirtyClansForSweep()
         {
-            // 上一年的批还没走完（暂停、掉帧、热重载）：原样退回脏队列，
-            // 由今年的挑选统一重排，避免两批同时占当年的名额。
-            while (PendingClanSweeps.Count > 0) RequeueDirtyClan(PendingClanSweeps.Dequeue());
-
-            if (DirtyClanQueue.Count == 0) return;
-
-            int limit = DirtyClanQueue.Count < MAX_DIRTY_CLANS_PER_YEAR
-                ? DirtyClanQueue.Count
-                : MAX_DIRTY_CLANS_PER_YEAR;
-
-            for (int i = 0; i < limit; i++)
+            var clans = World.world?.clans;
+            if (clans?.list == null) return;
+            ClanSweeps.BeginYear(clans.list.Count, Config.ClanSweepIntervalYears, id =>
             {
-                // id 留在 DirtyClanSet 里直到这一族真正处理完：待办期间再标脏不会重复入队
-                // （那一族本来马上要重算，重算的就是最新状态）。
-                PendingClanSweeps.Enqueue(DirtyClanQueue.Dequeue());
-            }
-
-            // 超预算的留在队列里，下一游戏年继续；不在一帧里把整张地图的证明跑完。
+                Clan clan = clans.get(id);
+                return clan?.data != null && clan.data.chief_id <= 0;
+            });
         }
 
-        /// <summary>把 id 放回脏队列队尾（集合里已有也照样入队一次，出队时再清）。</summary>
-        private static void RequeueDirtyClan(long pId)
-        {
-            DirtyClanSet.Add(pId);
-            DirtyClanQueue.Enqueue(pId);
-        }
-
-        /// <summary>
-        /// 年度批的帧泵（before_mapbox_update 每帧一次）：取一族做宗子刷新 + 分宗判定。
-        /// 只在有待办时才有开销，其余帧是一次队列计数判断。
-        /// 君统快照按族现算，不跨帧复用：批跨多帧，复用会让后几族按上一帧的王位判定，
-        /// 而王位在帧间可能已经换了人。
-        /// </summary>
+        /// <summary>每帧一族。世界暂不可读时保留原顺序，换档统一调用 ResetWorldState。</summary>
         internal static void PumpPendingClanSweep()
         {
-            if (PendingClanSweeps.Count == 0) return;
-
-            // 换图/读档中途：整批退回脏队列（不丢工作），世界就绪后由下一年的挑选重排；
-            // 换了世界时这些 id 查不到，出队时会自然丢弃。
-            if (World.world == null || World.world.clans == null)
-            {
-                while (PendingClanSweeps.Count > 0) RequeueDirtyClan(PendingClanSweeps.Dequeue());
-                return;
-            }
-
-            long id = PendingClanSweeps.Dequeue();
-            DirtyClanSet.Remove(id);
+            if (World.world == null || World.world.clans == null) return;
+            if (!ClanSweeps.TryTake(out long id)) return;
 
             Clan clan = World.world.clans.get(id);
             if (clan == null || clan.data == null || clan.isRekt()) return;
@@ -1653,7 +1612,10 @@ namespace Chinese_Name.lineage
                 using (YearlyPerfDump.Sub(YearlyPerfDump.SegKernelDirty))
                 {
                     YearlyPerfDump.NoteDirtyClan();
+                    if (Config.EnableClanAdoption) SweepAdoptions(clan);
+                    using (RuntimePerformance.Measure("ClanSweep.Chief"))
                     using (YearlyPerfDump.Sub(YearlyPerfDump.SegKernelChief)) RefreshClanChief(clan);
+                    using (RuntimePerformance.Measure("ClanSweep.Split"))
                     using (YearlyPerfDump.Sub(YearlyPerfDump.SegKernelSplit)) TrySplitBranches(clan);
                 }
             }
@@ -1679,10 +1641,7 @@ namespace Chinese_Name.lineage
             request.ActorId = -1L;
             request.Female = false;
             request.HasOriginClan = IsUsableClan(pOrigin);
-            // 宪法 8.1.5：「满」是活人数达到软水位，不再用 Clan.isFull()（它读 clan.units 脏缓存）。
-            request.OriginFull = IsUsableClan(pOrigin) && IsOverSoftLimit(pOrigin);
             request.HasBranchClan = IsUsableClan(pBranch);
-            request.BranchFull = IsUsableClan(pBranch) && IsOverSoftLimit(pBranch);
             request.EligibleAsFounder = false;
             request.IsLegitFounder = false;
 
@@ -2014,6 +1973,7 @@ namespace Chinese_Name.lineage
             pCandidate = default(AdoptionCandidate);
             if (pActor == null || pActor.data == null) return false;
             if (!pActor.isAlive() || pActor.isRekt() || !pActor.isAdult()) return false;
+            if (CommittedHeir(pActor)) return false;
             // 与王位候选同一道通用闸门：不能治国者不入继（僵尸、现行国王等）。
             if (!PoliticalEligibility.CanHoldOffice(pActor) || !pActor.isUnitFitToRule() || pActor.isKing()) return false;
 
@@ -2049,7 +2009,7 @@ namespace Chinese_Name.lineage
             if (pGender == HeirGenderMode.Female) return false;
             long father_id = KinUtils.GetFatherId(pActor);
             if (father_id < 0L) return false;
-            IReadOnlyList<long> sons = GenealogyArchive.LegalChildren(father_id, DescentLaw.Patrilineal);
+            IReadOnlyList<long> sons = LineageLedger.Houses.LegalChildren(father_id, DescentLaw.Patrilineal);
             if (sons == null || sons.Count == 0) return false;
 
             int living = 0;
@@ -2316,62 +2276,14 @@ namespace Chinese_Name.lineage
         }
 
         /// <summary>
-        /// 五服别族：族中旁支距始祖满五世，就不再与大宗同宗，另立小宗。
-        /// pCandidate 传 null 表示由这里按礼制挑一支（世数更远 → 年龄更长 → 出生序 → id）。
-        /// 返回 false 表示这次不分宗（未满五服、在宗子直系、性别/成年不合、或建族失败），
-        /// 调用方不得自行迁移成员。
+        /// 指定成员时审他所在的房，巡检时依次审全部旁房。
         /// </summary>
         public static bool TrySplitBranch(Clan pClan, Actor pCandidate, out Actor pNewChief)
         {
-            pNewChief = null;
-            string ignored_reason;
-            return TrySplitBranchAt(pClan, pCandidate, 0, out pNewChief, out ignored_reason);
+            return SplitHouses(pClan, pCandidate, true, out pNewChief) > 0;
         }
 
-        /// <summary>
-        /// 宗子更替时的分宗入口：每次至多分出 MaxBranchSplitPerChief 支。
-        /// 循环与计数都留在门面里，补丁只负责转发。
-        /// </summary>
-        public static int TrySplitBranches(Clan pClan)
-        {
-            if (!Config.EnableBranchSplit) return 0;
-            if (!IsUsableClan(pClan) || pClan.data == null) return 0;
-
-            // 宪法 8.5.2：每族每巡检周期最多分 1 支；到硬保险丝当年破例再试一次。
-            int year = Date.getCurrentYear();
-            int period = ClanSweepCore.PeriodIndex(year, Config.ClanSweepIntervalYears);
-            int last_period;
-            bool split_before = LastSplitPeriod.TryGetValue(pClan.getID(), out last_period);
-
-            int soft = pClan.getMaxMembers();
-            bool at_hard_limit = soft > 0 && ClanMembershipService.CountExact(pClan) >= ClanSweepCore.HardLimit(soft);
-
-            if (split_before && !at_hard_limit &&
-                !ClanSweepCore.SplitAllowedInPeriod(period, last_period))
-            {
-                return 0;
-            }
-
-            int budget = ClanSweepCore.SplitQuota(Config.MaxBranchSplitPerChief);
-            int splits = 0;
-            string reason = string.Empty;
-            while (splits < budget)
-            {
-                Actor new_chief;
-                if (!TrySplitBranchAt(pClan, null, splits, out new_chief, out reason)) break;
-                splits++;
-
-                // 没到硬线就只分这一支，等下一个巡检周期（8.5.2）。
-                if (!at_hard_limit) break;
-            }
-
-            // 零分宗是最难自查的静默失败（Q1）：上千人、传了十几代，一支都没分出去，
-            // 而界面上只说「没有分宗」。每个氏族只报一次原因，免得每次巡检刷一行。
-            if (splits == 0) ReportNoSplit(pClan, reason);
-            else LastSplitPeriod[pClan.getID()] = period;
-
-            return splits;
-        }
+        public static int TrySplitBranches(Clan pClan) => SplitHouses(pClan, null, false, out _);
 
         private static readonly HashSet<long> no_split_reported = new HashSet<long>();
 
@@ -2392,147 +2304,6 @@ namespace Chinese_Name.lineage
                 "，成员=" + members + "）");
         }
 
-        private static bool TrySplitBranchAt(Clan pClan, Actor pCandidate, int pSplitsUsed,
-            out Actor pNewChief, out string pReason)
-        {
-            pNewChief = null;
-            pReason = string.Empty;
-
-            if (!Config.EnableBranchSplit)
-            {
-                pReason = "五服别族已关闭";
-                return false;
-            }
-
-            if (!IsUsableClan(pClan) || pClan.data == null)
-            {
-                pReason = "氏族不可用";
-                return false;
-            }
-
-            long founder_id = pClan.data.founder_actor_id;
-            if (founder_id <= 0L)
-            {
-                pReason = "氏族没有始祖记录";
-                return false;
-            }
-
-            if (!GenealogyArchive.ContainsNode(founder_id))
-            {
-                pReason = "始祖不在谱系快照里（旧档常见）";
-                return false;
-            }
-
-            Actor chief = pClan.getChief();
-            if (chief == null || IsActingChief(pClan, chief))
-            { pReason = "无合法宗子或摄理期间不得分宗"; return false; }
-            GenderLaw gender;
-            DescentLaw descent;
-            ResolveClanLaws(pClan, chief, out gender, out descent);
-
-            // 宪法 8.5.14：承嗣候补保护在未到硬保险丝时生效。人数只精确数一次，
-            // 逐候选再数会把一次巡检放大成 O(n²)（上千人的族每帧跑不完）。
-            bool protection = AdoptionCore.ProtectionActive(Config.EnableHeirPresumptionProtection,
-                ClanMembershipService.CountExact(pClan), ClanSweepCore.HardLimit(pClan.getMaxMembers()));
-
-            // 宪法 8.5.14（v1.42）：承嗣线 L(r) 每族每次巡检只算一次——以现任宗子为前任
-            // 只读预览宗祧第一顺位，再取宗子到 r 的证明路径。保护关或族到硬保险丝时整条短路
-            // （r 不求、逐候选的那次 IsLegalDescendant 也不做）。
-            long heir_id = -1L;
-            long[] heir_path = null;
-            if (protection)
-            {
-                heir_id = PreviewFirstHeir(pClan, chief, gender, descent);
-                if (heir_id > 0L)
-                {
-                    GenealogyProof heir_proof = GenealogyArchive.Prove(chief.data.id, heir_id, descent);
-                    if (heir_proof.Kind == RelationKind.Direct ||
-                        heir_proof.Kind == RelationKind.Collateral)
-                    {
-                        heir_path = heir_proof.Path;
-                    }
-                    else
-                    {
-                        heir_id = -1L;
-                    }
-                }
-            }
-
-            // 君统事实只收集一次：本次巡检的所有候选共用同一份国王/王储快照，
-            // 避免逐候选预览王储。只在真正要判分宗时才建（王储预览有缓存，见 HeirPreviews）。
-            long stamp_facts = YearlyPerfDump.Stamp();
-            KingshipFacts kingship = CollectKingshipFacts();
-            YearlyPerfDump.Mark(YearlyPerfDump.SegKernelFacts, stamp_facts);
-
-            Actor candidate = pCandidate;
-            if (candidate == null)
-            {
-                long stamp_find = YearlyPerfDump.Stamp();
-                string find_reason;
-                candidate = FindBranchCandidate(pClan, chief, founder_id, descent, pSplitsUsed,
-                    kingship, protection, heir_id, heir_path, out find_reason);
-                YearlyPerfDump.Mark(YearlyPerfDump.SegKernelFind, stamp_find);
-                if (candidate == null)
-                {
-                    // 宪法 8.5.5 / 8.5.12：报「离放行最近」的那个原因（房祖不可考 / 未满五服 /
-                    // 承嗣候补不分），不要再写死一句话，否则换轴有没有生效从日志看不出来。
-                    // 空原因 = 连候选池都是空的，与「未满五服」是两件事，别混报。
-                    pReason = string.IsNullOrEmpty(find_reason)
-                        ? "族内没有在册的合法男性旁支"
-                        : find_reason;
-                    return false;
-                }
-            }
-
-            ClanSplitRequest request;
-            long stamp_build = YearlyPerfDump.Stamp();
-            bool build_ok = BuildSplitRequest(pClan, chief, candidate, founder_id, descent,
-                pSplitsUsed, kingship, protection, heir_id, heir_path, out request);
-            YearlyPerfDump.Mark(YearlyPerfDump.SegKernelBuild, stamp_build);
-            if (!build_ok)
-            {
-                pReason = "候选人不合分宗条件（成年/在族/男性/谱系证明）";
-                return false;
-            }
-
-            ClanSplitDecision decision = PatriarchalConstitution.DecideClanSplit(request);
-            if (decision.Kind != ClanSplitDecisionKind.Split)
-            {
-                pReason = string.IsNullOrEmpty(decision.Reason) ? "判定不分宗" : decision.Reason;
-                return false;
-            }
-
-            if (!ClanBranchEffects.Split(pClan, candidate, descent, out pNewChief))
-            {
-                pReason = "建小宗失败";
-                return false;
-            }
-
-            return true;
-        }
-
-        /// <summary>
-        /// 候选是否落在宗子直系：本人、宗子的祖先、宗子的后代都算。
-        /// 只认谱系证明，不看 Actor.generation。
-        /// </summary>
-        private static bool IsOnChiefLine(Actor pChief, Actor pCandidate, DescentLaw pDescent)
-        {
-            if (pChief == null || pChief.data == null) return false;
-            if (pCandidate == null || pCandidate.data == null) return false;
-
-            long chief_id = pChief.data.id;
-            long candidate_id = pCandidate.data.id;
-            if (chief_id == candidate_id) return true;
-
-            // 候选是宗子的长辈（含父、祖）：长辈不迁出去另立小宗。
-            if (GenealogyArchive.IsLegalDescendant(candidate_id, chief_id, pDescent)) return true;
-
-            // 候选是宗子的后代：这就是宗子本支，永远留在原族。
-            if (GenealogyArchive.IsLegalDescendant(chief_id, candidate_id, pDescent)) return true;
-
-            return false;
-        }
-
         /// <summary>
         /// 宗祧第一顺位预览（宪法 8.5.14，v1.42）：以现任宗子为前任、只读跑一次 6.2 排序，
         /// 返回 r 的 id；摄理或空悬返回 -1。与 EvaluateClanChief 同池同序，但绝不写状态：
@@ -2540,13 +2311,13 @@ namespace Chinese_Name.lineage
         /// 摄理池传空，保证只有真正的宗祧第一顺位才算承嗣线。
         /// </summary>
         private static long PreviewFirstHeir(Clan pClan, Actor pChief, GenderLaw pGender,
-            DescentLaw pDescent)
+            DescentLaw pDescent, List<Actor> members)
         {
             if (pClan == null || pChief == null || pChief.data == null) return -1L;
 
             List<ChiefCandidate> chiefs = new List<ChiefCandidate>();
             List<ActingPick> acting = new List<ActingPick>();
-            CollectClanPools(pClan, pChief.data.id, pGender, pDescent, chiefs, acting);
+            CollectClanPools(pClan, pChief.data.id, pGender, pDescent, chiefs, acting, members);
 
             ChiefDecision decision = SuccessionKernel.SelectChief(new ChiefRequest {
                 PreviousId = pChief.data.id,
@@ -2636,251 +2407,24 @@ namespace Chinese_Name.lineage
             return false;
         }
 
-        private static bool BuildSplitRequest(Clan pClan, Actor pChief, Actor pCandidate,
-            long pFounderId, DescentLaw pDescent, int pSplitsUsed, KingshipFacts pKingship,
-            bool pProtectionActive, long pHeirId, long[] pHeirPath, out ClanSplitRequest pRequest)
-        {
-            pRequest = null;
-
-            if (pCandidate == null || pCandidate.data == null) return false;
-            if (pCandidate.isRekt() || !pCandidate.isAlive()) return false;
-            if (!pCandidate.isAdult()) return false;
-            if (pCandidate.data.sex != ActorSex.Male) return false;
-            if (!pCandidate.hasClan() || pCandidate.clan != pClan) return false;
-            if (pChief != null && pChief.data != null && pChief.data.id == pCandidate.data.id)
-                return false;
-
-            GenealogyProof proof = GenealogyArchive.Prove(pFounderId, pCandidate.data.id, pDescent);
-            if (proof.Kind != RelationKind.Direct || proof.DownDepth < 1) return false;
-
-            ClanSplitRequest request = new ClanSplitRequest();
-            request.ChiefId = pChief != null && pChief.data != null ? pChief.data.id : -1L;
-            request.FounderId = pFounderId;
-            request.CandidateRootId = pCandidate.data.id;
-            // 宪法 8.5.1 的世次是 1 基（始祖 = 第一世），谱系证明的 DownDepth 是 0 基：
-            // 直接相减会把「满五世」读成「满六世」，一族传十代也分不出宗（Q1）。
-            request.GenerationFromFounder = LineageRuleCore.GenerationRank(proof.DownDepth);
-            request.Threshold = Config.BranchSplitGeneration;
-            request.SplitsUsed = pSplitsUsed;
-            request.MaxSplits = Config.MaxBranchSplitPerChief;
-            request.CandidateOnChiefLine = IsOnChiefLine(pChief, pCandidate, pDescent);
-            request.CandidateOnKingshipLine = IsOnKingshipLine(pCandidate, pKingship);
-
-            // 宪法 8.5.15：房祖由「宗子↔候选」的谱系证明派生，不落任何数据键。
-            // 旁支且深度自洽才算得出；算不出就是房祖不可考，宪法层 Keep（不得按始祖兜底）。
-            long chief_id = pChief != null && pChief.data != null ? pChief.data.id : -1L;
-            GenealogyProof relation = chief_id > 0L
-                ? GenealogyArchive.Prove(chief_id, pCandidate.data.id, pDescent)
-                : default(GenealogyProof);
-
-            int house_generation = 0;
-            int house_index = -1;
-            bool house_known = false;
-            if (relation.Kind == RelationKind.Collateral && relation.DownDepth >= 1)
-            {
-                if (relation.DownDepth <= proof.DownDepth)
-                {
-                    house_known = AdoptionCore.ResolveHouse(proof.DownDepth, relation.DownDepth,
-                        out house_index, out house_generation);
-                }
-                else
-                {
-                    // 宪法 8.5.15 降级：共同祖先在始祖之上（入继 / 归宗来的宗子，D > Q），房祖不落在
-                    // 本族谱系里，算不出「距房祖几世」。整族锁死在「房祖不可考」会让这类族在整个宗子
-                    // 任内零分宗（入继过的族必中），故显式退回旧轴「距始祖」，不猜房祖、不按始祖兜底。
-                    house_known = true;
-                    house_generation = request.GenerationFromFounder;
-                }
-            }
-            request.HouseKnown = house_known;
-            request.HouseGeneration = house_generation;
-            request.HouseAncestorId = house_known && relation.Path != null &&
-                relation.UpDepth + 1 >= 0 && relation.UpDepth + 1 < relation.Path.Length
-                    ? relation.Path[relation.UpDepth + 1]
-                    : -1L;
-
-            // 宪法 8.5.14：保护未生效（开关关 / 到硬保险丝）或没有第一顺位时整条短路，
-            // 连 IsLegalDescendant 都不做。参数顺序易错：IsLegalDescendant(祖先, 后代)，
-            // 要问的是「候选是不是 r 的后代」（L(r) 的后代闭包），即 r 作祖先、候选作后代。
-            request.CandidateOnHeirLine = pProtectionActive && pHeirId > 0L &&
-                AdoptionCore.IsOnHeirLine(pCandidate.data.id, pHeirId, pHeirPath,
-                    GenealogyArchive.IsLegalDescendant(pHeirId, pCandidate.data.id, pDescent));
-
-            // 与始祖的关系按证明填（此路径只放行 Direct），不写死，免得宪法「谱系证明不足」成死守卫。
-            request.CandidateRelation = proof.Kind;
-            request.CandidateFemale = false;
-
-            pRequest = request;
-            return true;
-        }
-
-        /// <summary>
-        /// 挑一支分出去：世数更远 → 年龄更长 → 出生序更前 → id 更小。
-        /// 世数一律取 founder→candidate 的证明深度，不用 Actor.generation。
-        /// </summary>
-        private static Actor FindBranchCandidate(Clan pClan, Actor pChief, long pFounderId,
-            DescentLaw pDescent, int pSplitsUsed, KingshipFacts pKingship, bool pProtectionActive,
-            long pHeirId, long[] pHeirPath, out string pBestReason)
-        {
-            pBestReason = null;
-            int best_reason_generation = -1;
-            // 不再读 pClan.units：那是脏缓存（刚建族时只剩 1 人，Q1 零分宗的根因）。
-            // 以「活人 + actor.clan == pClan」为族籍真相，谱系再由 BuildSplitRequest 证明。
-            List<Actor> members = ClanMembershipService.CollectMembers(pClan);
-            if (members.Count == 0) return null;
-
-            Actor best = null;
-            int best_depth = -1;
-            int best_age = -1;
-            int best_order = int.MaxValue;
-            long best_id = long.MaxValue;
-
-            for (int i = 0; i < members.Count; i++)
-            {
-                Actor member = members[i];
-
-                ClanSplitRequest request;
-                if (!BuildSplitRequest(pClan, pChief, member, pFounderId, pDescent, pSplitsUsed,
-                        pKingship, pProtectionActive, pHeirId, pHeirPath, out request))
-                {
-                    continue;
-                }
-
-                ClanSplitDecision decision = PatriarchalConstitution.DecideClanSplit(request);
-                if (decision.Kind != ClanSplitDecisionKind.Split)
-                {
-                    // 宪法 8.5.5：留「离放行最近」的那个失败原因（房内世次最大的候选）给调用方记日志。
-                    if (request.HouseGeneration > best_reason_generation &&
-                        !string.IsNullOrEmpty(decision.Reason))
-                    {
-                        best_reason_generation = request.HouseGeneration;
-                        pBestReason = decision.Reason;
-                    }
-                    continue;
-                }
-
-                int depth = request.GenerationFromFounder;
-                int age = member.getAge();
-                int order = KinUtils.GetStoredBirthOrder(member);
-                long id = member.data.id;
-
-                bool better = best == null
-                    || depth > best_depth
-                    || (depth == best_depth && age > best_age)
-                    || (depth == best_depth && age == best_age && order < best_order)
-                    || (depth == best_depth && age == best_age && order == best_order && id < best_id);
-
-                if (!better) continue;
-
-                best = member;
-                best_depth = depth;
-                best_age = age;
-                best_order = order;
-                best_id = id;
-            }
-
-            return best;
-        }
-
         /// <summary>批量迁族后作废族籍人数，由唯一成员服务维护缓存。</summary>
         internal static void InvalidateClanMemberCount(Clan pClan) => ClanMembershipService.Invalidate(pClan);
 
-        /// <summary>靠近硬保险丝时改用精确扫描的余量：年内死亡只让缓存偏大，越靠边越不能忍。</summary>
-        private const int ClanMemberCountExactMargin = 8;
-
-        /// <summary>
-        /// 出生入族（宪法 8.4.4）：软水位以下直接入；到软水位入族并标脏「待分家」；
-        /// 到硬保险丝时只有直系（宗子直系 / 君统直系 / 王储）例外入族，其余暂缓、
-        /// 由调用方照旧记 origin_clan，成年后再走 8.3 立族判定。
-        /// 出生与一岁结算共用本入口，避免两处各写一套门槛（旧写法用 clan.isFull() 脏缓存）。
-        /// </summary>
+        /// <summary>出生和一岁共用法定线亲的族属；setClan 后置入口负责登记巡检。</summary>
         internal static bool TryJoinClanAtBirth(Actor pBaby, Clan pClan, Actor pLineParent)
         {
-            if (pBaby == null || pBaby.data == null) return false;
-            if (pClan == null || pClan.data == null || pClan.isRekt()) return false;
-
-            int soft = pClan.getMaxMembers();
-            int count = ClanMembershipService.Count(pClan);
-            int hard = soft > 0 ? ClanSweepCore.HardLimit(soft) : 0;
-
-            // 年内死亡不回写缓存，缓存只会偏大；靠近硬保险丝时改用精确人数，
-            // 免得「实际已降到线下、缓存仍在线以上」拒掉本该收的旁支。
-            if (soft > 0 && count >= hard - ClanMemberCountExactMargin)
+            if (pBaby?.data == null || pClan?.data == null || pClan.isRekt()) return false;
+            if (pBaby.clan == pClan) return true;
+            if (!pBaby.hasClan())
             {
-                count = ClanMembershipService.CountExact(pClan);
+                pBaby.data.get(DataS.ever_clan, out int ever, 0);
+                if (ever != 0) return false;
             }
-
-            // 直系例外只在硬保险丝才需要判定：DecideAdmission 只在 count >= HardLimit(soft)
-            // 时读 pProtectedLine。软线到硬线之间不做 CollectKingshipFacts，省掉出生热路径。
-            bool protected_line = false;
-            if (soft > 0 && count >= hard)
-            {
-                protected_line = IsProtectedLine(pBaby, pClan);
-            }
-
-            ClanAdmissionOutcome outcome = ClanSweepCore.DecideAdmission(count, soft, protected_line);
-            if (outcome == ClanAdmissionOutcome.Refuse) return false;
-
+            Clan previous = pBaby.clan;
             pBaby.setClan(pClan);
-            ClanMembershipService.OnBirthJoined(pClan);
-
-            // 已过软水位：标脏待分家，但人先留在族里（软水位不是入族门槛）。
-            if (outcome == ClanAdmissionOutcome.JoinAndQueue) MarkClanDirty(pClan);
-            return true;
-        }
-
-        /// <summary>
-        /// 婴儿是否属于直系（宪法 8.4.4 的例外）：现任宗子的合法后代、现任国王的君统
-        /// 直系后代、王储本人及其合法后代。只认谱系证明与只读预览，不改法统。
-        /// </summary>
-        private static bool IsProtectedLine(Actor pBaby, Clan pClan)
-        {
-            if (pBaby == null || pBaby.data == null) return false;
-            long baby_id = pBaby.data.id;
-
-            Actor chief = pClan != null ? pClan.getChief() : null;
-            if (chief != null && chief.data != null && !IsActingChief(pClan, chief))
-            {
-                GenderLaw gender;
-                DescentLaw descent;
-                ResolveClanLaws(pClan, chief, out gender, out descent);
-                if (chief.data.id == baby_id ||
-                    GenealogyArchive.IsLegalDescendant(baby_id, chief.data.id, descent))
-                {
-                    return true;
-                }
-            }
-
-            KingshipFacts facts = CollectKingshipFacts();
-            for (int i = 0; i < facts.Kingdoms.Count; i++)
-            {
-                Actor king = facts.Kingdoms[i].king;
-                if (king != null && king.data != null && IsLineAncestorOrDescendant(baby_id, king))
-                {
-                    return true;
-                }
-
-                Actor heir = facts.Heirs[i];
-                if (heir != null && heir.data != null &&
-                    IsLineAncestorOrDescendant(baby_id, heir))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// 是否已达软水位（宪法 8.1.5）：按活人数，不用 clan.isFull() 的脏缓存；
-        /// 上限 0 在原版是「无上限」，这里同样视为不满。
-        /// </summary>
-        private static bool IsOverSoftLimit(Clan pClan)
-        {
-            if (pClan == null || pClan.data == null) return false;
-            int soft = pClan.getMaxMembers();
-            if (soft <= 0) return false;
-            return ClanMembershipService.Count(pClan) >= soft;
+            ClanMembershipService.Invalidate(previous);
+            ClanMembershipService.Invalidate(pClan);
+            return pBaby.clan == pClan;
         }
 
         /// <summary>
@@ -3066,6 +2610,12 @@ namespace Chinese_Name.lineage
             DescentLaw descent;
             ResolveLaws(pKingdom, pPrevious, out gender, out descent);
             return gender;
+        }
+
+        internal static DescentLaw ResolveKingdomDescent(Kingdom pKingdom, Actor pPrevious)
+        {
+            ResolveLaws(pKingdom, pPrevious, out _, out DescentLaw descent);
+            return descent;
         }
 
         /// <summary>旧档可能只有 DataS 里的 last_king_*，没有图谱节点；补一个死者占位。</summary>

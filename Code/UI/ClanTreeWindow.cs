@@ -29,9 +29,9 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
     // 处于 UiWindow 880 设计空间下，卡片尺寸与字号按 3.4 石牌尺度定档，保证所有 Text 高 >= 字号 × 1.45。
     private const float FocusCardWidth = 246f;
-    private const float FocusCardHeight = 104f;
+    private const float FocusCardHeight = 110f;
     private const float CardWidth = 196f;
-    private const float CardHeight = 84f;
+    private const float CardHeight = 92f;
 
     private const float FitPadding = 22f;
     private const float MinZoom = 0.14f;
@@ -496,7 +496,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
                + (pEntry.Ended ? "e" : "-")
                + "|" + pEntry.Name + "|" + pEntry.Founder + "|" + pEntry.Chief
                + "|" + pEntry.Members + "|" + pEntry.EndKind + "|" + pEntry.PeakSize
-               + "|" + pEntry.Tier + "|" + pEntry.BranchLevel + "|" + pEntry.ParentName;
+               + "|" + pEntry.Tier + "|" + pEntry.BranchLevel + "|" + pEntry.ParentName + "|" + pEntry.Standing;
     }
 
     /// <summary>UI 3.4 净面凸起宗族卡：L+1 RaisedPlinth + 左 4px 宗法身份条 + 零模糊硬边焦点金框 + L-2 右上图钉。</summary>
@@ -599,8 +599,14 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
         lineTwo.horizontalOverflow = HorizontalWrapMode.Wrap;
         lineTwo.verticalOverflow = VerticalWrapMode.Truncate;
 
-        // 悬停整张卡可读未截断全名与完整两行信息
-        UiRowTip.Attach(go, title, lineOneRaw + "\n" + lineTwoRaw);
+        string standing = L("cn_local_standing", "郡望") + " · " + (string.IsNullOrEmpty(pEntry.Standing)
+            ? L("cn_local_unformed", "尚未成望") : pEntry.Standing);
+        Text seat = UiKit.TextAt(go.transform, UiTextFit.Truncate(standing, detailWidth, detailSize),
+            detailSize, TextAnchor.MiddleLeft, UiPalette.SlabInkMuted, textLeft,
+            lineOneY + 2f * (detailH + 2f), detailWidth, detailH, UiFontRole.Body);
+        seat.supportRichText = false;
+        seat.raycastTarget = false;
+        UiRowTip.Attach(go, title, lineOneRaw + "\n" + lineTwoRaw + "\n" + standing);
 
         // 图钉按活族/已灭分流：活族进原版氏族页，已灭族进「往昔氏族」档案窗。
         MakePin(go.transform, pinSize, pEntry.Id, pEntry.Ended);
@@ -885,8 +891,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
         if (LineageLedger.FindClan(pClanId) == null) return;
         Transform anchor = _window != null ? (Transform)_window.Content : _viewport;
-        ClanArchiveWindow.Open(pClanId, anchor);
-        Close();
+        ClanArchiveWindow.OpenFromSource(pClanId, anchor, ClanArchiveWindow.ReturnTarget.Tree);
     }
 
     private void Update()
@@ -1068,8 +1073,9 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
             Kingdom kingdom = KinUtils.FindRoyalKingdom(clan);
             if (kingdom != null && kingdom.data != null) entry.Kingdom = kingdom.data.name;
 
-            ClanRecord record;
-            if (LineageLedger.TryGetClan(entry.Id, out record) && record != null && record.ended)
+            ClanRecord record = LineageLedger.FindClan(entry.Id);
+            entry.Standing = ClanResidenceService.Standing(record);
+            if (record != null && record.ended)
             {
                 entry.Ended = true;
                 entry.EndKind = record.endKind ?? string.Empty;
@@ -1097,6 +1103,7 @@ internal sealed class ClanTreeWindow : MonoBehaviour, IInitializePotentialDragHa
 
             ClanTreeEntry entry = new ClanTreeEntry();
             entry.Id = record.clanId;
+            entry.Standing = ClanResidenceService.Standing(record);
             entry.ParentId = record.parentClanId;
             entry.Tier = record.parentClanId >= 0L ? 2 : 1;
 

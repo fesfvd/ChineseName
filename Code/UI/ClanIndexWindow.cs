@@ -15,7 +15,7 @@ namespace Chinese_Name.ui
     /// 支持按族名、姓氏、始祖、本宗、家风与门第实时检索，可切换「含今存 / 仅存续 / 仅往昔」
     /// 及亡因筛选，每张氏族卡标出源流缘由与门第家风，并可直达氏族档案、世系图与宗谱。
     /// </summary>
-    internal sealed class ClanIndexWindow : IndexWindowBase
+    internal sealed partial class ClanIndexWindow : IndexWindowBase
     {
         private const float CardRowHeight = 96f;
         private const float CardLineageY = 33f;
@@ -26,10 +26,11 @@ namespace Chinese_Name.ui
         private const float ActionBreakpoint = 680f;
 
         private static ClanIndexWindow _instance;
+        internal static bool IsOpen => _instance != null && _instance.isActiveAndEnabled;
 
-        private static ClanIndexData.ClanIndexSort _sort = ClanIndexData.ClanIndexSort.Catalog;
-        private static ClanIndexData.ClanIndexScope _scope = ClanIndexData.ClanIndexScope.All;
-        private static ClanIndexData.ClanIndexFilter _filter = ClanIndexData.ClanIndexFilter.All;
+        private ClanIndexData.ClanIndexSort _sort = ClanIndexData.ClanIndexSort.Catalog;
+        private ClanIndexData.ClanIndexScope _scope = ClanIndexData.ClanIndexScope.PastOnly;
+        private ClanIndexData.ClanIndexFilter _filter = ClanIndexData.ClanIndexFilter.All;
 
         private UiToolbar.SegmentedGroup _sortGroup;
         private UiToolbar.SegmentedGroup _scopeGroup;
@@ -42,20 +43,19 @@ namespace Chinese_Name.ui
 
         protected override string Prefix { get { return "cn_clan_index"; } }
         protected override string TitleKey { get { return "cn_clan_index_title"; } }
-        protected override string TitleFallback { get { return "往昔氏族"; } }
+        protected override string TitleFallback { get { return "天下氏族"; } }
         protected override string SubKey { get { return "cn_clan_index_sub"; } }
-        protected override string SubFallback { get { return "族亡而谱存"; } }
+        protected override string SubFallback { get { return "天下名门与氏族沿革"; } }
         protected override string CountKey { get { return "cn_clan_index_count"; } }
         protected override string CountFallback { get { return "{0} 个档案"; } }
         protected override string NoteKey { get { return "cn_clan_index_note"; } }
-        protected override string NoteFallback { get { return "可按族名/姓氏/始祖/家风检索；点击条目查看氏族档案。"; } }
+        protected override string NoteFallback { get { return "可按声望、人口、仕宦、著书、世代与存续排行；往昔氏族保留亡因、峰值及旧档查阅。"; } }
 
         protected override string FooterText
         {
             get
             {
-                return L("cn_clan_index_footer",
-                    "峰值是年度巡检的观测上限；起年带「始见」表示立族年未载");
+                return L("cn_clan_index_footer", "可按声望、人口、仕宦与著书等指标比较；往昔氏族可查亡因、峰值与旧档。");
             }
         }
 
@@ -64,12 +64,17 @@ namespace Chinese_Name.ui
             if (pAnchor == null) return;
             if (_instance != null) Close();
 
+            ClanIndexWindow shell = null;
             UiWindow window = UiWindow.OpenReader(pAnchor, PlaqueStyle.Index,
-                L("cn_clan_index_title", "往昔氏族"),
-                DesignWidth, DesignHeight, delegate { _instance = null; });
+                L("cn_clan_index_title", "天下氏族"),
+                DesignWidth, DesignHeight, delegate
+                {
+                    if (_instance != shell) return;
+                    _instance = null;
+                });
             if (window == null) return;
 
-            ClanIndexWindow shell = window.gameObject.AddComponent<ClanIndexWindow>();
+            shell = window.gameObject.AddComponent<ClanIndexWindow>();
             shell.Window = window;
             _instance = shell;
 
@@ -87,6 +92,11 @@ namespace Chinese_Name.ui
         // ------------------------------------------------------------ 双行凹槽检索工具带
 
         protected override float BuildToolbar(RectTransform pToolbar, float pWidth)
+        {
+            return BuildWorldToolbar(pToolbar, pWidth);
+        }
+
+        private float BuildArchiveToolbar(RectTransform pToolbar, float pWidth)
         {
             bool narrow = pWidth < 680f;
             int segFont = narrow ? 12 : UiToolbar.DefaultFontSize;
@@ -231,7 +241,7 @@ namespace Chinese_Name.ui
             _searchInput.textComponent = text;
             _searchInput.placeholder = placeholder;
             _searchInput.lineType = InputField.LineType.SingleLine;
-            _searchInput.characterLimit = 32;
+            _searchInput.characterLimit = 128;
             _searchInput.caretColor = UiPalette.SlabGold;
             _searchInput.selectionColor = new Color(0.75f, 0.58f, 0.28f, 0.30f);
             _searchInput.onValueChanged.AddListener(OnSearchChanged);
@@ -247,10 +257,7 @@ namespace Chinese_Name.ui
 
         private void ClearSearch()
         {
-            if (_searchInput != null)
-                _searchInput.text = string.Empty;
-            else
-                OnSearchChanged(string.Empty);
+            OnSearchChanged(string.Empty);
         }
 
         private static int FilterToSegment(ClanIndexData.ClanIndexFilter pFilter)
@@ -299,6 +306,7 @@ namespace Chinese_Name.ui
 
         protected override void SyncToolbar(int pCount)
         {
+            SyncWorldToolbar();
             if (_sortGroup != null) _sortGroup.SetSelected((int)_sort);
             if (_scopeGroup != null) _scopeGroup.SetSelected((int)_scope);
             if (_filterGroup != null) _filterGroup.SetSelected(FilterToSegment(_filter));
@@ -307,6 +315,7 @@ namespace Chinese_Name.ui
 
         protected override int Gather()
         {
+            if (_worldView != WorldView.Past) return GatherWorld();
             _rows = ClanIndexData.Gather(_sort, _scope, _filter, _query);
             return _rows.Count;
         }
@@ -360,6 +369,7 @@ namespace Chinese_Name.ui
 
         protected override void AddHeader(float pWidth)
         {
+            if (_worldView != WorldView.Past) { AddWorldHeader(pWidth); return; }
             RectTransform row = NewRow(pWidth, HeaderHeight, UiPalette.SlabDeep, null);
             Columns columns = Metrics(pWidth);
 
@@ -382,6 +392,7 @@ namespace Chinese_Name.ui
 
         protected override void RenderRows(float pWidth)
         {
+            if (_worldView != WorldView.Past) { RenderWorldRows(pWidth); return; }
             for (int i = 0; i < _rows.Count; i++)
                 AddRow(pWidth, _rows[i], i % 2 == 0);
         }
@@ -400,7 +411,7 @@ namespace Chinese_Name.ui
             accentImg.color = AccentColor(pRow);
             accentImg.raycastTarget = false;
 
-            AddSurnamePlate(row, pRow.surname, pRow.ended);
+            ClanEmblem.Draw(row, id, pRow.surname, PlateX, (CardRowHeight - PlateSize) * 0.5f, PlateSize);
 
             Columns columns = Metrics(pWidth);
             string status = pRow.status;
@@ -623,23 +634,14 @@ namespace Chinese_Name.ui
         {
             if (Window == null || Window.Content == null) return;
             Clan target = ClanIndexData.FindLiveClan(pClanId);
-            if (target != null)
-            {
-                Close();
-                SelectedMetas.selected_clan = target;
-                ScrollWindow.showWindow("clan");
-                return;
-            }
-
-            OpenArchive(pClanId);
+            if (target != null) Window.VisitClan(target);
+            else OpenArchive(pClanId);
         }
 
         private void OpenArchive(long pClanId)
         {
-            if (Window == null || Window.Content == null) return;
-            if (LineageLedger.FindClan(pClanId) == null) return;
-            ClanArchiveWindow.Open(pClanId, Window.Content);
-            Close();
+            if (Window == null || Window.Content == null || LineageLedger.FindClan(pClanId) == null) return;
+            ClanArchiveWindow.OpenFromSource(pClanId, Window.Content, ClanArchiveWindow.ReturnTarget.Directory);
         }
 
         private void OpenLineage(long pClanId)
@@ -653,14 +655,15 @@ namespace Chinese_Name.ui
             }
 
             ClanRecord record = LineageLedger.FindClan(pClanId);
-            KinGraph graph = LineageLedger.Graph;
+            KinGraph graph = LineageLedger.HouseGraph;
             if (record == null || record.founderId < 0L || graph == null || !graph.TryGet(record.founderId, out _))
             {
                 WorldTip.showNowTop(L("cn_chronicle_no_founder", "始祖身份缺失，无法展开宗谱"), false);
                 return;
             }
 
-            ClanLineageWindow.OpenSnapshot(graph, record.founderId, null, record.founderId, Window.Content, ShowActor);
+            ClanLineageWindow.OpenSnapshot(graph, record.founderId, null, record.founderId, Window.Content, ShowActor,
+                pRoomClanId: record.clanId);
         }
 
         private void OpenHistory(long pClanId)
@@ -681,17 +684,6 @@ namespace Chinese_Name.ui
         }
 
         /// <summary>L-2 深凹族姓方牌：失载退「族」，不空板。</summary>
-        private static void AddSurnamePlate(RectTransform pRow, string pSurname, bool pEnded)
-        {
-            RectTransform box = MakeRecessBox(pRow, "cn_clan_surname_plate",
-                PlateX, (CardRowHeight - PlateSize) * 0.5f, PlateSize, PlateSize, true);
-
-            char head = string.IsNullOrEmpty(pSurname) ? '族' : pSurname[0];
-            Text text = Place(box, head.ToString(), 20, TextAnchor.MiddleCenter,
-                pEnded ? UiPalette.SlabInkMuted : UiPalette.SlabGold,
-                0f, (PlateSize - 30f) * 0.5f, PlateSize, 30f, UiFontRole.Title);
-            text.raycastTarget = false;
-        }
 
         private static void AddTierBadge(RectTransform pRow, string pLabel, int pTier,
                                          float pX, float pY, float pWidth)
@@ -764,11 +756,11 @@ namespace Chinese_Name.ui
         {
             switch (pTier)
             {
-                case PedigreeTierCore.Humble: return L("clan_trait_cn_tier_humble", "微族");
-                case PedigreeTierCore.Noted: return L("clan_trait_cn_tier_noted", "望族");
-                case PedigreeTierCore.Minister: return L("clan_trait_cn_tier_minister", "卿族");
-                case PedigreeTierCore.Royal: return L("clan_trait_cn_tier_royal", "天潢贵胄");
-                case PedigreeTierCore.Imperial: return L("clan_trait_cn_tier_imperial", "帝室");
+                case PedigreeTierCore.Humble: return L("cn_legacy_tier_humble", "微族");
+                case PedigreeTierCore.Noted: return L("cn_legacy_tier_noted", "望族");
+                case PedigreeTierCore.Minister: return L("cn_legacy_tier_minister", "卿族");
+                case PedigreeTierCore.Royal: return L("cn_legacy_tier_royal", "天潢贵胄");
+                case PedigreeTierCore.Imperial: return L("cn_legacy_tier_imperial", "帝室");
                 default: return L("cn_pedigree_tier_none", "无门第");
             }
         }
